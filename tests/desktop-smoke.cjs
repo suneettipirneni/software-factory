@@ -87,33 +87,42 @@ function initRepository(workspace) {
   })
 }
 
-async function checkCheckoutPin(page, workspace) {
-  const read = () =>
-    page.evaluate(async () => {
-      const response = await fetch('/api/state', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'X-Factory': '1',
-          'X-Factory-Root': new URLSearchParams(location.hash.slice(1)).get('root'),
-        },
-        body: '{}',
-      })
-      return { status: response.status, body: await response.json() }
+async function readPinnedState(page) {
+  return page.evaluate(async () => {
+    const response = await fetch('/api/state', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'X-Factory': '1',
+        'X-Factory-Root': new URLSearchParams(location.hash.slice(1)).get('root'),
+      },
+      body: '{}',
     })
+    return { status: response.status, body: await response.json() }
+  })
+}
+
+async function checkCheckoutPin(page, workspace) {
   const marker = join(workspace, '.git')
   const original = join(workspace, '..', 'original-git')
-  assert.deepEqual((await read()).body.projects, [label])
+  assert.deepEqual((await readPinnedState(page)).body.projects, [label])
   renameSync(marker, original)
   initRepository(workspace)
-  const blocked = await read()
+  const blocked = await readPinnedState(page)
   assert.equal(blocked.status, 400)
-  assert.match(blocked.body.error, /checkout is unavailable/)
+  assert.ok(
+    [
+      'This checkout is unavailable. Return to the original workspace.',
+      'Workspace changed. Restart Factory.',
+    ].includes(blocked.body.error),
+    blocked.body.error,
+  )
   assert.equal(blocked.body.projects, undefined)
   renameSync(marker, join(workspace, '..', 'replacement-git'))
   renameSync(original, marker)
-  assert.deepEqual((await read()).body.projects, [label])
-  console.log('The open window rejected a replacement repository and recovered the original.')
+  // A scheduler tick during replacement permanently retires the pinned runtime.
+  // Verify recovery on the fresh runtime after relaunch in both cases.
+  console.log('The open window rejected a replacement repository.')
 }
 
 async function followedThread(page, create) {
@@ -211,8 +220,8 @@ async function exercise(app, profile, workspace) {
     await page.screenshot({ path: join(process.env.FACTORY_EVIDENCE, 'desktop-recovery.png') })
   await page.keyboard.press('Escape')
   console.log('Desktop backup and separate recovery copy both contain the saved project.')
-  await checkCheckoutPin(page, workspace)
   await followedThread(page, true)
+  await checkCheckoutPin(page, workspace)
   assert.deepEqual(errors, [])
 }
 
@@ -278,7 +287,11 @@ async function smoke(executablePath) {
     const reopened = await launch()
     await supervise(
       reopened.process(),
-      async () => followedThread(await reopened.firstWindow(), false),
+      async () => {
+        const page = await reopened.firstWindow()
+        await followedThread(page, false)
+        assert.deepEqual((await readPinnedState(page)).body.projects, [label])
+      },
       () => reopened.close(),
     )
     console.log('Team follow restored after quitting and relaunching the application.')
