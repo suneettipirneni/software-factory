@@ -567,6 +567,14 @@ export function Team({
               ) : (
                 p.guidance && <Badge variant="outline">{p.guidance.status}</Badge>
               )}
+              {p.guidance?.check && (
+                <Badge
+                  variant="outline"
+                  className={p.guidance.check === 'Passed' ? 'text-emerald-300' : 'text-amber-300'}
+                >
+                  {p.guidance.check}
+                </Badge>
+              )}
               {p.guideRecipient && (
                 <Badge variant="outline" className="max-w-full truncate">
                   Guidance → {p.guideRecipient}

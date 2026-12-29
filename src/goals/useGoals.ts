@@ -30,7 +30,9 @@ export function useGoals(setTasks: React.Dispatch<React.SetStateAction<Task[]>>)
       if (action.action === 'revise-delivery' || (action.action === 'start' && action.input.source))
         await flushWrites()
       const rows =
-        action.action === 'guide' || action.action === 'revise-delivery'
+        action.action === 'guide' ||
+        action.action === 'require-check' ||
+        action.action === 'revise-delivery'
           ? await sendGuide(action)
           : await request<Goal[]>('goals', action)
       if (n !== revision.current) return false
@@ -74,7 +76,10 @@ export function useGoals(setTasks: React.Dispatch<React.SetStateAction<Task[]>>)
               goal: goal.id,
               goalRole: step.role,
               goalCycle: step.cycle,
-              acceptance: acceptanceChecks(goal, step.cycle).map((text) => ({ text, done: false })),
+              acceptance: acceptanceChecks(goal, step.cycle, index).map((text) => ({
+                text,
+                done: false,
+              })),
               handoff: {
                 from: previous?.agent || previous?.role || 'You',
                 previous: previous?.id,
@@ -135,14 +140,17 @@ export function useGoals(setTasks: React.Dispatch<React.SetStateAction<Task[]>>)
 // the editor if the journal identifies this exact submission, even after the
 // next agent has started or another window has sent identical text.
 async function sendGuide(
-  action: Extract<z.infer<typeof loopRequest>, { action: 'guide' | 'revise-delivery' }>,
+  action: Extract<
+    z.infer<typeof loopRequest>,
+    { action: 'guide' | 'require-check' | 'revise-delivery' }
+  >,
 ) {
   const receipt = crypto.randomUUID()
   let rows: Goal[]
   try {
     rows = await request<Goal[]>(
       'goals',
-      action.action === 'guide' ? { ...action, receipt } : action,
+      action.action !== 'revise-delivery' ? { ...action, receipt } : action,
     )
   } catch (error) {
     rows = await request<Goal[]>('goals', { action: 'list' }).catch(() => {
@@ -172,6 +180,7 @@ async function sendGuide(
     return goal.guides?.some(
       (g) =>
         g.receipt === receipt &&
+        !!g.required === (action.action === 'require-check') &&
         g.job === action.job &&
         g.thread === (from ? 'source' : 'goal') &&
         goal.feedback[g.index] === action.guidance,

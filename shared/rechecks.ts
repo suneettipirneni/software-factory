@@ -31,15 +31,34 @@ export function latestReview(g: Goal) {
   return g.steps.findLast((s) => s.role === 'Reviewer' && s.outcome === 'completed' && s.criteria)
 }
 
-// Keep the original launch input immutable for admission replay. A request
-// becomes a required check on the next cycle, never on its own authoring turn.
-export function revisionChecks(g: Goal, cycle = g.cycle) {
+export const teamCheckLimit = 4
+export const teamCheckLength = 500
+export function remainingTeamChecks(g: Goal) {
+  return Math.max(0, teamCheckLimit - (g.guides ?? []).filter((guide) => guide.required).length)
+}
+
+// The admission brief stays immutable. Check order is the journal order,
+// including when a Team request and a delivery revision share a cycle.
+export function revisionChecks(g: Goal, cycle = g.cycle, before = g.steps.length) {
+  let number = 0
   return (g.guides ?? []).flatMap((guide) => {
+    if (guide.required) {
+      const index = g.steps.findIndex((s) => s.job === guide.job)
+      if (index < 0 || index >= before || g.steps[index].cycle > cycle) return []
+      return [
+        {
+          index: guide.index,
+          required: true,
+          text: 'Team check ' + ++number + ' · ' + g.feedback[guide.index],
+        },
+      ]
+    }
     if (!guide.revision) return []
     const source = g.steps.find((s) => s.job === guide.job && s.role === 'Reviewer')
     if (!source || source.cycle >= cycle) return []
     return [
       {
+        required: false,
         index: guide.index,
         text:
           'Verify all changes requested on ' + sessionCode(source.id) + ' · Cycle ' + source.cycle,
@@ -47,6 +66,6 @@ export function revisionChecks(g: Goal, cycle = g.cycle) {
     ]
   })
 }
-export function acceptanceChecks(g: Goal, cycle = g.cycle) {
-  return [...g.checks, ...revisionChecks(g, cycle).map((r) => r.text)]
+export function acceptanceChecks(g: Goal, cycle = g.cycle, before = g.steps.length) {
+  return [...g.checks, ...revisionChecks(g, cycle, before).map((r) => r.text)]
 }

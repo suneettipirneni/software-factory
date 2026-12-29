@@ -2,7 +2,8 @@ import { sessionCode } from '../../shared/sessionCode'
 import { goalTransition } from '../../shared/loops'
 import { nextRecipient } from './goalGuides'
 import { useReducer, useState } from 'react'
-import { Signpost } from 'lucide-react'
+import { remainingTeamChecks, teamCheckLength } from '../../shared/rechecks'
+import { ListChecks, Signpost } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import type { useGoals } from '../goals/useGoals'
 import {
@@ -44,15 +45,17 @@ export function GoalDirection({ control, id, draft, sent, from, locations }: Pro
     )
   const text = draft.trim()
   const pending = status.state === 'sending'
-  async function guide(job: string) {
+  const remaining = remainingTeamChecks(goal)
+  const checkAllowed = !!remaining && text.length <= teamCheckLength
+  async function guide(job: string, action: 'guide' | 'require-check') {
     if (!text || pending) return
     dispatch({ type: 'send', job, text })
-    const ok = await control.load({ action: 'guide', id, job, guidance: text, from, locations })
+    const ok = await control.load({ action, id, job, guidance: text, from, locations })
     dispatch({ type: ok ? 'accept' : 'reject', job })
     if (ok) sent(text)
   }
   return (
-    <div className="team-direction">
+    <div className="team-direction flex-wrap">
       <span className="min-w-0 truncate" role="status">
         {status.state === 'rejected'
           ? 'Guidance unconfirmed. Check the thread before retrying.'
@@ -60,16 +63,40 @@ export function GoalDirection({ control, id, draft, sent, from, locations }: Pro
             ? 'Limit guidance to 4,000 characters.'
             : (step.agent || step.role) + ' working → ' + recipient + ' · Post stays in Team.'}
       </span>
-      <Button
-        size="xs"
-        variant="secondary"
-        disabled={!text || text.length > 4000 || control.busy || pending}
-        title="Send guidance to the next goal turn if one runs"
-        onClick={() => guide(step.job)}
-      >
-        <Signpost />
-        {pending ? 'Sending…' : 'Guide next turn'}
-      </Button>
+      <div className="ml-auto flex max-w-full flex-wrap items-center gap-1">
+        {text && (
+          <Button
+            size="xs"
+            variant="outline"
+            disabled={!checkAllowed || control.busy || pending}
+            onClick={() => guide(step.job, 'require-check')}
+            title="Add a mandatory acceptance check to this delivery"
+          >
+            <ListChecks /> Require check
+          </Button>
+        )}
+        <Button
+          size="xs"
+          variant="secondary"
+          disabled={!text || text.length > 4000 || control.busy || pending}
+          title="Send guidance to the next goal turn if one runs"
+          onClick={() => guide(step.job, 'guide')}
+        >
+          <Signpost />
+          {pending ? 'Sending…' : 'Guide next turn'}
+        </Button>
+      </div>
+      {text && (
+        <span className="w-full text-xs text-muted-foreground">
+          {!remaining
+            ? 'All four Team checks are in use.'
+            : !checkAllowed
+              ? 'Shorten to ' + teamCheckLength + ' characters to require a check.'
+              : step.role === 'Reviewer'
+                ? 'Requiring a check starts another cycle after review.'
+                : 'Required checks need Reviewer evidence. ' + remaining + ' left.'}
+        </span>
+      )}
     </div>
   )
 }

@@ -64,6 +64,10 @@ export function recheckBrief(g: Goal) {
 }
 
 export function recordCriteria(step: Step, count: number) {
-  if (step.role === 'Reviewer' && step.criteria)
-    step.criteria = criterionReport(step.summary ?? '', count)
+  if (step.role !== 'Reviewer' || !step.criteria) return
+  // Parse only what this Reviewer was asked to assess. A Team check
+  // received after dispatch needs a fresh Reviewer, even on VERDICT: PASS.
+  const reserved = step.criteria.length
+  step.criteria = criterionReport(step.summary ?? '', reserved)
+  while (step.criteria.length < count) step.criteria.push({ state: 'missing' })
 }

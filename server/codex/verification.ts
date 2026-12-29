@@ -125,7 +125,7 @@ export function verificationProblem(g: Goal, reviewer: Step) {
   const issue = problem(reviewer)
   if (issue) return 'Reviewer · ' + issue
   if (
-    (reviewer.criteria || g.guides?.some((r) => r.revision)) &&
+    (reviewer.criteria || g.guides?.some((r) => r.revision || r.required)) &&
     reviewer.criteria?.length !== acceptanceChecks(g).length
   )
     return 'Incomplete acceptance evidence'

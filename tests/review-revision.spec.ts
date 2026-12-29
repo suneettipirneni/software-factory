@@ -62,5 +62,6 @@ test('human feedback goes back to Builder, Tester and Reviewer once after a lost
   const message = page.locator('.team-message').filter({ hasText: feedback })
   await expect(message).toHaveCount(1)
   await expect(message).toContainText('Revision after')
+  await expect(message).toContainText('Passed')
   await expect(message).toContainText('In SF-' + goal.steps[7].id + ' brief')
 })

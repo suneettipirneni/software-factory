@@ -102,10 +102,11 @@ test('project chat follows live work and opens quoted handoffs in the right thre
   const guides: unknown[] = []
   await page.route('**/api/goals', (route) => {
     const action = route.request().postDataJSON()
-    if (action.action === 'guide') {
+    if (action.action === 'guide' || action.action === 'require-check') {
       guides.push(action)
       row.guides.push({
-        receipt: guides.length === 1 ? action.receipt : randomUUID(),
+        ...(action.action === 'require-check' ? { required: true } : {}),
+        receipt: guides.length === 2 ? randomUUID() : action.receipt,
         job: action.job,
         created: Date.now(),
         index: row.feedback.length,
@@ -189,6 +190,17 @@ test('project chat follows live work and opens quoted handoffs in the right thre
   await expect(page.getByText(/Guidance unconfirmed/)).toBeVisible()
   await expect(field).toContainText('Retain draft')
   expect(guides).toHaveLength(2)
+  await field.fill('x'.repeat(501))
+  await expect(page.getByRole('button', { name: 'Require check' })).toBeDisabled()
+  await field.fill('Keep cents exact on partial refunds.')
+  await page.getByRole('button', { name: 'Require check' }).click()
+  await expect(field).toHaveText('')
+  const required = page.locator('.team-message').filter({ hasText: 'Required check after SF-103' })
+  await expect(required).toContainText('Awaiting evidence')
+  await expect(required).toContainText('Keep cents exact')
+  expect(guides[2]).toMatchObject({ action: 'require-check', job: row.steps[2].job, id: goal })
+  if (process.env.FACTORY_EVIDENCE)
+    await page.screenshot({ path: join(process.env.FACTORY_EVIDENCE, 'required-team-check.png') })
   await quote.click()
   await expect(page.getByTitle('Back to channel')).toBeVisible()
   await expect(page.locator('[data-jump=true]')).toContainText('leftover balance')

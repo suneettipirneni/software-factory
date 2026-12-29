@@ -553,3 +553,68 @@ test('a passing verdict without evidence for human feedback triggers another gat
   assert.ok(g.proposal!.prompt.includes(review.request.guidance))
   assert.equal(w.calls.length, 6)
 })
+
+test('Team checks received during review cannot be passed by an already dispatched Reviewer', async (t) => {
+  const w = setup(t)
+  const goal = w.start()
+  w.decide(goal)
+  await w.finish()
+  await w.finish()
+  const job = goal.steps.at(-1)!.job
+  const action = { action: 'require-check', job, id: goal.id, guidance: 'Verify zero balance' }
+  w.handle(action)
+  assert.equal(goal.steps[2].criteria!.length, 1)
+  assert.doesNotMatch(goal.steps[2].prompt, /Verify zero balance/)
+  await w.finish(
+    'completed',
+    'CHECK 1 PASS suite green\nCHECK 2 PASS guessed success\nVERDICT: PASS',
+  )
+  assert.equal(goalPhase(goal), 'approval')
+  assert.equal(goal.cycle, 2)
+  assert.equal(goal.steps[2].criteria![1].state, 'missing')
+  assert.match(goal.proposal!.prompt, /2. Team check 1 · Verify zero balance/)
+  const restored = w.restart()
+  w.decide(restored)
+  assert.throws(() => w.handle(action), /no longer active/)
+  await w.finish()
+  await w.finish()
+  assert.throws(
+    () => w.handle({ ...action, job: restored.steps.at(-1)!.job, guidance: 'Another' }),
+    /final review/,
+  )
+  await w.finish('completed', 'CHECK 1 PASS green\nCHECK 2 PASS zero remained zero\nVERDICT: PASS')
+  assert.equal(restored.status, 'review')
+  assert.equal(restored.guides?.length, 1)
+  assert.deepEqual(restored.checks, ['Verify'])
+})
+
+test('required Team checks pin evidence before review while ordinary guidance remains optional', async (t) => {
+  const w = setup(t)
+  const goal = w.start({ budget: 1 })
+  w.decide(goal)
+  const request = {
+    action: 'require-check',
+    id: goal.id,
+    job: goal.steps[0].job,
+    guidance: 'Keep tax precision',
+  }
+  w.fault.writes = 'before'
+  assert.throws(() => w.handle(request))
+  assert.deepEqual(goal.feedback, [])
+  w.fault.writes = 'after'
+  w.handle(request)
+  w.fault.writes = 'normal'
+  w.handle({ ...request, action: 'guide', guidance: 'Focus on cart' })
+  assert.throws(() => w.handle({ ...request, guidance: 'x'.repeat(501) }))
+  for (const guidance of ['Check refunds', 'Check tax', 'Check shipping'])
+    w.handle({ ...request, guidance })
+  assert.throws(() => w.handle({ ...request, guidance: 'Fifth check' }), /four Team checks/)
+  await w.finish()
+  await w.finish()
+  const reviewer = goal.steps.at(-1)!
+  assert.match(reviewer.prompt, /Report exactly 5 acceptance checks/)
+  assert.match(reviewer.prompt, /2. Team check 1 · Keep tax precision/)
+  assert.match(reviewer.prompt, /5. Team check 4 · Check shipping/)
+  await w.finish('completed', 'CHECK 1 PASS green\nVERDICT: PASS')
+  assert.equal(goal.status, 'exhausted')
+})

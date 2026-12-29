@@ -534,3 +534,60 @@ test(
     )
   },
 )
+
+test(
+  'a late Team check survives a lost Reviewer checkpoint and cannot inherit a passing verdict',
+  { timeout: 15000 },
+  async (t) => {
+    const dir = mkdtempSync(join(tmpdir(), 'team-check-recovery-'))
+    const file = join(dir, 'factory.sqlite')
+    let w = workspace(file, (g) => g.steps[3]?.outcome === 'completed')
+    t.after(() => {
+      w.close()
+      rmSync(dir, { recursive: true, force: true })
+    })
+    const [g] = w.handle({
+      action: 'start',
+      input: { ...input(), title: 'Exercise agent flow fixture' },
+    })
+    for (let i = 0; i < 3; i++) {
+      await w.finishTurn(g)
+      await nextTick()
+    }
+    const reviewer = g.steps[3]
+    assert.equal(reviewer.role, 'Reviewer')
+    const guidance = 'Check boundary rounding'
+    const action = { action: 'require-check', id: g.id, job: reviewer.job, guidance }
+    w.handle(action)
+    await w.finishTurn(g)
+    await nextTick()
+    assert.equal(g.status, 'blocked')
+    assert.equal(w.db.find(reviewer.job)?.outcome, 'completed')
+    w.close()
+    w = workspace(file)
+    const [restored] = w.handle({ action: 'list' })
+    assert.equal(restored.status, 'blocked')
+    assert.equal(restored.cycle, 2)
+    assert.match(restored.steps[3].summary!, /VERDICT: PASS/)
+    assert.deepEqual(
+      restored.steps[3].criteria!.map((c) => c.state),
+      ['pass', 'missing'],
+    )
+    assert.equal(w.calls.length, 0)
+    const receipt = () => buildFeed('local', [], [], [restored]).find((p) => p.guidance)?.guidance
+    assert.equal(receipt()?.check, 'Awaiting evidence')
+    assert.equal(receipt()?.status, 'On hold')
+    w.handle({ action: 'resume', id: g.id, guidance: '' })
+    for (let i = 4; i < 8; i++) {
+      assert.ok(restored.steps[i].prompt.includes(guidance))
+      await w.finishTurn(restored)
+      await nextTick()
+    }
+    assert.equal(restored.status, 'review')
+    assert.equal(receipt()?.check, 'Passed')
+    assert.equal(receipt()?.status, 'In ' + sessionCode(restored.steps[4].id) + ' brief')
+    assert.equal(w.calls.length, 4)
+    assert.ok(!w.calls.includes(reviewer.job))
+    assert.deepEqual(restored.feedback, [guidance])
+  },
+)

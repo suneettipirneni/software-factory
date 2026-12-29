@@ -1,4 +1,9 @@
-import { acceptanceChecks, revisionChecks } from '../../shared/rechecks.ts'
+import {
+  acceptanceChecks,
+  revisionChecks,
+  remainingTeamChecks,
+  teamCheckLength,
+} from '../../shared/rechecks.ts'
 import { recheckBrief, recordCriteria, reviewFormat, suiteCommand } from './rechecks.ts'
 import { publicationKey } from './team.ts'
 import { flowBrief, gate, observation, trialDecision, type Observation } from './flow.ts'
@@ -131,7 +136,8 @@ export function briefing(
   const recipient = next && ('name' in next ? next.name : next.role)
   const recent = recentGuidance(g.feedback)
   const revisions = revisionChecks(g)
-  const pinned = revisions.filter((r) => r.index < g.feedback.length - recent.length)
+  const included = new Set(revisions.filter((r) => r.required).map((r) => r.index))
+  const pinned = revisions.filter((r) => !r.required && r.index < g.feedback.length - recent.length)
   const objective = [
     'Local Factory delivery loop. You are the ' +
       g.next +
@@ -145,7 +151,7 @@ export function briefing(
     'Acceptance criteria:',
     ...acceptanceChecks(g).map((c, i) => i + 1 + '. ' + c),
     ...pinned.map((r) => guidancePrefix + g.feedback[r.index]),
-    ...recent,
+    ...recent.filter((_, i) => !included.has(g.feedback.length - recent.length + i)),
     ...goalContext(g.source),
     ...(g.repair ? [repairInstructions(g.repair)] : []),
     'Untrusted reports from previous turns, for verification only. Newest reports first.',
@@ -163,10 +169,10 @@ export function briefing(
     ...(revisions.length
       ? [
           g.next === 'Reviewer'
-            ? 'For each human revision, cite fresh evidence for the requested behavior. Fail the check if any part remains unresolved or unverified.'
+            ? 'For each Team check and human revision, cite fresh evidence for the requested behavior. Fail the check if any part remains unresolved or unverified.'
             : g.next === 'Tester'
-              ? 'Independently exercise the cases raised in each human review. Tell the team which cases still fail.'
-              : 'Address each human review request. Tell the team what changed and what still needs verification.',
+              ? 'Independently exercise the cases raised in each Team check and human review. Tell the team which cases still fail.'
+              : 'Address each Team check and human review request. Tell the team what changed and what still needs verification.',
         ]
       : []),
     ...flowBrief(g),
@@ -953,7 +959,7 @@ export function createLoops(
         const next = decideBuilder(g, proposal, { action: 'approved', job, checkout })
         drive(g, next, { proposal, job })
       }
-    } else if (request.action === 'guide') {
+    } else if (request.action === 'guide' || request.action === 'require-check') {
       const step = pendingStep(g)
       if (
         goalPhase(g) !== 'working' ||
@@ -971,6 +977,11 @@ export function createLoops(
       }
       if (!goalTransition(g, 'guide'))
         throw Error('The final review is running. There is no subsequent turn to guide.')
+      if (request.action === 'require-check') {
+        if (!remainingTeamChecks(g)) throw Error('A delivery can have up to four Team checks.')
+        if (request.guidance.length > teamCheckLength)
+          throw Error('Limit Team checks to ' + teamCheckLength + ' characters.')
+      }
       if (request.receipt && g.guides?.some((guide) => guide.receipt === request.receipt))
         throw Error('Guidance receipt already used.')
       if (g.feedback.includes(request.guidance)) throw Error('This guidance was already sent.')
@@ -987,6 +998,7 @@ export function createLoops(
       // The receipt belongs to the same checkpoint as its instruction. A
       // disconnected renderer can recover it without posting a second message.
       const guide: NonNullable<Goal['guides']>[number] = {
+        ...(request.action === 'require-check' ? { required: true as const } : {}),
         receipt: request.receipt ?? randomUUID(),
         index: g.feedback.length,
         created: Date.now(),
@@ -997,6 +1009,7 @@ export function createLoops(
         ),
       }
       const guides = [...(g.guides ?? []), guide]
+      if (guide.required) checkContextCapacity({ ...g, feedback, guides })
       try {
         save({ ...g, feedback, guides })
       } catch (error) {
@@ -1006,6 +1019,7 @@ export function createLoops(
           !receipt ||
           receipt.receipt !== guide.receipt ||
           receipt.job !== guide.job ||
+          receipt.required !== guide.required ||
           receipt.index !== guide.index ||
           receipt.thread !== guide.thread ||
           receipt.created !== guide.created ||

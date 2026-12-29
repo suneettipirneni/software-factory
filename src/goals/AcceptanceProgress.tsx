@@ -143,7 +143,7 @@ export function AcceptanceProgress({ goal, tasks, inspect }: Props) {
                 <span className="shrink-0 font-mono text-xs text-muted-foreground">
                   {String(i + 1).padStart(2, '0')}
                 </span>
-                {revision ? (
+                {revision && !revision.required ? (
                   <Collapsible className="min-w-0">
                     <CollapsibleTrigger className="group flex items-center gap-1 text-left text-primary hover:underline">
                       {text}

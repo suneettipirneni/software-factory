@@ -1,3 +1,4 @@
+import { latestReview, revisionChecks } from '../../shared/rechecks.ts'
 import { goalPhase, type Goal, type GoalGuide } from '../../shared/loops.ts'
 import { sessionCode } from '../../shared/sessionCode.ts'
 import { standard } from '../../shared/pipelines.ts'
@@ -15,7 +16,29 @@ export function nextRecipient(goal: Goal, index: number) {
   return next ? goal.pipeline?.steps[slot + 1]?.name || next.role : 'next cycle if needed'
 }
 
-export type GuideDisplay = { label: string; text: string; status: string; brief?: Task }
+type CheckStatus = 'Awaiting evidence' | 'Passed' | 'Failed' | 'Missing evidence' | 'Not reviewed'
+function checkStatus(goal: Goal, guide: GoalGuide): CheckStatus | undefined {
+  if (!guide.required && !guide.revision) return
+  const offset = revisionChecks(goal).findIndex((row) => row.index === guide.index)
+  if (offset < 0) return
+  const review = latestReview(goal)
+  const state = review?.criteria?.[goal.checks.length + offset]?.state
+  if (review?.cycle === goal.cycle) {
+    if (state === 'pass') return 'Passed'
+    if (state === 'fail') return 'Failed'
+    if (state === 'missing') return 'Missing evidence'
+  }
+  return ['exhausted', 'stopped', 'review'].includes(goal.status)
+    ? 'Not reviewed'
+    : 'Awaiting evidence'
+}
+export type GuideDisplay = {
+  check?: CheckStatus
+  label: string
+  text: string
+  status: string
+  brief?: Task
+}
 
 function delivery(
   goal: Goal,
@@ -87,9 +110,15 @@ export function goalGuides(
       next?.role ||
       (guide.revision
         ? goal.proposal?.agent || goal.pipeline?.steps[goal.slot ?? 0]?.name || goal.next
-        : nextRecipient(goal, index))
+        : guide.required && goal.steps[index].role === 'Reviewer'
+          ? 'next cycle'
+          : nextRecipient(goal, index))
     const label =
-      (guide.revision ? 'Revision after ' : 'Guidance after ') +
+      (guide.revision
+        ? 'Revision after '
+        : guide.required
+          ? 'Required check after '
+          : 'Guidance after ') +
       sessionCode(goal.steps[index].id) +
       ' → ' +
       recipient.replace(/\s+/g, ' ')
@@ -102,7 +131,12 @@ export function goalGuides(
       created: guide.created,
       locations: guide.locations,
       body: label + '\n\n' + text,
-      guidance: { label, text, ...delivery(goal, index, guide, tasks) },
+      guidance: {
+        check: checkStatus(goal, guide),
+        label,
+        text,
+        ...delivery(goal, index, guide, tasks),
+      },
     })
   }
   return rows

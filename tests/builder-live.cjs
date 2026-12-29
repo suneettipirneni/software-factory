@@ -20,8 +20,16 @@ const { startFactory } = require('../server/service.ts')
 const signed = process.argv.includes('--signed-in')
 const fromTeam = process.argv.includes('--from-team')
 const resumeDraft = process.argv.includes('--resume-draft')
-const threadGuidance = 'Mention the excess discount result in your handoff to the Tester.'
-const guideReceipt = () => page.locator('.team-message').filter({ hasText: /Guidance after SF-/ })
+const required = process.argv.includes('--require-check')
+if (required && (!signed || !fromTeam))
+  throw Error('--require-check needs --signed-in and --from-team')
+const threadGuidance = required
+  ? 'Independently assert netCents(200, 199) returns exactly 1 cent without editing tests.'
+  : 'Mention the excess discount result in your handoff to the Tester.'
+const guideReceipt = () =>
+  page
+    .locator('.team-message')
+    .filter({ hasText: required ? /Required check after SF-/ : /Guidance after SF-/ })
 const observation = 'A 500 cent discount on a 200 cent basket shows a negative total.'
 const excluded = 'Unrelated marketing discussion to leave out of the delivery.'
 const receipt = () =>
@@ -278,7 +286,7 @@ async function main() {
     if (signed) {
       await expect(button('Guide next turn')).toBeVisible()
       await label('Team message').fill(threadGuidance)
-      await button('Guide next turn').click()
+      await button(required ? 'Require check' : 'Guide next turn').click()
       await expect(label('Team message')).toHaveText('')
       assert.ok(inspect().goal.feedback.includes(threadGuidance))
       await shot('01-direction', 'Guide the next turn from the original conversation')
@@ -401,6 +409,24 @@ async function main() {
     assert.match(result, /pass 3/)
     log('[Three independent checks](checks.txt) passed. Only [price.mjs](delivery.patch) changed.')
     assert.equal(goal.status, 'review')
+    if (required) {
+      assert.equal(goal.guides.length, 1)
+      assert.equal(goal.guides[0].required, true)
+      assert.equal(goal.steps[3].criteria[2].state, 'pass')
+      execFileSync(
+        process.execPath,
+        [
+          '--input-type=module',
+          '-e',
+          "import {netCents} from './price.mjs';import assert from 'node:assert/strict';assert.equal(netCents(200,199),1)",
+        ],
+        { cwd, env: { PATH: process.env.PATH } },
+      )
+      log(
+        'Required Team check independently verified. Reviewer evidence: ' +
+          goal.steps[3].criteria[2].evidence,
+      )
+    }
     await expect(button('Review delivery')).toBeVisible({ timeout: 15000 })
     await shot('07-result', 'Goal status after independent verification')
   } else {
@@ -435,6 +461,7 @@ async function main() {
       await expect(guideReceipt()).toHaveCount(1)
       await expect(guideReceipt()).toContainText('In SF-' + goal.steps[1].id + ' brief')
       await expect(guideReceipt()).toContainText(threadGuidance)
+      if (required) await expect(guideReceipt()).toContainText('Passed')
       log('One guidance receipt survived reload and identified the exact Builder brief.')
     }
     await shot('09-source', 'Return to the original thread and verify one durable status reply')

@@ -40,7 +40,7 @@ createInterface({input:process.stdin}).on('line',line=>{
  }
  if(method!=='turn/start')return
  const prompt=params.input[0].text
- const criteria=Array.from({length:Number(prompt.match(/Report exactly ([1-9]|1[0-6]) acceptance checks/)?.[1]||0)},(_,i)=>'CHECK '+(i+1)+' PASS Verified fixture output.\n').join('')
+ const criteria=Array.from({length:Number(prompt.match(/Report exactly ([1-9]|1[0-9]|20) acceptance checks/)?.[1]||0)},(_,i)=>'CHECK '+(i+1)+' PASS Verified fixture output.\n').join('')
  if(prompt.includes('Test Team publisher')){
   active=params.threadId
   emit({method:'turn/started',params:{threadId:active,turn:{id:'fixture-live'}}})
