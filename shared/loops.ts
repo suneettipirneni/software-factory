@@ -64,7 +64,20 @@ export function sameGoalInput(goal: Goal, input: GoalInput) {
   return JSON.stringify(admittedInput.parse(goal)) === JSON.stringify(goalInput.parse(input))
 }
 export type Role = 'Lead' | 'Builder' | 'Tester' | 'Reviewer'
+export type Measurement = {
+  value: number
+  command: string
+  guard: string
+  cycle: number
+  job: string
+}
 export type Step = {
+  gate?:
+    | { state: 'met'; command: string }
+    | { state: 'invalid'; reason: string }
+    | { state: 'measured'; sample: Measurement }
+  trial?: { state: 'retained' | 'rejected'; reason: string }
+
   agent?: string
   slot?: number
   role: Role
@@ -106,6 +119,8 @@ export type BuilderDecision = {
   job?: string
 }
 export type Goal = GoalInput & {
+  best?: Measurement
+  misses?: number
   requestId?: string
   proposal?: BuilderProposal
   decisions?: BuilderDecision[]
@@ -158,6 +173,7 @@ export type GoalEvent =
   | 'failure'
   | 'advance'
   | 'stall'
+  | 'plateau'
   | 'verified'
   | 'exhausted'
 
@@ -168,6 +184,7 @@ const inFlight = {
   ...active,
   restart: 'blocked',
   stall: 'paused',
+  plateau: 'exhausted',
   verified: 'review',
   exhausted: 'exhausted',
 } as const
@@ -201,6 +218,8 @@ export function goalTransition(g: Goal, event: GoalEvent) {
     return
   if (event === 'guide' && step?.role === 'Reviewer' && step.cycle >= g.budget) return
   if ((event === 'verified' || event === 'exhausted') && step?.role !== 'Reviewer') return
+  if (event === 'plateau' && (step?.role !== 'Reviewer' || g.pipeline?.flow?.kind !== 'climb'))
+    return
   if (event === 'exhausted' && g.cycle < g.budget) return
   return transitions[goalPhase(g)][event]
 }

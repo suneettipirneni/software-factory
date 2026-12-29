@@ -46,6 +46,8 @@ export function orderError(
       expected.some((stage, i) => steps[i]?.stage !== stage)
     )
       return 'Start with ' + expected.join(' → ') + ' in this order.'
+    if (steps.slice(3).some((s) => s.role === 'Builder'))
+      return 'Only independent checks and review can follow these stages.'
     const builders = new Set(steps.filter((s) => s.role === 'Builder').map((s) => s.agent))
     const reviewer = steps.at(-1)?.agent
     if (
@@ -178,6 +180,7 @@ export function freezeTeam(team: Pipeline, profiles: RecordItem[]): Snapshot {
   const agents = pipelineAgents(team, profiles)
   return {
     ...team,
+    ...(team.flow ? { flow: { ...team.flow } } : {}),
     steps: team.steps.map((s) => {
       const a =
         agents.find((a) => a.id === s.agent) ||
