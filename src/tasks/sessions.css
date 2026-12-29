@@ -347,3 +347,65 @@
     gap: 0;
   }
 }
+
+.factory .tasks table.sessions {
+  &[data-hidden~='Agent'] :is(td, th):nth-child(2),
+  &[data-hidden~='Changes'] :is(td, th):nth-child(4),
+  &[data-hidden~='Duration'] :is(td, th):nth-child(5) {
+    display: none;
+  }
+  &[data-hidden]:not([data-hidden='']) th:first-child {
+    width: auto;
+  }
+  &[data-density='compact'] .row td {
+    height: 32px;
+    padding-block: 2px;
+  }
+  &[data-density='compact'] .session-name[data-slot] {
+    gap: 0;
+    padding-block: 1px;
+  }
+  &[data-density='compact'] .queue-meta {
+    display: none;
+  }
+  & .queue-section td {
+    text-align: left;
+    background: color-mix(in srgb, var(--muted) 44%, transparent);
+    height: 30px;
+    padding-block: 4px;
+    font-size: 12px;
+    font-weight: 550;
+  }
+  & .queue-section span:last-child {
+    font: 11px var(--font-mono);
+    color: var(--muted-foreground);
+  }
+  & .row:focus-within {
+    background: var(--muted);
+  }
+  & .row[data-state='selected'] {
+    background: color-mix(in srgb, var(--primary) 10%, transparent);
+    box-shadow: inset 2px 0 var(--primary);
+  }
+}
+.factory .tasks :is(.board, .sessions) small.queue-signal {
+  color: var(--muted-foreground);
+  font: 11px/1.5 var(--font-mono);
+  &[data-kind='Blocked'],
+  &[data-kind='Inspect'] {
+    color: #efbd81;
+  }
+  &[data-kind='Ready'],
+  &[data-kind='Live'] {
+    color: var(--success);
+  }
+}
+.factory .tasks .list-context {
+  flex-wrap: wrap;
+}
+@media (prefers-reduced-motion: reduce) {
+  .tasks .session-pulse i,
+  .tasks .sessions tr {
+    transition: none;
+  }
+}

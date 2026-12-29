@@ -8,6 +8,7 @@ import type { Draft } from '../workspace/library'
 import { Folder } from 'lucide-react'
 import { SessionPulse } from './SessionPulse'
 import { matches } from './filters'
+import '@/components/ui/workspace.css'
 import './sessions.css'
 import type { RecordItem, SessionView } from '../../shared/contracts'
 import { SessionViews, SelectionActions } from './SessionViews'
@@ -17,8 +18,12 @@ import { duration } from './display'
 import { Status } from './Status'
 import { Portrait } from '../workspace/Crew'
 import { ArrowUpDown, Plus, Check, Columns3, Ellipsis, Funnel, List, Pin } from 'lucide-react'
-import { useState } from 'react'
-import { motion } from 'motion/react'
+import { Fragment, useState } from 'react'
+import { SessionDisplay } from './SessionDisplay'
+import { workspaceId } from '../workspace/storage'
+import { groupRows, readDisplay, queueSignal, transition, type Selection } from './sessionQueue'
+import { toast } from 'sonner'
+import { motion, useReducedMotion } from 'motion/react'
 import {
   Table,
   TableBody,
@@ -59,6 +64,64 @@ function metadataText(task: Task, agent: string) {
   return text
 }
 
+// Mount counts only while the menu is open. Some filters scan the full transcript.
+function QueueFilters({
+  rows,
+  match,
+  filter,
+  setFilter,
+}: {
+  rows: Task[]
+  match: (t: Task, f: string) => boolean
+  filter: string
+  setFilter: (v: string) => void
+}) {
+  return (
+    <>
+      {' '}
+      {[
+        'All',
+        'Pinned',
+        'Active',
+        'Live',
+        'Blocked',
+        'Ready',
+        'Unknown',
+        'Inspect',
+        'Open threads',
+        'With changes',
+        'Approved',
+        'Unchecked',
+        'Failed',
+        'Failed commands',
+        'Interrupted',
+        'Recovered',
+        'Snoozed',
+        'Missing evidence',
+        ...stations,
+        'Queued',
+        'Paused',
+        'Codex',
+        'Transcript',
+        'Demo',
+        'Local',
+      ].map((f) => (
+        <DropdownMenuItem
+          key={f}
+          aria-label={f === 'Unknown' ? 'Check prerequisites' : f}
+          onSelect={() => setFilter(f)}
+        >
+          {f === 'Unknown' ? 'Check prerequisites' : f}
+          <span aria-hidden="true" className="ml-auto font-mono text-xs text-muted-foreground">
+            {rows.filter((t) => match(t, f)).length}
+          </span>
+          {f === filter && <Check />}
+        </DropdownMenuItem>
+      ))}
+    </>
+  )
+}
+
 function Delta({ task }: { task: Task }) {
   const { added: add, removed: del } = metrics(task)
   return add + del ? (
@@ -74,6 +137,7 @@ export function TaskList({
   agents: roster = [],
   startDraft,
   tasks,
+  projectTasks,
   project,
   start,
   title,
@@ -86,6 +150,7 @@ export function TaskList({
   agents?: RecordItem[]
   initial?: SessionView
   startDraft: (d: Draft) => void
+  projectTasks?: Task[]
   tasks: Task[]
   project: string
   start: () => void
@@ -96,17 +161,31 @@ export function TaskList({
   update: (id: number, patch: Partial<Task>) => void
   duplicate: (task: Task) => void
 }) {
-  const [edit, organize] = useState<Task[]>()
+  const reduced = useReducedMotion()
+  const displayKey = JSON.stringify(['session-display', workspaceId, project, title])
+  const [display, setDisplay] = useState(() => {
+    try {
+      return readDisplay(sessionStorage.getItem(displayKey))
+    } catch {
+      return readDisplay(null)
+    }
+  })
+  const pageRows = tasks.filter((t) => project === 'All projects' || t.repo === project)
+  const graph =
+    projectTasks?.filter((t) => project === 'All projects' || t.repo === project) ?? pageRows
+  const signals = new Map(pageRows.map((t) => [t.id, queueSignal(t, graph, !!projectTasks)]))
+  const [edit, organize] = useState<Task[] | 'stale'>()
   const [folder, move] = useState(initial?.folder || '')
-  const folders = Array.from(new Set(tasks.flatMap((t) => (t.folder ? [t.folder] : []))))
+  const folders = Array.from(new Set(pageRows.flatMap((t) => (t.folder ? [t.folder] : []))))
   const [query, search] = useState(initial?.query ?? '')
   const [sort, setSort] = useState(initial?.sort ?? 'Default')
   const [layout, setLayout] = useState<'list' | 'board'>(initial?.layout ?? 'list')
   const [agent, setAgent] = useState(() => (initial ? viewAgent(initial, roster) : 'All agents'))
   const [source, setSource] = useState(initial?.source ?? 'All sources')
-  const [selected, pick] = useState<number[]>([])
+  const [selected, pick] = useState<Selection>({ ids: [] })
+  const clear = () => pick({ ids: [] })
   const label = (task: Task) => sessionAgent(task, roster)
-  const agents = Array.from(new Set(tasks.map(label)))
+  const agents = Array.from(new Set(pageRows.map(label)))
   const agentId = roster.find((a) => a.name === agent)?.id
   const state = {
     folder,
@@ -127,12 +206,11 @@ export function TaskList({
     setAgent('All agents')
     setSource('All sources')
     setSort('Default')
-    pick([])
+    clear()
   }
   const needle = query.trim().toLowerCase()
-  const candidates = tasks.filter(
+  const candidates = pageRows.filter(
     (t) =>
-      (project === 'All projects' || t.repo === project) &&
       (!folder || t.folder === folder) &&
       (source === 'All sources' || t.source === source) &&
       (agent === 'All agents' || label(t) === agent),
@@ -189,18 +267,47 @@ export function TaskList({
       </small>
     )
   }
-  const list = scoped.filter((t) => matches(t, filter))
-  if (sort === 'Duration') list.sort((a, b) => b.seconds - a.seconds)
-  if (sort === 'Newest') list.sort(newest)
-  if (sort === 'Title') list.sort((a, b) => a.title.localeCompare(b.title))
-  if (sort === 'Default') list.sort((a, b) => Number(!!b.pinned) - Number(!!a.pinned))
+  const match = (t: Task, f: string) => matches(t, f) || signals.get(t.id)?.kind === f
+  const sorted = scoped.filter((t) => match(t, filter))
+  if (sort === 'Duration') sorted.sort((a, b) => b.seconds - a.seconds)
+  if (sort === 'Newest') sorted.sort(newest)
+  if (sort === 'Title') sorted.sort((a, b) => a.title.localeCompare(b.title))
+  if (sort === 'Default') sorted.sort((a, b) => Number(!!b.pinned) - Number(!!a.pinned))
+  const grouped = layout === 'list' && display.group !== 'None'
+  const sections = groupRows(sorted, grouped ? display.group : 'None', label)
+  const list = sections.flatMap(([, rows]) => rows)
+  const visible = list.map((t) => t.id)
+  const active = transition(selected, visible, { type: 'reconcile' })
+  if (active !== selected) pick(active)
+  function hint(t: Task) {
+    const signal = signals.get(t.id)
+    if (signal)
+      return (
+        <small className="queue-signal" data-kind={signal.kind} title={signal.text}>
+          {signal.text}
+        </small>
+      )
+    if (t.stage === 'Review') return <small className="review-reason">{reviewHint(t)}</small>
+    return null
+  }
   const select = (task: Task, tab?: string) =>
-    openTask(
-      task,
-      tab ?? hits.get(task.id)?.tab,
-      title === 'Needs review' ? list.map((t) => t.id) : undefined,
+    openTask(task, tab ?? hits.get(task.id)?.tab, title === 'Needs review' ? visible : undefined)
+  const selection = new Set(active.ids)
+  if (
+    edit &&
+    edit !== 'stale' &&
+    edit.some(
+      (row) =>
+        !list.some(
+          (t) =>
+            t.id === row.id &&
+            t.repo === row.repo &&
+            t.title === row.title &&
+            t.folder === row.folder,
+        ),
     )
-  const selection = new Set(selected)
+  )
+    organize('stale')
   const chosen = list.filter((t) => selection.has(t.id))
   return (
     <section className="tasks" aria-label="Sessions">
@@ -215,7 +322,10 @@ export function TaskList({
           placeholder="Search sessions and work…"
           title="Search titles, messages, commands, output, paths and review threads"
           value={query}
-          onChange={(e) => search(e.target.value)}
+          onChange={(e) => {
+            clear()
+            search(e.target.value)
+          }}
         />
         <Menu
           label="Filter sessions"
@@ -227,33 +337,7 @@ export function TaskList({
             </>
           }
         >
-          {[
-            'All',
-            'Pinned',
-            'Active',
-            'Open threads',
-            'With changes',
-            'Approved',
-            'Unchecked',
-            'Failed',
-            'Failed commands',
-            'Interrupted',
-            'Recovered',
-            'Snoozed',
-            'Missing evidence',
-            ...stations,
-            'Queued',
-            'Paused',
-            'Codex',
-            'Transcript',
-            'Demo',
-            'Local',
-          ].map((f) => (
-            <DropdownMenuItem key={f} onSelect={() => setFilter(f)}>
-              {f}
-              {f === filter && <Check />}
-            </DropdownMenuItem>
-          ))}
+          <QueueFilters rows={scoped} match={match} filter={filter} setFilter={setFilter} />
         </Menu>
         <Menu
           label="Sort sessions"
@@ -279,7 +363,7 @@ export function TaskList({
           spacing={0}
           onValueChange={(v) => {
             if (v === 'list' || v === 'board') {
-              pick([])
+              clear()
               setLayout(v)
             }
           }}
@@ -292,19 +376,28 @@ export function TaskList({
           </ToggleGroupItem>
         </ToggleGroup>
       </div>
-      {!!tasks.length && (
+      {!!pageRows.length && (
         <SessionPulse page={title} rows={scoped} filter={filter} change={setFilter} />
       )}
-      {edit && (
-        <Organize
-          rows={edit}
-          tasks={tasks}
-          close={() => {
-            organize(undefined)
-            pick([])
-          }}
-          update={update}
-        />
+      {edit === 'stale' ? (
+        <div className="work-search-state" role="alert">
+          Selection changed. Select the sessions again to organize them.
+          <Button size="sm" variant="ghost" onClick={() => organize(undefined)}>
+            Dismiss
+          </Button>
+        </div>
+      ) : (
+        edit && (
+          <Organize
+            rows={edit}
+            tasks={pageRows}
+            close={() => {
+              organize(undefined)
+              clear()
+            }}
+            update={update}
+          />
+        )
       )}
       {title === 'Needs review' && !chosen.length && (
         <NextDecision tasks={list} open={select} update={update} />
@@ -314,11 +407,18 @@ export function TaskList({
           <SelectionActions
             organize={() => organize(chosen)}
             rows={chosen}
+            review={() =>
+              openTask(
+                chosen[0],
+                'Review',
+                chosen.map((t) => t.id),
+              )
+            }
             select={select}
-            clear={() => pick([])}
+            clear={clear}
             apply={(patch) => {
               for (const t of chosen) update(t.id, patch)
-              pick([])
+              clear()
             }}
           />
         ) : (
@@ -369,6 +469,19 @@ export function TaskList({
               </Button>
             )}
             <div className="flex-1" />
+            {layout === 'list' && (
+              <SessionDisplay
+                display={display}
+                change={(next) => {
+                  setDisplay(next)
+                  try {
+                    sessionStorage.setItem(displayKey, JSON.stringify(next))
+                  } catch {
+                    toast('Display changed for this view only')
+                  }
+                }}
+              />
+            )}
             <SessionViews
               state={state}
               restore={(v) => {
@@ -379,7 +492,7 @@ export function TaskList({
                 setSource(v.source)
                 setLayout(v.layout)
                 setSort(v.sort)
-                pick([])
+                clear()
               }}
             />
           </>
@@ -395,7 +508,7 @@ export function TaskList({
           <EmptyTitle>
             {agent !== 'All agents' && !agents.includes(agent)
               ? 'No sessions for ' + agent + ' in this view'
-              : tasks.length
+              : pageRows.length
                 ? 'No matching sessions'
                 : title === 'History'
                   ? 'No completed sessions'
@@ -407,7 +520,7 @@ export function TaskList({
             <Button variant="outline" onClick={() => setFilter('All')}>
               Show {scoped.length} {scoped.length === 1 ? 'match' : 'matches'} in All
             </Button>
-          ) : tasks.length || agent !== 'All agents' ? (
+          ) : pageRows.length || agent !== 'All agents' ? (
             <Button variant="outline" onClick={reset}>
               Clear filters
             </Button>
@@ -429,7 +542,7 @@ export function TaskList({
                   {stage} <Badge variant="secondary">{rows.length}</Badge>
                 </h3>
                 {rows.map((t) => (
-                  <motion.div key={t.id} layoutId={'board' + t.id}>
+                  <motion.div key={t.id} layoutId={reduced ? undefined : 'board' + t.id}>
                     <Button
                       variant="outline"
                       onClick={() =>
@@ -447,7 +560,7 @@ export function TaskList({
                         {t.repo} · {t.source}
                       </small>
                       {matchLine(t)}
-                      {title === 'Needs review' && <small>{reviewHint(t)}</small>}
+                      {hint(t)}
                     </Button>
                   </motion.div>
                 ))}
@@ -456,7 +569,11 @@ export function TaskList({
           })}
         </div>
       ) : (
-        <Table className="sessions">
+        <Table
+          className="sessions"
+          data-density={display.compact ? 'compact' : 'normal'}
+          data-hidden={display.hidden.join(' ')}
+        >
           <TableHeader>
             <TableRow>
               {['Session', 'Agent', 'Status', 'Changes', 'Duration', ''].map((t) => (
@@ -469,7 +586,15 @@ export function TaskList({
                           chosen.length === list.length ||
                           (chosen.length > 0 ? 'indeterminate' : false)
                         }
-                        onCheckedChange={(on) => pick(on ? list.map((t) => t.id) : [])}
+                        onCheckedChange={(on) =>
+                          pick(
+                            transition(active, visible, {
+                              type: 'batch',
+                              ids: visible,
+                              checked: !!on,
+                            }),
+                          )
+                        }
                       />
                       {t}
                     </div>
@@ -481,104 +606,150 @@ export function TaskList({
             </TableRow>
           </TableHeader>
           <TableBody>
-            {list.map((t) => (
-              <TableRow
-                key={t.id}
-                className="row"
-                data-state={selection.has(t.id) ? 'selected' : undefined}
-                onClick={() =>
-                  select(
-                    t,
-                    hits.get(t.id)?.tab ?? (title === 'Needs review' ? 'Review' : undefined),
-                  )
-                }
-              >
-                <TableCell>
-                  <div className="session-identity">
-                    <Checkbox
-                      aria-label={'Select ' + sessionCode(t.id)}
-                      checked={selection.has(t.id)}
-                      onClick={(e) => e.stopPropagation()}
-                      onCheckedChange={(on) =>
-                        pick(
-                          on
-                            ? [...chosen.map((row) => row.id), t.id]
-                            : selected.filter((id) => id !== t.id),
+            {sections.map(([key, rows]) => {
+              const count = rows.filter((t) => selection.has(t.id)).length
+              const name = key || 'No folder'
+              return (
+                <Fragment key={key}>
+                  {grouped && (
+                    <TableRow className="queue-section">
+                      <TableCell colSpan={6}>
+                        <div className="session-identity">
+                          <Checkbox
+                            aria-label={'Select group ' + name}
+                            checked={count === rows.length || (count ? 'indeterminate' : false)}
+                            onCheckedChange={(on) =>
+                              pick(
+                                transition(active, visible, {
+                                  type: 'batch',
+                                  ids: rows.map((t) => t.id),
+                                  checked: !!on,
+                                }),
+                              )
+                            }
+                          />
+                          <span className="truncate">{name}</span>
+                          <span>{rows.length}</span>
+                        </div>
+                      </TableCell>
+                    </TableRow>
+                  )}
+                  {rows.map((t) => (
+                    <TableRow
+                      key={t.id}
+                      className="row"
+                      data-state={selection.has(t.id) ? 'selected' : undefined}
+                      onClick={() =>
+                        select(
+                          t,
+                          hits.get(t.id)?.tab ?? (title === 'Needs review' ? 'Review' : undefined),
                         )
                       }
-                    />
-                    <Button variant="ghost" className="session-name" title={t.title}>
-                      <strong>
-                        {t.pinned && <Pin />}
-                        {t.title}
-                      </strong>
-                      <small>
-                        {sessionCode(t.id)}
-                        <span className="session-inline-agent"> · {label(t)}</span> · {t.repo} ·{' '}
-                        {t.source}
-                        {t.folder && ' · ' + t.folder}
-                        {!!t.snooze && t.snooze > Date.now() ? ' · Snoozed' : ''}
-                      </small>
-                      {matchLine(t)}
-                      {title === 'Needs review' && (
-                        <small className="review-reason">{reviewHint(t)}</small>
-                      )}
-                    </Button>
-                  </div>
-                </TableCell>
-                <TableCell>
-                  <div className="agent">
-                    <Portrait name={taskRole(t)} />
-                    <span
-                      title={
-                        t.profile && t.profile !== label(t) ? 'Started as ' + t.profile : label(t)
-                      }
                     >
-                      {label(t)}
-                    </span>
-                  </div>
-                </TableCell>
-                <TableCell>
-                  <motion.div key={t.stage} initial={{ opacity: 0 }} animate={{ opacity: 1 }}>
-                    <Status task={t} />
-                  </motion.div>
-                </TableCell>
-                <TableCell>
-                  <Delta task={t} />
-                </TableCell>
-                <TableCell>{duration(t.seconds)}</TableCell>
-                <TableCell onClick={(e) => e.stopPropagation()}>
-                  <Menu label={'Actions for ' + sessionCode(t.id)} icon trigger={<Ellipsis />}>
-                    <DropdownMenuItem onSelect={() => select(t)}>Open session</DropdownMenuItem>
-                    <DropdownMenuItem onSelect={() => update(t.id, { pinned: !t.pinned })}>
-                      {t.pinned ? 'Unpin' : 'Pin to top'}
-                    </DropdownMenuItem>
-                    {!!t.snooze && t.snooze > Date.now() && (
-                      <DropdownMenuItem onSelect={() => update(t.id, { snooze: undefined })}>
-                        Unsnooze review
-                      </DropdownMenuItem>
-                    )}
-                    <DropdownMenuItem onSelect={() => organize([t])}>
-                      Rename or move
-                    </DropdownMenuItem>
-                    {t.stage !== 'Queued' && (
-                      <DropdownMenuItem onSelect={() => startDraft(branch(t))}>
-                        Branch from result
-                      </DropdownMenuItem>
-                    )}
-                    <DropdownMenuItem onSelect={() => duplicate(t)}>
-                      Duplicate as draft
-                    </DropdownMenuItem>
-                    {['Demo', 'Local'].includes(t.source) &&
-                      !['Done', 'Review', 'Queued'].includes(t.stage) && (
-                        <DropdownMenuItem onSelect={() => update(t.id, { paused: !t.paused })}>
-                          {t.paused ? 'Resume' : 'Pause'}
-                        </DropdownMenuItem>
-                      )}
-                  </Menu>
-                </TableCell>
-              </TableRow>
-            ))}
+                      <TableCell>
+                        <div className="session-identity">
+                          <Checkbox
+                            aria-label={'Select ' + sessionCode(t.id)}
+                            checked={selection.has(t.id)}
+                            title="Shift-click to select a range"
+                            onClick={(e) => {
+                              e.stopPropagation()
+                              pick(
+                                transition(active, visible, {
+                                  type: 'toggle',
+                                  id: t.id,
+                                  range: e.shiftKey,
+                                }),
+                              )
+                            }}
+                          />
+                          <Button variant="ghost" className="session-name" title={t.title}>
+                            <strong>
+                              {t.pinned && <Pin />}
+                              {t.title}
+                            </strong>
+                            <small className="queue-meta">
+                              {sessionCode(t.id)}
+                              <span className="session-inline-agent"> · {label(t)}</span> · {t.repo}{' '}
+                              · {t.source}
+                              {t.folder && ' · ' + t.folder}
+                              {!!t.snooze && t.snooze > Date.now() ? ' · Snoozed' : ''}
+                            </small>
+                            {matchLine(t)}
+                            {hint(t)}
+                          </Button>
+                        </div>
+                      </TableCell>
+                      <TableCell>
+                        <div className="agent">
+                          <Portrait name={taskRole(t)} />
+                          <span
+                            title={
+                              t.profile && t.profile !== label(t)
+                                ? 'Started as ' + t.profile
+                                : label(t)
+                            }
+                          >
+                            {label(t)}
+                          </span>
+                        </div>
+                      </TableCell>
+                      <TableCell>
+                        <motion.div
+                          key={t.stage}
+                          initial={reduced ? false : { opacity: 0 }}
+                          animate={{ opacity: 1 }}
+                        >
+                          <Status task={t} />
+                        </motion.div>
+                      </TableCell>
+                      <TableCell>
+                        <Delta task={t} />
+                      </TableCell>
+                      <TableCell>{duration(t.seconds)}</TableCell>
+                      <TableCell onClick={(e) => e.stopPropagation()}>
+                        <Menu
+                          label={'Actions for ' + sessionCode(t.id)}
+                          icon
+                          trigger={<Ellipsis />}
+                        >
+                          <DropdownMenuItem onSelect={() => select(t)}>
+                            Open session
+                          </DropdownMenuItem>
+                          <DropdownMenuItem onSelect={() => update(t.id, { pinned: !t.pinned })}>
+                            {t.pinned ? 'Unpin' : 'Pin to top'}
+                          </DropdownMenuItem>
+                          {!!t.snooze && t.snooze > Date.now() && (
+                            <DropdownMenuItem onSelect={() => update(t.id, { snooze: undefined })}>
+                              Unsnooze review
+                            </DropdownMenuItem>
+                          )}
+                          <DropdownMenuItem onSelect={() => organize([t])}>
+                            Rename or move
+                          </DropdownMenuItem>
+                          {t.stage !== 'Queued' && (
+                            <DropdownMenuItem onSelect={() => startDraft(branch(t))}>
+                              Branch from result
+                            </DropdownMenuItem>
+                          )}
+                          <DropdownMenuItem onSelect={() => duplicate(t)}>
+                            Duplicate as draft
+                          </DropdownMenuItem>
+                          {['Demo', 'Local'].includes(t.source) &&
+                            !['Done', 'Review', 'Queued'].includes(t.stage) && (
+                              <DropdownMenuItem
+                                onSelect={() => update(t.id, { paused: !t.paused })}
+                              >
+                                {t.paused ? 'Resume' : 'Pause'}
+                              </DropdownMenuItem>
+                            )}
+                        </Menu>
+                      </TableCell>
+                    </TableRow>
+                  ))}
+                </Fragment>
+              )
+            })}
           </TableBody>
         </Table>
       )}
