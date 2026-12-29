@@ -1,3 +1,4 @@
+import { FlowProgress } from './Flow'
 import { RepairReturn } from './RepairReturn'
 import { sessionCode } from '../../shared/sessionCode.ts'
 import { goalPhase, goalProgress, goalTransition } from '../../shared/loops'
@@ -236,6 +237,7 @@ export function Goals({
                 </small>
               </header>
               <h2>{goal.title}</h2>
+              <FlowProgress goal={goal} />
               {goal.repair && <RepairDetails repair={goal.repair} />}
               {goal.repair?.origin && goal.repair.origin.id === goal.requestId && (
                 <RepairReturn key={goal.id} origin={goal.repair.origin} />
