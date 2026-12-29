@@ -94,6 +94,10 @@ test('lost Team start acknowledgement recovers one delivery, with a return route
   await expect(reply).toHaveCount(1)
   await expect(page.locator('.team-message[data-jump=true]')).toContainText('Boundary case')
   await shot(page, 'goal-reply')
+  const approvals = page.getByRole('region', { name: 'Waiting on you' })
+  await approvals.getByRole('button', { name: /Approval .*Verify rounding/ }).click()
+  await expect(page.locator('.builder-handoff')).toBeVisible()
+  await shot(page, 'waiting-approval')
 })
 test('oversize post requires explicit selection and never autofills excluded text into the title', async ({
   page,

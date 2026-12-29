@@ -123,6 +123,15 @@ test('answer from the question picks the correct Builder when two jobs ask ident
   await expect(page.locator('.team-conversation')).not.toContainText('Waiting for Codex')
   if (process.env.FACTORY_EVIDENCE)
     await page.screenshot({ path: join(process.env.FACTORY_EVIDENCE, 'shift-questions.png') })
+  const queue = page.getByRole('region', { name: 'Waiting on you' })
+  await expect(queue.getByRole('button', { name: /Question .*clamp the refund/ })).toHaveCount(2)
+  await queue.getByRole('button', { name: new RegExp('Question .*' + code + ' ·') }).click()
+  await expect(page.locator('.team-message[data-jump]')).toHaveAttribute(
+    'data-chat-receipt',
+    'team-update-' + ids[1],
+  )
+  expect(sends).toHaveLength(0)
+  await page.getByTitle('Back to channel').click()
   await questions.filter({ hasText: code }).click()
   const focused = page.locator('.team-message[data-jump]')
   await expect(focused).toHaveAttribute('data-chat-receipt', 'team-update-' + ids[1])

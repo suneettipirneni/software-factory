@@ -470,3 +470,13 @@ The full local unit and integration suites passed (673 and 270 tests), including
 - The public main check returned the expected commit. An isolated build of b22c625 fetched the source and installed frozen dependencies, packaged Factory and replaced a disposable bundle while retaining its previous contents.
 - The packaged Settings screen reached the real GitHub endpoint. A build continued while the dialog was closed and showed progress and the install action on reopen. The native prompts were automated in the test copy.
 - `tests/source-update.test.ts` and `tests/desktop-lifecycle.test.ts` cover a moved main branch, invalid targets, concurrent requests, cancellation, failed saves, busy installation, rollback and shutdown ordering. `tests/source-update.spec.ts` exercises browser and desktop UI states with injected results.
+
+## Proactive work and Team decisions · 29 December 2026
+
+A signed-in Codex session received a checkout discount bug and a one-file edit limit in a temporary workspace. The request did not mention tests or Team. In the first trial the model fixed the bug but posted nothing and a compound command masked the failing exit. After clarifying local communication and standalone checks, the repeat produced one job, 99 streamed text updates and two local notes. Codex reproduced a negative total, posted the finding before editing, fixed the calculation, reran the suite and posted its handoff. Both original tests passed independently. This is one observed success. The model still decides when to use its tools.
+
+To repeat with a local Codex login and Chromium installed, build with `pnpm build` and run `node --experimental-strip-types tests/initiative-live.cjs`. It uses model quota and grants write access in a disposable checkout. The printed evidence directory contains screenshots, a timeline and the journal. The additional masked-exit reminder is covered by a deterministic test.
+
+A separate read-only signed-in drill used `tests/steer-live.cjs --waiting` to open the exact outstanding question from Team during a running command. One job recorded one steering receipt and 120 text updates.
+
+The final local checks passed 685 unit and 271 integration tests. Of 24 Chromium cases, 23 passed on the first run. Opening a Team inbox assignment exceeded the click timeout once and passed three consecutive isolated repeats with unchanged timeouts. The cause remains unconfirmed.

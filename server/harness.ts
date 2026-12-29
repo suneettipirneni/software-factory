@@ -1,3 +1,4 @@
+import { workCoach, workInstructions } from './codex/initiative.ts'
 import { steering } from './codex/steering.ts'
 import { publisher } from './codex/team.ts'
 import { teamUpdateTool } from '../shared/teamUpdate.ts'
@@ -39,6 +40,7 @@ export function journalFailure(seq: number) {
 type Limits = { startup: number; idle: number; total: number; bytes: number }
 const defaults: Limits = { startup: 90000, idle: 600000, total: 3600000, bytes: 12000000 }
 type Options = {
+  workSession?: boolean
   interactive?: boolean
   report?: ReturnType<typeof import('./codex/friction.ts').noticeReporter>
   browser?: ReturnType<import('./browser.ts').PreviewService['claim']>
@@ -66,6 +68,16 @@ export function launch(
           request.teamParents,
         )
       : undefined
+  const coach = options.workSession && team ? workCoach(request.access) : undefined
+  const policy = coach
+    ? {
+        developerInstructions: workInstructions(
+          request.access,
+          !!options.interactive,
+          !!options.report,
+        ),
+      }
+    : {}
   const dynamicTools = [
     ...(options.browser ? [browserTool] : []),
     ...(options.report ? [frictionTool] : []),
@@ -191,7 +203,9 @@ export function launch(
         ) {
           if (p.tool === teamUpdateTool.name && team) {
             heartbeat()
-            const { success, text } = team(p.callId, p.arguments)
+            const receipt = team(p.callId, p.arguments)
+            const { success } = receipt
+            const text = receipt.text + (success && coach ? coach.advice(p.arguments?.kind) : '')
             if (!job.done)
               send({ id, result: { success, contentItems: [{ type: 'inputText', text }] } })
             return
@@ -256,7 +270,11 @@ export function launch(
           send({
             id: 2,
             method: request.thread ? 'thread/resume' : 'thread/start',
-            params: dynamicTools.length && !request.thread ? { ...params, dynamicTools } : params,
+            params: {
+              ...params,
+              ...policy,
+              ...(dynamicTools.length && !request.thread ? { dynamicTools } : {}),
+            },
           })
           return
         }
@@ -347,6 +365,8 @@ export function launch(
           if (item.type === 'command_execution' && !item.aggregated_output)
             item.aggregated_output = output.get(item.id)
           if (method === 'item/completed') output.delete(item.id)
+          if (!job.done && (item.type === 'command_execution' || item.type === 'file_change'))
+            coach?.observe(method === 'item/started' ? 'started' : 'completed', item)
           emit({ type: method.replace('/', '.'), item })
         } else return
         heartbeat()

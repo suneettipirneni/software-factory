@@ -1,0 +1,89 @@
+import assert from 'node:assert/strict'
+import test from 'node:test'
+import { workCoach, workInstructions } from '../server/codex/initiative.ts'
+import { hasOperatorBlock, workspaceReminder } from '../shared/sessionPrompt.ts'
+
+const edit = { id: 'patch', type: 'file_change', status: 'completed' }
+const command = (id: string, raw = 'node --test ledger.test.mjs') => ({
+  id,
+  type: 'command_execution',
+  command: raw,
+  status: 'completed',
+  exit_code: 0,
+  aggregated_output: '✔ checkout',
+})
+function check(c: ReturnType<typeof workCoach>, item: ReturnType<typeof command>) {
+  c.observe('started', item)
+  c.observe('completed', item)
+}
+test('an edit invalidates earlier probes, read commands and stale parallel completions', () => {
+  const c = workCoach('workspace-write')
+  const stale = command('early')
+  c.observe('started', stale)
+  c.observe('completed', edit)
+  c.observe('completed', stale)
+  check(c, command('read', 'cat ledger.mjs'))
+  assert.match(c.advice('handoff'), /latest edit/)
+  assert.equal(c.advice('blocker'), '')
+  check(c, command('check'))
+  assert.equal(c.advice('handoff'), '')
+})
+
+test('a suite needs the same command, named passes and a fresh start after a failure', () => {
+  const c = workCoach('workspace-write')
+  const concurrent = command('concurrent')
+  c.observe('started', concurrent)
+  check(c, { ...command('one'), exit_code: 1, aggregated_output: '✖ checkout\n1 failed' })
+  c.observe('completed', concurrent)
+  check(c, command('other', 'node --test other.mjs'))
+  assert.match(c.advice('finding'), /isolate and fix/)
+  check(c, { ...command('two'), aggregated_output: '✖ checkout\n# fail 1' })
+  assert.match(c.advice('handoff'), /Change the hypothesis/)
+  check(c, { ...command('skip'), aggregated_output: '✔ checkout # SKIP' })
+  assert.match(c.advice('handoff'), /failed/)
+  check(c, command('verified'))
+  assert.equal(c.advice('handoff'), '')
+})
+
+test('read-only tasks get diagnostic advice without command output or write instructions', () => {
+  const c = workCoach('read-only')
+  check(c, { ...command('empty'), aggregated_output: 'private: value\nNo tests found' })
+  assert.match(c.advice('handoff'), /Stay read-only/)
+  assert.doesNotMatch(c.advice('finding'), /private|fix the cause/)
+  assert.equal(c.advice('progress'), '')
+  const prompt = workInstructions('read-only', false, false)
+  assert.match(prompt, /Never edit files/)
+  assert.match(prompt, /no live operator/)
+  assert.doesNotMatch(prompt, /factory_report_friction/)
+  assert.match(workInstructions('workspace-write', true, true), /factory_report_friction/)
+})
+
+test('local Team policy preserves exact operator block checks for old and new admissions', () => {
+  const legacy =
+    '\n\nStay within the selected workspace. Do not publish, push, merge, or send messages. End with checks performed, changes and any open questions for review.'
+  const start = 'Work as Builder\n\nTask\nFix ledger\n\nCheck cents'
+  for (const trailer of [legacy, workspaceReminder]) {
+    assert.equal(hasOperatorBlock(start + trailer, 'Check cents'), true)
+    assert.equal(hasOperatorBlock(start + trailer + 'extra', 'Check cents'), false)
+    assert.equal(hasOperatorBlock(start + trailer, 'Other'), false)
+  }
+  assert.match(workspaceReminder, /send external messages/)
+})
+
+test('masked failures need a fresh standalone suite even across edits', () => {
+  const c = workCoach('workspace-write')
+  const stale = command('parallel')
+  c.observe('started', stale)
+  check(c, {
+    ...command('masked', 'node --test ledger.test.mjs; echo done'),
+    aggregated_output: '# fail 1\ndone',
+  })
+  c.observe('completed', stale)
+  assert.match(c.advice('finding'), /compound command/)
+  c.observe('completed', edit)
+  check(c, command('type', 'pnpm typecheck'))
+  check(c, command('maskedPass', 'node --test ledger.test.mjs; echo done'))
+  assert.match(c.advice('handoff'), /standalone/)
+  check(c, command('verified'))
+  assert.equal(c.advice('handoff'), '')
+})

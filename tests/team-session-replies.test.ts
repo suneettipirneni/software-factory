@@ -1,3 +1,4 @@
+import { waitingRequests } from '../src/team/waiting.ts'
 import { projectChat, shiftMessages } from '../src/team/projectChat.ts'
 import test from 'node:test'
 import assert from 'node:assert/strict'
@@ -400,4 +401,83 @@ test('project strip falls back to session activity on ambiguous or mismatched ro
   assert.equal(shiftMessages([session, session], [post], []).messages.size, 0)
   assert.equal(shiftMessages([session], [post, post], []).messages.size, 0)
   assert.equal(shiftMessages([session], [post, { ...post, id: 'other' }], []).messages.size, 0)
+})
+
+test('waiting shortcuts follow current work and reject stale, missing and conflicting routes', () => {
+  const rows = buildFeed(repo, [topic, assignment], [active], [])
+  const actions = attentionQueue(repo, rows, [active], [], 5)
+  const pending = (items: Update[]) => waitingRequests(repo, items, actions, [])
+  const question = actions[0].post
+  assert.deepEqual(pending(rows), [
+    { kind: 'answer', title: 'Lee', detail: 'Need logs', post: question },
+  ])
+  const owner = rows.find((r) => r.work)!
+  for (const conflict of [
+    rows.filter((row) => !row.work),
+    rows.filter((row) => row.id !== topic.id),
+    [...rows, topic],
+    [...rows, question],
+    [...rows, { ...owner, id: 'other' }],
+    [...rows, { ...owner, id: 'other', work: { ...active, id: 91 } }],
+    rows.map((row) => (row === owner ? { ...owner, parent: 'elsewhere' } : row)),
+    rows.map((row) =>
+      row === owner ? { ...owner, work: { ...active, job: 'replacement' } } : row,
+    ),
+    rows.map((row) => (row === question ? { ...question } : row)),
+  ])
+    assert.deepEqual(pending(conflict), [])
+  assert.equal(pending([...rows, { ...topic, repo: 'foreign' }]).length, 1)
+  assert.deepEqual(waitingRequests('foreign', rows, actions, []), [])
+  const muted = { ...active, snooze: 10 }
+  const hidden = buildFeed(repo, [topic, assignment], [muted], [])
+  assert.deepEqual(
+    waitingRequests(repo, hidden, attentionQueue(repo, hidden, [muted], [], 5), []),
+    [],
+  )
+})
+
+test('a completed goal question is routed to the exact journal message only until answered', () => {
+  const work: Task = { ...active, following: false, goal: 'g', outcome: 'completed', entries: [] }
+  const noteRow = note().teamUpdate!
+  const goal = {
+    id: 'g',
+    repo,
+    status: 'blocked',
+    next: 'Builder',
+    cycle: 1,
+    steps: [
+      {
+        id: 2,
+        job: 'second',
+        role: 'Builder',
+        agent: 'Lee',
+        cycle: 1,
+        outcome: 'completed',
+        teamUpdates: [noteRow],
+        blockerId: noteRow.id,
+      },
+    ],
+  } as Goal
+  const rows = buildFeed(repo, [], [work], [goal])
+  const actions = attentionQueue(repo, rows, [work], [goal], 5)
+  const pending = (goals: Goal[]) => waitingRequests(repo, rows, actions, goals)
+  const [item] = pending([goal])
+  assert.equal(item.kind, 'answer')
+  assert.equal(item.post.id, 'team-update-a')
+  assert.notEqual(item.post, actions[0].post)
+  assert.deepEqual(pending([goal, goal]), [])
+  assert.deepEqual(pending([{ ...goal, status: 'stopped' }]), [])
+  assert.deepEqual(
+    pending([
+      {
+        ...goal,
+        guides: [
+          { created: 4, job: 'second', blockerId: 'a', index: 0, receipt: 'one', thread: 'goal' },
+        ],
+      },
+    ]),
+    [],
+  )
+  const changed = { ...goal.steps[0], teamUpdates: [{ ...noteRow, body: 'other' }] }
+  assert.deepEqual(pending([{ ...goal, steps: [changed] }]), [])
 })

@@ -141,6 +141,7 @@ Implement each group, test it against these criteria, correct failures and recor
 - [x] R114. Keep template labels readable and goal status visible in the resizable desktop sidebar.
 - [x] R115. Let an operator continue a failed final review with one guided cycle on the same goal.
 - [x] R116. Check GitHub main on demand and build a pinned desktop update independently of the active project.
+- [x] R117. Guide proactive investigation and verification within existing permissions and surface actionable decisions in Team.
 
 See [release evidence and limits](docs/VERIFICATION.md) for the scope of testing.
 
@@ -742,6 +743,12 @@ Open the source thread, select the exact delivery and choose **Require check**. 
 1. Open Settings and check the public Factory repository. Show the running revision and exact target with a GitHub link. Reject malformed results and offer retry.
 2. Confirm the unsigned build natively. Fetch only the Factory source, stop if main changed, and display progress while building in isolation. Browser users get an explicit fast-forward command.
 3. Confirm installation separately. Save the workspace, refuse active jobs or journal repair, keep a backup, restore it on failed replacement and restart the app.
+
+### F119 · Work through a failure and ask for a decision · R117
+
+1. Start or resume a work session. Preserve the exact operator prompt and apply separate guidance for diagnosis or implementation. Keep side chats and discussions separate. Give delivery roles specific investigation, repair, verification and review responsibilities.
+2. On a local finding or handoff, give the agent private feedback about failed tests or missing checks. Invalidate checks started before the latest edit. Repeated failures should prompt a different hypothesis. Feedback grants no new privileges or extra turns.
+3. Surface active questions, approvals and guided retries in Team for the selected project. Suppress stale or ambiguous targets. Open the source conversation and require explicit action. Remove the request once resolved.
 
 ## Deliberate exclusions
 

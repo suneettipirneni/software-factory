@@ -1,3 +1,4 @@
+import { WaitingForYou } from './WaitingForYou'
 import { DecisionHistory } from '../goals/DecisionHistory'
 import { CheckHistory } from './CheckHistory'
 import { AskBar } from './AskBar'
@@ -1024,6 +1025,7 @@ export function Team({
             <MessagesSquare />
             Team
           </h3>
+          <WaitingForYou key={repo} inbox={inbox} goals={control.goals} open={jump} />
           <Following inbox={inbox} />
           {viewFixes && (
             <Button size="sm" variant="ghost" onClick={viewFixes}>

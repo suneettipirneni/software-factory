@@ -174,6 +174,7 @@ export function supervisor(
       job = launch(cwd, input, binary, {
         id,
         browser,
+        workSession: !!admission && !input.side && !admission.session?.handoff,
         interactive:
           !!admission &&
           !input.side &&

@@ -1,0 +1,84 @@
+import { sessionCode } from '../../shared/sessionCode'
+import { ChevronDown, MessageCircleQuestion, RotateCcw, ShieldCheck } from 'lucide-react'
+import { Button } from '@/components/ui/button'
+import { Collapsible, CollapsibleTrigger, CollapsibleContent } from '@/components/ui/collapsible'
+import { Tooltip, TooltipTrigger, TooltipContent } from '@/components/ui/tooltip'
+import type { Goal } from '../../shared/loops'
+import type { Inbox } from './Inbox'
+import type { Update } from './feed'
+import { waitingRequests } from './waiting'
+import './waiting.css'
+
+const requests = {
+  answer: { icon: MessageCircleQuestion, label: 'Question' },
+  approval: { icon: ShieldCheck, label: 'Approval' },
+  resume: { icon: RotateCcw, label: 'Retry' },
+  extend: { icon: RotateCcw, label: 'Cycle limit' },
+}
+export function WaitingForYou({
+  inbox,
+  goals,
+  open,
+}: {
+  inbox: Inbox
+  goals: Goal[]
+  open: (post: Update) => void
+}) {
+  const items = waitingRequests(inbox.repo, inbox.rows, inbox.actions, goals)
+  if (!items.length) return null
+  return (
+    <Collapsible defaultOpen className="team-waiting" role="region" aria-label="Waiting on you">
+      <CollapsibleTrigger className="group flex w-full items-center gap-1.5 rounded-md px-2 py-1.5 text-xs font-medium text-foreground hover:bg-muted">
+        <ChevronDown className="size-3.5! text-muted-foreground transition-transform group-data-[state=closed]:-rotate-90" />
+        Waiting on you
+        <span className="ml-auto rounded bg-amber-400/10 px-1.5 text-[11px] tabular-nums text-amber-300">
+          {items.length}
+        </span>
+      </CollapsibleTrigger>
+      <CollapsibleContent>
+        <div className="grid max-h-56 gap-0.5 overflow-y-auto">
+          {items.map(({ kind, title, detail, post }) => {
+            const { icon: Icon, label } = requests[kind]
+            const caption =
+              kind === 'answer' && post.task !== undefined ? sessionCode(post.task) : label
+            return (
+              <Tooltip key={post.id} delayDuration={350}>
+                <TooltipTrigger asChild>
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    aria-current={inbox.location?.focus === post.id ? 'location' : undefined}
+                    aria-label={[label, title, caption !== label ? caption : null, detail]
+                      .filter(Boolean)
+                      .join(' · ')}
+                    className="waiting-request"
+                    onClick={() => open(post)}
+                  >
+                    <Icon className="mt-0.5 size-3.5! shrink-0 text-amber-300" />
+                    <span className="grid min-w-0 flex-1 gap-0.5">
+                      <span className="flex min-w-0 items-baseline gap-1">
+                        <span className="truncate font-medium">{title}</span>
+                        <span className="ml-auto shrink-0 text-[10px] text-muted-foreground">
+                          {caption}
+                        </span>
+                      </span>
+                      <span className="line-clamp-2 text-xs font-normal text-muted-foreground wrap-anywhere">
+                        {detail}
+                      </span>
+                    </span>
+                  </Button>
+                </TooltipTrigger>
+                <TooltipContent side="right" className="grid max-w-72 gap-1 wrap-anywhere">
+                  <strong>
+                    {title} · #{post.channel}
+                  </strong>
+                  <span className="line-clamp-6">{detail}</span>
+                </TooltipContent>
+              </Tooltip>
+            )
+          })}
+        </div>
+      </CollapsibleContent>
+    </Collapsible>
+  )
+}

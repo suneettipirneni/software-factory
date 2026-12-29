@@ -32,6 +32,9 @@ for (const surface of ['Team', 'Goals'])
       if (surface === 'Team') {
         const reply = page.getByRole('article', { name: 'Delivery · Verify named reruns' })
         await expect(reply).toContainText('1 missing named pass')
+        await expect(page.getByRole('region', { name: 'Waiting on you' })).toContainText(
+          'Review or add a cycle',
+        )
         if (!(await button('Add cycle 3').isVisible())) {
           await page.getByRole('combobox', { name: 'Delivery to guide' }).click()
           await page.getByRole('option', { name: /Verify named reruns/ }).click()

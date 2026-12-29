@@ -22,7 +22,8 @@ mkdirSync(repo)
 const source = 'export const netCents = (price, discount) => price - discount\n'
 writeFileSync(join(repo, 'ledger.mjs'), source)
 const dbPath = join(root, 'qa.sqlite')
-const blocker = process.argv.includes('--browser-blocker')
+const waiting = process.argv.includes('--waiting')
+const blocker = waiting || process.argv.includes('--browser-blocker')
 const fromTeam = blocker || process.env.FACTORY_STEER_FROM_TEAM === '1'
 const start = Date.now()
 const log = (message) => {
@@ -110,7 +111,11 @@ async function main() {
         .getByRole('button', { name: /Needs input/ })
       await expect(question).toHaveCount(1)
       await capture('01-question', 'Live question in the project session strip')
-      await question.click()
+      if (waiting) {
+        const queue = p.getByRole('region', { name: 'Waiting on you' })
+        await queue.getByRole('button', { name: /^Question/ }).click()
+        await capture('01-request', 'Waiting on you focused the exact live question')
+      } else await question.click()
       await expect(p.locator('.team-message[data-jump] [data-note="blocker"]')).toBeVisible()
       const answer = p.getByRole('button', { name: /^Answer SF-/ })
       await answer.click()
@@ -133,6 +138,7 @@ async function main() {
     if (blocker) {
       await expect(receipt.locator('.quoted-note')).toBeVisible()
       await expect(p.locator('.team-blocker')).toHaveCount(0)
+      if (waiting) await expect(p.getByRole('region', { name: 'Waiting on you' })).toHaveCount(0)
     }
     await capture('02-team', 'One confirmed Team receipt, with the draft cleared')
     await receipt.getByRole('button', { name: /Transcript SF-/ }).click()
