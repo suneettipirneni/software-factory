@@ -20,6 +20,7 @@ type Phase =
   | 'switching'
   | 'active'
   | 'hidden'
+  | 'installing'
   | 'closing'
   | 'quitting'
   | 'stopped'
@@ -113,7 +114,7 @@ export function desktopLifecycle(io: Dependencies) {
     pending = Promise.resolve().then(async () => {
       try {
         if (start && !exit) await start()
-        await finish()
+        if (phase !== 'stopped') await finish()
       } catch (error) {
         io.report(error)
       } finally {
@@ -132,5 +133,28 @@ export function desktopLifecycle(io: Dependencies) {
     if (phase === 'closing' && intent === 'quit') phase = 'quitting'
     return run()
   }
-  return { open, activate, stop, phase: () => phase }
+  async function install(commit: () => void) {
+    if (pending || phase !== 'active' || !current)
+      throw Error('Wait for the workspace to finish opening.')
+    phase = 'installing'
+    let failure: unknown = Error('Update canceled during shutdown.')
+    await run(async () => {
+      try {
+        await current!.drain()
+        if (exit) throw Error('Update canceled during shutdown.')
+        commit()
+      } catch (error) {
+        phase = 'active'
+        failure = error
+        return
+      }
+      failure = undefined
+      phase = 'stopped'
+      current!.dispose()
+      current = undefined
+      io.quit()
+    })
+    if (failure) throw failure
+  }
+  return { open, activate, stop, install, phase: () => phase }
 }

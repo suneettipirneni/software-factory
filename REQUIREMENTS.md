@@ -140,6 +140,7 @@ Implement each group, test it against these criteria, correct failures and recor
 - [x] R113. Require a named passing result for each recognized failed test and expose incomplete reruns in the desktop workspace.
 - [x] R114. Keep template labels readable and goal status visible in the resizable desktop sidebar.
 - [x] R115. Let an operator continue a failed final review with one guided cycle on the same goal.
+- [x] R116. Check GitHub main on demand and build a pinned desktop update independently of the active project.
 
 See [release evidence and limits](docs/VERIFICATION.md) for the scope of testing.
 
@@ -735,6 +736,12 @@ Open the source thread, select the exact delivery and choose **Require check**. 
 1. At the cycle limit, offer one additional cycle for a failed final review on eligible flows below five cycles. Preview the upcoming stages and access in Goals. Retain unsent guidance when the preview closes.
 2. Require explicit guidance and an action tied to the current Reviewer and budget. Keep ordinary Team replies separate. Reject stale requests and reconcile an unconfirmed submission by receipt.
 3. Preserve the original launch identity, failed suites, approval gates and previous turns. Attribute the guidance to its source and require fresh verification before delivery review.
+
+### F118 · Update the local desktop app · R116
+
+1. Open Settings and check the public Factory repository. Show the running revision and exact target with a GitHub link. Reject malformed results and offer retry.
+2. Confirm the unsigned build natively. Fetch only the Factory source, stop if main changed, and display progress while building in isolation. Browser users get an explicit fast-forward command.
+3. Confirm installation separately. Save the workspace, refuse active jobs or journal repair, keep a backup, restore it on failed replacement and restart the app.
 
 ## Deliberate exclusions
 

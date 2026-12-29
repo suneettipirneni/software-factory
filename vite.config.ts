@@ -1,3 +1,4 @@
+import { execFileSync } from 'node:child_process'
 import { defineConfig, type Plugin } from 'vite'
 import { readFile, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
@@ -33,7 +34,19 @@ function rendererIndex(): Plugin {
   }
 }
 
+function revision() {
+  try {
+    return execFileSync('git', ['rev-parse', '--verify', 'HEAD'], {
+      encoding: 'utf8',
+      stdio: 'pipe',
+    }).trim()
+  } catch {
+    return ''
+  }
+}
+
 export default defineConfig({
+  define: { 'import.meta.env.FACTORY_REVISION': JSON.stringify(revision()) },
   plugins: [react(), tailwindcss(), rendererIndex()],
   server: {
     watch: { ignored: ['**/release/**', '**/test-results/**', '**/playwright-report/**'] },

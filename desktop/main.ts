@@ -1,3 +1,5 @@
+import { desktopUpdates } from './updates.ts'
+import { buildFactory } from './sourceBuild.ts'
 import { desktopLifecycle, type Folder, type Workspace } from './lifecycle.ts'
 import { identity } from '../server/scopes.ts'
 import { isWorkspaceDocument, rendererHandshake } from './navigation.ts'
@@ -6,6 +8,39 @@ import { join, resolve } from 'node:path'
 import { existsSync, realpathSync } from 'node:fs'
 import { startFactory } from '../server/service.ts'
 const mac = process.platform === 'darwin'
+const executable = process.execPath
+const bundle = resolve(executable, '../../..')
+const updatable = mac && app.isPackaged && bundle.endsWith('/Factory.app')
+let active: { window: BrowserWindow; busy: () => boolean } | undefined
+const updates = desktopUpdates({
+  current: bundle,
+  build: buildFactory,
+  confirm: (message, detail, action) =>
+    dialog.showMessageBoxSync({
+      message,
+      detail,
+      buttons: ['Cancel', action],
+      defaultId: 0,
+      cancelId: 0,
+    }) === 1,
+  restart: async (commit) => {
+    const owner = active
+    if (!owner) throw Error('Reopen the workspace before updating.')
+    await lifecycle.install(() => {
+      if (owner !== active || owner.busy())
+        throw Error('Finish running sessions and pending journal writes before restarting.')
+      commit()
+      try {
+        app.relaunch({ execPath: executable })
+      } catch {
+        dialog.showErrorBox(
+          'Update installed',
+          'Automatic restart failed. Open Factory again after it quits.',
+        )
+      }
+    })
+  },
+})
 const codex =
   [
     '/Applications/ChatGPT.app/Contents/Resources/codex-cli/CodexCLI.app/Contents/MacOS/codex',
@@ -25,6 +60,7 @@ async function prepare(target: Folder): Promise<Workspace> {
   let candidate: BrowserWindow | undefined
   function dispose() {
     try {
+      if (active?.window === candidate) active = undefined
       if (candidate && !candidate.isDestroyed()) candidate.destroy()
     } finally {
       backend.close()
@@ -40,6 +76,7 @@ async function prepare(target: Folder): Promise<Workspace> {
       backgroundColor: '#090a0c',
       title: 'Factory',
       webPreferences: {
+        preload: updatable ? join(app.getAppPath(), 'desktop/update.cjs') : undefined,
         nodeIntegration: false,
         contextIsolation: true,
         sandbox: true,
@@ -47,6 +84,16 @@ async function prepare(target: Folder): Promise<Workspace> {
       },
     })
     candidate = window
+    if (updatable)
+      window.webContents.ipc.handle('factory:update', (event, action, sha) => {
+        if (
+          active?.window !== window ||
+          event.senderFrame !== window.webContents.mainFrame ||
+          !isWorkspaceDocument(event.senderFrame?.url ?? '', backend.url)
+        )
+          throw Error('Inactive window.')
+        return updates.request(action, sha)
+      })
     window.webContents.setWindowOpenHandler(({ url }) => {
       if (url.startsWith('https://')) void shell.openExternal(url)
       return { action: 'deny' }
@@ -76,6 +123,7 @@ async function prepare(target: Folder): Promise<Workspace> {
             !isWorkspaceDocument(window.webContents.getURL(), backend.url))
         )
           throw Error('Workspace changed while opening. Select the folder again.')
+        active = { window, busy: backend.busy }
         staged = false
         if (window.isMinimized()) window.restore()
         window.show()
@@ -170,6 +218,16 @@ else {
   app.on('before-quit', (event) => {
     if (lifecycle.phase() === 'stopped') return
     event.preventDefault()
+    if (updates.busy()) {
+      dialog.showErrorBox(
+        'Update in progress',
+        'Wait for the Factory update to finish before quitting.',
+      )
+      return
+    }
     void lifecycle.stop('quit')
+  })
+  app.on('will-quit', () => {
+    updates.dispose()
   })
 }

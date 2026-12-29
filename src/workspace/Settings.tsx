@@ -1,3 +1,4 @@
+import { FactoryUpdate } from './FactoryUpdate'
 import { Boxes, Copy, Layers, Monitor, RefreshCw, SlidersHorizontal } from 'lucide-react'
 import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
@@ -106,6 +107,7 @@ export function Settings({
             </Button>
           )}
         </div>
+        <FactoryUpdate />
         <Tabs defaultValue="floor">
           <TabsList className="w-full" aria-label="Settings categories">
             <TabsTrigger value="floor">

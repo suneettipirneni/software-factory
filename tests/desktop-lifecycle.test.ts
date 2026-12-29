@@ -195,3 +195,46 @@ test('quit during a switch save drops the staged document and never promotes its
   )
   assert.equal(events.at(-1), 'quit')
 })
+
+test('install drains before swapping, refuses failed saves and cannot race a folder change', async () => {
+  const { app, events, options } = setup()
+  await app.open(first)
+  options.failSave = true
+  await assert.rejects(
+    app.install(() => events.push('replace')),
+    /disk full/,
+  )
+  assert.equal(app.phase(), 'active')
+  options.failSave = false
+  await assert.rejects(
+    app.install(() => {
+      throw Error('busy')
+    }),
+    /busy/,
+  )
+  assert.equal(app.phase(), 'active')
+  const pause = gate()
+  options.saving = pause.wait
+  const update = app.install(() => events.push('replace'))
+  await Promise.resolve()
+  await assert.rejects(app.install(() => events.push('again')))
+  const switchFolder = app.open(second)
+  pause.release()
+  await Promise.all([update, switchFolder])
+  assert.deepEqual(events.slice(-4), ['save one', 'replace', 'dispose one', 'quit'])
+  assert.equal(app.phase(), 'stopped')
+})
+
+test('closing while draining cancels the swap', async () => {
+  const { app, events, options } = setup()
+  await app.open(first)
+  const pause = gate()
+  options.saving = pause.wait
+  const update = app.install(() => events.push('replace'))
+  const closing = app.stop('close')
+  pause.release()
+  await assert.rejects(update, /canceled/)
+  await closing
+  assert.equal(events.includes('replace'), false)
+  assert.equal(app.phase(), 'hidden')
+})

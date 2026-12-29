@@ -28,7 +28,15 @@ open -R release/mac*/Factory.app
 
 Drag **Factory.app** into **Applications** and open it. On Apple silicon the build is in `release/mac-arm64/Factory.app`. Choose the project folder you want agents to work in. Use **File → Open workspace** to switch projects.
 
-To update, quit Factory, run `git pull --ff-only` in this clone, repeat the dependency install and desktop build, then replace the app in Applications.
+### Update from GitHub
+
+Open **Settings → Check for updates** to compare your build with [main](https://github.com/suneettipirneni/software-factory/commits/main/). Checks run only when requested. Review the commit link first. A different revision may be older than a local development build.
+
+- **Packaged macOS app** — Choose **Build update** and confirm the exact commit. Factory downloads the source to a temporary folder, runs pnpm with the frozen lockfile and builds an unsigned app. Only proceed if you trust the source and its dependencies. Keep Git, Node 24 and pnpm 12 available, allow several GB of free space, and ensure the folder containing Factory.app is writable. You can keep working during the build.
+- **Install** — Finish active sessions, then choose **Install and restart**. The confirmation shows the previous app’s backup path. To roll back the executable, quit Factory, use Finder’s **Go → Go to Folder** to open the backup location and restore that app. This does not revert journal migrations. Quitting before installation discards the prepared app.
+- **Browser or unpackaged desktop** — Choose **Copy update command**. Stop Factory and run the command in the clean HTTPS clone from step 1 on main. It checks the selected commit, fast-forwards and installs dependencies. Restart your usual command.
+
+For an older build without the button, quit Factory, run `git pull --ff-only` in the clone, repeat the dependency install and desktop build, then replace the app in Applications once.
 
 ### 3. Start your first session
 

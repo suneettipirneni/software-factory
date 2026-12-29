@@ -464,3 +464,9 @@ The skipped-case workflow in `tests/stalled-goal.spec.ts` opens the incomplete a
 Two desktop Chromium runs in `tests/extend-cycle.spec.ts` used the fixture runner. A failing test was skipped on its second attempt. From Team and Goals separately, the operator added a third cycle. Each run dropped the accepted HTTP response, retained the original seven turns and dispatched exactly one Builder, Tester and Reviewer. The named case passed and its evidence remained accessible from Team after reload. The Goals run also verified draft retention across collapse and reopen.
 
 The full local unit and integration suites passed (673 and 270 tests), including competing SQLite writers, launch replay after restart, unchanged Builder approval and an interrupted acknowledgement. Nine focused Chromium cases passed against the production build. The extension tests did not call a live model.
+
+### GitHub source updates · 2026-12-29
+
+- The public main check returned the expected commit. An isolated build of b22c625 fetched the source and installed frozen dependencies, packaged Factory and replaced a disposable bundle while retaining its previous contents.
+- The packaged Settings screen reached the real GitHub endpoint. A build continued while the dialog was closed and showed progress and the install action on reopen. The native prompts were automated in the test copy.
+- `tests/source-update.test.ts` and `tests/desktop-lifecycle.test.ts` cover a moved main branch, invalid targets, concurrent requests, cancellation, failed saves, busy installation, rollback and shutdown ordering. `tests/source-update.spec.ts` exercises browser and desktop UI states with injected results.

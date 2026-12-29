@@ -98,6 +98,7 @@
     "files": [
       "dist/**",
       "desktop/main.cjs",
+      "desktop/update.cjs",
       "server/db/migrations/**",
       "!node_modules/**"
     ],

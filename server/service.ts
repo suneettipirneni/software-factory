@@ -597,6 +597,10 @@ export async function startFactory(
   }, 10000)
   return {
     url: 'http://' + host,
+    busy: () =>
+      [...contexts.values()].some(
+        (c) => c.runner.activeCount() || c.runner.journalStatus().pending,
+      ),
     get version() {
       return version()
     },
