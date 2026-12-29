@@ -418,3 +418,9 @@ The floor and inspector matched throughout the recorded Builder samples. On revi
 - Before the fix, removing a disposable copy of the build after opening Team produced a 404 on the first request for the Goals module. The same Chromium workflow now opens Goals without reloading, then returns to the unsent Team draft. Run `pnpm test:e2e tests/rebuild.spec.ts tests/startup.spec.ts` with `FACTORY_EVIDENCE` set to an existing screenshot directory to collect the three navigation states.
 - `tests/renderer.integration.ts` covers two local servers serving different builds, a same-length replacement, incomplete builds with healthy APIs, retry, cache headers, unlisted files, invalid manifests, symlinks, concurrent reads and shutdown during capture.
 - This build contained 636 files totaling 17,797,286 bytes. An unpackaged production service retains one copy in memory after first use. The build and loader limit the snapshot to 4,096 files and 64 MiB. Packaged Electron reads its existing ASAR directly. Vite development continues using HMR.
+
+### Software WebGL first frame
+
+- Three fresh 1280×840 Chromium contexts with reduced motion and SwiftShader (tests/startup.cjs) previously peaked at 5,453 / 4,408 / 4,524 ms per long task. With deferred presentation the peaks were 394 / 427 / 392 ms. The scene itself still needed 5.35–6.56 seconds.
+- A separate run with motion enabled opened New session and filled the first field in 156 ms while the canvas was waiting. It reached the scene at 7.28 seconds and still recorded a 2.44 second long task. These are local samples, not performance guarantees for hardware WebGL.
+- tests/floor-startup.test.ts exercises stale callbacks, repeated cleanup, missing or failed fences, and timeout fallback.

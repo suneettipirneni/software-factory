@@ -1,6 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { prepareScene } from '../src/floor/prepareScene.ts'
+import { waitForFirstFrame } from '../src/floor/firstFrame.ts'
 
 function frames() {
   const pending = new Map<number, FrameRequestCallback>()
@@ -139,4 +140,90 @@ test('covering the floor pauses new work and holds late shader completion until 
   clock.frame()
   assert.deepEqual(calls, ['build', 'compile', 'published'])
   pending.cancel()
+})
+
+function softwareFrame() {
+  const style = { visibility: 'inherit' }
+  let published = 0,
+    deleted = 0,
+    result = 0x911b
+  const gl = {
+    SYNC_GPU_COMMANDS_COMPLETE: 0x9117,
+    TIMEOUT_EXPIRED: 0x911b,
+    fenceSync: () => ({}) as WebGLSync,
+    flush() {},
+    deleteSync() {
+      deleted++
+    },
+    clientWaitSync(_sync: WebGLSync, flags: number, timeout: number) {
+      assert.equal(flags, 0)
+      assert.equal(timeout, 0)
+      return result
+    },
+  } as const
+  return {
+    style,
+    gl,
+    signal(value: number) {
+      result = value
+    },
+    publish() {
+      published++
+    },
+    counts() {
+      return [published, deleted]
+    },
+  }
+}
+
+test('software drawing waits without blocking and publishes once after the signal', (t) => {
+  const clock = frames()
+  t.after(clock.restore)
+  const f = softwareFrame()
+  const cancel = waitForFirstFrame(f.gl, f.style, f.publish)
+  clock.frame()
+  assert.equal(f.style.visibility, 'hidden')
+  assert.deepEqual(f.counts(), [0, 0])
+  f.signal(0x911c)
+  clock.frame()
+  assert.equal(f.style.visibility, 'inherit')
+  assert.deepEqual(f.counts(), [1, 1])
+  f.style.visibility = 'visible'
+  cancel?.()
+  assert.equal(f.style.visibility, 'visible')
+  assert.deepEqual(f.counts(), [1, 1])
+})
+
+test('switching skins discards the old frame even if its callback escapes cancellation', (t) => {
+  const clock = frames()
+  t.after(clock.restore)
+  globalThis.cancelAnimationFrame = () => {}
+  const f = softwareFrame()
+  const cancel = waitForFirstFrame(f.gl, f.style, f.publish)
+  cancel?.()
+  cancel?.()
+  assert.equal(f.style.visibility, 'inherit')
+  f.signal(0x911c)
+  clock.frame()
+  assert.deepEqual(f.counts(), [0, 1])
+})
+
+test('missing, failed and overdue fences fall back to browser presentation', (t) => {
+  const clock = frames()
+  t.after(clock.restore)
+  let now = 0
+  t.mock.method(performance, 'now', () => now)
+  for (const mode of ['missing', 'failed', 'timeout']) {
+    const f = softwareFrame()
+    if (mode === 'failed') f.signal(0x911d)
+    waitForFirstFrame(
+      mode === 'missing' ? { ...f.gl, fenceSync: () => null } : f.gl,
+      f.style,
+      f.publish,
+    )
+    if (mode === 'timeout') now += 15001
+    clock.frame()
+    assert.equal(f.style.visibility, 'inherit')
+    assert.deepEqual(f.counts(), [1, mode === 'missing' ? 0 : 1])
+  }
 })

@@ -1,3 +1,4 @@
+import { waitForFirstFrame } from './firstFrame'
 import { staffed } from './staffing'
 import { taskRole } from '../tasks/identity'
 import { useCameraMove, distance } from './useCameraMove'
@@ -43,6 +44,12 @@ function SetPieces({
   vacant: boolean
 }) {
   const { scene, gl, camera, invalidate } = useThree()
+  const drawing = useRef(false)
+  // Keep Fiber's animation clock running, but never queue more software
+  // frames behind a pending first draw.
+  useFrame(() => {
+    if (software && !drawing.current) gl.render(scene, camera)
+  }, software ? 1 : 0)
   const elapsed = useRef(0)
   const [set, setModel] = useState<{ model: T.Scene; animate: (time: number) => void }>()
   const [failure, setFailure] = useState<Error>()
@@ -80,17 +87,27 @@ function SetPieces({
     scene.environmentIntensity = set.model.environmentIntensity
     gl.shadowMap.needsUpdate = true
     const previous = scene.onAfterRender
+    let cancel: (() => void) | undefined
     scene.onAfterRender = function (...args) {
       scene.onAfterRender = previous
       previous.apply(this, args)
-      ready()
+      const context = gl.getContext()
+      if (!software || !('fenceSync' in context)) return ready()
+      drawing.current = true
+      cancel = waitForFirstFrame(context, gl.domElement.style, () => {
+        drawing.current = false
+        invalidate()
+        ready()
+      })
     }
     invalidate()
     return () => {
       scene.onAfterRender = previous
+      cancel?.()
+      drawing.current = false
       scene.environment = null
     }
-  }, [set, scene, gl, ready, invalidate])
+  }, [set, scene, gl, ready, invalidate, software])
   useLayoutEffect(() => {
     const alreadyStaffed = set?.model.getObjectByName('standby-lead')
     if (alreadyStaffed) alreadyStaffed.visible = vacant
