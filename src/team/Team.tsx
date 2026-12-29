@@ -36,7 +36,6 @@ import { useLayoutEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import {
   BookPlus,
-  Check,
   ChevronDown,
   GitBranch,
   Target,
@@ -53,7 +52,6 @@ import {
   MessageCircle,
   Pin,
   Plus,
-  Send,
   Square,
   Search,
   X,
@@ -64,10 +62,9 @@ import {
 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
-import { Spinner } from '@/components/ui/spinner'
+import { MessageBar } from './MessageBar'
 import { Badge } from '@/components/ui/badge'
 import { Input } from '@/components/ui/input'
-import { Textarea } from '@/components/ui/textarea'
 import {
   Conversation,
   ConversationContent,
@@ -166,12 +163,11 @@ export function Team({
   const key = draftId(destination)
   const rowDraft = team.drafts.find((d) => d.id === key)
   const pending = team.pending.get(key)
-  const saving = pending?.phase === 'posting'
   const savedHere = !rowDraft && team.receipt?.id === key
   const possibleDuplicate = rowDraft && !pending && possiblePost(rowDraft, posts)
   const draft = rowDraft?.body ?? ''
   function set(message: string) {
-    team.editDraft(destination, message)
+    return team.editDraft(destination, message)
   }
   const channelsRef = useRef<HTMLElement>(null)
   // The sidebar becomes a horizontal strip when the editor narrows.
@@ -1062,29 +1058,6 @@ export function Team({
                 }}
               />
             )}
-            <Textarea
-              ref={composer}
-              aria-label="Team message"
-              readOnly={!!pending}
-              aria-busy={saving}
-              value={draft}
-              onChange={(e) => set(e.target.value)}
-              maxLength={9000}
-              placeholder={
-                guiding ? 'Guide the next turn…' : open ? 'Reply to thread…' : 'Message #' + channel
-              }
-              onKeyDown={(e) => {
-                if (e.nativeEvent.isComposing) return
-                if (e.key === 'Escape' && open) {
-                  e.preventDefault()
-                  backToChannel()
-                }
-                if (e.key === 'Enter' && !e.shiftKey) {
-                  e.preventDefault()
-                  send()
-                }
-              }}
-            />
             {possibleDuplicate && (
               <p role="status" className="px-3 text-xs text-muted-foreground">
                 A matching post already exists. Check the thread before posting again or discard
@@ -1105,43 +1078,30 @@ export function Team({
               </div>
             )}
             {unavailable && <p className="px-3 text-xs text-muted-foreground">{unavailable}</p>}
-            <div className="team-tools">
-              <Button
-                size="sm"
-                variant="ghost"
-                disabled={!!team.live || !checkout || orphan || !!pending}
-                onClick={() => {
-                  const first = agents.find((a) => draft.startsWith('@' + a.name + ' '))
-                  if (first) assign(first.name)
-                  plan({ phase: 'compose' })
-                }}
-              >
-                <MessagesSquare />
-                Start discussion
-              </Button>
-              <span className="team-send-hint">Enter to post · Shift + Enter for a new line</span>
-              <span role="status" className="sr-only">
-                {saving ? 'Saving message' : savedHere ? 'Message saved' : ''}
-              </span>
-              <Button
-                size="sm"
-                aria-label="Post"
-                className="team-post"
-                data-saved={savedHere || undefined}
-                title={guiding ? 'Guide the next turn' : 'Post a message locally'}
-                disabled={!draft.trim() || orphan || !!pending}
-                onClick={() => send()}
-              >
-                {saving ? (
-                  <Spinner className="motion-reduce:animate-none" />
-                ) : savedHere ? (
-                  <Check />
-                ) : (
-                  <Send />
-                )}
-                {saving ? 'Saving' : savedHere ? 'Saved' : 'Post'}
-              </Button>
-            </div>
+            <MessageBar
+              key={key}
+              composer={composer}
+              draft={draft}
+              edit={set}
+              send={() => send()}
+              back={open ? backToChannel : undefined}
+              compact={compact}
+              status={pending?.phase ?? (savedHere ? 'saved' : 'ready')}
+              orphan={orphan}
+              guiding={!!guiding}
+              placeholder={
+                guiding ? 'Guide the next turn…' : open ? 'Reply to thread…' : 'Message #' + channel
+              }
+              discuss={
+                team.live || !checkout || orphan || pending
+                  ? undefined
+                  : () => {
+                      const first = agents.find((a) => draft.startsWith('@' + a.name + ' '))
+                      if (first) assign(first.name)
+                      plan({ phase: 'compose' })
+                    }
+              }
+            />
           </div>
         </section>
       </EditorSplit>
