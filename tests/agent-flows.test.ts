@@ -95,14 +95,14 @@ function complete(g: Goal, commands: Command[] = [], text = 'Done') {
   assert.equal(advance(g, done), false)
   return done
 }
-const guard: Command = ['pnpm test', '4 passed']
+const guard: Command = ['pnpm test', '✔ regression\n4 passed']
 const benchmark = (value: string): Command => ['pnpm bench', 'FACTORY_METRIC latency_ms ' + value]
 test('red requires a failing suite, green and refactor must rerun it, and reviewer cannot bypass tester', () => {
   const g = run(0)
   complete(g, [['pnpm test', 'command missing', 127]])
   assert.equal(g.status, 'blocked')
   g.status = 'running'
-  complete(g, [['pnpm test', '1 failed', 1]])
+  complete(g, [['pnpm test', '✖ regression\nAssertionError\n1 failed', 1]])
   assert.equal(g.slot, 1)
   complete(g, [['pnpm other', '1 passed']])
   assert.equal(g.status, 'blocked')
@@ -174,7 +174,7 @@ test('unverified improvements cannot replace baseline and measurement retries st
   complete(g)
   for (const commands of [
     [guard, ['different bench', 'FACTORY_METRIC latency_ms 7'] as Command],
-    [['other test', '4 passed'] as Command, benchmark('7')],
+    [['other test', '✔ regression\n4 passed'] as Command, benchmark('7')],
     [guard, benchmark('NaN')],
     [guard, ['echo 7', 'FACTORY_METRIC latency_ms 7'] as Command],
   ]) {
@@ -187,4 +187,46 @@ test('unverified improvements cannot replace baseline and measurement retries st
   complete(g, [], 'VERDICT: REVISE')
   assert.equal(g.status, 'exhausted')
   assert.equal(g.best?.value, 10)
+})
+
+import { spawnSync } from 'node:child_process'
+import { mkdtempSync, writeFileSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+
+test('node:test single assertion goes red then green with the same test, never a load failure', () => {
+  const cwd = mkdtempSync(join(tmpdir(), 'flow-red-'))
+  try {
+    for (const reporter of ['spec', 'tap']) {
+      const g = run(0)
+      function execute(source: string) {
+        writeFileSync(join(cwd, 'single.test.mjs'), source)
+        const args = ['--test', '--test-reporter=' + reporter, 'single.test.mjs']
+        const result = spawnSync(process.execPath, args, {
+          cwd,
+          encoding: 'utf8',
+          env: { ...process.env, NODE_TEST_CONTEXT: undefined },
+        })
+        assert.ok(result.status !== null)
+        complete(g, [['node ' + args.join(' '), result.stdout + result.stderr, result.status]])
+      }
+      for (const source of ["import './absent.mjs'", 'const =']) {
+        execute(source)
+        assert.equal(g.status, 'blocked')
+        g.status = 'running'
+      }
+      const regression =
+        "import test from 'node:test';import assert from 'node:assert/strict';test('negative input',()=>assert.equal(-1,0))"
+      execute(regression)
+      assert.equal(g.slot, 1)
+      const fixed = regression.replace('-1', '0')
+      execute(fixed.replace('negative input', 'different test'))
+      assert.equal(g.status, 'blocked')
+      g.status = 'running'
+      execute(fixed)
+      assert.equal(g.slot, 2)
+    }
+  } finally {
+    rmSync(cwd, { recursive: true, force: true })
+  }
 })

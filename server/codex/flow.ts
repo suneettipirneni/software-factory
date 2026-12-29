@@ -2,9 +2,9 @@ import type { Goal, Step } from '../../shared/loops.ts'
 import { failedTool } from '../../shared/review.ts'
 import { checkCommand, emptySuite, failedSuite } from './verification.ts'
 
-function redCommand(g: Goal) {
+function redGate(g: Goal) {
   const gate = g.steps.findLast((s) => s.slot === 0 && s.gate?.state === 'met')?.gate
-  return gate?.state === 'met' ? gate.command : undefined
+  return gate?.state === 'met' ? gate : undefined
 }
 
 export function flowBrief(g: Goal) {
@@ -16,11 +16,11 @@ export function flowBrief(g: Goal) {
   if (flow.kind === 'tdd') {
     const rerun =
       'Rerun the exact Red test command and require a passing suite. Recorded command: ' +
-      JSON.stringify(redCommand(g))
+      JSON.stringify(redGate(g))
     return [
       safety,
       stage === 'Red'
-        ? 'Write only a regression test. Run its suite directly and show one real assertion failure (exit 1 and failing test count). Explain why it fails for the intended reason. Do not fix it.'
+        ? 'Write only a regression test. Use a verbose reporter with named results (Node spec/TAP, pytest -v or Vitest verbose). Run its suite directly and show one real assertion failure (exit 1 and failing test count). Explain why it fails for the intended reason. Do not fix it.'
         : stage === 'Green'
           ? 'Make the minimum implementation to pass. ' + rerun
           : stage === 'Refactor'
@@ -86,23 +86,51 @@ function suite(o: Observation) {
     )
   )
 }
+// Match the named case in the runner output. A nonzero exit or a file
+// reported as failed by a test loader is insufficient evidence for Red.
+function cases(output: string, failed: boolean) {
+  const names = new Set<string>()
+  for (const line of output.replace(/\u001b\[[0-9;]*m/g, '').split(/\r?\n/)) {
+    const match = line
+      .trim()
+      .match(failed ? /^(?:✖|×|not ok \d+ -) (.+?)$/ : /^(?:✔|✓|ok \d+ -) (.+?)$/)
+    const pytest = line.trim().match(failed ? /^(\S+::.+?) FAILED\b/ : /^(\S+::.+?) PASSED\b/)
+    const name = pytest?.[1] ?? match?.[1]?.replace(/\s+(?:\([\d.]+ms\)|[\d.]+ms)$/, '')
+    if (name && name !== 'failing tests:' && name.length <= 300 && !/# (?:SKIP|TODO)/i.test(name))
+      names.add(name)
+  }
+  return names
+}
 export function gate(g: Goal, s: Step, commands: Observation[]): Step['gate'] {
   const stage = g.pipeline?.steps[s.slot ?? 0].stage
   if (!stage) return
   if (stage === 'Red') {
-    const red = commands.find((o) => o.exit === 1 && suite(o) && failedSuite(o.output))
-    return red && s.failed === 1
-      ? { state: 'met', command: red.command }
+    const red = commands.find(
+      (o) =>
+        o.exit === 1 &&
+        o.command.length <= 300 &&
+        checkCommand(o.command) &&
+        failedSuite(o.output) &&
+        /\b(?:AssertionError|ERR_ASSERTION|assert )/.test(o.output) &&
+        !/\b(?:SyntaxError|ImportError|ModuleNotFoundError|ERR_MODULE_NOT_FOUND|MODULE_NOT_FOUND)\b/.test(
+          o.output,
+        ),
+    )
+    const names = cases(red?.output ?? '', true)
+    return red && names.size === 1 && s.failed === 1
+      ? { state: 'met', command: red.command, test: [...names][0] }
       : invalid(
-          'Red needs one failing test suite (exit 1 with a failure count) and no unrelated failures.',
+          'Red needs one named assertion failure (exit 1 with a failure count). Use a verbose reporter and resolve unrelated failures.',
         )
   }
   const passing = commands.filter((o) => !o.failed && !failedSuite(o.output) && suite(o))
   if (stage === 'Green' || stage === 'Refactor') {
-    const command = redCommand(g)
-    return command && !s.failed && passing.some((o) => o.command === command)
-      ? { state: 'met', command }
-      : invalid(stage + ' must pass the original Red suite with the same command.')
+    const red = redGate(g)
+    return red &&
+      !s.failed &&
+      passing.some((o) => o.command === red.command && cases(o.output, false).has(red.test))
+      ? red
+      : invalid(stage + ' must pass the named Red test with the same command.')
   }
   const flow = g.pipeline?.flow
   if (flow?.kind !== 'climb' || stage === 'Candidate') return

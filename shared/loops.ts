@@ -73,7 +73,7 @@ export type Measurement = {
 }
 export type Step = {
   gate?:
-    | { state: 'met'; command: string }
+    | { state: 'met'; command: string; test: string }
     | { state: 'invalid'; reason: string }
     | { state: 'measured'; sample: Measurement }
   trial?: { state: 'retained' | 'rejected'; reason: string }
