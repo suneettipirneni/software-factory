@@ -1,3 +1,4 @@
+import { projectChat, shiftMessages } from '../src/team/projectChat.ts'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import type { Entry, Task } from '../src/tasks/types.ts'
@@ -340,4 +341,63 @@ test('inline answer actions belong only to unique current questions under the vi
   if (question.reply?.type !== 'note') throw Error('missing question')
   assert.equal(targets({ ...question, reply: { ...question.reply, answeredBy: 'done' } }).size, 0)
   assert.equal(targets({ ...question, reply: { ...question.reply, state: 'superseded' } }).size, 0)
+})
+
+test('project strip prioritizes live questions and follows the journal after resolution', () => {
+  const other = { ...task, id: 1, job: 'first', createdAt: 0 }
+  function strip(current: Task) {
+    const tasks = [other, current]
+    const posts = buildFeed(repo, [topic, assignment], tasks, [])
+    return shiftMessages(
+      projectChat(repo, posts).live,
+      posts,
+      attentionQueue(repo, posts, tasks, [], 5),
+    )
+  }
+  const shift = strip(active)
+  assert.deepEqual(
+    shift.rows.map((r) => r.task),
+    [2, 1],
+  )
+  assert.equal(shift.messages.get(shift.rows[0])?.body, 'Need logs')
+  assert.equal(strip({ ...active, snooze: 10 }).messages.size, 0)
+  const answered = strip({
+    ...active,
+    entries: [
+      note(),
+      { kind: 'user', text: 'Use staging logs', blockerId: 'a', steeringId: 'receipt' },
+    ],
+  })
+  assert.equal(answered.messages.size, 0)
+  const progress = strip({
+    ...active,
+    entries: [note(), note({ id: 'next', created: 4, kind: 'progress', body: 'Reading logs' })],
+  })
+  assert.deepEqual(
+    progress.rows.map((r) => r.task),
+    [1, 2],
+  )
+  assert.equal(progress.messages.get(progress.rows[1])?.body, 'Reading logs')
+})
+
+test('project strip falls back to session activity on ambiguous or mismatched routing', () => {
+  const [session, post] = buildFeed(
+    repo,
+    [],
+    [{ ...task, entries: [note({ kind: 'finding' })] }],
+    [],
+  )
+  for (const patch of [
+    { parent: 'other' },
+    { channel: 'other' },
+    { repo: 'other' },
+    { author: 'other' },
+    { task: 5 },
+    { body: 'other' },
+  ]) {
+    assert.equal(shiftMessages([session], [{ ...post, ...patch }], []).messages.size, 0)
+  }
+  assert.equal(shiftMessages([session, session], [post], []).messages.size, 0)
+  assert.equal(shiftMessages([session], [post, post], []).messages.size, 0)
+  assert.equal(shiftMessages([session], [post, { ...post, id: 'other' }], []).messages.size, 0)
 })

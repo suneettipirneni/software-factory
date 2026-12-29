@@ -1,4 +1,58 @@
 import type { Update } from './feed.ts'
+import type { Attention } from './attention.ts'
+
+// Keep the strip in sync with snoozes and resolved questions in Needs you.
+// Only a unique, current journal row can replace the activity shortcut.
+export function shiftMessages(sessions: Update[], posts: Update[], actions: Attention[]) {
+  const waiting = new Set(actions.filter((a) => a.kind === 'Blocker').map((a) => a.post))
+  const jobs = new Map<string, Update | null>()
+  const messages = new Map<Update, Update>()
+  const ids = new Set<string>()
+  const collisions = new Set<string>()
+  const seen = new Set<string>()
+  for (const session of sessions) {
+    const job = session.work?.job
+    if (job) jobs.set(job, jobs.has(job) ? null : session)
+  }
+  if (!jobs.size) return { messages, rows: sessions, blocked: new Set<Update>() }
+  for (const p of posts) {
+    if (ids.has(p.id)) collisions.add(p.id)
+    ids.add(p.id)
+  }
+  for (const p of posts) {
+    if (p.reply?.type !== 'note' || p.reply.state !== 'current') continue
+    const n = p.reply.update
+    const session = jobs.get(n.job)
+    if (!session?.work || session.repo !== p.repo || session.repo !== n.repo) continue
+    if (seen.has(n.job)) {
+      messages.delete(session)
+      continue
+    }
+    seen.add(n.job)
+    if (
+      collisions.has(p.id) ||
+      p.id !== 'team-update-' + n.id ||
+      session.work.id !== n.source ||
+      p.task !== n.source ||
+      p.channel !== session.channel ||
+      p.parent !== (session.parent ?? session.id) ||
+      p.body !== n.body ||
+      p.author !== n.author ||
+      p.reply.answeredBy ||
+      (n.kind === 'blocker' && !waiting.has(p))
+    )
+      continue
+    messages.set(session, p)
+  }
+  const blocked = new Set<Update>()
+  const active: Update[] = []
+  for (const session of sessions) {
+    const message = messages.get(session)
+    if (message && waiting.has(message)) blocked.add(session)
+    else active.push(session)
+  }
+  return { messages, rows: [...blocked, ...active], blocked }
+}
 
 // Mirror journal messages, never assignments or ordinary posts. Keep their
 // original destination so opening one can only reply in the source thread.

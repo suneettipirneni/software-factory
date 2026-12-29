@@ -225,3 +225,25 @@
     transform: translate(1px, -1px);
   }
 }
+
+.on-shift .shift-kind {
+  font-size: 11px;
+  color: var(--lilac);
+}
+.on-shift .shift-kind::first-letter {
+  text-transform: uppercase;
+}
+.team-page .on-shift button[data-update='blocker'] {
+  background: #ffad9710;
+  border-color: #ffad972b;
+}
+.team-page .on-shift button[data-update='blocker']:hover {
+  background: #ffad971f;
+}
+.on-shift [data-update='blocker'] :is(.shift-kind, svg) {
+  color: #ffad97;
+}
+.on-shift [data-update='blocker'] .shift-avatar i {
+  background-color: #ffad97;
+  animation: none;
+}

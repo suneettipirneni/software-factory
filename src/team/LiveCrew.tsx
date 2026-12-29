@@ -1,4 +1,10 @@
-import { ArrowUpRight, CornerDownRight, ChevronDown, MessagesSquare } from 'lucide-react'
+import {
+  ArrowUpRight,
+  MessageCircleWarning,
+  CornerDownRight,
+  ChevronDown,
+  MessagesSquare,
+} from 'lucide-react'
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible'
 import { Button } from '@/components/ui/button'
 import { Portrait } from '../workspace/Crew'
@@ -9,7 +15,12 @@ import type { Update } from './feed'
 import './projectChat.css'
 
 type Props = { open: (post: Update) => void }
-export function OnShift({ rows, open, thread }: Props & { rows: Update[]; thread?: boolean }) {
+export function OnShift({
+  rows,
+  open,
+  thread,
+  messages,
+}: Props & { rows: Update[]; thread?: boolean; messages?: Map<Update, Update> }) {
   if (!rows.length) return null
   return (
     <div
@@ -20,13 +31,23 @@ export function OnShift({ rows, open, thread }: Props & { rows: Update[]; thread
     >
       {rows.map((row) => {
         const task = row.work!
-        const activity = currentWork(task)
+        const message = messages?.get(row)
+        const kind = message?.reply?.type === 'note' ? message.reply.update.kind : undefined
+        const needsInput = kind === 'blocker'
+        const label = message?.body ?? currentWork(task).label
         return (
           <Button
             variant="ghost"
             key={row.id}
-            onClick={() => open(row)}
-            title={thread ? 'Open transcript · ' + task.title : task.title}
+            data-update={kind}
+            onClick={() => open(message ?? row)}
+            title={
+              message
+                ? task.title + ' · #' + row.channel + '\n' + label
+                : thread
+                  ? 'Open transcript · ' + task.title
+                  : task.title
+            }
           >
             <span className="shift-avatar">
               <Portrait name={taskRole(task)} />
@@ -36,12 +57,19 @@ export function OnShift({ rows, open, thread }: Props & { rows: Update[]; thread
               <span className="flex items-center gap-2">
                 <strong className="truncate">{row.author}</strong>
                 <span className="truncate text-muted-foreground">
-                  {thread ? sessionCode(task.id) : '#' + row.channel}
+                  {thread || message ? sessionCode(task.id) : '#' + row.channel}
                 </span>
+                {kind && (
+                  <span className="shift-kind shrink-0">{needsInput ? 'Needs input' : kind}</span>
+                )}
               </span>
-              <span className="block truncate text-muted-foreground">{activity.label}</span>
+              <span className="block truncate text-muted-foreground">{label}</span>
             </span>
-            <ArrowUpRight className="ml-auto shrink-0" />
+            {needsInput ? (
+              <MessageCircleWarning className="ml-auto shrink-0" />
+            ) : (
+              <ArrowUpRight className="ml-auto shrink-0" />
+            )}
           </Button>
         )
       })}

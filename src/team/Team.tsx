@@ -4,7 +4,7 @@ import { builtins } from '../../shared/pipelines'
 import { channelAsk } from './channelAsk'
 import { directChat, directChannel } from './directChat'
 import { discussionQuotes } from './discussionQuotes'
-import { projectChat } from './projectChat'
+import { projectChat, shiftMessages } from './projectChat'
 import { OnShift, QuotedNote, NoteReplies } from './LiveCrew'
 import { MessageActions, useCompactActions } from './MessageActions'
 import type { StickToBottomContext } from 'use-stick-to-bottom'
@@ -293,6 +293,7 @@ export function Team({
   const direct = checkout ? steerTargets(open, scope) : []
   const steering = useThreadSteering(key, open, direct, scope, rowDraft, team.addressDraft)
   const chat = projectChat(repo, posts, open)
+  const shift = shiftMessages(chat.live, posts, inbox.actions)
   const relays = discussionQuotes(repo, posts, tasks)
   const timeline =
     channel === 'general' && !parent && !pinned
@@ -806,7 +807,9 @@ export function Team({
           )}
           {p.work?.following && (
             <p className="truncate text-xs text-muted-foreground">
-              {steering.byAgent.has(p.work) ? 'Needs input' : currentWork(p.work).label}
+              {shift.blocked.has(p) || steering.byAgent.has(p.work)
+                ? 'Needs input'
+                : currentWork(p.work).label}
             </p>
           )}
           {p.guidance && (
@@ -1119,7 +1122,9 @@ export function Team({
               />
             </label>
           </header>
-          {!privateChat && !filtered && !parent && <OnShift rows={chat.live} open={jump} />}
+          {!privateChat && !filtered && !parent && (
+            <OnShift rows={shift.rows} messages={shift.messages} open={jump} />
+          )}
           {origin && threadGoal && (
             <div className="team-banner">
               <Button

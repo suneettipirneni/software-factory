@@ -104,6 +104,14 @@ async function main() {
     await p.getByTitle('Session actions').click()
     await p.getByText('Open team thread', { exact: true }).click()
     if (blocker) {
+      await p.getByTitle('Back to channel').click()
+      const question = p
+        .getByRole('region', { name: 'Active project sessions' })
+        .getByRole('button', { name: /Needs input/ })
+      await expect(question).toHaveCount(1)
+      await capture('01-question', 'Live question in the project session strip')
+      await question.click()
+      await expect(p.locator('.team-message[data-jump] [data-note="blocker"]')).toBeVisible()
       const answer = p.getByRole('button', { name: /^Answer SF-/ })
       await answer.click()
       await expect(answer).toHaveAttribute('aria-pressed', 'true')
