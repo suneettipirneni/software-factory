@@ -11,7 +11,7 @@ export function publisher(
   origin: NoticeOrigin,
   job: string,
   append: (note: TeamUpdate) => boolean,
-  parent?: string,
+  parents: string[] = [],
 ) {
   let state: Publication = { phase: 'open', notes: new Map() }
   const calls = new Map<string, string>()
@@ -20,8 +20,8 @@ export function publisher(
     const input = teamUpdateInput.safeParse(args)
     if (!input.success || !id || id.length > 512)
       return { success: false, text: 'Send only a note kind and a body of 1 to 750 characters.' }
-    if (input.data.replyTo && input.data.replyTo !== parent)
-      return { success: false, text: 'Only reply to the handoff in this assignment.' }
+    if (input.data.replyTo && !parents.includes(input.data.replyTo))
+      return { success: false, text: 'Only reply to a note in this assignment.' }
     const key = input.data.body.replace(/\s+/g, ' ')
     const prior = calls.get(id)
     if (prior && prior !== key)

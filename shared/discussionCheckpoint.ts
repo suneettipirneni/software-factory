@@ -24,8 +24,8 @@ export const discussionCheckpoint = z
     channel: id,
     root: id,
     team: id.optional(),
-    speakers: z.array(speaker).min(2).max(10),
-    limit: z.number().int().min(2).max(10),
+    speakers: z.array(speaker).min(1).max(10),
+    limit: z.number().int().min(1).max(10),
     turns: z.number().int().min(0).max(9),
     previous: z.number().int().optional(),
     attempt: z.uuid(),
@@ -41,9 +41,15 @@ export const discussionCheckpoint = z
       unique.size === c.speakers.length &&
       c.turns < c.limit &&
       (c.turns === 0) === (c.previous === undefined) &&
-      (c.team
-        ? c.limit <= c.speakers.length
-        : c.speakers.length === 2 && [2, 4, 6].includes(c.limit)) &&
+      (c.channel.startsWith('@')
+        ? c.channel === '@' + c.speakers[0].agent.id &&
+          !c.team &&
+          c.limit === 1 &&
+          c.speakers.length === 1 &&
+          !c.speakers[0].assignments.length
+        : c.team
+          ? c.limit >= 2 && c.limit <= c.speakers.length
+          : c.speakers.length === 2 && [2, 4, 6].includes(c.limit)) &&
       c.speakers.every(
         (s) =>
           (s.agent.repo === undefined || s.agent.repo === c.repo) &&

@@ -35,6 +35,8 @@ const options = [
 ] as const
 const preview = { img: () => null }
 type Props = {
+  direct?: boolean
+  blocked?: boolean
   composer: RefObject<HTMLTextAreaElement | null>
   draft: string
   edit: (body: string) => boolean
@@ -49,6 +51,8 @@ type Props = {
 }
 
 export function MessageBar({
+  direct,
+  blocked,
   composer,
   draft,
   edit,
@@ -158,7 +162,7 @@ export function MessageBar({
           }
           if (event.key === 'Enter' && !event.shiftKey) {
             event.preventDefault()
-            if (!locked) send()
+            if (!locked && !blocked) send()
           }
         }}
       />
@@ -189,7 +193,7 @@ export function MessageBar({
           </PopoverContent>
         </Popover>
       )}
-      {!compact && (
+      {!compact && !direct && (
         <Button size="sm" variant="ghost" disabled={!discuss} onClick={discuss}>
           <MessagesSquare />
           Start discussion
@@ -202,8 +206,14 @@ export function MessageBar({
         size="sm"
         className="team-post"
         data-saved={saved || undefined}
-        title={guiding ? 'Guide the next turn' : 'Post a message locally (Enter)'}
-        disabled={!draft.trim() || orphan || locked}
+        title={
+          direct
+            ? 'Send to agent (Enter)'
+            : guiding
+              ? 'Guide the next turn'
+              : 'Post a message locally (Enter)'
+        }
+        disabled={!draft.trim() || orphan || locked || blocked}
         onClick={send}
       >
         {saving ? (
@@ -213,7 +223,7 @@ export function MessageBar({
         ) : (
           <Send />
         )}
-        {saving ? 'Saving' : saved ? 'Saved' : 'Post'}
+        {saving ? 'Saving' : saved ? 'Saved' : direct ? 'Send' : 'Post'}
       </Button>
     </div>
   )

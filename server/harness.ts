@@ -62,7 +62,7 @@ export function launch(
             emit({ type: 'team.update', update })
             return !job.done
           },
-          request.teamParent,
+          request.teamParents,
         )
       : undefined
   const dynamicTools = [

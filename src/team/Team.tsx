@@ -1,3 +1,5 @@
+import { builtins } from '../../shared/pipelines'
+import { directChat, directChannel } from './directChat'
 import { projectChat } from './projectChat'
 import { OnShift, QuotedNote } from './LiveCrew'
 import { MessageActions, useCompactActions } from './MessageActions'
@@ -246,6 +248,9 @@ export function Team({
     { phase: 'closed' | 'compose' } | NonNullable<ReturnType<typeof existingThread>>
   >({ phase: 'closed' })
   const agents = library.list('Agents')
+  const dm = directChat(channel, repo, agents, !!checkout, !!team.live)
+  const privateChat = dm.phase !== 'channel'
+  const person = 'agent' in dm ? dm.agent : undefined
   const [lead, assign] = useState<string>()
   const scope = posts.filter((p) => p.channel === channel)
   const savedRoots = new Set(
@@ -254,7 +259,12 @@ export function Team({
       .map((p) => p.id),
   )
   const channels = [
-    ...new Set(['general', 'engineering', 'review', ...posts.map((p) => p.channel)]),
+    ...new Set([
+      'general',
+      'engineering',
+      'review',
+      ...posts.map((p) => p.channel).filter((c) => !c.startsWith('@')),
+    ]),
   ]
   const open = scope.find((p) => p.id === parent)
   const threadGoal = control.goals.find(
@@ -275,6 +285,7 @@ export function Team({
   }
   const visible = timeline.filter(
     (p) =>
+      !(privateChat && p.author === 'Factory' && p.body === 'Discussion finished after 1 turns.') &&
       (!open || p.id === parent || p.parent === parent) &&
       (!pinned || p.pinned) &&
       [
@@ -302,6 +313,10 @@ export function Team({
     toggle(false)
   }
   function send(run?: Plan) {
+    if (privateChat) {
+      if (dm.phase !== 'ready' || scope.some((p) => p.discussion)) return
+      run = dm.plan
+    }
     if (
       !rowDraft ||
       orphan ||
@@ -321,7 +336,7 @@ export function Team({
     if (run) {
       team.discuss(root, run)
       plan({ phase: 'closed' })
-      navigate(channel, root.id)
+      navigate(channel, privateChat ? undefined : root.id)
     }
     void team.acknowledge(rowDraft)
   }
@@ -414,13 +429,28 @@ export function Team({
         </article>
       )
     }
+    const authors =
+      !privateChat &&
+      task?.source === 'Codex' &&
+      task.goalRole &&
+      p.reply?.type === 'note' &&
+      task.job === p.reply.update.job
+        ? agents.filter(
+            (a) =>
+              a.id === (task.profileId || builtins[task.goalRole!]) &&
+              a.name === p.author &&
+              (!a.repo || a.repo === repo),
+          )
+        : []
+    const recipient = authors.length === 1 ? authors[0] : undefined
     const mirror = p.channel !== channel
     const quote = chat.quotes.get(p)
     const timestamp = new Date(p.created)
     const replies = scope.filter(
       (x) => x.parent === p.id && (x.author !== 'Factory' || x.reply || x.builder || x.delivery),
     )
-    const root = p.parent && !open ? scope.find((item) => item.id === p.parent) : undefined
+    const root =
+      !privateChat && p.parent && !open ? scope.find((item) => item.id === p.parent) : undefined
     if (p.author === 'Factory' && !automated)
       return (
         <p className="team-note" key={p.id}>
@@ -440,7 +470,7 @@ export function Team({
         data-jump={focused || undefined}
         tabIndex={focused ? -1 : undefined}
         data-chat={p.reply?.type === 'note' || undefined}
-        className={'team-message ' + (p.parent && !open && !mirror ? 'reply' : '')}
+        className={'team-message ' + (p.parent && !open && !mirror && !privateChat ? 'reply' : '')}
       >
         <div className="portrait" data-person={p.author}>
           {p.author === 'You' && p.reply?.type !== 'note' ? (
@@ -495,6 +525,31 @@ export function Team({
             </div>
             <div className="team-row-actions" data-compact={compact || undefined}>
               <MessageActions compact={compact}>
+                {recipient && (
+                  <Button
+                    variant="ghost"
+                    size="icon-xs"
+                    title={'Ask ' + p.author + ' about this update'}
+                    onClick={() => {
+                      const dest = { repo, channel: directChannel(recipient) }
+                      const old = team.drafts.find((d) => d.id === draftId(dest))
+                      if (
+                        old ||
+                        !team.editDraft(
+                          dest,
+                          '> ' + p.body.split(/[\r\n\u2028\u2029]+/).join('\n> ') + '\n\n',
+                        )
+                      ) {
+                        toast.info('Kept your existing conversation draft.')
+                      }
+                      navigate(dest.channel)
+                      requestAnimationFrame(() => composer.current?.focus())
+                    }}
+                  >
+                    <MessagesSquare />
+                    <span className="team-action-label">Ask {p.author} about this update</span>
+                  </Button>
+                )}
                 {mirror && task && (
                   <Button
                     variant="ghost"
@@ -559,7 +614,8 @@ export function Team({
                   <ArrowUpRight />
                   <span className="team-action-label">Delegate</span>
                 </Button>
-                {checkout &&
+                {!privateChat &&
+                  checkout &&
                   !automated &&
                   !p.parent &&
                   !saved &&
@@ -636,7 +692,7 @@ export function Team({
                   <span className="team-reply-label">Thread</span>
                 </Button>
               )}
-              {!open && !mirror && (
+              {!open && !mirror && !privateChat && (
                 <Button
                   size="xs"
                   variant="ghost"
@@ -842,21 +898,26 @@ export function Team({
               ) : null}
             </Button>
           ))}
-          <div className="channel-label">Codex profiles</div>
+          <div className="channel-label">Direct messages</div>
           {agents.map((a) => (
             <Button
               key={a.id}
-              variant="ghost"
-              title={'Mention ' + a.name + ' and select as first speaker'}
+              variant={channel === directChannel(a) ? 'secondary' : 'ghost'}
+              aria-current={channel === directChannel(a) ? 'page' : undefined}
+              title={'Message ' + a.name}
               onClick={() => {
-                assign(a.name)
-                set([draft.trimEnd(), '@' + a.name + ' '].filter(Boolean).join(' ').slice(0, 9000))
-                composer.current?.focus()
+                navigate(directChannel(a))
+                requestAnimationFrame(() => composer.current?.focus())
               }}
             >
               <Portrait name={agentRole(a)} />
               <span className="truncate">{a.name}</span>
-              {current && belongsTo(current, a) && <i />}
+              {chat.live.some((p) => p.work && belongsTo(p.work, a)) ||
+              (current && belongsTo(current, a)) ? (
+                <i title="Working" />
+              ) : team.drafts.some((d) => d.repo === repo && d.channel === directChannel(a)) ? (
+                <small>Draft</small>
+              ) : null}
             </Button>
           ))}
         </aside>
@@ -874,7 +935,9 @@ export function Team({
             )}
             <div className="team-location">
               <h3 title={'#' + channel}>
-                {open ? (
+                {privateChat ? (
+                  person?.name || 'Profile unavailable'
+                ) : open ? (
                   <Popover key={key}>
                     <PopoverTrigger asChild>
                       <Button
@@ -916,7 +979,10 @@ export function Team({
                   '#' + channel
                 )}
               </h3>
-              <small title={repo}>{repo}</small>
+              <small title={repo}>
+                {privateChat ? 'Read only · ' : ''}
+                {repo}
+              </small>
             </div>
             <span ref={setHeaderJump} className="contents" />
             <Button
@@ -939,7 +1005,7 @@ export function Team({
               />
             </label>
           </header>
-          {!filtered && !parent && <OnShift rows={chat.live} open={jump} />}
+          {!privateChat && !filtered && !parent && <OnShift rows={chat.live} open={jump} />}
           {origin && threadGoal && (
             <div className="team-banner">
               <Button
@@ -983,6 +1049,16 @@ export function Team({
                 <div className="welcome">
                   {pinned || search ? (
                     'No matching messages'
+                  ) : privateChat ? (
+                    <>
+                      {person && <Portrait name={agentRole(person)} />}
+                      <h2>{person ? 'Message ' + person.name : 'Profile unavailable'}</h2>
+                      <p>
+                        Ask about the project or talk through an idea. Each send runs one read-only
+                        Codex turn with up to six recent exchanges. Messages are stored in this
+                        workspace.
+                      </p>
+                    </>
                   ) : (
                     <>
                       <div className="team-crew">
@@ -1023,8 +1099,12 @@ export function Team({
                   </div>
                   <div className="min-w-0 flex-1">
                     <header>
-                      <strong>{speaker(live).agent.name}</strong>Turn {live.turns + 1} of{' '}
-                      {live.limit}
+                      <strong>{speaker(live).agent.name}</strong>
+                      {live.limit === 1
+                        ? team.stream
+                          ? 'Replying…'
+                          : 'Working…'
+                        : 'Turn ' + (live.turns + 1) + ' of ' + live.limit}
                     </header>
                     {team.stream && (
                       <MessageResponse
@@ -1070,12 +1150,14 @@ export function Team({
                   size="xs"
                   variant="ghost"
                   className="min-w-0"
-                  onClick={() => navigate(live.root.channel, live.root.id)}
+                  onClick={() =>
+                    navigate(live.root.channel, live.limit === 1 ? undefined : live.root.id)
+                  }
                 >
                   <span className="truncate">
                     {live.team || live.speakers.map((m) => m.agent.name).join(' ↔ ')}
                   </span>{' '}
-                  {live.turns + 1}/{live.limit}
+                  {live.limit === 1 ? 'is replying…' : live.turns + 1 + '/' + live.limit}
                 </Button>
                 <Button
                   size="xs"
@@ -1084,7 +1166,13 @@ export function Team({
                   onClick={team.cancel}
                 >
                   <Square />
-                  {team.retryStop ? 'Retry stop' : live.canceled ? 'Stopping…' : 'Stop discussion'}
+                  {team.retryStop
+                    ? 'Retry stop'
+                    : live.canceled
+                      ? 'Stopping…'
+                      : live.limit === 1
+                        ? 'Stop reply'
+                        : 'Stop discussion'}
                 </Button>
               </div>
             )}
@@ -1140,8 +1228,23 @@ export function Team({
                 </Button>
               </div>
             )}
-            {unavailable && <p className="px-3 text-xs text-muted-foreground">{unavailable}</p>}
+            {!privateChat && unavailable && (
+              <p className="px-3 text-xs text-muted-foreground">{unavailable}</p>
+            )}
+            {privateChat && !active && (
+              <div className="team-direction">
+                <span role="status">
+                  {'reason' in dm
+                    ? dm.reason
+                    : scope.some((p) => p.discussion)
+                      ? 'Resume or dismiss the interrupted chat first.'
+                      : 'Send to ' + person?.name + ' · Read-only Codex turn'}
+                </span>
+              </div>
+            )}
             <MessageBar
+              direct={privateChat}
+              blocked={privateChat && (dm.phase !== 'ready' || scope.some((p) => !!p.discussion))}
               key={'composer:' + key}
               composer={composer}
               draft={draft}
@@ -1153,10 +1256,16 @@ export function Team({
               orphan={orphan}
               guiding={!!guiding}
               placeholder={
-                guiding ? 'Guide the next turn…' : open ? 'Reply to thread…' : 'Message #' + channel
+                privateChat
+                  ? 'Message ' + (person?.name || 'agent') + '…'
+                  : guiding
+                    ? 'Guide the next turn…'
+                    : open
+                      ? 'Reply to thread…'
+                      : 'Message #' + channel
               }
               discuss={
-                team.live || !checkout || orphan || pending
+                privateChat || team.live || !checkout || orphan || pending
                   ? undefined
                   : () => {
                       const first = agents.find((a) => draft.startsWith('@' + a.name + ' '))

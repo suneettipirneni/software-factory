@@ -239,7 +239,7 @@ test('a lost Builder checkpoint replays its local note once and passes it only a
   loop.close()
 })
 
-test('only the immediately preceding verified handoff can receive a direct reply', () => {
+test('agents can reply across stages only to notes actually in their scoped briefing', () => {
   const first = turn(),
     second = turn(102)
   const older = note(first, 'Earlier question'),
@@ -250,19 +250,21 @@ test('only the immediately preceding verified handoff can receive a direct reply
   ] as const) {
     results({ outcome: 'completed', events: [event(msg), report, end] }, step, 'ledger')
   }
-  const prompt = briefing(goal([first, second]))
+  const targets: string[] = []
+  const prompt = briefing(goal([first, second]), targets)
   assert.ok(prompt.includes('"replyId":"' + parent.id + '"'))
-  assert.ok(!prompt.includes(older.id))
+  assert.ok(prompt.includes(older.id))
+  assert.deepEqual(targets, [parent.id, older.id])
   const posted: TeamUpdate[] = []
   const post = publisher(
     { source: 103, reporter: 'Sam', repo: 'ledger' },
     randomUUID(),
     (n) => !!posted.push(n),
-    parent.id,
+    targets,
   )
   const reply = { kind: 'finding', body: 'Partial payments work too.' }
-  assert.equal(post('old', { ...reply, replyTo: older.id }).success, false)
-  assert.equal(post('reply', { ...reply, replyTo: parent.id }).success, true)
+  assert.equal(post('foreign', { ...reply, replyTo: randomUUID() }).success, false)
+  assert.equal(post('reply', { ...reply, replyTo: older.id }).success, true)
   assert.equal(posted.length, 1)
-  assert.equal(posted[0].replyTo, parent.id)
+  assert.equal(posted[0].replyTo, older.id)
 })
