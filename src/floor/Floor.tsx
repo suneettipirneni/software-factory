@@ -1,4 +1,4 @@
-import { PhasePicker, sequence } from './PhasePicker'
+import { PhasePicker } from './PhasePicker'
 import { useEffect } from 'react'
 import { ActivityBubbles } from './ActivityBubbles'
 import {
@@ -13,6 +13,7 @@ import {
   type ReactNode,
 } from 'react'
 import {
+  Moon,
   RotateCcw,
   Maximize,
   Minimize,
@@ -29,15 +30,17 @@ import {
 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group'
-import type { Stage, Task } from '../tasks/types'
+import type { Task } from '../tasks/types'
 import { Marker, points } from './markers'
 import type { Skin } from './world'
+import { initialView, transition, resolveView, type Zone } from './floorView'
+import { Workload } from './Workload'
 const Scene = memo(
   lazy(() => import('./Scene')),
   (a, b) =>
     a.action === b.action && a.props.labels === b.props.labels && sameScene(a.props, b.props),
 )
-export type Zone = Exclude<Stage, 'Done'> | 'Friction'
+export type { Zone } from './floorView'
 export type FloorProps = {
   tasks: Task[]
   selected?: Task
@@ -73,30 +76,39 @@ export function Floor(props: FloorProps) {
   const { tasks, skin, expanded, expand, changeSkin, motion, toggleMotion } = props
   const overlay = useRef<HTMLDivElement>(null)
   // Switching A → B → A before B finishes still creates a new A scene.
-  const generation = useMemo(() => ({ skin }), [skin])
+  const [attempt, retry] = useState(0)
+  const generation = useMemo(() => ({ skin, attempt }), [skin, attempt])
   const [rendered, setRendered] = useState<typeof generation>()
   const ready = rendered === generation
   const [labels, setLabels] = useState(true)
   const [zoom, onZoom] = useState(100)
   const [action, act] = useState<CameraAction>({ kind: 'reset' })
-  const [station, focus] = useState<Zone>()
-  const [worker, pick] = useState<number>()
-  const tracked = station ? tasks.find((t) => t.id === worker) : undefined
-  const phase = tracked && tracked.stage !== 'Done' ? tracked.stage : station
-  const rows = tasks.filter((t) => t.stage === phase)
-  const chosen = rows.find((t) => t.id === worker) || rows[0]
-  const index = Math.max(0, Math.min(2, rows.indexOf(chosen)))
-  const back = () => {
-    focus(undefined)
+  const floor = useRef<HTMLElement>(null)
+  const [view, setView] = useState(initialView)
+  const quiet = view.mode === 'quiet'
+  const { phase, rows, chosen, index } = resolveView(view, tasks)
+  function send(event: Parameters<typeof transition>[1]) {
+    setView((previous) => transition(previous, event, tasks))
+  }
+  const back = (restore = true) => {
+    if (restore && phase)
+      requestAnimationFrame(() =>
+        floor.current
+          ?.querySelector<HTMLButtonElement>('.workload-trigger')
+          ?.focus({ preventScroll: true }),
+      )
+    send({ type: 'home' })
     act({ kind: 'reset' })
   }
-  const select = (zone: Zone) => {
-    focus(zone)
-    pick(tasks.find((t) => t.stage === zone)?.id)
-  }
-  const step = (by: number) => {
-    if (phase) select(sequence[(sequence.indexOf(phase) + by + sequence.length) % sequence.length])
-  }
+  const select = (zone: Zone, worker?: number) => send({ type: 'select', zone, worker })
+  const step = (by: number) => send({ type: 'step', by })
+  const inPhase = !!phase
+  useEffect(() => {
+    if (inPhase)
+      floor.current
+        ?.querySelector<HTMLButtonElement>('.phase-head button')
+        ?.focus({ preventScroll: true })
+  }, [inPhase])
   useEffect(() => {
     if (phase) act({ kind: 'phase', zone: phase, index })
   }, [phase, index, chosen?.id])
@@ -105,8 +117,14 @@ export function Floor(props: FloorProps) {
     function key(e: KeyboardEvent) {
       if (
         e.defaultPrevented ||
-        document.querySelector('[role="dialog"]') ||
-        (e.target as HTMLElement)?.closest?.('input,textarea,[contenteditable],.inspector')
+        e.altKey ||
+        e.metaKey ||
+        e.ctrlKey ||
+        e.shiftKey ||
+        document.querySelector('[role="dialog"],[role="menu"],[role="listbox"]') ||
+        (e.target as HTMLElement)?.closest?.(
+          'input,textarea,select,[contenteditable],.inspector,[role=tablist]',
+        )
       )
         return
       if (e.key === 'Escape') {
@@ -122,20 +140,15 @@ export function Floor(props: FloorProps) {
     return () => window.removeEventListener('keydown', key, true)
   }, [phase, tasks])
   function inspect(t: Task) {
-    back()
+    back(false)
     props.show(t)
   }
   const loaded = useCallback(() => setRendered(generation), [generation])
-  const working = tasks.filter(
-    (t) =>
-      !t.paused &&
-      !['Review', 'Queued'].includes(t.stage) &&
-      (t.source !== 'Transcript' || t.following),
-  )
   const live = tasks.some((t) => t.following)
   const samples = tasks.some((t) => t.source === 'Demo' || t.source === 'Local')
   return (
     <section
+      ref={floor}
       className={'floor' + (ready ? ' ready' : '') + (expanded ? ' fullscreen' : '')}
       data-active={props.selected?.stage}
       data-phase={phase}
@@ -151,7 +164,8 @@ export function Floor(props: FloorProps) {
           rows={rows}
           focus={chosen}
           step={step}
-          pick={pick}
+          pick={(id) => select(phase, id)}
+          quiet={quiet}
           back={back}
           open={() => (chosen ? inspect(chosen) : props.choose('Friction'))}
           skin={skin}
@@ -166,20 +180,7 @@ export function Floor(props: FloorProps) {
             {live ? 'Live' : samples ? 'Simulation' : 'Local'}
           </span>
         </h1>
-        <p>
-          <span>
-            <i />
-            {working.length} active
-          </span>
-          <span>
-            <i />
-            {tasks.filter((t) => t.stage === 'Review').length} in review
-          </span>
-          <span>
-            <i />
-            {tasks.filter((t) => t.stage === 'Queued').length} queued
-          </span>
-        </p>
+        <Workload tasks={tasks} friction={props.friction} select={select} />
       </div>
       <ToggleGroup
         className="skin"
@@ -203,28 +204,37 @@ export function Floor(props: FloorProps) {
         ))}
       </ToggleGroup>
       <Boundary
+        key={attempt}
         fallback={
           <div className="no-gl">
             {points.map((p) => (
-              <Marker key={p.stage} point={p} {...props} />
+              <Marker key={p.stage} point={p} {...props} choose={select} />
             ))}
             <p>WebGL unavailable</p>
+            <Button size="sm" variant="outline" onClick={() => retry((n) => n + 1)}>
+              Retry 3D view
+            </Button>
           </div>
         }
       >
+        {!ready && (
+          <div role="status" className="floor-loading">
+            Preparing {skin}…
+          </div>
+        )}
         <Suspense fallback={null}>
           <Scene
             props={{
               ...props,
-              labels: labels && !phase,
+              motion: motion && !quiet,
+              labels: labels && !phase && !quiet,
               overlay,
               plane,
               selected: phase ? chosen : props.selected,
               portrait: !!phase,
               show: (t) => {
                 if (t.stage !== 'Done') {
-                  focus(t.stage)
-                  pick(t.id)
+                  select(t.stage, t.id)
                 }
               },
             }}
@@ -233,12 +243,12 @@ export function Floor(props: FloorProps) {
             ready={loaded}
           />
         </Suspense>
-        <div ref={overlay} className="floor-labels" hidden={!ready || !labels || !!phase}>
+        <div ref={overlay} className="floor-labels" hidden={!ready || !labels || !!phase || quiet}>
           {points.map((p) => (
             <Marker key={p.stage} point={p} {...props} choose={select} />
           ))}
         </div>
-        {ready && bubbles && (!phase || (chosen && phase !== 'Queued')) && (
+        {ready && !quiet && bubbles && (!phase || (chosen && phase !== 'Queued')) && (
           <ActivityBubbles
             tasks={tasks}
             selected={phase ? chosen : props.selected}
@@ -251,7 +261,7 @@ export function Floor(props: FloorProps) {
         )}
       </Boundary>
       <div className="camera">
-        <Button variant="ghost" size="icon" title="Recenter camera" onClick={back}>
+        <Button variant="ghost" size="icon" title="Recenter camera" onClick={() => back()}>
           <RotateCcw />
         </Button>
         <Button
@@ -275,9 +285,19 @@ export function Floor(props: FloorProps) {
         <Button
           variant="ghost"
           size="icon"
+          title="Quiet mode"
+          aria-label="Quiet mode"
+          aria-pressed={quiet}
+          onClick={() => send({ type: 'toggleQuiet' })}
+        >
+          <Moon />
+        </Button>
+        <Button
+          variant="ghost"
+          size="icon"
           title="Toggle labels"
-          disabled={!!phase}
-          aria-pressed={labels}
+          disabled={!!phase || quiet}
+          aria-pressed={labels && !quiet && !phase}
           onClick={() => setLabels(!labels)}
         >
           <Tags />
@@ -286,7 +306,8 @@ export function Floor(props: FloorProps) {
           variant="ghost"
           size="icon"
           title="Activity bubbles"
-          aria-pressed={bubbles}
+          disabled={quiet}
+          aria-pressed={bubbles && !quiet}
           onClick={() => toggle(!bubbles)}
         >
           <MessagesSquare />
@@ -295,6 +316,7 @@ export function Floor(props: FloorProps) {
           variant="ghost"
           size="icon"
           title={motion ? 'Pause scene' : 'Animate scene'}
+          disabled={quiet}
           onClick={toggleMotion}
         >
           {motion ? <Pause /> : <Play />}

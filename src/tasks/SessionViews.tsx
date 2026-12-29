@@ -1,3 +1,4 @@
+import { canSnooze } from './sessionQueue'
 import { CompareSessions } from './CompareSessions'
 import { useState } from 'react'
 import {
@@ -50,8 +51,13 @@ export function SessionViews({
         }
       >
         {scoped.map((v) => (
-          <DropdownMenuItem key={v.name} onSelect={() => restore(v)}>
-            {v.name}
+          <DropdownMenuItem key={v.name} aria-label={v.name} onSelect={() => restore(v)}>
+            <span className="grid max-w-64">
+              <span className="truncate">{v.name}</span>
+              <small className="truncate text-muted-foreground">
+                {[v.filter, v.agent, v.source, v.folder, v.query].filter(Boolean).join(' · ')}
+              </small>
+            </span>
           </DropdownMenuItem>
         ))}
         <DropdownMenuItem
@@ -92,7 +98,15 @@ export function SessionViews({
                 />
               </Field>
               <p>
-                {[state.layout, state.filter, state.agent, state.source, state.sort, state.query]
+                {[
+                  state.layout,
+                  state.filter,
+                  state.agent,
+                  state.source,
+                  state.folder,
+                  state.sort,
+                  state.query,
+                ]
                   .filter(Boolean)
                   .join(' · ')}
               </p>
@@ -158,12 +172,14 @@ function download(rows: Task[]) {
 }
 export function SelectionActions({
   organize,
+  review,
   select,
   rows,
   apply,
   clear,
 }: {
   rows: Task[]
+  review: () => void
   organize: () => void
   select: (t: Task, tab?: string) => void
   apply: (patch: Partial<Task>) => void
@@ -184,10 +200,24 @@ export function SelectionActions({
         {pinned ? <PinOff /> : <Pin />}
         {pinned ? 'Unpin selected' : 'Pin selected'}
       </Button>
-      {rows.every((t) => t.stage === 'Review' && !t.following) && (
-        <Button size="sm" variant="outline" onClick={() => apply({ snooze: Date.now() + 3600000 })}>
-          <AlarmClock />
-          Snooze 1h
+      {canSnooze(rows) && (
+        <>
+          <Button size="sm" variant="outline" onClick={review}>
+            Review selected
+          </Button>
+          <Button
+            size="sm"
+            variant="outline"
+            onClick={() => apply({ snooze: Date.now() + 3600000 })}
+          >
+            <AlarmClock />
+            Snooze 1h
+          </Button>
+        </>
+      )}
+      {rows.every((t) => !!t.snooze && t.snooze > Date.now()) && (
+        <Button size="sm" variant="outline" onClick={() => apply({ snooze: undefined })}>
+          Unsnooze selected
         </Button>
       )}
       <Button size="sm" variant="outline" onClick={() => download(rows)}>

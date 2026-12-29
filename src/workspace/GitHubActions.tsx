@@ -1,4 +1,4 @@
-import { useEffectEvent, useLayoutEffect, useReducer, useState } from 'react'
+import { useEffectEvent, useLayoutEffect, useReducer } from 'react'
 import { ArrowUpRight, CheckCircle2, ChevronRight, RefreshCw, Workflow } from 'lucide-react'
 import { Input } from '@/components/ui/input'
 import { Alert, AlertDescription } from '@/components/ui/alert'
@@ -33,6 +33,7 @@ import { ciWork } from './ciWork'
 import { ciOverlap } from './ciOverlap'
 import { CiWorkList } from './CiWorkList'
 import { CiDraft } from './CiDraft'
+import { openRuns, matchingRuns, runTransition } from './githubQueue'
 import './githubActions.css'
 
 type Start = (draft: Draft) => void
@@ -295,6 +296,7 @@ function RunContext({ run, share }: { run: WorkflowRun; share: ShareTarget }) {
   )
 }
 export function GitHubActions({
+  initialRun,
   tasks,
   show,
   share,
@@ -307,6 +309,7 @@ export function GitHubActions({
   unavailable,
 }: {
   share: ShareTarget
+  initialRun?: WorkflowRun
   exact: boolean
   refresh: () => void
   repo: string
@@ -315,17 +318,10 @@ export function GitHubActions({
   disabled: boolean
   unavailable: boolean
 } & Sessions) {
-  const [query, search] = useState('')
-  const [selected, select] = useState<number>()
-  const rows = runs.filter(
-    (r) =>
-      r.repo === repo &&
-      [r.name, r.headBranch, r.status, r.conclusion, r.run, r.head]
-        .join(' ')
-        .toLowerCase()
-        .includes(query.trim().toLowerCase()),
-  )
-  const run = rows.find((r) => r.run === selected) ?? rows[0]
+  const available = runs.filter((r) => r.repo === repo)
+  const [state, send] = useReducer(runTransition, openRuns(available, initialRun))
+  const rows = matchingRuns(available, state)
+  const run = state.phase === 'inspecting' && rows.includes(state.run) ? state.run : undefined
   if (disabled)
     return <p role="status">Connect or refresh the repository to inspect workflow runs.</p>
   if (unavailable)
@@ -346,14 +342,36 @@ export function GitHubActions({
           <div className="gh-list">
             <Input
               aria-label="Search workflow runs"
-              value={query}
+              value={state.query}
               placeholder="Workflow, branch, SHA, result…"
               type="search"
-              onChange={(e) => search(e.target.value)}
+              onChange={(e) =>
+                send({ type: 'filter', filters: { query: e.target.value }, runs: available })
+              }
             />
-            <small>Up to 12 recent runs</small>
+            <label className="gh-run-filter">
+              <Checkbox
+                checked={state.failuresOnly}
+                onCheckedChange={(checked) =>
+                  send({
+                    type: 'filter',
+                    filters: { failuresOnly: checked === true },
+                    runs: available,
+                  })
+                }
+              />
+              Failures only{' '}
+              <span role="status">
+                {rows.length} of {available.length}
+              </span>
+            </label>
             {rows.map((r) => (
-              <button key={r.run} aria-pressed={r === run} onClick={() => select(r.run)}>
+              <button
+                key={r.run}
+                aria-pressed={r === run}
+                data-failed={failed(r.conclusion)}
+                onClick={() => send({ type: 'inspect', run: r, runs: available })}
+              >
                 <Workflow />
                 <span>
                   {r.name}
@@ -363,10 +381,13 @@ export function GitHubActions({
                 </span>
               </button>
             ))}
-            {!rows.length && <p>{query ? 'No matching runs' : 'No workflow runs loaded'}</p>}
+            {!rows.length && (
+              <p>{available.length ? 'No matching runs' : 'No workflow runs loaded'}</p>
+            )}
           </div>
         )}
         <article>
+          {!run && !!rows.length && <p className="gh-empty">Select a run to load its jobs.</p>}
           {run && (
             <>
               <header className="gh-item-title">

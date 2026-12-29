@@ -1,6 +1,8 @@
 import { sessionCode } from '../../shared/sessionCode.ts'
-import {taskRole} from '../tasks/identity.ts'
-import { useState } from 'react'
+import { taskRole } from '../tasks/identity.ts'
+import { useReducer } from 'react'
+import { compare, comparePaths } from './sessionComparison'
+import { Input } from '@/components/ui/input'
 import { ArrowUpRight, Columns2, Terminal } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Tabs, TabsList, TabsTrigger, TabsContent } from '@/components/ui/tabs'
@@ -58,8 +60,13 @@ function Summary({ task: t }: { task: Task }) {
     </>
   )
 }
-function Steps({ task }: { task: Task }) {
-  const tools = task.entries.filter((e) => e.kind === 'tool')
+function Steps({ task, query, focused }: { task: Task; query: string; focused: boolean }) {
+  const tools = task.entries.filter(
+    (e) =>
+      e.kind === 'tool' &&
+      (!focused || e.toolState === 'output-error') &&
+      e.text.toLowerCase().includes(query),
+  )
   return tools.length ? (
     tools.map((tool, i) => (
       <div className="compare-step" key={i}>
@@ -77,13 +84,9 @@ function Steps({ task }: { task: Task }) {
       </div>
     ))
   ) : (
-    <p>No steps recorded</p>
+    <p>{query || focused ? 'No matching steps' : 'No steps recorded'}</p>
   )
 }
-function paths(t: Task) {
-  return new Set(t.entries.filter((e) => e.kind === 'diff').map((e) => e.text))
-}
-
 export function CompareSessions({
   rows,
   select,
@@ -91,19 +94,29 @@ export function CompareSessions({
   rows: Task[]
   select: (task: Task, tab?: string) => void
 }) {
-  const [open, setOpen] = useState(false)
-  const [tab, setTab] = useState('Results')
-  const files = rows.map(paths)
-  const overlap = rows[0].repo === rows[1].repo && [...files[0]].some((path) => files[1].has(path))
+  const [state, dispatch] = useReducer(compare, { tab: 'Closed' })
+  const { tab } = state
+  const query = 'query' in state ? state.query.trim().toLowerCase() : ''
+  const focused = 'focused' in state && state.focused
+  const { files, shared } =
+    tab === 'Files' ? comparePaths(rows) : { files: [], shared: new Set<string>() }
+  const visible = files.map((paths) =>
+    paths.filter((path) => (!focused || shared.has(path)) && path.toLowerCase().includes(query)),
+  )
+  const close = () => dispatch({ type: 'close' })
   return (
     <>
-      <Button size="sm" variant="outline" onClick={() => setOpen(true)}>
+      <Button size="sm" variant="outline" onClick={() => dispatch({ type: 'open' })}>
         <Columns2 />
         Compare
       </Button>
-      {open && (
-        <Dialog title="Compare sessions" close={() => setOpen(false)}>
-          <Tabs className="compare-sessions" value={tab} onValueChange={setTab}>
+      {tab !== 'Closed' && (
+        <Dialog title="Compare sessions" close={close}>
+          <Tabs
+            className="compare-sessions"
+            value={tab}
+            onValueChange={(value) => dispatch({ type: 'tab', value })}
+          >
             <TabsList>
               {['Results', 'Steps', 'Files'].map((t) => (
                 <TabsTrigger key={t} value={t}>
@@ -112,15 +125,45 @@ export function CompareSessions({
               ))}
             </TabsList>
             <TabsContent value={tab} key={tab}>
-              {tab === 'Files' && overlap && (
-                <p className="col-span-full">Highlighted paths changed in both sessions.</p>
+              {'query' in state && (
+                <div className="col-span-full flex flex-wrap items-center gap-2">
+                  <Input
+                    className="h-8 min-w-40 flex-1"
+                    type="search"
+                    aria-label={'Search ' + tab.toLowerCase()}
+                    placeholder={tab === 'Files' ? 'Find a path…' : 'Find a command…'}
+                    value={state.query}
+                    onChange={(e) => dispatch({ type: 'search', query: e.target.value })}
+                  />
+                  {tab === 'Files' && rows[0].repo !== rows[1].repo ? (
+                    <span>Different projects</span>
+                  ) : (
+                    <Button
+                      variant={focused ? 'secondary' : 'outline'}
+                      size="sm"
+                      aria-pressed={focused}
+                      onClick={() => dispatch({ type: 'focus' })}
+                    >
+                      {tab === 'Files' ? 'Shared paths · ' + shared.size : 'Failed only'}
+                    </Button>
+                  )}
+                  {(focused || query) && (
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      onClick={() => dispatch({ type: 'tab', value: tab })}
+                    >
+                      Reset
+                    </Button>
+                  )}
+                </div>
               )}
               {rows.map((t, i) => (
                 <section key={t.id}>
                   <Button
                     variant="ghost"
                     onClick={() => {
-                      setOpen(false)
+                      close()
                       select(
                         t,
                         tab === 'Files' ? 'Changes' : tab === 'Steps' ? 'Commands' : 'Transcript',
@@ -142,19 +185,15 @@ export function CompareSessions({
                   {tab === 'Results' ? (
                     <Summary task={t} />
                   ) : tab === 'Steps' ? (
-                    <Steps task={t} />
-                  ) : files[i].size ? (
-                    [...files[i]].map((path) => (
-                      <code
-                        className="compare-path"
-                        data-shared={overlap && files[1 - i].has(path)}
-                        key={path}
-                      >
+                    <Steps task={t} query={query} focused={focused} />
+                  ) : visible[i].length ? (
+                    visible[i].map((path) => (
+                      <code className="compare-path" data-shared={shared.has(path)} key={path}>
                         {path}
                       </code>
                     ))
                   ) : (
-                    <p>No patch recorded</p>
+                    <p>{query || focused ? 'No matching paths' : 'No patch recorded'}</p>
                   )}
                 </section>
               ))}

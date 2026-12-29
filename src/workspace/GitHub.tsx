@@ -7,7 +7,16 @@ import { IssueTriage } from './IssueTriage'
 import { WorkspacePage, WorkspaceToolbar } from '@/components/ui/workspace'
 import { GitHubPanels, GitHubHistory } from './GitHubPanels'
 import { GitHubDiscussion } from './GitHubDiscussion'
-import type { ShareTarget } from '../team/githubDiscussion'
+import { GitHubQueue, ReviewSignal } from './GitHubPullList'
+import {
+  headFailures,
+  initialQueue,
+  pullQueue,
+  queueTransition,
+  type QueueEvent,
+} from './githubQueue'
+import { topicFor } from '../../shared/githubTopic'
+import { githubDiscussion, type ShareTarget } from '../team/githubDiscussion'
 import {
   githubTarget,
   targetLabel,
@@ -19,7 +28,7 @@ import type { GitHubTopic } from '../../shared/githubTopic'
 import { Badge } from '@/components/ui/badge'
 import { GitHubThreads } from './GitHubThreads'
 import { Checks } from './Checks'
-import { type ReactNode, lazy, Suspense, useMemo, useState } from 'react'
+import { type ReactNode, lazy, Suspense, useMemo, useReducer, useState } from 'react'
 import {
   ArrowUpRight,
   CircleDot,
@@ -34,7 +43,7 @@ import { GitHubActions } from './GitHubActions'
 import { Input } from '@/components/ui/input'
 import { Alert, AlertDescription } from '@/components/ui/alert'
 import { MessageResponse } from '@/components/ai-elements/message'
-import type { GitHubData, WorkItem, PullPatch } from '../../shared/github'
+import type { GitHubData, WorkItem, PullPatch, WorkflowRun } from '../../shared/github'
 import { connected } from './storage'
 import { useGitHubRead } from './useGitHubRead'
 import type { Draft } from './library'
@@ -70,8 +79,8 @@ export function GitHub({
   const [invalid, flag] = useState(false)
   const input = githubTarget(repo)
   const [tab, switchTab] = useState('pull')
-  const [selected, select] = useState<WorkItem>()
-  const [query, search] = useState('')
+  const [queue, dispatch] = useReducer(queueTransition, initialQueue)
+  const [jump, setJump] = useState<WorkflowRun>()
   const repository = useGitHubRead<GitHubData>((next, request) => {
     verifyRunResponse(request, next)
     recentByProject.set(
@@ -81,8 +90,8 @@ export function GitHub({
     edit(targetLabel(next.repo, request.item, request.workflow))
     if (request.workflow) switchTab('actions')
     if (request.item) switchTab(request.item.kind)
-    select(undefined)
-    search('')
+    dispatch({ type: 'reset' })
+    setJump(undefined)
   }, first)
   const diff = useGitHubRead<PullPatch>()
   const { data } = repository
@@ -108,15 +117,35 @@ export function GitHub({
         !single && !workflow && parsed.phase === 'repository' && data?.repo === parsed.query.repo,
     })
   }
-  const items = data?.pulls
-  const rows =
-    items?.filter((i) =>
-      [i.number, i.title, i.author?.login, ...i.labels.map((l) => l.name)]
-        .join(' ')
-        .toLowerCase()
-        .includes(query.toLowerCase()),
-    ) || []
-  const current = rows.find((i) => i === selected) || rows[0]
+  const pulls = useMemo(
+    () =>
+      data?.pulls.map((item) => {
+        const topic = topicFor(data.repo, 'pull', item)
+        const link = topic && githubDiscussion(share.project, topic, share.posts)
+        return {
+          item,
+          team: !!link && 'root' in link,
+          sessions: relatedSessions(sessions, data.repo, 'pull', [item.number]).sessions.length,
+          failures: headFailures(data.repo, item, data.runs),
+        }
+      }) ?? [],
+    [data, share.project, share.posts, sessions],
+  )
+  const result = pullQueue(pulls, queue)
+  const current = result.current?.item
+  function updateQueue(event: QueueEvent) {
+    if (busy) return
+    const next = queueTransition(queue, event)
+    if (pullQueue(pulls, next).current?.item !== current) diff.send({ type: 'reset' })
+    dispatch(event)
+  }
+  function navigate(next: string, run?: WorkflowRun) {
+    if (busy || single || workflow) return
+    if (run && (scope.disabled || !result.current?.failures.includes(run))) return
+    setJump(run)
+    switchTab(next)
+    diff.send({ type: 'reset' })
+  }
   const related = relatedSessions(
     sessions,
     data?.repo ?? '',
@@ -135,7 +164,8 @@ export function GitHub({
     !scope.disabled &&
     diff.state.phase === 'ready' &&
     diff.state.query.repo === data?.repo &&
-    diff.state.query.pull === current?.number
+    diff.state.query.pull === current?.number &&
+    diff.state.query.head === current?.headRefOid
       ? diff.state.data
       : undefined
   function loadPatch() {
@@ -274,12 +304,7 @@ export function GitHub({
           tab={tab}
           busy={busy}
           browse={() => load(data.repo)}
-          change={(v) => {
-            switchTab(v)
-            select(undefined)
-            diff.send({ type: 'reset' })
-            search('')
-          }}
+          change={navigate}
         >
           {tab === 'issues' ? (
             <IssueTriage
@@ -295,6 +320,7 @@ export function GitHub({
             />
           ) : tab === 'actions' ? (
             <GitHubActions
+              initialRun={jump}
               tasks={tasks}
               show={show}
               key={scope.key}
@@ -316,41 +342,16 @@ export function GitHub({
                 kind="pull"
                 target={share}
               >
-                <div className="gh-list">
-                  <Input
-                    aria-label="Search GitHub"
-                    type="search"
-                    disabled={busy}
-                    value={query}
-                    onChange={(e) => {
-                      diff.send({ type: 'reset' })
-                      search(e.target.value)
-                    }}
-                    placeholder="Search title, number, label or author…"
-                  />
-                  {rows.map((i) => (
-                    <button
-                      key={i.number}
-                      disabled={busy}
-                      aria-pressed={i === current}
-                      onClick={() => {
-                        select(i)
-                        diff.send({ type: 'reset' })
-                      }}
-                    >
-                      <GitPullRequest />
-                      <span>
-                        {i.title}
-                        <small>
-                          #{i.number} · {i.author?.login || 'Unknown'} {i.isDraft && ' · Draft'}
-                        </small>
-                      </span>
-                    </button>
-                  ))}
-                  {!rows.length && <p>No matching open items</p>}
-                </div>
+                <GitHubQueue
+                  state={queue}
+                  send={updateQueue}
+                  total={pulls.length}
+                  visible={result.visible}
+                  current={current}
+                  busy={busy}
+                />
                 {current && (
-                  <article>
+                  <article key={identity}>
                     <header className="gh-item-title">
                       <h2>{current.title}</h2>
                       <a href={safe(current.url)} target="_blank" rel="noreferrer">
@@ -370,8 +371,27 @@ export function GitHub({
                         {current.deletions != null && (
                           <span className="minus">−{current.deletions}</span>
                         )}
-                        {current.reviewDecision?.replaceAll('_', ' ')}
+                        <ReviewSignal item={current} />
                       </p>
+                    )}
+                    {!single && !!result.current?.failures.length && (
+                      <div className="gh-failure-links">
+                        <span>
+                          Failed runs on <code>{current.headRefOid?.slice(0, 8)}</code>
+                        </span>
+                        {result.current.failures.map((run) => (
+                          <Button
+                            size="xs"
+                            variant="outline"
+                            key={run.run}
+                            disabled={scope.disabled}
+                            onClick={() => navigate('actions', run)}
+                          >
+                            <Workflow />
+                            Load jobs · {run.name} #{run.run} · attempt {run.attempt}
+                          </Button>
+                        ))}
+                      </div>
                     )}
                     <GitHubSessions related={related} show={show} />
                     <div className="gh-actions flex flex-wrap gap-2">
@@ -499,6 +519,15 @@ function RepositoryPanels({
           {sections.map(({ id, name }) => (
             <TabsTrigger key={id} value={id} disabled={busy}>
               {name}
+              <span className="gh-tab-count" aria-hidden>
+                {data.unavailable.includes(name)
+                  ? '—'
+                  : id === 'pull'
+                    ? data.pulls.length
+                    : id === 'issues'
+                      ? data.issues.length
+                      : data.runs.length}
+              </span>
             </TabsTrigger>
           ))}
         </TabsList>

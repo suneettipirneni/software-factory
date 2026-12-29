@@ -100,7 +100,7 @@
   position: absolute;
   z-index: 5;
   right: 12px;
-  top: max(62px, calc(97% - 121px - min(370px, 50%)));
+  bottom: calc(3% + 138px);
   display: flex;
   flex-direction: column;
   background: #101016e8;
@@ -186,12 +186,12 @@
     width: calc(100% - 20px);
     left: 10px;
     right: auto;
-    top: 55px;
+    top: 56px;
     bottom: auto;
   }
   .phase-stream[data-open='true'] {
     max-height: none;
-    height: min(390px, calc(97% - 178px));
+    height: min(390px, calc(97% - 196px));
   }
   .floor[data-phase] .signals {
     display: none;
@@ -201,4 +201,8 @@
   .phase-stream[data-open='true'] {
     max-height: min(360px, calc(100% - 200px));
   }
+}
+.phase-agent {
+  color: #b4b7c7;
+  font-size: 11px;
 }

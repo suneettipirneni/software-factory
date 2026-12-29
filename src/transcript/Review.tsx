@@ -4,6 +4,7 @@ import { reviewEvidence } from './reviewEvidence'
 import { DecisionSource } from '../team/Decision'
 import { Notes, reviewDraft } from './reviewNotes'
 import { useState, useRef, useLayoutEffect } from 'react'
+import { attachEvidence, discussionQueue, transitionApproval, type Approval } from './reviewDesk'
 import { toast } from 'sonner'
 import {
   Check,
@@ -32,7 +33,13 @@ import {
 } from '@/components/ui/input-group'
 import type { Task } from '../tasks/types'
 
-export function Review({
+export function Review(props: Parameters<typeof ReviewDesk>[0]) {
+  return (
+    <ReviewDesk key={JSON.stringify([props.task.repo, props.task.id, props.task.job])} {...props} />
+  )
+}
+
+function ReviewDesk({
   repairStatus,
   repairBlock,
   locate,
@@ -72,41 +79,71 @@ export function Review({
   const [showAll, expand] = useState(false)
   const [more, read] = useState(false)
   const [advance, setAdvance] = useState(false)
-  const [save, setSave] = useState<
-    { phase: 'idle' | 'saving' } | { phase: 'rejected'; message: string }
-  >({ phase: 'idle' })
-  const active = useRef(false)
-  useLayoutEffect(() => {
-    active.current = true
-    return () => {
-      active.current = false
-    }
-  }, [])
-  const saving = save.phase === 'saving'
+  const [save, setSave] = useState<Approval>({ phase: 'idle' })
+  const attempt = useRef<Approval>(save)
+  useLayoutEffect(
+    () => () => {
+      attempt.current = { phase: 'idle' }
+    },
+    [],
+  )
+  const saving = save.phase === 'saving' || save.phase === 'confirmed'
   async function submit() {
-    if (saving || repairBlock || decision.phase !== 'ready') return
-    setSave({ phase: 'saving' })
+    const current = transitionApproval(attempt.current, {
+      type: 'submit',
+      allowed: !repairBlock && decision.phase === 'ready',
+    })
+    if (current === attempt.current) return
+    attempt.current = current
+    setSave(current)
     try {
       await approve()
-      if (active.current) finish(advance ? next : undefined)
     } catch (error) {
-      if (!active.current) toast.error('Approval was not confirmed. Reopen the delivery to retry.')
-      else
-        setSave({
-          phase: 'rejected',
+      if (attempt.current !== current)
+        toast.error('Approval was not confirmed. Reopen the delivery to retry.')
+      else {
+        attempt.current = transitionApproval(current, {
+          type: 'reject',
           message: error instanceof Error ? error.message : 'Could not save approval.',
         })
+        setSave(attempt.current)
+      }
+      return
     }
+    if (attempt.current !== current) return
+    attempt.current = transitionApproval(current, { type: 'confirm' })
+    setSave(attempt.current)
+    finish(advance ? next : undefined)
   }
   const comments = useRef<HTMLElement>(null)
-  const newResults = evidence.filter((e) => !task.evidence?.includes(e.note)).slice(0, 8)
   const suggestion = latest.find((e) => e.kind === 'user')?.text.trim() || task.title
   const quickCheck = suggestion.length > 180 || suggestion.includes('\n') ? task.title : suggestion
   const summary = latest.findLast((e) => e.kind === 'assistant')
   const decision = reviewDecision(task, failed, waiting, goalBlock)
   const done = decision.phase === 'recorded'
   const ready = decision.phase === 'ready' || decision.phase === 'blocked'
-  const unresolved = task.comments?.some((c) => !c.resolved)
+  const queue = discussionQueue(task.comments)
+  const [history, setHistory] = useState(false)
+  const [failuresOnly, setFailuresOnly] = useState(false)
+  const filtering = failuresOnly && failed > 0
+  const results = filtering ? evidence.filter((e) => e.failed) : evidence
+  const newResults = results.filter((e) => !task.evidence?.includes(e.note)).slice(0, 8)
+  const verification = useRef<HTMLElement>(null)
+  const criteria = useRef<HTMLElement>(null)
+  const notes = useRef<HTMLElement>(null)
+  const feedback = useRef<HTMLTextAreaElement>(null)
+  const draft = reviewDraft(task)
+  const [hideComplete, setHideComplete] = useState(false)
+  const canFilter = checks.length > 3 && complete > 0 && complete < checks.length
+  function jumpTo(section: HTMLElement | null) {
+    section?.focus({ preventScroll: true })
+    section?.scrollIntoView({ block: 'start' })
+  }
+  function attach(...items: string[]) {
+    if (done || saving) return
+    const value = attachEvidence(task.evidence, items)
+    if (value !== task.evidence) change({ evidence: value })
+  }
   const failure = useRef<HTMLTextAreaElement>(null)
   const checkInput = useRef<HTMLInputElement>(null)
   const nextCheck = useRef<HTMLButtonElement>(null)
@@ -118,13 +155,66 @@ export function Review({
     {
       transcript: () => go('Transcript'),
       failure: () => failure.current?.focus(),
-      comments: () => comments.current?.focus(),
+      comments: () => jumpTo(comments.current),
       check: () => checkInput.current?.focus(),
       remaining: () => nextCheck.current?.focus(),
       proof: () => proof.current?.focus(),
     }[pending.target]
   return (
     <div className="delivery">
+      <nav
+        aria-label="Review sections"
+        className="desk-nav"
+        inert={saving}
+        onKeyDown={(event) => {
+          const buttons = Array.from(event.currentTarget.querySelectorAll('button'))
+          const index = buttons.indexOf(event.target as HTMLButtonElement)
+          const to = {
+            ArrowLeft: index - 1,
+            ArrowRight: index + 1,
+            Home: 0,
+            End: buttons.length - 1,
+          }[event.key]
+          if (to === undefined || index < 0) return
+          event.preventDefault()
+          buttons[(to + buttons.length) % buttons.length].focus()
+        }}
+      >
+        {!!task.comments?.length && (
+          <Button
+            variant="ghost"
+            size="xs"
+            data-attention={!!queue.attention.length}
+            onClick={() => jumpTo(comments.current)}
+          >
+            <MessageSquareText /> Threads <b>{queue.attention.length}</b>
+          </Button>
+        )}
+        {!!evidence.length && (
+          <Button
+            variant="ghost"
+            size="xs"
+            data-failed={!!failed}
+            onClick={() => jumpTo(verification.current)}
+          >
+            {failed ? <CircleAlert /> : <Terminal />}
+            {failed ? 'Failed' : 'Results'} <b>{failed || evidence.length}</b>
+          </Button>
+        )}
+        <Button variant="ghost" size="xs" onClick={() => jumpTo(criteria.current)}>
+          <ListChecks /> Checks{' '}
+          <b>
+            {complete}/{checks.length}
+          </b>
+        </Button>
+        <Button
+          variant="ghost"
+          size="xs"
+          onClick={() => (done ? jumpTo(notes.current) : proof.current?.focus())}
+        >
+          <Paperclip /> Evidence {task.evidence?.trim() && <Check aria-label="Included" />}
+        </Button>
+      </nav>
       <div className="delivery-scroll" inert={saving}>
         <section>
           <h3>
@@ -163,41 +253,72 @@ export function Review({
               {tools.length} {tools.length === 1 ? 'command' : 'commands'}
               {resumed && ' this turn'}
             </Button>
-            {unresolved && (
-              <Button
-                size="sm"
-                variant="outline"
-                onClick={() => comments.current?.scrollIntoView({ block: 'start' })}
-              >
-                <MessageSquareText />
-                {task.comments?.filter((c) => !c.resolved).length} open threads
-              </Button>
-            )}
+            <Button size="sm" variant="ghost" onClick={() => go('Transcript')}>
+              Transcript <ChevronRight />
+            </Button>
           </div>
         </section>
+        {!!task.comments?.length && (
+          <section
+            ref={comments}
+            tabIndex={-1}
+            aria-label="Patch comments"
+            className="desk-discussions"
+          >
+            <h3>
+              <MessageSquareText /> Patch comments{' '}
+              <small>
+                {queue.open} open
+                {queue.drafts > 0 &&
+                  ' · ' + queue.drafts + ' draft' + (queue.drafts === 1 ? '' : 's')}
+              </small>
+            </h3>
+            <Notes task={task} change={change} items={queue.attention} onLocate={locate} />
+            {!!queue.resolved.length && (
+              <Collapsible open={history} onOpenChange={setHistory}>
+                <CollapsibleTrigger asChild>
+                  <Button variant="ghost" size="xs">
+                    <ChevronRight />
+                    {queue.resolved.length} resolved
+                  </Button>
+                </CollapsibleTrigger>
+                <CollapsibleContent>
+                  <Notes task={task} change={change} items={queue.resolved} onLocate={locate} />
+                </CollapsibleContent>
+              </Collapsible>
+            )}
+          </section>
+        )}
         {evidence.length > 0 && (
-          <section className="review-results">
+          <section
+            className="review-results"
+            tabIndex={-1}
+            ref={verification}
+            aria-label="Verification results"
+          >
             <h3>
               <Terminal />
-              Verification{resumed && ' · This turn'}{' '}
-              {failed > 0 && (
-                <span className="text-red-300 flex gap-1 items-center">
-                  <CircleAlert />
-                  {failed} failed
-                </span>
+              <span>Verification{resumed && ' · This turn'}</span>
+              {failed > 0 && failed < evidence.length && (
+                <Button
+                  variant="ghost"
+                  size="xs"
+                  className="desk-filter"
+                  aria-pressed={filtering}
+                  onClick={() => {
+                    setFailuresOnly(!filtering)
+                    expand(false)
+                  }}
+                >
+                  <CircleAlert /> Failed only
+                </Button>
               )}
               {!done && (
                 <Button
                   size="xs"
                   variant="secondary"
                   disabled={!newResults.length}
-                  onClick={() =>
-                    change({
-                      evidence: [task.evidence, ...newResults.map((e) => e.note)]
-                        .filter(Boolean)
-                        .join('\n\n'),
-                    })
-                  }
+                  onClick={() => attach(...newResults.map((e) => e.note))}
                 >
                   <Paperclip />
                   {newResults.length
@@ -206,26 +327,49 @@ export function Review({
                 </Button>
               )}
             </h3>
-            {evidence.slice(0, showAll ? undefined : 3).map((e) => (
-              <Collapsible key={e.note} className="result-line">
-                <CollapsibleTrigger asChild>
-                  <Button variant="ghost" size="sm" title={e.command}>
-                    {e.failed ? <CircleAlert className="text-red-300" /> : <Terminal />}
-                    <span className="truncate">{e.command}</span>
-                    {task.goal && (
-                      <small className="truncate" title={e.source}>
-                        {e.source.split(' · ')[0]}
-                      </small>
-                    )}
-                    <ChevronRight />
+            {results.slice(0, showAll ? undefined : 3).map((e) => (
+              <div key={e.note} className="desk-result">
+                <Collapsible className="result-line">
+                  <CollapsibleTrigger asChild>
+                    <Button variant="ghost" size="sm" title={e.command}>
+                      {e.failed && <span className="sr-only">Failed command</span>}
+                      {e.failed ? <CircleAlert className="text-red-300" /> : <Terminal />}
+                      <span className="truncate">{e.command}</span>
+                      {task.goal && (
+                        <small className="truncate" title={e.source}>
+                          {e.source.split(' · ')[0]}
+                        </small>
+                      )}
+                      <ChevronRight />
+                    </Button>
+                  </CollapsibleTrigger>
+                  <CollapsibleContent>
+                    <small>{e.source}</small>
+                    <code>{e.command}</code>
+                    {e.output.length > 12000 && <small>Showing the last 12,000 characters</small>}
+                    <pre tabIndex={0}>{e.output.slice(-12000)}</pre>
+                  </CollapsibleContent>
+                </Collapsible>
+                {!done && (
+                  <Button
+                    variant="ghost"
+                    size="icon-sm"
+                    aria-label={
+                      (task.evidence?.includes(e.note) ? 'Attached: ' : 'Attach result: ') +
+                      e.command
+                    }
+                    title={
+                      task.evidence?.includes(e.note)
+                        ? 'Included in evidence'
+                        : 'Attach result with source and output excerpt'
+                    }
+                    disabled={task.evidence?.includes(e.note)}
+                    onClick={() => attach(e.note)}
+                  >
+                    {task.evidence?.includes(e.note) ? <Check /> : <Paperclip />}
                   </Button>
-                </CollapsibleTrigger>
-                <CollapsibleContent>
-                  <small>{e.source}</small>
-                  <code>{e.command}</code>
-                  <pre>{e.output.slice(-12000)}</pre>
-                </CollapsibleContent>
-              </Collapsible>
+                )}
+              </div>
             ))}
             {failed > 0 && (
               <Textarea
@@ -237,14 +381,19 @@ export function Review({
                 onChange={(e) => change({ failureNote: e.target.value })}
               />
             )}
-            {evidence.length > 3 && (
+            {results.length > 3 && (
               <Button size="xs" variant="link" onClick={() => expand(!showAll)}>
-                {showAll ? 'Show fewer' : 'All ' + evidence.length + ' results'}
+                {showAll ? 'Show fewer' : 'All ' + results.length + ' results'}
               </Button>
             )}
           </section>
         )}
-        <section>
+        {!evidence.length && ready && !goalBlock && !task.evidence?.trim() && (
+          <p className="mt-3 text-xs text-muted-foreground">
+            No verification results detected. Add manual evidence below.
+          </p>
+        )}
+        <section ref={criteria} tabIndex={-1} aria-label="Acceptance criteria">
           <h3>
             <ListChecks />
             Acceptance checks{' '}
@@ -270,33 +419,45 @@ export function Review({
               value={(complete * 100) / checks.length}
             />
           )}
-          {checks.map((c, i) => (
-            <div className="check-row" key={i}>
-              <Checkbox
-                disabled={done}
-                id={'check' + i}
-                ref={i === firstPending ? nextCheck : undefined}
-                checked={c.done}
-                onCheckedChange={(value) =>
-                  change({
-                    acceptance: checks.map((x, j) => (j === i ? { ...x, done: !!value } : x)),
-                  })
-                }
-              />
-              <label htmlFor={'check' + i}>{c.text}</label>
-              {c.post && <DecisionSource id={c.post} />}
-              {!done && (
-                <Button
-                  size="icon-xs"
-                  variant="ghost"
-                  aria-label="Delete check"
-                  onClick={() => change({ acceptance: checks.filter((_, j) => j !== i) })}
-                >
-                  <Trash2 />
-                </Button>
-              )}
-            </div>
-          ))}
+          {canFilter && (
+            <Button
+              className="self-start"
+              size="xs"
+              variant="ghost"
+              onClick={() => setHideComplete(!hideComplete)}
+            >
+              {hideComplete ? 'Show all checks' : 'Hide verified checks'}
+            </Button>
+          )}
+          {checks.map((c, i) =>
+            canFilter && hideComplete && c.done ? null : (
+              <div className="check-row" key={i}>
+                <Checkbox
+                  disabled={done}
+                  id={'check' + i}
+                  ref={i === firstPending ? nextCheck : undefined}
+                  checked={c.done}
+                  onCheckedChange={(value) =>
+                    change({
+                      acceptance: checks.map((x, j) => (j === i ? { ...x, done: !!value } : x)),
+                    })
+                  }
+                />
+                <label htmlFor={'check' + i}>{c.text}</label>
+                {c.post && <DecisionSource id={c.post} />}
+                {!done && (
+                  <Button
+                    size="icon-xs"
+                    variant="ghost"
+                    aria-label="Delete check"
+                    onClick={() => change({ acceptance: checks.filter((_, j) => j !== i) })}
+                  >
+                    <Trash2 />
+                  </Button>
+                )}
+              </div>
+            ),
+          )}
           {!done && checks.length > 1 && complete < checks.length && (
             <Button
               variant="ghost"
@@ -314,6 +475,7 @@ export function Review({
                 if (text.trim()) {
                   change({ acceptance: [...checks, { text: text.trim(), done: false }] })
                   setText('')
+                  checkInput.current?.focus()
                 }
               }}
             >
@@ -326,7 +488,7 @@ export function Review({
                   placeholder="What must be true to ship?"
                 />
                 <InputGroupAddon align="inline-end">
-                  <InputGroupButton type="submit" aria-label="Add check">
+                  <InputGroupButton disabled={!text.trim()} type="submit" aria-label="Add check">
                     <Plus />
                   </InputGroupButton>
                 </InputGroupAddon>
@@ -334,7 +496,7 @@ export function Review({
             </form>
           )}
         </section>
-        <section>
+        <section ref={notes} tabIndex={-1} aria-label="Delivery evidence">
           <Collapsible open={pick} onOpenChange={setPick}>
             <h3>
               <Paperclip />
@@ -354,12 +516,9 @@ export function Review({
                   <Button
                     key={i}
                     variant="ghost"
+                    disabled={task.evidence?.includes(e.text + '\n' + e.detail)}
                     onClick={() => {
-                      change({
-                        evidence: [task.evidence, e.text + '\n' + e.detail]
-                          .filter(Boolean)
-                          .join('\n\n'),
-                      })
+                      attach(e.text + '\n' + e.detail)
                       setPick(false)
                     }}
                   >
@@ -383,20 +542,13 @@ export function Review({
             placeholder="Test results, links or observations…"
           />
         </section>
-        {!!task.comments?.length && (
-          <section ref={comments} tabIndex={-1} aria-label="Patch comments">
-            <h3>
-              Patch comments <small>{task.comments.filter((c) => !c.resolved).length} open</small>
-            </h3>
-            <Notes task={task} change={change} items={task.comments} onLocate={locate} />
-          </section>
-        )}
         <section>
           <h3>
             <MessageSquareText />
             <label htmlFor="feedback">Review notes</label>
           </h3>
           <Textarea
+            ref={feedback}
             id="feedback"
             disabled={done}
             value={task.feedback || ''}
@@ -444,12 +596,13 @@ export function Review({
           <div>
             <Button
               variant="outline"
-              disabled={saving || !reviewDraft(task)}
+              disabled={saving}
               onClick={() => {
-                change({ decision: 'Changes requested' })
+                if (!draft) feedback.current?.focus()
+                else change({ decision: 'Changes requested' })
               }}
             >
-              Request changes
+              {draft ? 'Request changes' : 'Add feedback'}
             </Button>
             <Button
               disabled={saving || !!repairBlock || decision.phase !== 'ready'}

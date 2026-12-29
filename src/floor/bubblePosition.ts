@@ -10,7 +10,8 @@ export function bubblePosition(
   h: number,
   avoid: Obstacle[],
 ) {
-  const top = width < 580 ? 56 : 75
+  // Reserve the heading and its workload trigger, including compact skin controls.
+  const top = width < 580 ? 80 : 98
   const left = Math.max(6, Math.min(width - w - 6, x + (x > width / 2 ? -w - 18 : 18)))
   const bottom = Math.max(top + h, Math.min(height - 64, y - 42))
   const bounded = (x: number) => Math.round(Math.max(6, Math.min(x, width - w - 6)))
