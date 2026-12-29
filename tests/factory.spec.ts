@@ -656,10 +656,10 @@ test('channel drafts stay scoped and decisions link back to the original message
   const input = page.getByLabel('Team message')
   await input.fill('Keep redirects inside the application')
   await page.getByRole('button', { name: 'engineering' }).click()
-  await expect(input).toHaveValue('')
+  await expect(input).toHaveText('')
   await input.fill('Engineering only')
   await page.getByRole('button', { name: /general/ }).click()
-  await expect(input).toHaveValue('Keep redirects inside the application')
+  await expect(input).toHaveText('Keep redirects inside the application')
   await page.getByText('Post', { exact: true }).click()
   await page
     .locator('.team-message')

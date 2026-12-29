@@ -186,7 +186,7 @@ async function main() {
   await expect(page.getByText(/Discussion finished after 2 turns/).first()).toBeInViewport()
   await expect(page.locator('.team-channels .unread-count')).toHaveCount(0)
   await page.evaluate(() => window.__factoryFlushWrites())
-  await expect(page.getByLabel('Team message')).toHaveValue(draft)
+  await expect(page.getByLabel('Team message')).toHaveText(draft)
   assert.deepEqual(
     starts.map((x) => x.access),
     ['read-only', 'read-only'],
@@ -210,7 +210,7 @@ async function main() {
     .getByText(/Discussion finished after 2 turns/)
     .first()
     .waitFor()
-  await expect(page.getByLabel('Team message')).toHaveValue(draft)
+  await expect(page.getByLabel('Team message')).toHaveText(draft)
   assert.equal(githubReads, beforeRestart)
   log(
     'The visible thread cleared its unread count. Reopening the saved discussion made no GitHub requests.',

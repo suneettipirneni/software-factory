@@ -209,7 +209,7 @@ test('existing topic is the root for both read-only speakers and the local reply
   await expect(page.getByText(/Discussion finished after 2 turns/).first()).toBeVisible({
     timeout: 16000,
   })
-  await expect(page.getByLabel('Team message')).toHaveValue('Private unfinished draft')
+  await expect(page.getByLabel('Team message')).toHaveText('Private unfinished draft')
   const posts = saves.at(-1)!
   const roots = posts.filter((p) => !p.parent)
   expect(roots).toHaveLength(1)

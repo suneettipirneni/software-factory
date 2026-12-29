@@ -1,4 +1,6 @@
-import { useLayoutEffect, useRef, type RefObject } from 'react'
+import type { RefObject } from 'react'
+import { useMessageEditor } from './useMessageEditor'
+import type { Catalog } from './completions'
 import {
   Bold,
   Italic,
@@ -11,9 +13,7 @@ import {
   MessagesSquare,
   Eye,
 } from 'lucide-react'
-import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
-import { Textarea } from '@/components/ui/textarea'
 import { Spinner } from '@/components/ui/spinner'
 import {
   DropdownMenu,
@@ -24,7 +24,6 @@ import {
 } from '@/components/ui/dropdown-menu'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
 import { MessageResponse } from '@/components/ai-elements/message'
-import { formatDraft, type Format, type Selection } from './formatDraft'
 
 const options = [
   ['bold', 'Bold', Bold, 'B'],
@@ -37,7 +36,8 @@ const preview = { img: () => null }
 type Props = {
   direct?: boolean
   blocked?: boolean
-  composer: RefObject<HTMLTextAreaElement | null>
+  catalog: Catalog
+  composer: RefObject<HTMLDivElement | null>
   draft: string
   edit: (body: string) => boolean
   send: () => void
@@ -54,6 +54,7 @@ export function MessageBar({
   direct,
   blocked,
   composer,
+  catalog,
   draft,
   edit,
   send,
@@ -66,28 +67,21 @@ export function MessageBar({
   status,
 }: Props) {
   const locked = status === 'posting' || status === 'retry'
-  const selection = useRef<Selection | null>(null)
-  // Keyed by destination. Only restore the selection if this exact edit landed.
-  useLayoutEffect(() => {
-    const next = selection.current
-    selection.current = null
-    if (next && next.body === draft && !locked) {
-      composer.current?.focus({ preventScroll: true })
-      composer.current?.setSelectionRange(next.start, next.end)
-    }
-  }, [composer, draft, locked])
-  function format(kind: Format) {
-    const field = composer.current
-    if (!field || locked || field.value !== draft) return
-    const next = formatDraft(
-      { body: draft, start: field.selectionStart, end: field.selectionEnd },
-      kind,
-    )
-    if (next.phase === 'too-long') toast.error('Formatting would exceed 9,000 characters.')
-    if (next.phase === 'ready' && edit(next.body)) selection.current = next
-  }
   const saving = status === 'posting'
   const saved = status === 'saved'
+  const { input, format } = useMessageEditor({
+    composer,
+    catalog,
+    draft,
+    edit,
+    send: () => {
+      if (!blocked) send()
+    },
+    back,
+    locked,
+    saving,
+    placeholder,
+  })
   return (
     <div className="team-write">
       <DropdownMenu modal={false}>
@@ -137,35 +131,7 @@ export function MessageBar({
           </p>
         </DropdownMenuContent>
       </DropdownMenu>
-      <Textarea
-        ref={composer}
-        rows={1}
-        aria-label="Team message"
-        readOnly={locked}
-        aria-busy={saving}
-        value={draft}
-        onChange={(event) => edit(event.target.value)}
-        maxLength={9000}
-        placeholder={placeholder}
-        onKeyDown={(event) => {
-          if (event.nativeEvent.isComposing) return
-          if (event.key === 'Escape' && back) {
-            event.preventDefault()
-            back()
-          }
-          if ((event.metaKey || event.ctrlKey) && !event.shiftKey && !event.altKey) {
-            const option = options.find(([, , , key]) => key && key === event.key.toUpperCase())
-            if (option) {
-              event.preventDefault()
-              format(option[0])
-            }
-          }
-          if (event.key === 'Enter' && !event.shiftKey) {
-            event.preventDefault()
-            if (!locked && !blocked) send()
-          }
-        }}
-      />
+      {input}
       {draft.trim() && !locked && (
         <Popover>
           <PopoverTrigger asChild>

@@ -84,7 +84,7 @@ async function main() {
     const receipt = p.locator('.team-message').filter({ hasText: marker })
     await expect(receipt).toHaveCount(1)
     await expect(receipt.locator('[data-note="steering"]')).toBeVisible()
-    await expect(label('Team message')).toHaveValue('')
+    await expect(label('Team message')).toHaveText('')
     await capture('02-team', 'One confirmed Team receipt, with the draft cleared')
     await receipt.getByRole('button', { name: /Transcript SF-/ }).click()
   }

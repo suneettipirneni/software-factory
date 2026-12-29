@@ -93,7 +93,7 @@ async function main() {
   await nav('Team')
   await label('Team message').fill(policy)
   await button('Post').click()
-  await expect(label('Team message')).toHaveValue('')
+  await expect(label('Team message')).toHaveText('')
   await label('Team message').fill(secret)
   await page
     .locator('.team-message')
@@ -104,7 +104,7 @@ async function main() {
   await capture('01-note', 'Save one local message as a project reference')
   await button('Save reference').click()
   await expect(page.getByRole('dialog')).toHaveCount(0)
-  await expect(label('Team message')).toHaveValue(secret)
+  await expect(label('Team message')).toHaveText(secret)
   await label('Team message').clear()
   await label('New session').first().click()
   await label('Session title').fill('Review checkout discounts')
