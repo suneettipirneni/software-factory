@@ -230,3 +230,145 @@ test('node:test single assertion goes red then green with the same test, never a
     rmSync(cwd, { recursive: true, force: true })
   }
 })
+
+import { createLoops } from '../server/codex/loop.ts'
+import { openStore } from '../server/storage.ts'
+import { EventEmitter } from 'node:events'
+import { setImmediate as tick } from 'node:timers/promises'
+import type { Job } from '../server/harness.ts'
+test('restart preserves baseline and pending candidate approval, only candidate can write', async () => {
+  const db = openStore('.', ':memory:')
+  const calls: string[] = []
+  const runner = {
+    find: () => undefined,
+    start(request: { access: string }, id?: string) {
+      calls.push(request.access)
+      const output =
+        calls.length === 1
+          ? [guard, benchmark('8')]
+          : calls.length === 3
+            ? [guard, benchmark('7')]
+            : []
+      const events = output.map(([command, aggregated_output]) =>
+        JSON.stringify({
+          type: 'item.completed',
+          item: { type: 'command_execution', command, aggregated_output, exit_code: 0 },
+        }),
+      )
+      events.push(
+        JSON.stringify({
+          type: 'item.completed',
+          item: { type: 'agent_message', text: calls.length === 4 ? 'VERDICT: PASS' : 'Report' },
+        }),
+      )
+      return { id, done: true, outcome: 'completed', updates: new EventEmitter(), events } as Job
+    },
+  }
+  const input = {
+    title: 'Latency',
+    repo: 'local',
+    instructions: 'Measure',
+    checks: ['Correct'],
+    budget: 1,
+    write: true,
+    reviewBuilders: true,
+    pipeline: freezeTeam(flowTemplates[1], agents),
+  }
+  const first = createLoops(db, runner)
+  try {
+    first.handle({ action: 'start', input })
+    await tick()
+    const [saved] = db.goals()
+    assert.equal(saved.best?.value, 8)
+    assert.equal(saved.proposal?.access, 'workspace-write')
+    assert.deepEqual(calls, ['read-only'])
+    first.close()
+    const second = createLoops(db, runner)
+    const approve = { action: 'approve-builder', id: saved.id, proposal: saved.proposal!.id }
+    second.handle(approve)
+    assert.throws(() => second.handle(approve))
+    await tick()
+    await tick()
+    assert.deepEqual(calls, ['read-only', 'workspace-write', 'read-only', 'read-only'])
+    assert.equal(db.goals()[0].status, 'review')
+    assert.equal(db.goals()[0].best?.value, 7)
+    second.close()
+  } finally {
+    db.close()
+  }
+})
+test('a skipped suite or an inline metric cannot establish baseline', () => {
+  for (const commands of [
+    [['pnpm test', '2 tests skipped'] as Command, benchmark('10')],
+    [
+      guard,
+      [
+        "pnpm bench && echo 'FACTORY_METRIC latency_ms 10'",
+        'FACTORY_METRIC latency_ms 10',
+      ] as Command,
+    ],
+  ]) {
+    const g = run(1)
+    complete(g, commands)
+    assert.equal(g.status, 'blocked')
+  }
+})
+test('median samples, relative threshold and early target apply only after independent review', () => {
+  const g = run(1)
+  Object.assign(g.pipeline!.flow!, {
+    samples: 3,
+    relative: true,
+    threshold: 10,
+    target: 90,
+    plateau: 2,
+  })
+  function batch(...values: number[]): Command {
+    return ['pnpm bench', values.map((n) => 'FACTORY_METRIC latency_ms ' + n).join('\n')]
+  }
+  complete(g, [guard, batch(0, 0, 1)])
+  assert.equal(g.status, 'blocked')
+  g.status = 'running'
+  complete(g, [guard, batch(100, 600, 99)])
+  assert.equal(g.best?.value, 100)
+  complete(g)
+  complete(g, [guard, batch(95, 94, 500)])
+  complete(g, [], 'VERDICT: PASS')
+  assert.equal(g.best?.value, 100)
+  complete(g)
+  complete(g, [guard, batch(90, 1, 9000)])
+  assert.equal(g.status, 'running')
+  complete(g, [], 'VERDICT: PASS')
+  assert.equal(g.status, 'review')
+  assert.equal(g.cycle, 2)
+  assert.equal(g.best?.value, 90)
+  assert.match(g.note, /Target reached/)
+})
+test('configured regression filter and independent rerun reject substitutes', () => {
+  const g = run(0)
+  Object.assign(g.pipeline!.flow!, { testName: 'regression', rerun: true })
+  complete(g, [['pnpm test', '✖ other\nAssertionError\n1 failed', 1]])
+  assert.equal(g.status, 'blocked')
+  g.status = 'running'
+  complete(g, [['pnpm test', '✖ regression\nAssertionError\n1 failed', 1]])
+  complete(g, [guard])
+  complete(g, [guard])
+  complete(g, [['pnpm test', '✔ other\n1 passed']])
+  assert.equal(g.status, 'blocked')
+  g.status = 'running'
+  complete(g, [guard])
+  complete(g, [], 'VERDICT: PASS')
+  assert.equal(g.status, 'review')
+})
+test('stage runtime is frozen without modifying agent profile defaults', () => {
+  const team = structuredClone(flowTemplates[0])
+  Object.assign(team.steps[1], {
+    modelOverride: 'fixture-model',
+    effortOverride: 'high',
+    label: 'Smallest patch',
+  })
+  const plan = snapshot.parse(freezeTeam(team, agents))
+  assert.equal(plan.steps[1].model, 'fixture-model')
+  assert.equal(plan.steps[1].effort, 'high')
+  assert.equal(plan.steps[0].model, undefined)
+  assert.equal(plan.steps[0].effort, 'medium')
+})

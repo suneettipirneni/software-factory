@@ -19,6 +19,13 @@ export function flowBrief(g: Goal) {
       JSON.stringify(redGate(g))
     return [
       safety,
+      flow.testName
+        ? 'The regression test name must contain ' + JSON.stringify(flow.testName) + '.'
+        : 'Use a descriptive test name.',
+      flow.rerun && g.next === 'Tester'
+        ? 'Also independently rerun the exact regression command and verify the named test passes. ' +
+          rerun
+        : '',
       stage === 'Red'
         ? 'Write only a regression test. Use a verbose reporter with named results (Node spec/TAP, pytest -v or Vitest verbose). Run its suite directly and show one real assertion failure (exit 1 and failing test count). Explain why it fails for the intended reason. Do not fix it.'
         : stage === 'Green'
@@ -39,7 +46,13 @@ export function flowBrief(g: Goal) {
       flow.direction +
       ' is better). Require strict improvement of at least ' +
       flow.threshold +
-      '. Stop after ' +
+      (flow.relative
+        ? '% of the absolute best value (zero cannot be a reference).'
+        : ' metric units.') +
+      (flow.target !== undefined
+        ? ' Stop on a verified improvement reaching ' + flow.target + '.'
+        : '') +
+      ' Stop after ' +
       flow.plateau +
       ' consecutive misses.',
     best
@@ -54,7 +67,9 @@ export function flowBrief(g: Goal) {
     stage === 'Candidate'
       ? 'Try one targeted change. Explain the hypothesis and identify the diff against the best trial.'
       : stage === 'Baseline' || stage === 'Measure'
-        ? 'Run a passing correctness suite and a separate benchmark, directly, under identical conditions. The benchmark must itself emit exactly one line "FACTORY_METRIC ' +
+        ? 'Run a passing correctness suite and a separate benchmark, directly, under identical conditions. The benchmark must itself emit exactly ' +
+          (flow.samples ?? 1) +
+          ' separate sample line(s) in the format "FACTORY_METRIC ' +
           flow.metric +
           ' <number>" in its output. Do not print or fabricate a value. If unavailable report the blocker.' +
           (best
@@ -81,7 +96,7 @@ function suite(o: Observation) {
     o.command.length <= 300 &&
     checkCommand(o.command) &&
     !emptySuite(o.output) &&
-    /(?:\b[1-9]\d* (?:passed|failed|tests?)\b|(?:pass|fail|tests)\s+[1-9]\d*\b|^ok \d+ |^Ran [1-9]\d* tests?\b)/im.test(
+    /(?:\b[1-9]\d* passed\b|(?:ℹ|#)\s+pass\s+[1-9]\d*\b|^Ran [1-9]\d* tests?\b[\s\S]*^OK\s*$)/im.test(
       o.output,
     )
   )
@@ -103,7 +118,9 @@ function cases(output: string, failed: boolean) {
 }
 export function gate(g: Goal, s: Step, commands: Observation[]): Step['gate'] {
   const stage = g.pipeline?.steps[s.slot ?? 0].stage
-  if (!stage) return
+  const flow = g.pipeline?.flow
+  const rerun = flow?.kind === 'tdd' && flow.rerun && s.role === 'Tester'
+  if (!stage && !rerun) return
   if (stage === 'Red') {
     const red = commands.find(
       (o) =>
@@ -117,22 +134,25 @@ export function gate(g: Goal, s: Step, commands: Observation[]): Step['gate'] {
         ),
     )
     const names = cases(red?.output ?? '', true)
-    return red && names.size === 1 && s.failed === 1
+    const test = [...names][0]
+    return red &&
+      names.size === 1 &&
+      s.failed === 1 &&
+      (flow?.kind !== 'tdd' || !flow.testName || test.includes(flow.testName))
       ? { state: 'met', command: red.command, test: [...names][0] }
       : invalid(
           'Red needs one named assertion failure (exit 1 with a failure count). Use a verbose reporter and resolve unrelated failures.',
         )
   }
   const passing = commands.filter((o) => !o.failed && !failedSuite(o.output) && suite(o))
-  if (stage === 'Green' || stage === 'Refactor') {
+  if (rerun || stage === 'Green' || stage === 'Refactor') {
     const red = redGate(g)
     return red &&
       !s.failed &&
       passing.some((o) => o.command === red.command && cases(o.output, false).has(red.test))
       ? red
-      : invalid(stage + ' must pass the named Red test with the same command.')
+      : invalid((stage ?? s.role) + ' must pass the named Red test with the same command.')
   }
-  const flow = g.pipeline?.flow
   if (flow?.kind !== 'climb' || stage === 'Candidate') return
   const markers = commands.flatMap((o) =>
     o.output
@@ -142,22 +162,29 @@ export function gate(g: Goal, s: Step, commands: Observation[]): Step['gate'] {
   )
   if (!markers.length)
     return invalid('Missing FACTORY_METRIC ' + flow.metric + ' in benchmark output.')
-  if (markers.length !== 1)
-    return invalid('Ambiguous benchmark output. Provide exactly one metric.')
-  const { o, line } = markers[0]
-  const [, key, raw] =
-    line.trim().match(/^FACTORY_METRIC (\S+) (-?\d+(?:\.\d+)?(?:[Ee][+-]?\d+)?)$/) ?? []
-  const value = Number(raw)
+  if (markers.length !== (flow.samples ?? 1))
+    return invalid('Expected exactly ' + (flow.samples ?? 1) + ' benchmark sample(s).')
+  const { o } = markers[0]
   if (
     s.failed ||
     o.failed ||
     failedSuite(o.output) ||
-    key !== flow.metric ||
-    !Number.isFinite(value) ||
     o.command.length > 300 ||
-    !checkCommand(o.command)
+    !checkCommand(o.command) ||
+    o.command.includes('FACTORY_METRIC')
   )
-    return invalid('Invalid metric, benchmark command or failed tools. Inspect the journal.')
+    return invalid('Invalid benchmark command or failed tools. Inspect the journal.')
+  const samples: number[] = []
+  for (const marker of markers) {
+    const [, key, raw] =
+      marker.line.trim().match(/^FACTORY_METRIC (\S+) (-?\d+(?:\.\d+)?(?:[Ee][+-]?\d+)?)$/) ?? []
+    if (marker.o !== o || key !== flow.metric || !Number.isFinite(Number(raw)))
+      return invalid('Use finite samples of the same metric from a single benchmark invocation.')
+    samples.push(Number(raw))
+  }
+  const value = samples.toSorted((a, b) => a - b)[Math.floor(samples.length / 2)]
+  if (flow.relative && stage === 'Baseline' && value === 0)
+    return invalid('A percentage gain needs a nonzero baseline. Use metric units instead.')
   const guard = passing.find(
     (c) => c.command !== o.command && (!g.best || c.command === g.best.guard),
   )
@@ -167,6 +194,7 @@ export function gate(g: Goal, s: Step, commands: Observation[]): Step['gate'] {
   return {
     state: 'measured',
     sample: {
+      samples,
       command: o.command,
       guard: guard.command,
       value,
@@ -183,11 +211,14 @@ export function trialDecision(g: Goal, problem?: string) {
   const sample = gate?.state === 'measured' ? gate.sample : undefined
   const delta =
     sample && g.best ? (sample.value - g.best.value) * (flow.direction === 'higher' ? 1 : -1) : 0
+  const minimum = flow.relative
+    ? Math.abs(g.best?.value ?? 0) * (flow.threshold / 100)
+    : flow.threshold
   const reason =
     problem ||
     (!sample || !g.best
       ? 'Missing comparable measurement.'
-      : delta <= 0 || delta < flow.threshold
+      : !Number.isFinite(delta) || delta <= 0 || delta < minimum
         ? 'Below improvement threshold.'
         : '')
   const misses = reason ? (g.misses ?? 0) + 1 : 0
@@ -195,19 +226,26 @@ export function trialDecision(g: Goal, problem?: string) {
   const trial = reason
     ? { state: 'rejected' as const, reason }
     : { state: 'retained' as const, reason: 'Improvement verified.' }
+  const hitTarget =
+    !reason &&
+    sample &&
+    flow.target !== undefined &&
+    (flow.direction === 'higher' ? sample.value >= flow.target : sample.value <= flow.target)
   const event =
-    misses >= flow.plateau
-      ? 'plateau'
-      : g.cycle < g.budget
-        ? 'advance'
-        : reason
-          ? 'exhausted'
-          : 'verified'
+    hitTarget || (!reason && flow.relative && sample?.value === 0)
+      ? 'verified'
+      : misses >= flow.plateau
+        ? 'plateau'
+        : g.cycle < g.budget
+          ? 'advance'
+          : reason
+            ? 'exhausted'
+            : 'verified'
   const note = [
     event === 'plateau'
       ? 'Plateau reached.'
       : event === 'verified'
-        ? 'Operator approval required.'
+        ? (hitTarget ? 'Target reached. ' : '') + 'Operator approval required.'
         : event === 'exhausted'
           ? 'Trial limit reached.'
           : 'Next trial.',

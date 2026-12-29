@@ -65,6 +65,7 @@ export function sameGoalInput(goal: Goal, input: GoalInput) {
 }
 export type Role = 'Lead' | 'Builder' | 'Tester' | 'Reviewer'
 export type Measurement = {
+  samples?: number[]
   value: number
   command: string
   guard: string

@@ -100,7 +100,7 @@ export function GoalComposer({
   const [reviewChoice, setReviewChoice] = useState<boolean | undefined>(original?.reviewBuilders)
   const gated = !!original?.repair && write
   const reviewBuilders = hasBuilder && (gated || (reviewChoice ?? write))
-  const [budget, limit] = useState(String(original?.budget ?? 2))
+  const [budget, limit] = useState(String(original?.budget ?? pipeline?.cycles ?? 2))
   const current = control.goals.find((g) => g.status === 'running')
   const uncertain = launch.phase === 'uncertain'
   const frozen = busy || uncertain
@@ -215,6 +215,7 @@ export function GoalComposer({
                   value={needsChoice ? '' : team?.id}
                   onValueChange={(id) => {
                     chooseTeam(id)
+                    limit(String(options.find((t) => t.id === id)?.cycles ?? 2))
                     allow(false)
                     setReviewChoice(undefined)
                   }}

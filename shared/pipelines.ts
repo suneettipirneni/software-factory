@@ -1,5 +1,5 @@
 import { z } from 'zod'
-import { runtime } from './models.ts'
+import { runtime, modelId, reasoning } from './models.ts'
 import type { RecordItem } from './contracts.ts'
 
 export const roles = ['Lead', 'Builder', 'Tester', 'Reviewer'] as const
@@ -14,18 +14,28 @@ export const stageRoles = {
   Measure: 'Tester',
 } as const
 const flow = z.discriminatedUnion('kind', [
-  z.strictObject({ kind: z.literal('tdd') }),
+  z.strictObject({
+    kind: z.literal('tdd'),
+    testName: z.string().trim().max(120).optional(),
+    rerun: z.boolean().optional(),
+  }),
   z.strictObject({
     kind: z.literal('climb'),
     objective: z.string().trim().min(1).max(160),
     metric: z.string().regex(/^[a-zA-Z][a-zA-Z0-9_.-]{0,39}$/),
     direction: z.enum(['higher', 'lower']),
     threshold: z.number().nonnegative(),
+    relative: z.boolean().optional(),
+    target: z.number().optional(),
+    samples: z.union([z.literal(1), z.literal(3), z.literal(5)]).optional(),
     plateau: z.number().int().min(1).max(5),
   }),
 ])
 export type Flow = z.infer<typeof flow>
 const assignment = z.object({
+  label: z.string().trim().max(48).optional(),
+  modelOverride: modelId.optional(),
+  effortOverride: reasoning.optional(),
   stage: z.enum(['Red', 'Green', 'Refactor', 'Baseline', 'Candidate', 'Measure']).optional(),
   role: z.enum(roles),
   agent: z.string().min(1),
@@ -67,6 +77,7 @@ export function orderError(
   if (steps.slice(1).some((s) => s.role === 'Lead')) return 'The optional Lead goes first.'
 }
 const team = z.object({
+  cycles: z.number().int().min(1).max(5).optional(),
   flow: flow.optional(),
   id: z.string(),
   name,
@@ -189,8 +200,8 @@ export function freezeTeam(team: Pipeline, profiles: RecordItem[]): Snapshot {
         ...s,
         name: a?.name || s.role,
         body: a?.body || '',
-        model: a?.model,
-        effort: a?.effort || (s.role === 'Reviewer' ? 'high' : 'medium'),
+        model: s.modelOverride ?? a?.model,
+        effort: s.effortOverride || a?.effort || (s.role === 'Reviewer' ? 'high' : 'medium'),
       }
     }),
   }

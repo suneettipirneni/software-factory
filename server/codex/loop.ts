@@ -418,7 +418,8 @@ export function advance(g: Goal, step: Step) {
     return false
   const stage = g.pipeline?.steps[g.slot ?? 0].stage
   if (
-    stage &&
+    (stage ||
+      (g.pipeline?.flow?.kind === 'tdd' && g.pipeline.flow.rerun && step.role === 'Tester')) &&
     stage !== 'Candidate' &&
     (step.gate?.state !== (stage === 'Measure' || stage === 'Baseline' ? 'measured' : 'met') ||
       step.outcome !== 'completed' ||
