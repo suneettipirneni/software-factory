@@ -44,6 +44,12 @@ Run `node tests/desktop-smoke.cjs` after packaging to check the unsigned app. Pa
 
 [Factory CI](.github/workflows/ci.yml) runs on pull requests, pushes to main or master, and manual dispatches. Each platform starts with a fresh dependency install, verifies the fixture, then runs unit and integration tests. Linux continues through Playwright, accessibility, SQLite backup recovery and the Team workflows. macOS builds the unsigned app, checks the executable and bundled browser driver, then tests persistence and a cold launch with an approved fix. Both paths type check and build the renderer.
 
+Linux divides the browser tests across three isolated runners. Reproduce the corresponding job from the same revision with the command below, substituting `1/3` or `3/3` for the other two Chromium jobs. The `ubuntu-24.04` job runs the middle group plus the Linux integration and workflow checks. Spec files stay together, so group sizes vary. Use the unsharded command above for the complete local suite.
+
+```sh
+pnpm test:e2e --forbid-only --reporter=list --shard=2/3
+```
+
 After a build, reproduce the Team checks with the local fixture. The last command covers branch review, Team handoff, a failed save, approval, a concurrent edit and both directions of worktree navigation.
 
 ```sh
@@ -56,7 +62,7 @@ node --experimental-strip-types tests/branch-live.cjs --repair --new-files
 
 After packaging on Apple silicon, append `--desktop` to the last command to check the same journals in Electron. To capture evidence, set `FACTORY_EVIDENCE` to a private folder. See [the workflow guide](docs/DEVELOPER-RUN.md#find-work-across-team-discussions) for the expected results. Keep `--signed-in` out of CI because it spends model turns and the Builder can edit the disposable checkout.
 
-The **Factory verification** check requires both platform jobs to succeed. A newer run supersedes older work on the same PR or ref. Inspect the first failing step. Rerun failed jobs for transient download or runner failures. For code failures, reproduce the focused test and push a fix. If verification was cancelled or skipped, check the current revision before starting another run. CI never publishes an app.
+The **Factory verification** check requires all three Linux jobs and the macOS job to succeed. A newer run supersedes older work on the same PR or ref. Inspect the first failing step. Rerun failed jobs for transient download or runner failures. For code failures, reproduce the focused test and push a fix. If verification was cancelled or skipped, check the current revision before starting another run. CI never publishes an app.
 
 For changes to multi-step behavior, name the states, allowed transitions, cancellation and retry rules. Test a late completion after cancellation or replacement as well as the successful path. Keep wire contracts in `shared/`, service code in `server/` and React components near their feature in `src/`. Reuse the shared UI primitives.
 
