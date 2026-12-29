@@ -36,7 +36,7 @@ export function validReview(goal: Goal, step: Step) {
     return criteria
 }
 
-function transcriptFor(goal: Goal, step: Step, tasks: Task[]) {
+export function transcriptFor(goal: Goal, step: Step, tasks: Task[]) {
   const matches = tasks.filter((t) => t.id === step.id || t.job === step.job)
   const task = matches[0]
   if (
@@ -47,7 +47,7 @@ function transcriptFor(goal: Goal, step: Step, tasks: Task[]) {
     task.side ||
     task.repo !== goal.repo ||
     task.goal !== goal.id ||
-    task.goalRole !== 'Reviewer' ||
+    task.goalRole !== step.role ||
     task.goalCycle !== step.cycle
   )
     return

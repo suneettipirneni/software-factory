@@ -16,6 +16,8 @@ const assert = require('node:assert/strict')
 const { startFactory } = require('../server/service.ts')
 async function main() {
   const operator = process.argv.includes('--operator')
+  const team = process.argv.includes('--team')
+  assert.ok(!(team && operator), 'Choose a Team run or an operator revision.')
   const feedback =
     'Verify both one-cent boundaries net(500,501) === 0 and net(500,499) === 1 using a local Node assertion. Keep the fix and both files unchanged. Rerun the suite.'
   const home = realpathSync(mkdtempSync(join(tmpdir(), 'factory-revision-')))
@@ -54,8 +56,17 @@ test('excess discount',()=>assert.equal(net(500,600),0))
     })
     await page.goto(server.url)
     const click = (name) => page.getByRole('button', { name, exact: true }).click()
-    await page.getByTitle('Goals', { exact: true }).click()
-    await click('New goal')
+    if (team) {
+      await page.getByTitle('Team', { exact: true }).click()
+      await page
+        .getByLabel('Team message')
+        .fill('Please check why excessive discounts can make a cart total negative.')
+      await click('Post')
+      await click('Plan goal')
+    } else {
+      await page.getByTitle('Goals', { exact: true }).click()
+      await click('New goal')
+    }
     await page.getByLabel('Goal title').fill('Clamp cart totals')
     await page
       .getByLabel('Desired result')
@@ -88,7 +99,7 @@ test('excess discount',()=>assert.equal(net(500,600),0))
             const key = goal.status + '-' + goal.cycle + '-' + goal.steps.length
             if (key !== last) {
               last = key
-              log(goal.note + ' [Goals](' + key + '.png)')
+              log(goal.note + (team ? ' [Team](' : ' [Goals](') + key + '.png)')
               await page.waitForTimeout(1300)
               await page.screenshot({ path: join(out, key + '.png') })
             }
@@ -116,7 +127,8 @@ test('excess discount',()=>assert.equal(net(500,600),0))
     writeFileSync(
       join(out, 'checks.json'),
       JSON.stringify(
-        steps.map(({ role, cycle, criteria, suites, verification }) => ({
+        steps.map(({ role, cycle, criteria, suites, verification, recheck }) => ({
+          recheck,
           role,
           cycle,
           criteria,
@@ -148,6 +160,27 @@ test('excess discount',()=>assert.equal(net(500,600),0))
       ),
     )
     assert.ok(steps[6].criteria.every((c) => c.state === 'pass'))
+    for (const step of steps.slice(4, 7)) {
+      assert.equal(step.recheck.reviewJob, steps[3].job)
+      assert.ok(step.recheck.numbers.includes(2))
+    }
+    if (team) {
+      const article = page.getByRole('article', { name: 'Delivery · Clamp cart totals' })
+      await article.getByText(/Review history ·/).click()
+      const history = article.getByLabel('Criterion 2 history')
+      await expect(history).toContainText(steps[3].criteria[1].evidence)
+      await expect(history).toContainText(steps[6].criteria[1].evidence)
+      await history.scrollIntoViewIfNeeded()
+      await page.screenshot({ path: join(out, 'trail.png') })
+      await history.getByRole('button', { name: steps[4].agent + ' · SF-' + steps[4].id }).click()
+      const panel = page.getByLabel('Review feedback in this brief')
+      await expect(panel).toContainText(steps[3].criteria[1].evidence)
+      await panel.scrollIntoViewIfNeeded()
+      await page.screenshot({ path: join(out, 'brief.png') })
+      log(
+        '[Team review history](trail.png) and [Builder feedback](brief.png) matched the recorded reviews.',
+      )
+    }
     if (operator) {
       for (const s of steps.slice(7)) assert.ok(s.prompt.includes(feedback))
       assert.equal(steps[9].criteria[2].state, 'pass')

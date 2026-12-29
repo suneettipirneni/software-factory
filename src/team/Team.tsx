@@ -21,6 +21,7 @@ import { ChannelReadMarker } from './ChannelReadMarker'
 import { ThreadReadMarker } from './ThreadReadMarker'
 import { GoalComposer } from '../goals/GoalComposer'
 import { currentSource, threadSelection, type ThreadSelection } from '../goals/teamBrief'
+import { ReviewTrail } from './ReviewTrail'
 import { DeliveryReply } from './DeliveryReply'
 import { sessionCode } from '../../shared/sessionCode.ts'
 import { Following } from './FollowedThreads'
@@ -406,6 +407,7 @@ export function Team({
         >
           <DeliveryReply
             update={update}
+            history={goal && <ReviewTrail goal={goal} tasks={tasks} show={show} />}
             expandedNotes={chat.threadNotes}
             show={show}
             open={() => openGoal(update.goal)}

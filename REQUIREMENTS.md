@@ -135,6 +135,7 @@ Implement each group, test it against these criteria, correct failures and recor
 - [x] R108. Keep session controls interactive while software WebGL draws the factory.
 - [x] R109. Preserve failure evidence through a retry and show the responsible Tester and confirmed rerun in Team.
 - [x] R110. Resume a repeated failure from the owning Team thread with explicit guidance and a durable receipt.
+- [x] R111. Trace acceptance failures from a Team delivery through recorded agent briefs to the next verdict.
 
 See [release evidence and limits](docs/VERIFICATION.md) for the scope of testing.
 
@@ -700,6 +701,12 @@ Open the source thread, select the exact delivery and choose **Require check**. 
 1. After two identical failures, open the blocker in Needs you. The thread identifies the paused cycle, next assignee, write authority and remaining cycle budget. An ordinary post cannot start a cycle.
 2. Choose the delivery, write guidance and resume. Preserve the original review requirement. Deliver guidance once to the next assignment and show the receipt in the originating thread.
 3. Race the same review in Team and Goals. Reject a stale reviewer, changed source or exhausted budget. Recover a dropped response by receipt without clearing newer edits or launching twice. A journal write with an uncertain result cannot authorize dispatch.
+
+### F113 · Follow a requested change · R111
+
+1. Expand Review history in a Team delivery. Show checks that failed, lacked evidence or arrived during review, retaining the original verdict when a later cycle fixes or regresses the check.
+2. Record complete feedback lines in the actual issued prompt. Link Builder and Tester transcripts only for unique assignments matching the recorded brief. Preserve the original review when links are unavailable.
+3. Open a receiving session to inspect the requested changes and return to the source Reviewer. Keep review evidence out of Team message text and copied discussion context.
 
 ## Deliberate exclusions
 

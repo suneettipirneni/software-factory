@@ -2,6 +2,10 @@ import { sessionCode } from './sessionCode.ts'
 import type { Goal } from './loops.ts'
 
 export type Criterion = { state: 'missing' } | { state: 'pass' | 'fail'; evidence: string }
+export function gapLine(number: number, row: Criterion) {
+  return 'Criterion ' + number + ' · ' + (row.state === 'fail' ? row.evidence : 'Missing evidence')
+}
+
 export type SuiteResult = { command: string; state: 'failed' | 'passed'; excerpt?: string }
 
 type Attempt = { cycle: number; job: string; agent: string; id: number }

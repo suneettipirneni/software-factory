@@ -77,9 +77,9 @@ function history(g: Goal, available: number, targets: string[]) {
       )
     }
   }
-  const retry = recheckBrief(g)
   const space = available - reports.join('\n\n').length - 4
-  if (retry && space > 0) reports.unshift(retry.slice(0, Math.min(6000, space)))
+  const retry = recheckBrief(g, Math.min(6000, space))
+  if (retry.text) reports.unshift(retry.text)
   let remaining = available - reports.join('\n\n').length
   const notes = teamContext(g, remaining - 2, targets)
   if (notes) {
@@ -108,7 +108,7 @@ function history(g: Goal, available: number, targets: string[]) {
     reports.push(report)
     remaining -= report.length + 2
   }
-  return reports.join('\n\n')
+  return { text: reports.join('\n\n'), receipt: retry.receipt }
 }
 
 export function briefing(
@@ -116,6 +116,10 @@ export function briefing(
   targets: string[] = [],
   mode: 'dispatch' | 'measure' = 'dispatch',
 ) {
+  return prepareBrief(g, targets, mode).prompt
+}
+
+function prepareBrief(g: Goal, targets: string[] = [], mode: 'dispatch' | 'measure' = 'dispatch') {
   const assignment = g.pipeline?.steps[g.slot ?? 0]
   const next = (g.pipeline?.steps ?? standard.steps)[(g.slot ?? 0) + 1]
   const recipient = next && ('name' in next ? next.name : next.role)
@@ -176,9 +180,12 @@ export function briefing(
   // Match sessionParams' UTF-16 limit. Reserve all operator and profile text
   // before allocating any space to reports and the two paragraph breaks.
   const available = 65_000 - objective.length - instructions.length - 4
-  return [objective, mode === 'measure' ? '' : history(g, available, targets), instructions].join(
-    '\n\n',
-  )
+  const prior = mode === 'measure' ? undefined : history(g, available, targets)
+  const receipt = prior?.receipt
+  return {
+    prompt: [objective, prior?.text ?? '', instructions].join('\n\n'),
+    recheck: receipt ? { ...receipt, offset: objective.length + 2 + receipt.offset } : undefined,
+  }
 }
 // A later role must still fit after steering and verification. Decline the
 // initial request instead of silently dropping part of the reviewed thread.
@@ -795,7 +802,7 @@ export function createLoops(
           access: candidate.write && candidate.next === 'Builder' ? 'workspace-write' : 'read-only',
         }
     const targets: string[] = []
-    const prompt = briefing(candidate, targets)
+    const { prompt, recheck } = prepareBrief(candidate, targets)
     const step: Step = {
       agent: approved?.agent ?? agent?.name,
       slot: candidate.slot,
@@ -812,6 +819,7 @@ export function createLoops(
       files: [],
       prompt: approved?.prompt ?? prompt,
     }
+    if (recheck && step.prompt === prompt) step.recheck = recheck
     if (candidate.guides?.length && step.prompt === prompt) {
       const guidance = operatorGuidance(candidate)
       step.guidanceRange = guidance.range

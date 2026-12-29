@@ -243,6 +243,7 @@ const Turn = memo(function Turn({
   )
 })
 export function Log({
+  reviewBrief,
   openSourceMessage,
   task,
   query,
@@ -250,6 +251,7 @@ export function Log({
   openTask,
   discussTask,
 }: {
+  reviewBrief?: React.ReactNode
   task: Task
   query: string
   openTask: (id: number) => void
@@ -306,6 +308,7 @@ export function Log({
             )}
           </div>
         )}
+        {!query && reviewBrief}
         {begin > 0 && (
           <Button variant="outline" onClick={() => setStart(Math.max(begin - 80, 0))}>
             Show older messages

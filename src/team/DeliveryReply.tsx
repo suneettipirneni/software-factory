@@ -13,13 +13,14 @@ import type { Task } from '../tasks/types'
 import type { deliveryUpdate } from './deliveryUpdate'
 
 type Props = {
+  history: React.ReactNode
   expandedNotes: Set<import('./feed').Update>
   update: ReturnType<typeof deliveryUpdate>
   open: () => void
   thread?: () => void
   show: (task: Task, tab: string) => void
 }
-export function DeliveryReply({ update, open, thread, show, expandedNotes }: Props) {
+export function DeliveryReply({ history, update, open, thread, show, expandedNotes }: Props) {
   const { title, label, detail, phase, task, completed, total, checked, testers, cycle } = update
   const latest = update.handoffs.at(-1)
   const live = phase === 'working' && task?.following ? currentWork(task) : undefined
@@ -78,6 +79,7 @@ export function DeliveryReply({ update, open, thread, show, expandedNotes }: Pro
           <ArrowUpRight aria-hidden />
         </Button>
       )}
+      {history}
       {!!update.retries.length && (
         <Trace>
           <TraceCollapsible defaultOpen={update.reruns > 0}>

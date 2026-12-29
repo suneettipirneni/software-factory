@@ -118,6 +118,8 @@ export type Step = {
   blockerId?: string
   criteria?: import('./rechecks.ts').Criterion[]
   suites?: import('./rechecks.ts').SuiteResult[]
+  // Only complete numbered gaps included in this exact dispatched brief.
+  recheck?: { reviewJob: string; numbers: number[]; offset: number }
   decisionReceipts?: string[]
   answerReceipt?: string
   // Half-open indices in the feedback log actually included in this prompt.

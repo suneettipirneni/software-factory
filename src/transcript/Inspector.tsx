@@ -1,3 +1,4 @@
+import { ReviewBrief } from './ReviewBrief'
 import { useRepairChanges } from './useRepairChanges'
 import { scheduleAction, type ScheduleAction } from '../workspace/runHistory'
 import { sessionCode } from '../../shared/sessionCode.ts'
@@ -476,6 +477,11 @@ export function Inspector({
             </div>
           )}
           <Log
+            reviewBrief={
+              task.goal && (
+                <ReviewBrief task={task} tasks={tasks} goals={goals} openTask={openTask} />
+              )
+            }
             openSourceMessage={openSourceMessage}
             openTask={openTask}
             discussTask={!task.side && task.source !== 'Transcript' ? discussTask : undefined}
