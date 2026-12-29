@@ -41,6 +41,8 @@ import { colors, type Task } from './types'
 import { toast } from 'sonner'
 import { currentWork } from './activity'
 import { outcome } from './display'
+import { matches } from './filters'
+import { taskName } from './identity'
 type Props = {
   layout: Layout
   start: (draft: Draft) => void
@@ -199,13 +201,13 @@ function QuickDraft({ start }: Pick<Props, 'start'>) {
 export function Overview(props: Props) {
   const { tasks, filter, filterBy, show } = props
   const [sort, setSort] = useState('Default')
-  const rows = tasks.filter(
-    (t) =>
-      filter === 'All' ||
-      filter === t.stage ||
-      filter === t.source ||
-      (filter === 'Pinned' && t.pinned),
-  )
+  const rows = tasks.filter((t) => matches(t, filter))
+  const exceptions = ['Failed', 'Interrupted', 'Paused', 'Snoozed', 'Open threads']
+    .map((name) => ({
+      name,
+      count: tasks.filter((t) => matches(t, name)).length,
+    }))
+    .filter((item) => item.count)
   rows.sort((a, b) =>
     sort === 'Title'
       ? a.title.localeCompare(b.title)
@@ -307,6 +309,10 @@ export function Overview(props: Props) {
           {[
             'All',
             'Pinned',
+            'Active',
+            'Missing evidence',
+            'Unchecked',
+            'With changes',
             'Queued',
             'Planning',
             'Building',
@@ -332,8 +338,23 @@ export function Overview(props: Props) {
           ))}
         </Menu>
       </div>
+      {exceptions.length > 0 && (
+        <div className="overview-exceptions" role="group" aria-label="Session filters">
+          {exceptions.map(({ name, count }) => (
+            <Button
+              key={name}
+              size="sm"
+              variant="ghost"
+              aria-pressed={filter === name}
+              onClick={() => filterBy(filter === name ? 'All' : name)}
+            >
+              <b>{count}</b> {name}
+            </Button>
+          ))}
+        </div>
+      )}
       {filter !== 'All' && (
-        <Button variant="secondary" onClick={() => filterBy('All')}>
+        <Button size="sm" className="mx-4 mb-1" variant="secondary" onClick={() => filterBy('All')}>
           {filter} · Clear filter
         </Button>
       )}
@@ -352,6 +373,7 @@ export function Overview(props: Props) {
           return (
             <Button
               className="session-row"
+              title={[taskName(t), t.repo, t.branch].filter(Boolean).join(' · ')}
               variant="ghost"
               key={t.id}
               onClick={() => show(t)}
@@ -367,11 +389,21 @@ export function Overview(props: Props) {
               <span className="min-w-0 flex-1">
                 <strong>{t.title}</strong>
                 <small>
-                  <em>{outcome(t)}</em> · {t.following ? currentWork(t).label : t.repo}
+                  <em>{outcome(t)}</em> · {taskName(t)} ·{' '}
+                  {t.following ? currentWork(t).label : t.repo}
                 </small>
               </span>
               <span className="row-time">
-                {t.stage === 'Queued' ? 'Queued' : duration(t.seconds)}
+                {matches(t, 'Snoozed') ? (
+                  <>
+                    <AlarmClock className="inline size-3" />{' '}
+                    {Math.ceil((t.snooze! - Date.now()) / 60000)}m
+                  </>
+                ) : t.stage === 'Queued' ? (
+                  sessionCode(t.id)
+                ) : (
+                  duration(t.seconds)
+                )}
               </span>
             </Button>
           )

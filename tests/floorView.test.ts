@@ -1,3 +1,4 @@
+import { bubblePosition } from '../src/floor/bubblePosition.ts'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { initialView, resolveView, transition, workload } from '../src/floor/floorView.ts'
@@ -62,4 +63,11 @@ test('separate active work, queue and actionable exceptions from snapshots and s
     [2, 6, 8],
   )
   assert.equal(workload(tasks, 101).pending.length, 4)
+})
+
+test('speech avoids compact workload controls even when the scene is crowded', () => {
+  for (const width of [320, 520, 930]) {
+    const position = bubblePosition(width, 490, 80, 90, 156, 48, [{ x: 0, y: 0, w: width, h: 490 }])
+    assert.ok(position.bottom - 48 >= 80)
+  }
 })
