@@ -82,7 +82,21 @@ export const steerRequest = z
     text: z.string().trim().min(1).max(16000),
   })
   .strict()
-const previewGrant = z.object({ id: z.uuid(), controlId: z.uuid() }).strict()
+const previewGrant = z
+  .object({
+    id: z.uuid(),
+    controlId: z.uuid(),
+    frame: z
+      .object({
+        revision: z.uuid().optional(),
+        url: z.string().max(8192),
+        width: z.number().int().positive(),
+        height: z.number().int().positive(),
+      })
+      .strict()
+      .optional(),
+  })
+  .strict()
 export type PreviewGrant = z.infer<typeof previewGrant>
 export const startRequest = z
   .object({

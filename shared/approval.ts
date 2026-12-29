@@ -26,6 +26,7 @@ export type JobOwner = { id: number; repo: string; supersededBy?: string } & (
       kind: 'delivery' | 'side'
       requestRevision?: string
       launchDigest?: string
+      browserTool?: boolean
       report?: string
       parent?: number
       replaces?: number

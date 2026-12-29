@@ -142,6 +142,7 @@ Implement each group, test it against these criteria, correct failures and recor
 - [x] R115. Let an operator continue a failed final review with one guided cycle on the same goal.
 - [x] R116. Check GitHub main on demand and build a pinned desktop update independently of the active project.
 - [x] R117. Guide proactive investigation and verification within existing permissions and surface actionable decisions in Team.
+- [x] R118. Attach an isolated local browser to a new or resumed session for one turn with point and region comments.
 
 See [release evidence and limits](docs/VERIFICATION.md) for the scope of testing.
 
@@ -755,6 +756,12 @@ Open the source thread, select the exact delivery and choose **Require check**. 
 1. Preserve a failed qualifying Builder suite in the completed assignment. Route it to the first Tester in the frozen pipeline. Leave intentional Red failures with the configured TDD gates.
 2. Keep the suite open across restarts and cycles. Require the assigned Tester to pass the original command and all recognized failing cases together. An unrelated check, a Builder self-check or a Reviewer verdict cannot clear it.
 3. Show the failed assignment and incomplete rerun in the originating Team thread. Open the matching command transcripts without copying test names, command text or output into Team.
+
+### F121 · Hand a marked page to an existing chat · R118
+
+1. Start an ordinary session. Open a local page alongside the transcript and annotate a point or region. Hide and reopen the pane without losing the draft.
+2. Reject stale attachment after input, navigation or control changes. Never retry a rejected handoff automatically.
+3. Send a fresh attachment. Follow browser actions, take control or let the turn finish. Verify that the next ordinary message grants no browser access.
 
 ## Deliberate exclusions
 

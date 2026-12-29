@@ -196,7 +196,8 @@ test('the review reading column stays aligned after expansion and docking', asyn
           return el.getBoundingClientRect().left + parseFloat(style.paddingLeft)
         })
     const heading = await start('h2')
-    for (const selector of ['[role="tab"]', '.by', '.prose-text']) {
+    await expect(inspector.locator('.by')).toHaveCount(0)
+    for (const selector of ['[role="tab"]', '.prose-text']) {
       expect(Math.abs((await start(selector)) - heading)).toBeLessThanOrEqual(1)
     }
     await tab('Review').click()

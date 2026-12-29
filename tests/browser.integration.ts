@@ -25,7 +25,15 @@ test(
         url: 'http://127.0.0.1:' + a.port,
       })
       assert.ok(page?.image)
-      const owner = preview.claim(page, 'turn')
+      const { url, width, height } = page
+      for (const frame of [
+        { url: url + 'changed', width, height },
+        { url, width: 390, height },
+        { url, width, height: 700 },
+      ]) {
+        assert.throws(() => preview.claim({ ...page, frame }, 'stale'), /preview changed/)
+      }
+      const owner = preview.claim({ ...page, frame: { url, width, height } }, 'turn')
       assert.throws(() => preview.claim(page, 'other'))
       await assert.rejects(owner.call({ action: 'goto', text: 'https://example.org' }))
       const job = launch(
@@ -334,5 +342,55 @@ test(
     await preview.handle({ action: 'close', id: initial.id })
     await failed
     assert.equal(await preview.handle({ action: 'status' }), null)
+  },
+)
+
+test(
+  'a local annotation expires on input or reload and granted browser gestures report their target',
+  { timeout: 30000 },
+  async () => {
+    const app = createServer((_, res) => {
+      res.setHeader('Content-Type', 'text/html')
+      res.end(
+        '<title>Cart</title><button style="width:160px;height:140px" onmouseenter="document.title=\'Hover\'" ondblclick="document.title=\'Twice\'">Cart</button><div style="height:2000px"></div>',
+      )
+    })
+    app.listen(0, '127.0.0.1')
+    await once(app, 'listening')
+    const a = app.address()
+    assert.ok(a && typeof a !== 'string')
+    const preview = createPreview(() => [])
+    try {
+      const url = 'http://127.0.0.1:' + a.port + '/'
+      const first = await preview.handle({ action: 'open', url, mobile: false })
+      assert.ok(first)
+      const grant = (p: typeof first) => ({
+        id: p.id,
+        controlId: p.controlId,
+        frame: { width: p.width, height: p.height, url, revision: p.revision },
+      })
+      const scrolled = await preview.handle({ action: 'scroll', text: '200', id: first.id })
+      assert.ok(scrolled)
+      assert.throws(() => preview.claim(grant(first), 'old'), /preview changed/)
+      const next = await preview.handle({ action: 'reload', id: first.id })
+      assert.ok(next)
+      assert.throws(() => preview.claim(grant(scrolled), 'old'), /preview changed/)
+      await preview.handle({ action: 'scroll', text: '-500', id: first.id })
+      const ready = await preview.handle({ action: 'status' })
+      assert.ok(ready)
+      const owner = preview.claim(grant(ready), 'gestures')
+      await owner.call({ action: 'hover', x: 42, y: 55 })
+      const hover = await preview.handle({ action: 'status' })
+      assert.equal(hover?.title, 'Hover')
+      assert.equal(hover?.pointer?.action, 'hover')
+      assert.equal(hover?.pointer?.x, 42)
+      await owner.call({ action: 'doubleClick', x: 42, y: 55 })
+      assert.equal((await preview.handle({ action: 'status' }))?.title, 'Twice')
+      owner.release()
+      await assert.rejects(owner.call({ action: 'click', x: 42, y: 55 }), /revoked/)
+    } finally {
+      preview.close()
+      app.close()
+    }
   },
 )

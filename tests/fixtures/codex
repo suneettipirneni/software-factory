@@ -84,6 +84,11 @@ createInterface({input:process.stdin}).on('line',line=>{
  if(prompt==='Broken frame'){console.log('{invalid');return}
  if(prompt==='Exit early')process.exit(4)
  if(prompt==='Skip startup')return
+ if(resumed&&prompt.includes('Browser handoff fixture')&&prompt.includes('Comment 1 at')&&prompt.includes('area ')){
+   emit({method:'turn/started',params:{threadId:params.threadId,turn:{id:'browser'}}})
+   emit({method:'item/tool/call',id:40,params:{threadId:params.threadId,turnId:'browser',callId:'verify',tool:'factory_browser',arguments:{action:'click',x:50,y:50}}})
+   return
+ }
  if(preview&&prompt==='Check preview tool'){
  emit({method:"turn/started",params:{}})
  emit({method:'item/tool/call',id:40,params:{threadId:params.threadId,callId:'verify',tool:'factory_browser',arguments:{action:'click',x:50,y:50}}})

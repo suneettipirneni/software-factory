@@ -223,8 +223,8 @@ const Turn = memo(function Turn({
     ? new Date(entry.time).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })
     : entry.time
   return (
-    <Message from="assistant">
-      {showAuthor && (
+    <Message from="assistant" title={taskAgent === 'Codex' ? time : undefined}>
+      {showAuthor && taskAgent !== 'Codex' && (
         <div className="by">
           <Mark agent={taskAgent} />
           {taskAgent}

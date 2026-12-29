@@ -373,11 +373,16 @@ export function useTasks() {
     if (parsed.skipped) setWarning('Skipped ' + parsed.skipped + ' incomplete or invalid lines.')
     return task
   }
-  async function send(task: Task, text: string) {
+  async function send(
+    task: Task,
+    text: string,
+    browser?: import('../../shared/contracts').PreviewGrant,
+  ) {
     if (task.source === 'Codex') {
       const next = await run(
         {
           prompt: text,
+          browser,
           origin: { source: task.id, repo: task.repo, reporter: task.profile || task.agent },
           access: task.access!,
           model: task.model,

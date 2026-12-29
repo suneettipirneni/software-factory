@@ -53,6 +53,8 @@ type Session = {
   engine: Browser
   page: Page
   origin: string
+  revision: string
+  pointer?: Preview['pointer']
   events: string[]
   control: Control
   pending: Promise<void>
@@ -159,10 +161,17 @@ export function createPreview(blocked: () => number[]) {
         engine,
         origin: url.origin,
         id: randomUUID(),
+        revision: randomUUID(),
         events: ['You · Opened ' + url.origin],
         pending: Promise.resolve(),
         queued: 0,
       }
+      page.on('framenavigated', (frame) => {
+        if (frame === page.mainFrame()) {
+          session.revision = randomUUID()
+          session.pointer = undefined
+        }
+      })
       function disconnected() {
         if (runtime.current !== session) return
         if (runtime.phase === 'opening') runtime.current = undefined
@@ -196,6 +205,7 @@ export function createPreview(blocked: () => number[]) {
   async function frame(s: Session): Promise<Preview> {
     validate(s)
     const { page } = s
+    const revision = s.revision
     const image = await page.screenshot({
       type: 'jpeg',
       quality: 78,
@@ -205,6 +215,8 @@ export function createPreview(blocked: () => number[]) {
     validate(s)
     return {
       id: s.id,
+      revision,
+      pointer: s.pointer && Date.now() - s.pointer.at < 1600 ? s.pointer : undefined,
       title,
       url: page.url(),
       image: image.toString('base64'),
@@ -241,6 +253,8 @@ export function createPreview(blocked: () => number[]) {
     // Never echo form input or URLs with query parameters into the activity log.
     let detail = ''
     switch (action) {
+      case 'hover':
+      case 'doubleClick':
       case 'click':
         if (
           x == null ||
@@ -249,7 +263,10 @@ export function createPreview(blocked: () => number[]) {
           y >= page.viewportSize()!.height
         )
           throw Error('Click inside the viewport.')
-        await page.mouse.click(x, y)
+        if (control.kind === 'codex') s.pointer = { x, y, action, at: Date.now() }
+        if (action === 'hover') await page.mouse.move(x, y)
+        else if (action === 'doubleClick') await page.mouse.dblclick(x, y)
+        else await page.mouse.click(x, y)
         detail = ' (' + x + ', ' + y + ')'
         break
       case 'scroll':
@@ -321,6 +338,12 @@ export function createPreview(blocked: () => number[]) {
     if (runtime.phase !== 'ready') throw Error('Wait for the preview to open.')
     if (control.kind !== 'operator') throw Error('Take control before interacting.')
     return serial(session, control, async () => {
+      // Invalidate pinned coordinates before a scroll, input or resize.
+      // Activity from other windows must not silently retarget an annotation.
+      if (r.action !== 'read') {
+        session.revision = randomUUID()
+        session.pointer = undefined
+      }
       if (r.action === 'resize') await session.page.setViewportSize(viewport(r.mobile))
       else if (r.action === 'input') {
         for (const op of r.operations) await perform(session, op, control)
@@ -328,7 +351,10 @@ export function createPreview(blocked: () => number[]) {
       return frame(session)
     })
   }
-  function claim({ id, controlId }: import('../shared/contracts.ts').PreviewGrant, job: string) {
+  function claim(
+    { id, controlId, frame: expected }: import('../shared/contracts.ts').PreviewGrant,
+    job: string,
+  ) {
     const control: Control = { kind: 'codex', job, id: randomUUID() }
     const s = get(id)
     if (s.control.kind !== 'operator') throw Error('Another session controls this preview.')
@@ -336,6 +362,14 @@ export function createPreview(blocked: () => number[]) {
       throw Error('Preview control changed. Refresh the preview before starting.')
     if (s.queued || runtime.phase !== 'ready')
       throw Error('Wait for the pending preview input to finish.')
+    if (
+      expected &&
+      ((expected.revision && expected.revision !== s.revision) ||
+        s.page.url() !== expected.url ||
+        s.page.viewportSize()?.width !== expected.width ||
+        s.page.viewportSize()?.height !== expected.height)
+    )
+      throw Error('The preview changed. Check the page and attach it again.')
     s.control = control
     return {
       release() {

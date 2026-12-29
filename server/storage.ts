@@ -184,15 +184,22 @@ export function openStore(
         // Snapshot the source in the same transaction as the first job. A
         // follow-up continues that job's history even if the thread has changed.
         if (!input.id && body.delegation) assertDelegation(body.delegation, body.repo, goalPosts())
+        let browserTool = !input.side && (!input.session?.handoff || !!input.browser)
         if (input.id) {
           const prior = current?.find((row) => row.id === source)
           const previous = assertResume(prior, find(input.id)?.owner ?? null)
+          browserTool = previous.kind === 'delivery' && !!previous.browserTool
+          if (input.browser && !browserTool)
+            throw Error(
+              'This older thread has no browser tool. Start a new chat to attach a browser.',
+            )
           tx.update(jobs)
             .set({ owner: { ...previous, supersededBy: id } })
             .where(eq(jobs.id, input.id))
             .run()
         }
         binding = admittedOwner(body, input)
+        if (binding.kind === 'delivery' && browserTool) binding.browserTool = true
         tx.insert(admissions).values({ source, job: id, body }).run()
       } else if (!input) {
         binding = reservedOwner(

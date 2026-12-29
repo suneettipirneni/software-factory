@@ -1,5 +1,11 @@
 # Factory verification · 28 December 2026
 
+## 29 December 2026 · Browser handoff in a resumed session
+
+A signed-in Codex CLI run started with an ordinary read-only chat against a disposable workspace. The first attempt at sharing a local cart on the next turn failed because the thread retained the initial no-browser guidance. The harness now registers a dormant tool with consistent instructions and checks the grant on every call.
+
+In the repeat run (`tests/browser-live.cjs --resume`), the second turn received a point comment. Codex read the page, clicked once and read it again. The page showed “Added to cart” and the title changed to “Cart additions 1”. Control returned to the operator. This exercised the isolated local preview only.
+
 ## What ran
 
 | Gate     | Evidence                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |

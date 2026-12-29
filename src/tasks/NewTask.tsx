@@ -1,3 +1,5 @@
+import { linkInPrompt } from '../workspace/chatBrowser'
+import { openLocalPage, grantFor } from '../workspace/openLocalPage'
 import { CiInvestigationCard } from './CiInvestigationCard'
 import { CompareInvestigation } from './CompareInvestigation'
 import { DelegationCard } from '../team/DelegationCard'
@@ -99,6 +101,41 @@ export function NewTask({
   const [playbook, book] = useState(draft.playbook)
   const [title, setTitle] = useState(draft.title || '')
   const [instructions, setInstructions] = useState(draft.instructions || '')
+  const browserUrl =
+    !draft.browser &&
+    !draft.queued &&
+    !draft.automationId &&
+    !draft.investigation &&
+    !draft.delegation &&
+    !unbound &&
+    /(?:^|\s)@browser\b/i.test(instructions)
+      ? linkInPrompt(instructions)
+      : undefined
+  const sharedPage = browserUrl && reattached?.url === browserUrl ? reattached : undefined
+  const needsPreview = !!browserUrl && !sharedPage
+  async function attachPage() {
+    if (!browserUrl || active.current) return
+    const controller = new AbortController()
+    active.current = controller
+    transition({ phase: 'checking-preview' })
+    try {
+      const page = await openLocalPage(browserUrl, () => !controller.signal.aborted)
+      if (controller.signal.aborted || !page) return
+      if (page.url !== browserUrl)
+        throw Error('The app redirected. Check the final address in Browser before sharing it.')
+      setReattached(page)
+      transition({ phase: 'editing' })
+    } catch (e) {
+      if (!controller.signal.aborted)
+        transition({
+          phase: 'failed',
+          message: e instanceof Error ? e.message : 'Cannot open this preview.',
+          canRefresh: false,
+        })
+    } finally {
+      active.current = null
+    }
+  }
   const investigation = queued?.investigation ?? draft.investigation
   const delegation = queued?.delegation ?? draft.delegation
   const [attached, attach] = useState<string[]>([])
@@ -109,6 +146,7 @@ export function NewTask({
   function editInstructions(text: string) {
     setRestored(undefined)
     if (investigation && matchesInvestigation(investigation, text)) preserved.current = text
+    if (!draft.browser && linkInPrompt(text) !== browserUrl) setReattached(undefined)
     setInstructions(text)
   }
   const [access, mode] = useState('Read only')
@@ -270,15 +308,20 @@ export function NewTask({
               <form
                 onSubmit={(e) => {
                   e.preventDefault()
-                  if (tab === 'live' && (unbound || unavailable)) return
+                  if (tab === 'live' && (unbound || unavailable || needsPreview)) return
                   if (!busy && canStart && !pending.length && title.trim() && specialist && prompt)
                     perform(
                       () =>
                         store.create(
                           {
-                            browser: reattached
-                              ? { id: reattached.id, controlId: reattached.controlId }
-                              : draft.browser,
+                            browser:
+                              tab !== 'live'
+                                ? undefined
+                                : sharedPage
+                                  ? grantFor(sharedPage)
+                                  : draft.browser && reattached
+                                    ? grantFor(reattached)
+                                    : draft.browser,
                             automation: tab === 'live' ? manual : undefined,
                             queueId: draft.queued,
                             parent: draft.parent,
@@ -311,7 +354,7 @@ export function NewTask({
                   <FieldSet className="min-w-0" disabled={busy}>
                     <FieldGroup className="gap-4">
                       {tab === 'live' && <RunnerNotice runner={runner} />}
-                      {draft.browser && tab === 'live' && (
+                      {(draft.browser || sharedPage) && tab === 'live' && (
                         <Alert>
                           <AlertDescription>
                             {reattached && (
@@ -323,7 +366,7 @@ export function NewTask({
                                 />
                                 <div className="min-w-0 wrap-anywhere">
                                   <strong className="block text-foreground">
-                                    {reattached.title || 'Refreshed preview'}
+                                    {reattached.title || 'Local preview'}
                                   </strong>
                                   <span className="block">{new URL(reattached.url).origin}</span>
                                   Check this page before starting.
@@ -426,6 +469,25 @@ export function NewTask({
                           placeholder="Add requirements, constraints, and acceptance criteria…"
                           maxLength={15000}
                         />
+                        {tab === 'live' && browserUrl && (
+                          <div className="flex items-center gap-2 text-xs">
+                            <Button
+                              type="button"
+                              size="sm"
+                              variant="secondary"
+                              onClick={() =>
+                                sharedPage ? setReattached(undefined) : void attachPage()
+                              }
+                            >
+                              {sharedPage
+                                ? 'Detach browser'
+                                : operation.phase === 'checking-preview'
+                                  ? 'Opening…'
+                                  : 'Open & attach'}
+                            </Button>
+                            <span className="truncate">{new URL(browserUrl).host} · One turn</span>
+                          </div>
+                        )}
                         {edited && (
                           <FieldDescription>
                             Restore returns to the last instructions with the original CI details
@@ -574,7 +636,7 @@ export function NewTask({
                   </FieldSet>
                 </div>
                 <div className="launch-row">
-                  {tab === 'live' && !draft.browser && !draft.queued && (
+                  {tab === 'live' && !draft.browser && !browserUrl && !draft.queued && (
                     <Button
                       type="button"
                       variant="outline"
@@ -612,7 +674,7 @@ export function NewTask({
                       !specialist ||
                       !!pending.length ||
                       !title.trim() ||
-                      (tab === 'live' && (unbound || unavailable))
+                      (tab === 'live' && (unbound || unavailable || needsPreview))
                     }
                   >
                     {operation.phase === 'resolving'

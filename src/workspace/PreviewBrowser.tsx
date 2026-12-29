@@ -8,6 +8,8 @@ import {
   Globe,
   MousePointer2,
   Bot,
+  MessageSquarePlus,
+  Paperclip,
   X,
 } from 'lucide-react'
 import { WorkspacePage, WorkspaceToolbar } from '@/components/ui/workspace'
@@ -18,9 +20,13 @@ import type { Draft } from './library'
 import type { Preview, Operation } from '../../shared/browser'
 import { previewInputs, previewQueue, blockingAction, type PreviewWorkflow } from './previewInputs'
 import { PreviewActivity } from './PreviewActivity'
+import { PreviewComments } from './PreviewComments'
+import type { BrowserChat } from './useChatBrowser'
+import { samePage } from './chatBrowser'
 import './preview.css'
 
-export function PreviewBrowser({ start }: { start: (d: Draft) => void }) {
+export function PreviewBrowser({ start, chat }: { start: (d: Draft) => void; chat?: BrowserChat }) {
+  const [marking, mark] = useState<string>()
   const [page, set] = useState<Preview | null>(null)
   const [address, setAddress] = useState<
     { phase: 'following' } | { phase: 'editing'; value: string }
@@ -31,7 +37,7 @@ export function PreviewBrowser({ start }: { start: (d: Draft) => void }) {
   const [validation, warn] = useState('')
   const [workflow, update] = useState<PreviewWorkflow>({ phase: 'idle' })
   const transition = blockingAction(workflow)
-  const busy = !!transition
+  const busy = !!transition || chat?.navigation.phase === 'opening'
   const error = validation || (workflow.phase === 'failed' ? workflow.error : '')
   const queue = useMemo(
     () =>
@@ -90,6 +96,10 @@ export function PreviewBrowser({ start }: { start: (d: Draft) => void }) {
     inputs.flush()
     const active = await send({ action: 'handoff', id: page.id, controlId: page.controlId })
     if (!active) return
+    if (chat?.eligible) {
+      chat.attach(active)
+      return
+    }
     start({
       browser: { id: active.id, controlId: active.controlId },
       title: 'Check ' + (active.title || 'local preview').slice(0, 80),
@@ -99,6 +109,24 @@ export function PreviewBrowser({ start }: { start: (d: Draft) => void }) {
     })
   }
   const disabled = !page || page.controlled || busy
+  const frameKey =
+    page &&
+    JSON.stringify([
+      chat?.owner,
+      page.id,
+      page.controlId,
+      page.revision,
+      page.url,
+      page.width,
+      page.height,
+    ])
+  const stale = !!chat?.attachment && !!page && !samePage(chat.attachment, page)
+  const annotate =
+    !!marking && marking === frameKey && !!chat?.eligible && !stale && !page?.controlled
+  useEffect(() => {
+    if (!annotate) mark(undefined)
+  }, [annotate])
+
   return (
     <WorkspacePage className="preview-app" flush>
       <WorkspaceToolbar
@@ -193,6 +221,16 @@ export function PreviewBrowser({ start }: { start: (d: Draft) => void }) {
           </Button>
         )}
       </WorkspaceToolbar>
+      {chat?.navigation.phase === 'opening' && (
+        <p role="status" className="px-3 py-2 text-xs text-primary">
+          Opening local app…
+        </p>
+      )}
+      {chat?.navigation.phase === 'failed' && (
+        <p role="alert" className="px-3 py-2 text-xs text-destructive">
+          {chat.navigation.error}
+        </p>
+      )}
       {error && (
         <p className="break-words px-3 py-2 text-destructive" role="alert">
           {error}
@@ -228,6 +266,22 @@ export function PreviewBrowser({ start }: { start: (d: Draft) => void }) {
                 Send Tab
               </Button>
             )}
+            {chat?.eligible && !page.controlled && !stale && (
+              <Button
+                type="button"
+                size="sm"
+                variant={annotate ? 'secondary' : 'ghost'}
+                aria-pressed={annotate}
+                disabled={busy || (chat.attachment?.comments.length ?? 0) >= 8}
+                onClick={() => {
+                  inputs.flush()
+                  mark(annotate ? undefined : (frameKey ?? undefined))
+                }}
+              >
+                <MessageSquarePlus />
+                {annotate ? 'Cancel annotation' : 'Annotate'}
+              </Button>
+            )}
             {page.controlled ? (
               <Button
                 size="sm"
@@ -237,6 +291,19 @@ export function PreviewBrowser({ start }: { start: (d: Draft) => void }) {
                 <MousePointer2 />
                 Take control
               </Button>
+            ) : chat ? (
+              chat.eligible &&
+              (chat.attachment ? (
+                <Button variant="outline" size="sm" onClick={chat.detach}>
+                  {stale ? 'Page changed · Detach' : 'Attached'}
+                  <X />
+                </Button>
+              ) : (
+                <Button size="sm" onClick={ask} disabled={busy || annotate}>
+                  <Paperclip />
+                  Attach to chat
+                </Button>
+              ))
             ) : (
               <Button size="sm" onClick={ask} disabled={busy}>
                 <Bot />
@@ -244,49 +311,105 @@ export function PreviewBrowser({ start }: { start: (d: Draft) => void }) {
               </Button>
             )}
           </div>
+          {annotate && (
+            <div className="bg-primary/10 px-3 py-1.5 text-xs text-primary">
+              Click a point or drag over an area. Saving a comment attaches this browser for one
+              turn.
+            </div>
+          )}
           <div className="preview-screen">
-            <img
-              ref={screen}
-              tabIndex={0}
-              draggable={false}
-              src={'data:image/jpeg;base64,' + page.image}
-              aria-label="Interactive local preview"
-              alt={page.title}
-              onClick={(e) => {
-                e.currentTarget.focus()
-                const r = e.currentTarget.getBoundingClientRect()
-                act({
-                  action: 'click',
-                  x: Math.floor(((e.clientX - r.left) * page.width) / r.width),
-                  y: Math.floor(((e.clientY - r.top) * page.height) / r.height),
-                })
+            <div
+              className="preview-surface"
+              style={{
+                width:
+                  'min(100%, ' + page.width + 'px, ' + (100 * page.width) / page.height + 'cqh)',
+                aspectRatio: page.width + '/' + page.height,
               }}
-              onBlur={inputs.flush}
-              onPaste={(e) => {
-                e.preventDefault()
-                const text = e.clipboardData.getData('text/plain')
-                if (text.length > 2000) {
-                  warn('Paste up to 2,000 characters at once.')
-                  return
-                }
-                act({ action: 'type', text })
-                inputs.flush()
-              }}
-              onWheel={(e) => {
-                const unit = e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? page.height : 1
-                act({ action: 'scroll', text: String(e.deltaY * unit) })
-              }}
-              onKeyDown={(e) => {
-                if (e.metaKey || e.altKey || e.ctrlKey || e.key === 'Tab') return
-                if (e.key.length === 1) {
+            >
+              <img
+                ref={screen}
+                tabIndex={annotate ? -1 : 0}
+                draggable={false}
+                src={'data:image/jpeg;base64,' + page.image}
+                aria-label="Interactive local preview"
+                alt={page.title}
+                onClick={(e) => {
+                  e.currentTarget.focus()
+                  const r = e.currentTarget.getBoundingClientRect()
+                  act({
+                    action: 'click',
+                    x: Math.floor(((e.clientX - r.left) * page.width) / r.width),
+                    y: Math.floor(((e.clientY - r.top) * page.height) / r.height),
+                  })
+                }}
+                onBlur={inputs.flush}
+                onPaste={(e) => {
                   e.preventDefault()
-                  act({ action: 'type', text: e.key })
-                } else if (/^(Backspace|Enter|Escape|Arrow.*)$/.test(e.key)) {
-                  e.preventDefault()
-                  act({ action: 'press', text: e.key })
-                }
-              }}
-            />
+                  const text = e.clipboardData.getData('text/plain')
+                  if (text.length > 2000) {
+                    warn('Paste up to 2,000 characters at once.')
+                    return
+                  }
+                  act({ action: 'type', text })
+                  inputs.flush()
+                }}
+                onWheel={(e) => {
+                  const unit = e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? page.height : 1
+                  act({ action: 'scroll', text: String(e.deltaY * unit) })
+                }}
+                onKeyDown={(e) => {
+                  if (e.metaKey || e.altKey || e.ctrlKey || e.key === 'Tab') return
+                  if (e.key.length === 1) {
+                    e.preventDefault()
+                    act({ action: 'type', text: e.key })
+                  } else if (/^(Backspace|Enter|Escape|Arrow.*)$/.test(e.key)) {
+                    e.preventDefault()
+                    act({ action: 'press', text: e.key })
+                  }
+                }}
+              />
+              {page.pointer && (
+                <span
+                  className="agent-pointer"
+                  key={page.pointer.at}
+                  style={{
+                    left: (page.pointer.x / page.width) * 100 + '%',
+                    top: (page.pointer.y / page.height) * 100 + '%',
+                  }}
+                >
+                  <MousePointer2 className="size-5 fill-primary" />
+                  <small>
+                    {page.pointer.action === 'doubleClick' ? 'Double click' : page.pointer.action}
+                  </small>
+                </span>
+              )}
+              {!annotate &&
+                !stale &&
+                chat?.attachment?.comments.map(({ area: a, text }, i) => (
+                  <div
+                    key={i}
+                    className="preview-marker"
+                    style={{
+                      left: (a.x / page.width) * 100 + '%',
+                      top: (a.y / page.height) * 100 + '%',
+                      width: (a.width / page.width) * 100 + '%',
+                      height: (a.height / page.height) * 100 + '%',
+                    }}
+                  >
+                    <span aria-label={'Browser comment ' + (i + 1)} title={text}>
+                      {i + 1}
+                    </span>
+                  </div>
+                ))}
+              {annotate && chat && (
+                <PreviewComments
+                  key={frameKey}
+                  page={page}
+                  chat={chat}
+                  cancel={() => mark(undefined)}
+                />
+              )}
+            </div>
           </div>
           <PreviewActivity key={page.id} page={page} />
         </>

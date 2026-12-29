@@ -40,6 +40,7 @@ import {
   CommandItem,
   CommandEmpty,
 } from '@/components/ui/command'
+import { useChatBrowser } from './workspace/useChatBrowser'
 import { useTeam } from './team/useTeam'
 import { SplitView } from './workspace/SplitView'
 import { Overview } from './tasks/Overview'
@@ -192,6 +193,16 @@ export default function App() {
       ? reviews
       : project.filter((t) => (view === 'History' ? t.stage === 'Done' : t.stage !== 'Done'))
   const selected = store.tasks.find((t) => t.id === id)
+  const browserChat = useChatBrowser(selected, connection?.project)
+  const [returnView, returnTo] = useState<View>('Sessions')
+  function toggleBrowser() {
+    if (view === 'Browser' && !wide) setView(returnView)
+    else {
+      if (view !== 'Browser') returnTo(view)
+      setWide(false)
+      setView('Browser')
+    }
+  }
   const selectedSource =
     selected?.delegation &&
     sourceState(
@@ -443,6 +454,9 @@ export default function App() {
                       className="loading-panel"
                     >
                       <Inspector
+                        browserChat={browserChat}
+                        toggleBrowser={toggleBrowser}
+                        browserOpen={view === 'Browser' && !wide}
                         openSourceMessage={
                           selectedSource?.phase === 'linked'
                             ? () => {
@@ -608,7 +622,7 @@ export default function App() {
                       connection={connection?.project === target ? connection : undefined}
                     />
                   ) : view === 'Browser' ? (
-                    <PreviewBrowser start={start} />
+                    <PreviewBrowser start={start} chat={browserChat} />
                   ) : view === 'Codebase' ? (
                     <Codebase
                       project={connection?.project}
@@ -816,7 +830,8 @@ export default function App() {
                 // could survive a queue conflict and attach another window's job.
                 inbox.visit(location, t.repo)
                 navigate('Team')
-              } else if (!draft.browser) navigate('Factory floor')
+              } else if (t.browser) navigate('Browser')
+              else if (!draft.browser) navigate('Factory floor')
               show(t)
             }}
             store={store}

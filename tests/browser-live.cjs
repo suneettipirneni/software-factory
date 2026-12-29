@@ -4,6 +4,7 @@ const { once } = require('node:events')
 const { join } = require('node:path')
 const { mkdtempSync, mkdirSync, realpathSync, rmSync, writeFileSync } = require('node:fs')
 const { tmpdir } = require('node:os')
+const resume = process.argv.includes('--resume')
 const { chromium, _electron, expect } = require('@playwright/test')
 const assert = require('node:assert/strict')
 ;(async () => {
@@ -27,7 +28,7 @@ const assert = require('node:assert/strict')
     app
   try {
     let p
-    if (process.argv[2]) {
+    if (process.argv[2] && process.argv[2] !== '--resume') {
       app = await _electron.launch({
         executablePath: process.argv[2],
         cwd: workspace,
@@ -51,19 +52,55 @@ const assert = require('node:assert/strict')
       await p.goto(factory.url)
     }
     p.setDefaultTimeout(18000)
+    if (resume)
+      p.on('request', (r) => {
+        if (r.url().endsWith('/api/start')) {
+          const data = r.postDataJSON()
+          console.log('Turn', data.id ? 'resumed' : 'new', 'preview', !!data.browser)
+        }
+      })
     p.on('pageerror', (e) => console.log('error', e.message.slice(0, 200)))
-    await p.getByTitle('Browser', { exact: true }).click()
+    if (resume) {
+      await p.getByLabel('New session', { exact: true }).first().click()
+      await p.getByLabel('Session title').fill('Cart interaction')
+      await p
+        .getByLabel('Instructions', { exact: true })
+        .fill('Reply only "Ready for the preview." Do not use tools.')
+      await p.getByRole('button', { name: 'Run with Codex' }).click()
+      await expect(p.locator('.inspector .status')).toHaveText('In review', { timeout: 90000 })
+      await p.getByRole('button', { name: 'Open browser beside chat' }).click()
+    } else await p.getByTitle('Browser', { exact: true }).click()
     await p.getByLabel('Local address').fill('http://127.0.0.1:' + site.address().port)
     await p.getByRole('button', { name: 'Open', exact: true }).click()
     await p.waitForSelector('.preview-screen img')
     await p.screenshot({ path: join(dir, 'before.png') })
-    await p.getByRole('button', { name: 'Ask Codex' }).click()
-    await p
-      .getByLabel('Instructions', { exact: true })
-      .fill(
-        'Using only the factory_browser tool, read the attached disposable local demo page, click the Add item button once and report the resulting button text. This action changes a temporary HTML label only. Do not run shell commands, use other tools or edit files.',
-      )
-    await p.getByText('Run with Codex', { exact: true }).click()
+    if (resume) {
+      await p.getByRole('button', { name: 'Annotate' }).click()
+      const rect = await p.locator('.preview-markup').boundingBox()
+      const x = rect.x + rect.width * 0.143,
+        y = rect.y + rect.height * 0.25
+      await p.mouse.click(x, y)
+      await p
+        .getByLabel('Browser comment')
+        .fill('Click Add item exactly once, then confirm the updated label.')
+      await p.getByRole('button', { name: 'Save comment' }).click()
+      await p
+        .getByLabel('Message', { exact: true })
+        .fill(
+          'Using only factory_browser, read the attached disposable preview, follow my browser comment and report the result. Do not use shell commands or edit files.',
+        )
+      await p.screenshot({ path: join(dir, 'annotated.png') })
+      await p.getByLabel('Send to Codex').click()
+      await expect(p.getByLabel('Detach browser')).toHaveCount(0)
+    } else {
+      await p.getByRole('button', { name: 'Ask Codex' }).click()
+      await p
+        .getByLabel('Instructions', { exact: true })
+        .fill(
+          'Using only the factory_browser tool, read the attached disposable local demo page, click the Add item button once and report the resulting button text. This action changes a temporary HTML label only. Do not run shell commands, use other tools or edit files.',
+        )
+      await p.getByText('Run with Codex', { exact: true }).click()
+    }
     await expect(p.locator('.inspector .status')).toHaveText('In review', { timeout: 120000 })
     const activity = p.getByRole('button', { name: 'Browser activity' })
     await expect(activity).toContainText('You control the preview')
@@ -83,6 +120,7 @@ const assert = require('node:assert/strict')
         '# Local preview handoff',
         new Date().toISOString(),
         '[Operator opened the cart](before.png) · [Returned to operator after one click](result.png)',
+        ...(resume ? ['[Annotated follow-up in the same session](annotated.png)'] : []),
         'The fixture counted one addition. The session reached In review.',
         '```text\n' + actions + '\n```',
       ].join('\n\n') + '\n',

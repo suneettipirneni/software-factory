@@ -1,3 +1,5 @@
+import { browserContext, localLink, linkInPrompt } from '../workspace/chatBrowser'
+import type { BrowserChat } from '../workspace/useChatBrowser'
 import { assignmentFor } from '../goals/assignment'
 import { ReviewBrief } from './ReviewBrief'
 import { useRepairChanges } from './useRepairChanges'
@@ -14,6 +16,7 @@ import { motion } from 'motion/react'
 import { useMemo, useEffect, useCallback, lazy, Suspense, useState } from 'react'
 import {
   CornerUpRight,
+  Globe,
   ClipboardList,
   Layers,
   Archive,
@@ -70,6 +73,9 @@ import { Review } from './Review'
 const Changes = lazy(() => import('./Changes'))
 const drafts = new Map<number, string>()
 export function Inspector({
+  browserChat,
+  toggleBrowser,
+  browserOpen,
   openLatestRun,
   checkoutProject,
   checkoutDirectory,
@@ -98,6 +104,9 @@ export function Inspector({
   setWide,
   openTask,
 }: {
+  browserChat?: BrowserChat
+  toggleBrowser: () => void
+  browserOpen: boolean
   openLatestRun?: () => void
   checkoutProject?: string
   checkoutDirectory?: string
@@ -119,7 +128,11 @@ export function Inspector({
   scheduleChange: (task: Task, action: ScheduleAction) => void
   approve: (proof?: Task['repairProof']) => Promise<void>
   finish: (next?: Task, approved?: boolean) => void
-  send: (task: Task, text: string) => Promise<void>
+  send: (
+    task: Task,
+    text: string,
+    browser?: import('../../shared/contracts').PreviewGrant,
+  ) => Promise<void>
   retry: () => void
   duplicate: () => void
   saveBook: () => void
@@ -246,13 +259,24 @@ export function Inspector({
     link.click()
     setTimeout(() => URL.revokeObjectURL(url), 500)
   }
+  const attachment = browserChat?.attachment
+  const localUrl = browserChat?.eligible && !attachment ? linkInPrompt(text) : undefined
+  const mention = browserChat?.eligible && !attachment && /(?:^|\s)@browser\b/i.test(text)
+  const ready = !mention && (!!text.trim() || !!file || !!attachment?.comments.length)
+  function openLocal(url: string, share: boolean) {
+    if (!browserOpen) toggleBrowser()
+    void browserChat?.open(url, share)
+  }
   async function submit() {
-    if (busy || live || blocked || (!text.trim() && !file)) return
+    if (busy || live || blocked || !ready) return
     setBusy(true)
     try {
       await send(
         task,
-        [text.trim(), file && file.name + '\n' + file.content].filter(Boolean).join('\n\n'),
+        [text.trim(), browserContext(attachment), file && file.name + '\n' + file.content]
+          .filter(Boolean)
+          .join('\n\n'),
+        attachment?.grant,
       )
       setSearch(false)
       setQuery('')
@@ -295,6 +319,19 @@ export function Inspector({
                 {task.paused ? <Play /> : <Pause />}
               </Button>
             )
+          )}
+          {browserChat && (
+            <Button
+              type="button"
+              variant={browserOpen ? 'secondary' : 'ghost'}
+              size="icon"
+              aria-pressed={browserOpen}
+              title={browserOpen ? 'Hide browser' : 'Open browser beside chat'}
+              aria-label={browserOpen ? 'Hide browser' : 'Open browser beside chat'}
+              onClick={toggleBrowser}
+            >
+              <Globe />
+            </Button>
           )}
           {connected && !task.side && task.repo === checkoutProject && (
             <SideChat task={task} tasks={tasks} send={send} create={create} openTask={openTask} />
@@ -374,9 +411,7 @@ export function Inspector({
           <span className="truncate">{task.branch}</span> ·{' '}
           <span className="truncate">
             {codex
-              ? [task.access, task.model || 'Codex default', task.effort]
-                  .filter(Boolean)
-                  .join(' · ')
+              ? [task.access, task.model, task.effort].filter(Boolean).join(' · ')
               : task.source === 'Transcript'
                 ? 'Read-only'
                 : task.source === 'Demo'
@@ -440,7 +475,27 @@ export function Inspector({
             </TabsTrigger>
           ))}
         </TabsList>
-        <TabsContent value="Transcript" className="flex min-h-0 flex-col">
+        <TabsContent
+          value="Transcript"
+          className="flex min-h-0 flex-col"
+          onClickCapture={(e) => {
+            if (
+              !browserChat ||
+              e.metaKey ||
+              e.ctrlKey ||
+              e.shiftKey ||
+              e.altKey ||
+              !(e.target instanceof Element)
+            )
+              return
+            const link = e.target.closest('a[href]')
+            const url = link && localLink(link.getAttribute('href') || '')
+            if (!url) return
+            e.preventDefault()
+            e.stopPropagation()
+            openLocal(url, false)
+          }}
+        >
           {search && (
             <InputGroup className="mx-4 w-auto">
               <InputGroupInput
@@ -585,6 +640,77 @@ export function Inspector({
               maxFiles={0}
               onError={() => toast.error('Use the paperclip to attach a text file.')}
             >
+              {browserChat && (localUrl || mention) && (
+                <div className="flex w-full min-w-0 flex-wrap items-center gap-1 px-2 pt-2 text-xs">
+                  <Button
+                    type="button"
+                    variant="secondary"
+                    size="xs"
+                    disabled={busy || browserChat.navigation.phase === 'opening'}
+                    onClick={() => {
+                      if (localUrl) openLocal(localUrl, true)
+                      else if (!browserOpen) toggleBrowser()
+                      else document.querySelector<HTMLInputElement>('.preview-app input')?.focus()
+                    }}
+                  >
+                    <Globe />
+                    {browserChat.navigation.phase === 'opening'
+                      ? 'Opening…'
+                      : localUrl
+                        ? 'Open & attach'
+                        : 'Open browser'}
+                  </Button>
+                  <span className="min-w-0 flex-1 truncate text-muted-foreground">
+                    {localUrl ? new URL(localUrl).host : 'Attach a local page for this turn'}
+                  </span>
+                </div>
+              )}
+              {attachment && browserChat && (
+                <div className="grid w-full min-w-0 gap-1 px-2 pt-2 text-xs">
+                  <div className="flex min-w-0 items-center gap-1 rounded-md bg-primary/10 px-2 text-primary">
+                    <Globe className="size-3.5 shrink-0" />
+                    <button
+                      type="button"
+                      className="min-w-0 flex-1 truncate text-left"
+                      onClick={() => {
+                        if (!browserOpen) toggleBrowser()
+                      }}
+                    >
+                      {new URL(attachment.grant.frame.url).host} · Codex can control this turn
+                    </button>
+                    <Button
+                      type="button"
+                      disabled={busy}
+                      variant="ghost"
+                      size="icon-xs"
+                      aria-label="Detach browser"
+                      onClick={browserChat.detach}
+                    >
+                      <X />
+                    </Button>
+                  </div>
+                  <div className="scroll-fade-y max-h-24 overflow-y-auto">
+                    {attachment.comments.map((c, i) => (
+                      <div className="flex items-center gap-2 px-2" key={i}>
+                        <span className="text-primary">{i + 1}</span>
+                        <span className="min-w-0 flex-1 truncate" title={c.text}>
+                          {c.text}
+                        </span>
+                        <Button
+                          type="button"
+                          disabled={busy}
+                          variant="ghost"
+                          size="icon-xs"
+                          aria-label={'Remove browser comment ' + (i + 1)}
+                          onClick={() => browserChat.remove(i)}
+                        >
+                          <X />
+                        </Button>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
               <PromptInputBody>
                 <PromptInputTextarea
                   value={text}
@@ -594,9 +720,9 @@ export function Inspector({
                     steerable
                       ? 'Guide this turn, or draft a follow-up…'
                       : live
-                        ? 'Draft a follow-up while Codex works…'
+                        ? 'Draft a follow-up…'
                         : codex
-                          ? 'Follow up with Codex…'
+                          ? 'Send a follow-up…'
                           : 'Message simulation…'
                   }
                 />
@@ -677,11 +803,8 @@ export function Inspector({
                       <X data-icon="inline-end" />
                     </Button>
                   ) : (
-                    <span
-                      className="composer-profile truncate"
-                      title={(codex ? 'Codex' : 'Simulation') + ' · ' + taskName(task)}
-                    >
-                      {codex ? <span>Codex · </span> : 'Simulation · '}
+                    <span className="composer-profile truncate" title={taskName(task)}>
+                      {!codex && 'Simulation · '}
                       {taskName(task)}
                     </span>
                   )}
@@ -714,7 +837,7 @@ export function Inspector({
                   </Button>
                 ) : (
                   <PromptInputSubmit
-                    disabled={blocked || !!live || busy || (!text.trim() && !file)}
+                    disabled={blocked || !!live || busy || !ready}
                     aria-label={codex ? 'Send to Codex' : 'Send to simulation'}
                   />
                 )}
