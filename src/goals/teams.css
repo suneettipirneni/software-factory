@@ -12,9 +12,7 @@
 }
 .team-plan header,
 .team-plan ol,
-.team-plan li,
-.team-step,
-.team-step > div {
+.team-plan li {
   display: flex;
   align-items: center;
   gap: 8px;
@@ -29,7 +27,7 @@
 }
 .team-plan header > svg,
 .team-plan li > svg {
-  color: var(--lilac);
+  color: var(--primary);
   width: 16px;
 }
 .team-plan ol {
@@ -47,29 +45,6 @@
 }
 .team-plan li p {
   font-size: 12px;
-}
-.team-step {
-  display: grid;
-  grid-template-columns: 16px minmax(0, 1fr) minmax(0, 1.3fr) auto;
-  gap: 4px;
-}
-.team-step > div {
-  gap: 1px;
-}
-.team-step input {
-  grid-column: 2/-1;
-}
-.team-step > button {
-  min-width: 0;
-  overflow: hidden;
-}
-@media (max-width: 500px) {
-  .team-step {
-    grid-template-columns: 16px minmax(0, 1fr) minmax(0, 1fr);
-  }
-  .team-step > div {
-    grid-column: 2/-1;
-  }
 }
 .flow-templates,
 .flow-name,
@@ -89,12 +64,10 @@
   white-space: normal;
 }
 .flow-templates button svg:first-child {
-  color: var(--lilac);
+  color: var(--primary);
 }
 .flow-templates small,
 .flow-hint,
-.flow-preview,
-.team-step small,
 .flow-evidence {
   display: block;
   font-size: 12px;
@@ -104,70 +77,6 @@
 }
 .flow-templates small {
   margin-top: 3px;
-}
-.flow-editor {
-  display: grid;
-  grid-template-rows: minmax(0, 1fr) auto;
-  min-height: 0;
-  min-width: 0;
-}
-.flow-scroll {
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-  overflow: auto;
-  overscroll-behavior: contain;
-  padding: 4px 8px 12px 4px;
-}
-.flow-scroll > * {
-  flex-shrink: 0;
-}
-.flow-name {
-  grid-template-columns: minmax(0, 1fr) auto;
-}
-.flow-editor footer,
-.flow-preview {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  flex-wrap: wrap;
-  border-top: 1px solid var(--border);
-  padding-top: 12px;
-}
-.flow-preview button {
-  width: 64px;
-}
-.flow-editor footer button {
-  margin-left: auto;
-}
-.flow-editor [role='alert'] {
-  color: var(--destructive);
-  font-size: 12px;
-  flex: 1 1 220px;
-}
-.flow-editor .flow-settings {
-  gap: 10px;
-}
-.metric-fields {
-  grid-template-columns: 1.25fr 1fr 1fr 1fr;
-}
-.metric-fields > * {
-  min-width: 0;
-}
-.team-step {
-  border-left: 2px solid var(--border);
-  padding-left: 8px;
-  font-size: 13px;
-}
-.team-step:focus-within {
-  border-color: var(--lilac);
-}
-.team-step small {
-  grid-column: 2/-1;
-}
-.team-step > span {
-  color: var(--muted-foreground);
-  font-variant-numeric: tabular-nums;
 }
 .team-plan > .flow-hint {
   padding: 10px 12px 0;
@@ -194,9 +103,204 @@
   max-height: 160px;
   overflow: auto;
 }
+[data-slot='dialog-content']:has(.flow-editor) {
+  max-width: min(920px, calc(100vw - 24px));
+  height: min(750px, 94dvh);
+  max-height: 94dvh;
+}
+.flow-editor {
+  display: grid;
+  grid-template-rows: auto auto minmax(0, 1fr) auto;
+  min-width: 0;
+  min-height: 0;
+  gap: 10px;
+}
+.flow-name {
+  grid-template-columns: minmax(0, 1fr) auto;
+}
+.flow-panes {
+  display: grid;
+  grid-template-columns: minmax(285px, 0.85fr) minmax(0, 1.25fr);
+  min-height: 0;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  overflow: hidden;
+}
+.flow-rail,
+.flow-inspector {
+  min-width: 0;
+  min-height: 0;
+  padding: 16px;
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+.flow-rail {
+  background: var(--card);
+  border-right: 1px solid var(--border);
+}
+.flow-rail header,
+.flow-editor footer,
+.stage-heading,
+.stage-access,
+.node-actions,
+.flow-rail li,
+.stage-node {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.flow-rail header {
+  margin-bottom: 16px;
+}
+.flow-rail header small {
+  margin-left: auto;
+}
+.flow-rail header svg,
+.stage-access svg {
+  color: var(--primary);
+  flex-shrink: 0;
+}
+.flow-rail ol,
+.flow-inspector [data-slot='tabs-content'],
+.flow-editor .flow-settings {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+.flow-rail ol {
+  margin-bottom: 16px;
+}
+.flow-rail li {
+  position: relative;
+  background: var(--popover);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 4px;
+  gap: 2px;
+}
+.flow-rail li + li:before {
+  content: '';
+  position: absolute;
+  bottom: 100%;
+  height: 15px;
+  left: 44px;
+  border-left: 1px solid var(--border);
+}
+.flow-rail li[data-selected='true'] {
+  border-color: var(--primary);
+  background: color-mix(in srgb, var(--primary) 9%, var(--popover));
+}
+.stage-node {
+  flex: 1;
+  text-align: left;
+  min-width: 0;
+  cursor: pointer;
+  padding: 5px;
+  border-radius: 6px;
+}
+.stage-node div {
+  min-width: 0;
+}
+.stage-node img,
+.stage-heading img {
+  width: 32px;
+  height: 32px;
+  flex-shrink: 0;
+}
+.stage-heading img {
+  width: 44px;
+  height: 44px;
+}
+.stage-node strong,
+.stage-node small {
+  display: block;
+  text-overflow: ellipsis;
+  overflow: hidden;
+  white-space: nowrap;
+}
+.stage-node strong {
+  font-size: 13px;
+}
+.stage-node span,
+.flow-editor small,
+.stage-access {
+  font-size: 12px;
+  color: var(--muted-foreground);
+}
+.node-actions {
+  gap: 0;
+}
+.flow-inspector [data-slot='tabs-content'] {
+  padding: 6px 3px;
+  overflow-wrap: anywhere;
+}
+.flow-inspector [data-slot='tabs-content'][hidden] {
+  display: none;
+}
+.flow-inspector [data-slot='field'] {
+  min-width: 0;
+  gap: 5px;
+}
+.flow-inspector [data-slot='select-trigger'] {
+  max-width: 100%;
+}
+.flow-inspector .metric-fields {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+.flow-inspector summary {
+  cursor: pointer;
+}
+.stage-access {
+  font-size: 12px;
+}
+.stage-access svg {
+  width: 16px;
+  height: 16px;
+}
+.flow-editor footer {
+  min-height: 36px;
+}
+.flow-editor footer button {
+  margin-left: auto;
+}
+.flow-editor [role='alert'] {
+  font-size: 12px;
+  color: var(--destructive);
+}
+.preview-cycle div {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 5px;
+}
+.preview-cycle span {
+  font-size: 12px;
+  padding: 4px 8px;
+  background: var(--muted);
+  border-radius: 6px;
+  max-width: 100%;
+}
+.tdd-rules {
+  display: grid;
+  gap: 10px;
+}
+.tdd-rules p {
+  display: grid;
+  grid-template-columns: 72px auto;
+  gap: 8px;
+  font-size: 13px;
+}
+.tdd-rules strong {
+  color: var(--primary);
+}
 @media (prefers-reduced-motion: no-preference) {
-  .team-step {
-    transition: border-color 140ms;
+  .flow-rail li {
+    transition:
+      background 140ms,
+      border-color 140ms;
+  }
+  .flow-rail li:hover {
+    border-color: var(--primary);
   }
   .flow-templates button svg:last-child {
     transition: transform 140ms;
@@ -205,19 +309,76 @@
     transform: rotate(90deg);
   }
 }
-@media (max-width: 640px) {
-  .flow-templates,
-  .flow-name {
+@media (max-width: 740px) {
+  .flow-panes {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: auto minmax(0, 1fr);
+  }
+  .flow-rail {
+    padding: 8px;
+    border-right: 0;
+    border-bottom: 1px solid var(--border);
+  }
+  .flow-rail header {
+    display: none;
+  }
+  .flow-rail ol {
+    flex-direction: row;
+    overflow: auto;
+    gap: 6px;
+    margin-bottom: 6px;
+  }
+  .flow-rail li {
+    flex: 0 0 240px;
+  }
+  .flow-rail li + li:before {
+    display: none;
+  }
+  .flow-inspector {
+    padding: 9px;
+  }
+  .flow-templates {
     grid-template-columns: minmax(0, 1fr);
   }
-  .metric-fields {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-  .flow-scroll {
-    padding-right: 4px;
+  .flow-inspector [data-slot='tabs-trigger'] svg {
+    display: none;
   }
   .team-plan h3 {
-    overflow-wrap: anywhere;
     min-width: 0;
+    overflow-wrap: anywhere;
+  }
+}
+.trial-history {
+  display: grid;
+  gap: 6px;
+  padding-block: 6px;
+  font-variant-numeric: tabular-nums;
+}
+.trial-history > div {
+  display: grid;
+  align-items: center;
+  grid-template-columns: 60px minmax(16px, 1fr) minmax(36px, auto) 74px;
+  gap: 12px;
+}
+.trial-track {
+  height: 2px;
+  position: relative;
+  background: var(--border);
+}
+.trial-track i {
+  position: absolute;
+  top: 50%;
+  translate: -50% -50%;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: currentColor;
+}
+.trial-history [data-best='true'] {
+  color: var(--primary);
+}
+@media (max-width: 420px) {
+  .flow-inspector .metric-fields {
+    grid-template-columns: minmax(0, 1fr);
   }
 }

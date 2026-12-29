@@ -264,8 +264,8 @@ export function GoalComposer({
                 : ''}
               {(needsChoice ? original?.pipeline : pipeline)?.steps
                 .map((s) =>
-                  s.stage
-                    ? s.stage + ' (' + s.name + ')'
+                  s.label || s.stage
+                    ? (s.label || s.stage) + ' (' + s.name + ')'
                     : s.name === s.role
                       ? s.role
                       : s.name + ' (' + s.role + ')',

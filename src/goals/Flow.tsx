@@ -1,9 +1,9 @@
-import { useState } from 'react'
+import { Switch } from '@/components/ui/switch'
 import { FieldGroup, Field, FieldLabel } from '@/components/ui/field'
 import { Input } from '@/components/ui/input'
 import { Choice } from '../ui'
 import type { Goal } from '../../shared/loops'
-import { turns, type Flow, type Snapshot } from '../../shared/pipelines'
+import { type Flow } from '../../shared/pipelines'
 
 export const stageHelp = {
   Red: 'Write the regression and show one failing suite.',
@@ -21,10 +21,38 @@ export const stageHelp = {
 export function FlowSettings({ flow, change }: { flow: Flow; change: (flow: Flow) => void }) {
   if (flow.kind === 'tdd')
     return (
-      <p className="flow-hint">
-        Red runs once. Green and Refactor must pass the original test command. Each new cycle starts
-        at Green.
-      </p>
+      <FieldGroup className="flow-settings">
+        <Field>
+          <FieldLabel htmlFor="test-name">Required test name fragment</FieldLabel>
+          <Input
+            id="test-name"
+            maxLength={120}
+            placeholder="Any named regression"
+            value={flow.testName ?? ''}
+            onChange={(e) => change({ ...flow, testName: e.target.value })}
+          />
+        </Field>
+        <label className="flex items-center justify-between gap-2">
+          Independent rerun{' '}
+          <Switch checked={!!flow.rerun} onCheckedChange={(rerun) => change({ ...flow, rerun })} />
+        </label>
+        <p className="flow-hint">
+          Require each Tester to pass the exact Red case and command in addition to independent
+          checks.
+        </p>
+        <div className="tdd-rules">
+          {(['Red', 'Green', 'Refactor'] as const).map((name) => (
+            <p key={name}>
+              <strong>{name}</strong>
+              {stageHelp[name]}
+            </p>
+          ))}
+        </div>
+        <p className="flow-hint">
+          Red runs once. Use named test results with an assertion failure. A revision starts at
+          Green.
+        </p>
+      </FieldGroup>
     )
   return (
     <FieldGroup className="flow-settings">
@@ -81,47 +109,96 @@ export function FlowSettings({ flow, change }: { flow: Flow; change: (flow: Flow
             onChange={(value) => change({ ...flow, plateau: parseInt(value) })}
           />
         </Field>
+        <Field>
+          <FieldLabel>Gain units</FieldLabel>
+          <Choice
+            label="Gain units"
+            value={flow.relative ? 'Percent' : 'Metric units'}
+            options={['Metric units', 'Percent']}
+            onChange={(v) => change({ ...flow, relative: v === 'Percent' })}
+          />
+        </Field>
+        <Field>
+          <FieldLabel>Samples per trial</FieldLabel>
+          <Choice
+            label="Samples per trial"
+            value={String(flow.samples ?? 1)}
+            options={['1', '3', '5']}
+            onChange={(v) => change({ ...flow, samples: v === '5' ? 5 : v === '3' ? 3 : 1 })}
+          />
+        </Field>
+        <Field>
+          <FieldLabel htmlFor="target">Target</FieldLabel>
+          <Input
+            id="target"
+            type="number"
+            step="any"
+            placeholder="Optional"
+            value={flow.target ?? ''}
+            onChange={(e) =>
+              change({
+                ...flow,
+                target: e.target.value === '' ? undefined : e.target.valueAsNumber,
+              })
+            }
+          />
+        </Field>
       </div>
       <p className="flow-hint">
-        The benchmark must print <code>FACTORY_METRIC {flow.metric || 'key'} &lt;number&gt;</code>{' '}
-        once. Gain uses metric units. Ties count as misses. Goals sets the trial limit.
+        The benchmark must emit <code>FACTORY_METRIC {flow.metric || 'key'} &lt;number&gt;</code> on{' '}
+        {flow.samples ?? 1} separate {(flow.samples ?? 1) === 1 ? 'line' : 'lines'}. Compare
+        medians. Ties count as misses. A verified gain reaching the target stops the run.
       </p>
     </FieldGroup>
-  )
-}
-export function FlowPreview({ plan }: { plan: Snapshot }) {
-  const [count, setCount] = useState('2')
-  const climb = plan.flow?.kind === 'climb'
-  return (
-    <div className="flow-preview">
-      <Choice
-        label="Preview limit"
-        value={count}
-        onChange={setCount}
-        options={['1', '2', '3', '4', '5']}
-      />
-      <span>
-        {climb ? 'trial' : 'cycle'}
-        {count === '1' ? '' : 's'} · up to {turns(Number(count), plan)} turns
-      </span>
-      <span className="ml-auto">Preview only</span>
-    </div>
   )
 }
 export function FlowSummary({ flow }: { flow: Flow }) {
   return (
     <p className="flow-hint">
       {flow.kind === 'tdd' ? (
-        'Red runs once. Each revision repeats Green, Refactor, testing and review.'
+        'Red runs once. Each revision repeats Green, Refactor, testing and review.' +
+        (flow.testName ? ' Required name contains ' + flow.testName + '.' : '') +
+        (flow.rerun ? ' Independent rerun required.' : '')
       ) : (
         <>
           {flow.objective} · {flow.metric} · {flow.direction} is better · minimum gain{' '}
-          {flow.threshold} · stop after {flow.plateau} consecutive{' '}
-          {flow.plateau === 1 ? 'miss' : 'misses'}. Best measurements are saved. Files are never
-          restored automatically.
+          {flow.threshold}
+          {flow.relative ? '%' : ''} · {flow.samples ?? 1}{' '}
+          {flow.samples && flow.samples > 1 ? 'samples' : 'sample'}
+          {flow.target !== undefined ? ' · target ' + flow.target : ''} · stop after {flow.plateau}{' '}
+          consecutive {flow.plateau === 1 ? 'miss' : 'misses'}. Best measurements are saved. Files
+          are never restored automatically.
         </>
       )}
     </p>
+  )
+}
+function TrialHistory({ goal }: { goal: Goal }) {
+  const samples = goal.steps.flatMap((s) => (s.gate?.state === 'measured' ? [s.gate.sample] : []))
+  if (!samples.length) return null
+  const values = samples.map((s) => s.value)
+  const min = Math.min(...values)
+  const max = Math.max(...values)
+  return (
+    <div className="trial-history">
+      {samples.map((sample) => {
+        const verdict = goal.steps.findLast((s) => s.cycle === sample.cycle && s.trial)?.trial
+        const best = sample.job === goal.best?.job
+        const offset = max === min ? 50 : 100 * ((sample.value / 2 - min / 2) / (max / 2 - min / 2))
+        return (
+          <div key={sample.job} data-best={best}>
+            <span>{sample.cycle ? 'Trial ' + sample.cycle : 'Baseline'}</span>
+            <span className="trial-track" aria-hidden>
+              <i style={{ left: offset + '%' }} />
+            </span>
+            <strong>{sample.value}</strong>
+            <span>
+              {best ? 'Best' : sample.cycle ? (verdict?.state ?? 'Unreviewed') : 'Reference'}
+            </span>
+          </div>
+        )
+      })}
+    </div>
   )
 }
 export function FlowProgress({ goal }: { goal: Goal }) {
@@ -137,15 +214,17 @@ export function FlowProgress({ goal }: { goal: Goal }) {
           ' · Best ' + best.value + ' (' + (best.cycle ? 'trial ' + best.cycle : 'baseline') + ')'}
       </strong>
       <FlowSummary flow={plan.flow} />
+      {climb && <TrialHistory goal={goal} />}
       {goal.steps.map((step) => {
         const gate = step.gate
-        const stage = plan.steps[step.slot ?? 0]?.stage ?? step.role
+        const stage =
+          plan.steps[step.slot ?? 0]?.label || plan.steps[step.slot ?? 0]?.stage || step.role
         const outcome =
           step.trial?.state ??
           (gate?.state === 'measured'
             ? String(gate.sample.value)
             : gate?.state === 'met'
-              ? stage === 'Red'
+              ? plan.steps[step.slot ?? 0]?.stage === 'Red'
                 ? 'Failure confirmed'
                 : 'Passed'
               : gate?.state === 'invalid'
@@ -164,9 +243,12 @@ export function FlowProgress({ goal }: { goal: Goal }) {
                 'Waiting for evidence'}
             </p>
             {gate?.state === 'measured' && (
-              <pre>{gate.sample.guard + '\n' + gate.sample.command}</pre>
+              <pre>
+                {(gate.sample.samples ?? [gate.sample.value]).join(', ') + '\n'}
+                {gate.sample.guard + '\n' + gate.sample.command}
+              </pre>
             )}
-            {gate?.state === 'met' && <pre>{gate.command}</pre>}
+            {gate?.state === 'met' && <pre>{gate.test + '\n' + gate.command}</pre>}
             {step.evidence?.map((text, i) => (
               <pre key={i}>{text}</pre>
             ))}
