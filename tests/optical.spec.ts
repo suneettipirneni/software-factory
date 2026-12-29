@@ -73,6 +73,13 @@ test('a disconnected session keeps controls visible and resumes without duplicat
   await expect(page.getByTitle('Close session', { exact: true })).toBeInViewport({ ratio: 1 })
   await expect(page.getByRole('button', { name: 'Stop', exact: true })).toBeInViewport({ ratio: 1 })
   await expect(warning).toBeInViewport()
+  const header = page.locator('.inspector [data-slot="sheet-header"]')
+  await expect(header).toContainText(/SF-\d+/)
+  await expect
+    .poll(() => header.evaluate((el) => el.scrollWidth - el.clientWidth))
+    .toBeLessThanOrEqual(1)
+  if (process.env.FACTORY_EVIDENCE)
+    await header.screenshot({ path: process.env.FACTORY_EVIDENCE + '/disconnected-header.png' })
   offline = false
   await expect(log).toContainText('Factory ready', { timeout: 20000 })
   await expect(warning).toHaveCount(0)

@@ -30,7 +30,7 @@
   gap: 5px;
   padding: 14px var(--inspector-inset) 10px;
 }
-.inspector header > div > span:first-child {
+.inspector [data-slot='sheet-description'] > span:first-child {
   font: 12px var(--font-mono);
   color: #a9abb2;
   white-space: nowrap;

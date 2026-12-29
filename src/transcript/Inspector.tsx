@@ -293,8 +293,7 @@ export function Inspector({
   return (
     <aside className={'inspector' + (wide ? ' wide' : '')} aria-label="Session details">
       <header data-slot="sheet-header" className="flex flex-col">
-        <div className="flex items-center gap-2">
-          <span>{sessionCode(task.id)}</span>
+        <div className="flex flex-wrap items-center gap-2">
           <Status task={task} />
           <div className="flex-1" />
           {live ? (
@@ -408,6 +407,7 @@ export function Inspector({
         </div>
         <h2 data-slot="sheet-title">{task.title}</h2>
         <div data-slot="sheet-description" className="flex items-center gap-2">
+          <span className="shrink-0 font-mono">{sessionCode(task.id)}</span>
           <GitBranch />
           <span className="truncate">{task.branch}</span> ·{' '}
           <span className="truncate">

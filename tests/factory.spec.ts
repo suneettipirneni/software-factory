@@ -269,8 +269,13 @@ test('Codex-only local runner streams through AI SDK, resumes and stops', async 
   await page.getByLabel('New session').click()
   await page.getByLabel('Session title').fill('Test run')
   const stopFrames = await measureFrames(page)
-  await page.getByText('Run with Codex').click()
-  await expect(page.locator('.tool')).toContainText('pnpm test')
+  const [launch] = await Promise.all([
+    page.waitForResponse((r) => r.url().endsWith('/api/start') && r.request().method() === 'POST'),
+    page.getByText('Run with Codex').click(),
+  ])
+  expect(launch.status(), 'Codex session admission').toBe(200)
+  await expect(page.locator('.inspector h2')).toHaveText('Test run')
+  await expect(page.locator('.inspector .tool')).toContainText('pnpm test')
   await expect(page.locator('.log [data-streamdown=strong]')).toHaveText('Factory')
   await expect(page.locator('.log')).toContainText('Factory ready')
   await expect(page.locator('.floor canvas')).toHaveAttribute('data-worker', /^Review:/)
