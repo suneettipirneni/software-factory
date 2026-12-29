@@ -1,3 +1,4 @@
+import { InlineExcerpt } from './InlineExcerpt'
 import {
   ArrowUpRight,
   MessageCircleWarning,
@@ -82,7 +83,9 @@ export function QuotedNote({ note, open }: Props & { note: Update }) {
     <button type="button" className="quoted-note" onClick={() => open(note)}>
       <CornerDownRight size={13} />
       <strong>{note.author}</strong>
-      <span className="truncate">{note.body}</span>
+      <span className="truncate">
+        <InlineExcerpt text={note.body} />
+      </span>
     </button>
   )
 }

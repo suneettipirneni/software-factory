@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import type { RecordItem, TeamPost } from '../shared/contracts.ts'
 import type { Task } from '../src/tasks/types.ts'
-import { discussionQuotes } from '../src/team/discussionQuotes.ts'
+import { discussionLinks, discussionQuotes } from '../src/team/discussionQuotes.ts'
 import { channelAsk } from '../src/team/channelAsk.ts'
 import { checkpoint, restoreTurn } from '../src/team/recovery.ts'
 import { turnRequest, transitionDiscussion } from '../src/team/discussion.ts'
@@ -129,6 +129,36 @@ test('channel replies quote only the unique prior job with the exact answer, aut
     b = reply(two)
   const rows = [root, a, b],
     tasks = [one, two]
+  const update = {
+    kind: 'finding' as const,
+    job: one.job!,
+    repo: 'web',
+    author: a.author,
+    source: one.id,
+    body: 'Intermediate result',
+    id: crypto.randomUUID(),
+    created: 2,
+  }
+  const note = {
+    ...a,
+    body: update.body,
+    id: 'team-update-' + update.id,
+    reply: { type: 'note' as const, state: 'current' as const, update },
+  }
+  const links = discussionLinks('web', [...rows, note], tasks)
+  assert.deepEqual(links.exchanges.get(b), rows)
+  assert.equal(links.quotes.has(a), false)
+  assert.equal(links.parents.get(a), root)
+  assert.equal(links.supporting.has(note), true)
+  assert.equal(discussionLinks('web', [root, note], tasks).supporting.size, 0)
+  for (const keep of [
+    { ...note, pinned: true },
+    { ...note, parent: 'other' },
+    { ...note, body: 'changed' },
+    { ...note, reply: { ...note.reply, update: { ...update, kind: 'blocker' as const } } },
+    { ...note, reply: { ...note.reply, update: { ...update, replyTo: crypto.randomUUID() } } },
+  ])
+    assert.equal(discussionLinks('web', [...rows, keep], tasks).supporting.size, 0)
   assert.equal(discussionQuotes('web', rows, tasks).get(b), a)
   for (const stale of [
     [...rows, a],

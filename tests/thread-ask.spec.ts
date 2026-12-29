@@ -38,7 +38,9 @@ test('a question stays in the open thread, uses only approved excerpts and relay
   await expect(dialog.getByText('2 included')).toBeVisible()
   expect(requests).toHaveLength(0)
   await dialog.getByRole('button', { name: 'Send to Builder → Reviewer' }).click()
-  const answers = page.getByText('Factory ready', { exact: true })
+  const answers = page
+    .locator('[data-chat-receipt^="discussion-"] p')
+    .filter({ hasText: /^Factory ready$/ })
   await expect(answers).toHaveCount(2, { timeout: 20000 })
   expect(requests).toHaveLength(2)
   for (const request of requests) {

@@ -527,3 +527,9 @@ Lead, Builder, Tester and Reviewer each sent one note. Each subsequent agent rep
 ## 29 December 2026 · Browser to Team
 
 After building, `node --experimental-strip-types tests/browser-live.cjs --team` uses a temporary cart, an isolated workspace and two signed-in read-only Codex turns. The smoke run selected a single HTTP 503 in Browser diagnostics and opened an editable #engineering draft. The operator added the contradictory cart label. No job started before **Ask both**. Tester suggested a stubbed stock lookup. Reviewer received that answer and suggested checking for a transient success label and an unchanged cart quantity. Neither launch received a browser grant or the unselected console error. The agents proposed tests without running them.
+
+## 29 December 2026 · Team picker and Codex history
+
+Build with `pnpm build`, then run `node --experimental-strip-types tests/team-picker-live.cjs`. The default run uses the fixture. Add `--signed-in` to use two real Codex turns. Each run prints a private directory containing screenshots and a journal. Set `FACTORY_EVIDENCE` to choose its parent.
+
+In the signed-in run, choosing and reordering speakers left the draft unsent. Builder identified the negative total and Reviewer received the exact answer, then reported a failing regression assertion. Both read-only jobs recorded ephemeral starts without resume handles. After a server restart the exchange showed the question and both replies. Following the quote focused Builder, with two jobs total and unchanged source. This checks the Factory journal and launch behavior. It does not inspect the Codex desktop history.

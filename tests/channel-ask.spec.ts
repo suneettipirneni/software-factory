@@ -27,7 +27,9 @@ test('channel mentions stay local until explicitly asked, then the two replies u
     await page.locator('.team-ask').evaluate((e) => e.scrollWidth - e.clientWidth),
   ).toBeLessThanOrEqual(1)
   await ask.click()
-  const answers = page.getByText('Factory ready', { exact: true })
+  const answers = page
+    .locator('[data-chat-receipt^="discussion-"] p')
+    .filter({ hasText: /^Factory ready$/ })
   await expect(answers).toHaveCount(1)
   await expect(page.locator('.team-channels .unread-count')).toHaveCount(0)
   expect(sent[0].prompt).not.toContain('FYI')
@@ -52,6 +54,13 @@ test('channel mentions stay local until explicitly asked, then the two replies u
   expect(sent).toHaveLength(3)
   const relay = page.locator('.quoted-note').filter({ hasText: 'Builder' })
   await expect(relay).toHaveCount(1)
+  await expect(relay.locator('b')).toHaveText('Factory')
+  await page.getByLabel('View exchange · 3 messages').last().click()
+  const preview = page.getByLabel('Team exchange', { exact: true })
+  await expect(preview.getByRole('button')).toHaveCount(3)
+  await expect(preview).toContainText('What should we fix?')
+  await expect(preview.locator('b')).toHaveCount(2)
+  await page.keyboard.press('Escape')
   await page.setViewportSize({ width: 320, height: 800 })
   await expect(relay).toHaveCSS('display', 'flex')
   expect(await relay.evaluate((el) => el.getBoundingClientRect().right)).toBeLessThanOrEqual(320)
@@ -165,7 +174,26 @@ test('choosing an agent before typing keeps the caret after the mention and requ
   await expect(editor).toHaveText('@Reviewer Where is the bug?')
   expect(starts).toHaveLength(0)
   await button('Ask in channel').click()
-  await expect(page.getByText('Factory ready', { exact: true })).toBeVisible()
+  await expect(
+    page.locator('[data-chat-receipt^="discussion-"] p').filter({ hasText: /^Factory ready$/ }),
+  ).toBeVisible()
   expect(starts).toHaveLength(1)
   expect(starts[0]).toContain('Where is the bug?')
+})
+
+test('a completed answer keeps supporting findings in its original thread', async ({ page }) => {
+  await page.goto('/')
+  await page.getByTitle('Team', { exact: true }).click()
+  await page
+    .getByLabel('Team message', { exact: true })
+    .fill('@Builder Report a supporting finding')
+  await page.getByRole('button', { name: 'Ask in channel' }).click()
+  await expect(page.getByText('Clamp the final total at zero.', { exact: true })).toBeVisible({
+    timeout: 18000,
+  })
+  const finding = page.getByText('The discount exceeds the price.', { exact: true })
+  await expect(finding).toHaveCount(0)
+  await page.getByRole('button', { name: '1 reply · 1 note' }).click()
+  await expect(finding).toBeVisible()
+  await expect(page.getByText('Clamp the final total at zero.', { exact: true })).toBeVisible()
 })

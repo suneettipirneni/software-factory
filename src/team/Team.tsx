@@ -7,7 +7,7 @@ import { threadContext } from './threadAsk'
 import { builtins } from '../../shared/pipelines'
 import { channelAsk } from './channelAsk'
 import { directChat, directChannel } from './directChat'
-import { discussionQuotes } from './discussionQuotes'
+import { discussionLinks } from './discussionQuotes'
 import { projectChat, shiftMessages } from './projectChat'
 import { OnShift, QuotedNote, NoteReplies } from './LiveCrew'
 import { MessageActions, useCompactActions } from './MessageActions'
@@ -299,7 +299,7 @@ export function Team({
   const steering = useThreadSteering(key, open, direct, scope, rowDraft, team.addressDraft)
   const chat = projectChat(repo, posts, open)
   const shift = shiftMessages(chat.live, posts, inbox.actions)
-  const relays = discussionQuotes(repo, posts, tasks)
+  const relays = discussionLinks(repo, posts, tasks)
   const timeline =
     channel === 'general' && !parent && !pinned
       ? [...scope, ...chat.mirrors].sort((a, b) => a.created - b.created)
@@ -319,6 +319,7 @@ export function Team({
   }
   const visible = timeline.filter(
     (p) =>
+      (open || search || pinned || p.id === inbox.location?.focus || !relays.supporting.has(p)) &&
       !(privateChat && p.author === 'Factory' && p.body === 'Discussion finished after 1 turns.') &&
       (!open || p.id === parent || p.parent === parent || chat.threadNotes.has(p)) &&
       (!pinned || p.pinned) &&
@@ -524,12 +525,14 @@ export function Team({
         : []
     const recipient = authors.length === 1 ? authors[0] : undefined
     const mirror = p.channel !== channel || chat.threadNotes.has(p)
-    const exchange = chat.exchanges.get(p)
-    const quote = chat.quotes.get(p) ?? relays.get(p)
+    const exchange = chat.exchanges.get(p) ?? relays.exchanges.get(p)
+    const quote = chat.quotes.get(p) ?? relays.quotes.get(p)
     const timestamp = new Date(p.created)
     const replies = scope.filter(
       (x) => x.parent === p.id && (x.author !== 'Factory' || x.reply || x.builder || x.delivery),
     )
+    const noteCount = replies.filter((row) => relays.supporting.has(row)).length
+    const replyCount = replies.length - noteCount
     const root =
       !privateChat && p.parent && !open ? scope.find((item) => item.id === p.parent) : undefined
     if (p.author === 'Factory' && !automated)
@@ -547,7 +550,7 @@ export function Team({
         key={JSON.stringify([repo, p.parent, p.id, exchange[0].id])}
         rows={exchange}
         selected={p}
-        quotes={chat.quotes}
+        quotes={chat.exchanges.has(p) ? chat.quotes : relays.parents}
         jump={jump}
       />
     )
@@ -669,7 +672,7 @@ export function Team({
                       minute: '2-digit',
                     })}
               </time>
-              {directReply && preview}
+              {(directReply || (!quote && relays.parents.has(p))) && preview}
 
               {discussion && task && (
                 <Button
@@ -872,7 +875,12 @@ export function Team({
                 >
                   <MessageCircle />
                   {replies.length ? (
-                    replies.length + (replies.length === 1 ? ' reply' : ' replies')
+                    [
+                      replyCount && replyCount + (replyCount === 1 ? ' reply' : ' replies'),
+                      noteCount && noteCount + (noteCount === 1 ? ' note' : ' notes'),
+                    ]
+                      .filter(Boolean)
+                      .join(' · ')
                   ) : (
                     <span className="team-reply-label">Reply</span>
                   )}

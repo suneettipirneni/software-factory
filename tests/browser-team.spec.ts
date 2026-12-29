@@ -75,7 +75,9 @@ test('only selected browser issues reach the engineering draft and two explicit 
     if (process.env.FACTORY_EVIDENCE)
       await page.screenshot({ path: join(process.env.FACTORY_EVIDENCE, 'browser-team-draft.png') })
     await button('Ask both').click()
-    await expect(page.getByText('Factory ready', { exact: true })).toHaveCount(2, {
+    await expect(
+      page.locator('[data-chat-receipt^="discussion-"] p').filter({ hasText: /^Factory ready$/ }),
+    ).toHaveCount(2, {
       timeout: 18000,
     })
     expect(turns).toHaveLength(2)

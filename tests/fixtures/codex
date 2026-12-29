@@ -67,6 +67,12 @@ createInterface({input:process.stdin}).on('line',line=>{
   emit({method:'turn/completed',params:{turn:{id:'fixture-live',status:'completed'}}})
   return
  }
+ if(prompt.includes('Report a supporting finding')){
+  emit({method:'turn/started',params:{threadId:params.threadId,turn:{id:'fixture-live'}}})
+  emit({method:'item/tool/call',id:80,params:{threadId:params.threadId,turnId:'fixture-live',callId:'observation',tool:'factory_team_update',arguments:{kind:'finding',body:'The discount exceeds the price.'}}})
+  emit({method:'item/completed',params:{item:{type:'agentMessage',id:'ready',text:'Clamp the final total at zero.'}}})
+  return emit({method:'turn/completed',params:{turn:{id:'fixture-live',status:'completed'}}})
+ }
  if(prompt.includes('Test Team publisher')){
   active=params.threadId
   emit({method:'turn/started',params:{threadId:active,turn:{id:'fixture-live'}}})

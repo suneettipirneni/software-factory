@@ -1,3 +1,4 @@
+import { InlineExcerpt } from './InlineExcerpt'
 import { useReducer, useRef } from 'react'
 import { ArrowUpRight, MessagesSquare } from 'lucide-react'
 import { Button } from '@/components/ui/button'
@@ -74,7 +75,7 @@ export function ExchangePreview({
                   <ArrowUpRight className="ml-auto size-3.5 text-muted-foreground" />
                 </span>
                 <span className="text-[13px] leading-5 font-normal whitespace-pre-wrap wrap-anywhere">
-                  {row.body}
+                  <InlineExcerpt text={row.body} />
                 </span>
               </Button>
             )
