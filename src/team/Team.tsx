@@ -1,3 +1,4 @@
+import { replyNavigation, type ReplyNavigation } from './replyNavigation'
 import { delegate } from './delegate'
 import { toast } from 'sonner'
 import { CiSource } from './CiSource'
@@ -180,16 +181,56 @@ export function Team({
   const [headerJump, setHeaderJump] = useState<HTMLSpanElement | null>(null)
   const [pinned, toggle] = useState(false)
   const target = useRef<HTMLElement>(null)
+  const navigation = useRef<ReplyNavigation>({ phase: 'idle' })
+  function replyTo(message: Update, button: HTMLElement) {
+    const location = { channel, parent: message.parent || message.id }
+    navigation.current = replyNavigation(navigation.current, {
+      type: 'open',
+      repo,
+      location,
+      source: message.id,
+      top: button.closest('article')!.getBoundingClientRect().top,
+    })
+    inbox.visit(location)
+  }
+  function backToChannel() {
+    const state = navigation.current
+    const focus =
+      state.phase === 'reading' && scope.some((p) => p.id === state.source) ? state.source : parent
+    const location = { channel, focus }
+    navigation.current = replyNavigation(state, { type: 'back', repo, location })
+    inbox.visit(location)
+  }
   useLayoutEffect(() => {
     find('')
     toggle(false)
-    if (!inbox.location?.focus) return
+    const request = navigation.current
+    const location = inbox.location
+    const next = replyNavigation(request, { type: 'arrive', repo, location })
+    navigation.current = next
+    if (request.phase === 'opening' && next.phase === 'reading') {
+      composer.current?.focus({ preventScroll: true })
+    }
+    if (!location?.focus) return
     const frame = requestAnimationFrame(() => {
-      target.current?.scrollIntoView({ block: 'center' })
-      if (target.current?.hasAttribute('tabindex')) target.current.focus({ preventScroll: true })
+      const row = target.current
+      if (!row) return
+      const view = row.closest('[role="log"]')?.firstElementChild
+      if (
+        view &&
+        request.phase === 'returning' &&
+        request.repo === repo &&
+        location === request.location
+      ) {
+        view.scrollTop += row.getBoundingClientRect().top - request.top
+        row.querySelector<HTMLButtonElement>('[data-reply]')?.focus({ preventScroll: true })
+      } else {
+        row.scrollIntoView({ block: 'center' })
+        if (row.hasAttribute('tabindex')) row.focus({ preventScroll: true })
+      }
     })
     return () => cancelAnimationFrame(frame)
-  }, [inbox.location])
+  }, [repo, inbox.location])
   const [adding, add] = useState(false)
   const [setup, plan] = useState<
     { phase: 'closed' | 'compose' } | NonNullable<ReturnType<typeof existingThread>>
@@ -398,7 +439,10 @@ export function Team({
               p.task && <Badge variant="secondary">{task?.source || 'Session'}</Badge>
             )}
             {p.phase && <span data-work={p.phase}>{p.phase}</span>}
-            <time>
+            <time
+              title={new Date(p.created).toLocaleString()}
+              dateTime={new Date(p.created).toISOString()}
+            >
               {new Date(p.created).toLocaleString([], {
                 month: 'short',
                 day: 'numeric',
@@ -641,7 +685,12 @@ export function Team({
               </Button>
             )}
             {!open && (
-              <Button size="xs" variant="ghost" onClick={() => navigate(channel, p.parent || p.id)}>
+              <Button
+                size="xs"
+                variant="ghost"
+                data-reply=""
+                onClick={(event) => replyTo(p, event.currentTarget)}
+              >
                 <MessageCircle />
                 {replies.length
                   ? replies.length + (replies.length === 1 ? ' reply' : ' replies')
@@ -725,7 +774,7 @@ export function Team({
                 variant="ghost"
                 size="icon-sm"
                 title="Back to channel"
-                onClick={() => navigate(channel)}
+                onClick={backToChannel}
               >
                 <ArrowLeft />
               </Button>
@@ -949,7 +998,12 @@ export function Team({
                 guiding ? 'Guide the next turn…' : open ? 'Reply to thread…' : 'Message #' + channel
               }
               onKeyDown={(e) => {
-                if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
+                if (e.nativeEvent.isComposing) return
+                if (e.key === 'Escape' && open) {
+                  e.preventDefault()
+                  backToChannel()
+                }
+                if (e.key === 'Enter' && !e.shiftKey) {
                   e.preventDefault()
                   send()
                 }

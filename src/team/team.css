@@ -409,3 +409,43 @@
     gap: 0;
   }
 }
+
+.team-message:focus-within,
+.team-message:hover {
+  background-color: #ffffff07;
+}
+.team-message header time {
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.team-message [data-reply] {
+  color: var(--primary);
+}
+.team-composer:focus-within {
+  box-shadow: 0 0 0 2px #aa95ff1a;
+}
+@media (hover: hover) and (pointer: fine) {
+  .team-message:not(:hover, :focus-within) header button[aria-pressed='false'] {
+    opacity: 0;
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .team-message,
+  .team-message header button,
+  .team-composer {
+    transition:
+      background-color 140ms,
+      border-color 140ms,
+      box-shadow 140ms,
+      opacity 140ms;
+  }
+  .team-message[data-jump] {
+    animation: team-arrival 850ms ease-out;
+  }
+}
+@keyframes team-arrival {
+  from {
+    background-color: color-mix(in srgb, var(--primary) 20%, transparent);
+    box-shadow: inset 3px 0 var(--primary);
+  }
+}
