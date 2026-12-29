@@ -20,6 +20,11 @@ createInterface({input:process.stdin}).on('line',line=>{
   emit({method:'item/completed',params:{item:{type:'agentMessage',id:'response',text:message}}})
   return emit({method:'turn/completed',params:{turn:{id:'fixture-live',status:'completed'}}})
  }
+ if(id===41||id===42){
+ const text=result?.contentItems?.[0]?.text||''
+ const ok=result?.contentItems?.length===1&&(id===41?result.success&&text.includes('HTTP 503'):result.success===false&&text.includes('No browser shared'))
+ return emit({method:'turn/completed',params:{turn:{status:ok?'completed':'failed'}}})
+ }
  if(id===40&&result){
  const ok=result.success&&result.contentItems[0].text.includes('42')&&result.contentItems[1].imageUrl.startsWith('data:image/jpeg')
  emit({method:'turn/completed',params:{turn:{status:ok?'completed':'failed'}}})
@@ -89,6 +94,11 @@ createInterface({input:process.stdin}).on('line',line=>{
    emit({method:'turn/started',params:{threadId:params.threadId,turn:{id:'browser'}}})
    emit({method:'item/tool/call',id:40,params:{threadId:params.threadId,turnId:'browser',callId:'verify',tool:'factory_browser',arguments:{action:'click',x:Number(marker[1]),y:Number(marker[2])}}})
    return
+ }
+ if(preview&&(prompt==='Check diagnostic grant'||prompt==='Check dormant browser')){
+ emit({method:'turn/started',params:{}})
+ emit({method:'item/tool/call',id:prompt==='Check diagnostic grant'?41:42,params:{threadId:params.threadId,callId:'issues',tool:'factory_browser',arguments:{action:'diagnostics'}}})
+ return
  }
  if(preview&&prompt==='Check preview tool'){
  emit({method:"turn/started",params:{}})

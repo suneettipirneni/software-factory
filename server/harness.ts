@@ -192,7 +192,7 @@ export function launch(
         if (
           method === 'item/tool/call' &&
           id != null &&
-          ((options.browser && p?.tool === 'factory_browser') ||
+          (((options.browser || options.workSession) && p?.tool === 'factory_browser') ||
             (team && p?.tool === teamUpdateTool.name && !!turnId) ||
             (options.report && p?.tool === frictionTool.name)) &&
           typeof p.callId === 'string' &&
@@ -240,7 +240,16 @@ export function launch(
             respond(result.success, [{ type: 'inputText', text: result.text }])
             return
           }
-          void options.browser!.call(p.arguments).then(
+          if (!options.browser) {
+            respond(false, [
+              {
+                type: 'inputText',
+                text: 'No browser shared for this turn. Ask the operator to attach the browser in chat.',
+              },
+            ])
+            return
+          }
+          void options.browser.call(p.arguments).then(
             (items) => respond(true, items),
             () =>
               respond(false, [

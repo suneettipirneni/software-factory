@@ -499,3 +499,9 @@ A separate browser fixture simulated a misleading PASS with a missing named test
 
 - The desktop test starts a chat, marks a region, reloads, hides and reopens the browser, cancels placement, then places the saved note at a new point. The fixture clicks the coordinates parsed from the delivered message. The counter changes once. The next plain follow-up has no browser grant. A draft typed while that follow-up waits for admission survives the acknowledgement.
 - Linux job 162732022481 failed on the initial Chromium screenshot before the cancellation test reached its replacement load. A focused fault-injection test now reproduces that protocol error on the first capture and after a click. A second consecutive failure while opening another page leaves the original page, control identity and counter intact. The local test exercises retry handling, not the underlying Linux compositor.
+
+## 29 December 2026 · Browser diagnostics
+
+With Chromium installed and the Codex CLI signed in, run `node --experimental-strip-types tests/browser-live.cjs --resume --diagnostics` after building. This uses two real turns. The temporary workspace and cart server are isolated from the project. Set `FACTORY_EVIDENCE` to choose the output directory for the journal and screenshots.
+
+The operator started an ordinary chat and shared a marked cart in the follow-up. One click changed the label to “Added to cart” while a local stock lookup returned HTTP 503. Codex requested diagnostics, reported the failed request and console error, and explicitly left backend success unverified. The activity trace recorded one click and control returned to the operator. This was a disposable local page, with no purchase or outside service.

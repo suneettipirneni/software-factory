@@ -440,3 +440,72 @@ test(
     assert.equal(restored?.controlId, initial.controlId)
   },
 )
+
+test(
+  'a granted agent sees bounded diagnostics without messages or URLs and loses access on revoke',
+  { timeout: 30000 },
+  async (t) => {
+    const url = await site(t, (req, res) => {
+      if (req.url?.startsWith('/api/')) {
+        res.writeHead(503)
+        res.end('secretResponse')
+        return
+      }
+      res.setHeader('Content-Type', 'text/html')
+      res.end(`<title>Preview</title><body>Dashboard<script>
+ for(let i=0;i<44;i++){ console.error('secretConsole');console.warn('secretRepeated') }
+ fetch('/api/secretPath?private=secretQuery').then(()=>{throw new TypeError('secretException')})
+ </script>`)
+    })
+    const preview = createPreview(() => [])
+    t.after(() => preview.close())
+    const first = await preview.handle({ action: 'open', mobile: false, url })
+    assert.ok(first)
+    let frame = first
+    for (let i = 0; i < 20 && !frame.diagnostics?.some((r) => r.kind === 'exception'); i++) {
+      await new Promise((r) => setTimeout(r, 60))
+      frame = (await preview.handle({ action: 'status' }))!
+    }
+    assert.equal(frame.diagnostics?.length, 40)
+    assert.ok(frame.diagnostics.some((r) => r.summary === 'Console warning' && r.location))
+    assert.ok(frame.diagnostics.some((r) => r.summary.includes('503')))
+    assert.ok(frame.diagnostics.some((r) => r.summary === 'Uncaught TypeError'))
+    assert.doesNotMatch(JSON.stringify(frame.diagnostics), /secret|http:/)
+    const session = preview.claim(frame, 'turn')
+    const report = await session.call({ action: 'diagnostics' })
+    assert.equal(report.length, 1)
+    assert.match(report[0].text!, /Uncaught TypeError/)
+    assert.match(report[0].text!, /HTTP 503/)
+    assert.doesNotMatch(report[0].text!, /secret|http:/)
+    const job = launch(
+      process.cwd(),
+      { prompt: 'Check diagnostic grant', access: 'read-only', effort: 'medium' },
+      resolve('tests/fixtures/codex'),
+      { workSession: true, browser: session, limits: { total: 8000 } },
+    )
+    while (!job.done) await once(job.updates, 'update')
+    assert.equal(job.outcome, 'completed')
+    assert.match(job.events.join(' '), /Browser · diagnostics/)
+    assert.doesNotMatch(job.events.join(' '), /secret|HTTP 503/)
+    await preview.handle({ action: 'revoke', id: first.id })
+    await assert.rejects(session.call({ action: 'diagnostics' }), /revoked/)
+    const next = await preview.handle({
+      action: 'open',
+      mobile: false,
+      url: await site(t, (_, res) => res.end('clean')),
+    })
+    assert.deepEqual(next?.diagnostics, [])
+  },
+)
+
+test('a work turn without a browser grant gets an actionable denial and no preview data', async () => {
+  const job = launch(
+    process.cwd(),
+    { prompt: 'Check dormant browser', access: 'read-only', effort: 'medium' },
+    resolve('tests/fixtures/codex'),
+    { workSession: true, limits: { total: 8000 } },
+  )
+  while (!job.done) await once(job.updates, 'update')
+  assert.equal(job.outcome, 'completed')
+  assert.match(job.events.join(' '), /Unavailable/)
+})

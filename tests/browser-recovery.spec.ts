@@ -141,3 +141,50 @@ test('an obsolete browser grant cannot start a turn and refresh preserves the dr
     app.close()
   }
 })
+
+test('browser diagnostics separate script and network failures without exposing page messages', async ({
+  page,
+}) => {
+  const app = createServer((req, res) => {
+    if (req.url?.startsWith('/status')) {
+      res.writeHead(503)
+      res.end('PRIVATE_RESPONSE')
+      return
+    }
+    res.setHeader('Content-Type', 'text/html')
+    res.end(`<title>Orders</title><body style="background:#171720;color:white;padding:32px;font:18px system-ui"><h1>Order review</h1>Inventory unavailable<script>
+ console.warn('PRIVATE_LOG')
+ fetch('/status?token=PRIVATE_URL').then(()=>{throw new TypeError('PRIVATE_EXCEPTION')})
+ </script></body>`)
+  })
+  app.listen(0, '127.0.0.1')
+  await once(app, 'listening')
+  try {
+    const addr = app.address()
+    if (!addr || typeof addr === 'string') throw Error()
+    await page.goto('/')
+    await page.getByTitle('Browser', { exact: true }).click()
+    const input = page.getByLabel('Local address')
+    await input.fill('http://127.0.0.1:' + addr.port)
+    await input.press('Enter')
+    const issues = page.getByRole('list', { name: 'Recent browser issues' })
+    await page.getByRole('button', { name: 'Browser diagnostics' }).click({ timeout: 18000 })
+    await expect(issues).toContainText('HTTP 503')
+    await expect(issues).toContainText('Uncaught TypeError')
+    await expect(issues).toContainText('Console warning')
+    await expect(issues).not.toContainText('PRIVATE_')
+    if (process.env.FACTORY_EVIDENCE)
+      await page.screenshot({ path: join(process.env.FACTORY_EVIDENCE, 'browser-issues.png') })
+    await page.getByRole('button', { name: 'Network', exact: true }).click()
+    await expect(issues).toContainText('HTTP 503')
+    await expect(issues).not.toContainText('TypeError')
+    await page.getByRole('button', { name: 'Exceptions', exact: true }).click()
+    await expect(issues).toContainText('TypeError')
+    await expect(issues).not.toContainText('HTTP 503')
+    await page.getByLabel('Close preview').click()
+    await expect(issues).toHaveCount(0)
+  } finally {
+    app.closeAllConnections()
+    app.close()
+  }
+})

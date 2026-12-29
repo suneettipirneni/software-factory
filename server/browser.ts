@@ -1,3 +1,4 @@
+import { browserDiagnostics, diagnosticReport } from './browserDiagnostics.ts'
 import { randomUUID } from 'node:crypto'
 import { createRequire } from 'node:module'
 import { join } from 'node:path'
@@ -55,6 +56,7 @@ type Session = {
   origin: string
   revision: string
   pointer?: Preview['pointer']
+  diagnostics: ReturnType<typeof browserDiagnostics>
   events: string[]
   control: Control
   pending: Promise<void>
@@ -155,6 +157,7 @@ export function createPreview(blocked: () => number[], capture = screenshot) {
       context.on('page', (p) => {
         if (p !== page) void p.close().catch(() => {})
       })
+      const diagnostics = browserDiagnostics(page, url.origin)
       await restrictNavigation(page, url.origin)
       page.setDefaultTimeout(5500)
       await page.goto(url.href, { waitUntil: 'domcontentloaded' }).catch(() => {
@@ -169,6 +172,7 @@ export function createPreview(blocked: () => number[], capture = screenshot) {
         origin: url.origin,
         id: randomUUID(),
         revision: randomUUID(),
+        diagnostics,
         events: ['You · Opened ' + url.origin],
         pending: Promise.resolve(),
         queued: 0,
@@ -245,6 +249,7 @@ export function createPreview(blocked: () => number[], capture = screenshot) {
       ...page.viewportSize()!,
       controlled: s.control.kind !== 'operator',
       controlId: s.control.id,
+      diagnostics: s.diagnostics(),
       events: s.events.slice(-20),
     }
   }
@@ -335,7 +340,8 @@ export function createPreview(blocked: () => number[], capture = screenshot) {
       ...s.events.slice(-19),
       (control.kind === 'codex' ? 'Codex' : 'You') + ' · ' + action + detail,
     ]
-    if (control.kind === 'codex' && action !== 'read') await page.waitForTimeout(160)
+    if (control.kind === 'codex' && action !== 'read' && action !== 'diagnostics')
+      await page.waitForTimeout(160)
   }
   async function handle(body: unknown) {
     const r = browserRequest.parse(body)
@@ -362,7 +368,7 @@ export function createPreview(blocked: () => number[], capture = screenshot) {
     return serial(session, control, async () => {
       // Invalidate pinned coordinates before a scroll, input or resize.
       // Activity from other windows must not silently retarget an annotation.
-      if (r.action !== 'read') {
+      if (r.action !== 'read' && r.action !== 'diagnostics') {
         session.revision = randomUUID()
         session.pointer = undefined
       }
@@ -402,8 +408,11 @@ export function createPreview(blocked: () => number[], capture = screenshot) {
         if (s !== runtime.current || s.control !== control)
           throw Error('The operator revoked browser access.')
         return serial(s, control, async () => {
-          await perform(s, operation.parse(input), control)
+          const op = operation.parse(input)
+          await perform(s, op, control)
           if (s !== runtime.current || s.control !== control) throw Error('Browser access ended.')
+          if (op.action === 'diagnostics')
+            return [{ type: 'inputText', text: diagnosticReport(s.diagnostics()) }]
           const result = await frame(s)
           const text = await s.page.locator('body').innerText({ timeout: 2000 })
           if (s !== runtime.current || s.control !== control) throw Error('Browser access ended.')
@@ -411,6 +420,9 @@ export function createPreview(blocked: () => number[], capture = screenshot) {
             {
               type: 'inputText',
               text:
+                (result.diagnostics?.length
+                  ? 'Browser issues recorded. Use diagnostics to inspect recent failures.\n'
+                  : '') +
                 result.url +
                 ' · ' +
                 result.width +

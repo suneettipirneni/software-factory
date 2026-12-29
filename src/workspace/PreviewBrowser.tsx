@@ -19,6 +19,7 @@ import { request } from './storage'
 import type { Draft } from './library'
 import type { Preview, Operation } from '../../shared/browser'
 import { previewInputs, previewQueue, blockingAction, type PreviewWorkflow } from './previewInputs'
+import { PreviewDiagnostics } from './PreviewDiagnostics'
 import { PreviewActivity } from './PreviewActivity'
 import { PreviewComments } from './PreviewComments'
 import type { BrowserChat } from './useChatBrowser'
@@ -443,6 +444,9 @@ export function PreviewBrowser({ start, chat }: { start: (d: Draft) => void; cha
               )}
             </div>
           </div>
+          {!!page.diagnostics?.length && (
+            <PreviewDiagnostics key={'issues-' + page.id} rows={page.diagnostics} />
+          )}
           <PreviewActivity key={page.id} page={page} />
         </>
       ) : (
