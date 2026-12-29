@@ -62,6 +62,23 @@ function StartupError({ state }: { state: Exclude<Startup, { phase: 'ready' }> }
   )
 }
 
+// Electron owns the native buttons. Read their current geometry on each change,
+// including reloads in full screen, rather than tracking a second toggle.
+if (/Macintosh.* Electron\//.test(navigator.userAgent)) {
+  const { windowControlsOverlay } = navigator as Navigator & {
+    windowControlsOverlay?: EventTarget & { visible: boolean }
+  }
+  if (windowControlsOverlay) {
+    const sync = () => {
+      document.documentElement.dataset.titlebar = windowControlsOverlay.visible
+        ? 'overlay'
+        : 'fullscreen'
+    }
+    windowControlsOverlay.addEventListener('geometrychange', sync)
+    sync()
+  }
+}
+
 const state = await initialize()
 createRoot(document.getElementById('root')!).render(
   state.phase === 'ready' ? (

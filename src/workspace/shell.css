@@ -486,3 +486,68 @@ h3 {
 .rail button[aria-current='page'] svg {
   color: var(--lilac);
 }
+
+/* Never tween the toggle through the native controls. */
+html[data-titlebar] .rail .logo {
+  transition-property: color, background-color, border-color, box-shadow;
+}
+
+/* Native macOS buttons can span both panes when the rail is collapsed. */
+html[data-titlebar='overlay'] {
+  --controls-end: env(titlebar-area-x, 88px);
+
+  & .shell-group {
+    background: #101115;
+  }
+  & .factory .topbar {
+    -webkit-app-region: drag;
+    user-select: none;
+    /* Subtract the actual rail width, including during panel animation. */
+    padding-left: max(12px, var(--controls-end) + 4px - (100vw - 100cqw));
+  }
+  & .topbar :is(button, a, input, [role='button'], [tabindex]) {
+    -webkit-app-region: no-drag;
+  }
+  & .topbar > .flex-1 {
+    min-width: 40px;
+  }
+  & .factory .topbar button[title='Repository'] {
+    min-width: 0;
+    flex-shrink: 1;
+  }
+  & .shell-group .sidebar-grip {
+    margin-top: var(--bar-height);
+  }
+  & .shell-group .rail {
+    box-shadow: inset 0 var(--bar-height) #101115;
+  }
+  & .rail .logo[data-slot] {
+    margin-left: var(--controls-end);
+    width: calc(100% - var(--controls-end));
+  }
+  @container (width < 220px) {
+    & .rail .logo span {
+      display: none;
+    }
+  }
+  @container (width < 140px) {
+    & .rail .logo[data-slot] {
+      margin: var(--bar-height) 0 0;
+      padding-inline: 0;
+      width: 100%;
+      justify-content: center;
+    }
+    & .rail .logo svg {
+      display: none;
+    }
+  }
+  @container workbench (width < 640px) {
+    & .factory .topbar .new[data-slot] {
+      width: 30px;
+      padding: 0;
+    }
+    & .topbar .new span {
+      display: none;
+    }
+  }
+}

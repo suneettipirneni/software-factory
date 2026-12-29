@@ -116,6 +116,47 @@ async function checkCheckoutPin(page, workspace) {
   console.log('The open window rejected a replacement repository and recovered the original.')
 }
 
+async function checkTitlebar(page) {
+  if (process.platform !== 'darwin') {
+    assert.equal(await page.locator('html').getAttribute('data-titlebar'), null)
+    return
+  }
+  const toggle = page.getByTitle('Toggle navigation labels', { exact: true })
+  const expanded = await toggle.getAttribute('aria-expanded')
+  for (const state of [expanded, expanded === 'true' ? 'false' : 'true']) {
+    await page.waitForFunction((state) => {
+      const logo = document.querySelector('.logo')
+      const rail = logo.closest('.rail')
+      return (
+        logo.getAttribute('aria-expanded') === state &&
+        (state === 'true' ? rail.clientWidth >= 164 : rail.clientWidth <= 48)
+      )
+    }, state)
+    const issues = await page.evaluate(() => {
+      const { x } = navigator.windowControlsOverlay.getTitlebarAreaRect()
+      const bar = document.querySelector('.topbar')
+      const failures = []
+      if (x <= 0 || getComputedStyle(bar).webkitAppRegion !== 'drag') failures.push('drag area')
+      for (const button of document.querySelectorAll('.logo, .topbar button')) {
+        const rect = button.getBoundingClientRect()
+        if (!rect.width) continue
+        const center = document.elementFromPoint(rect.x + rect.width / 2, rect.y + rect.height / 2)
+        if (
+          (rect.left < x && rect.top < bar.offsetHeight) ||
+          rect.right > innerWidth ||
+          !button.contains(center) ||
+          (bar.contains(button) && getComputedStyle(button).webkitAppRegion !== 'no-drag')
+        ) {
+          failures.push(button.title || button.ariaLabel || button.textContent)
+        }
+      }
+      return failures
+    })
+    assert.deepEqual(issues, [])
+    await toggle.press('Enter')
+  }
+}
+
 async function followedThread(page, create) {
   await ready(page)
   await page.getByTitle('Repository', { exact: true }).click()
@@ -182,6 +223,7 @@ async function exercise(app, profile, workspace) {
   console.log('Project creation frame intervals (ms)', await stop())
   await page.reload({ waitUntil: 'domcontentloaded' })
   await ready(page)
+  await checkTitlebar(page)
   assert.equal(page.url(), original, 'Workspace changed during reload')
   await projects.click()
   await page.getByRole('menuitem', { name: label, exact: true }).waitFor()

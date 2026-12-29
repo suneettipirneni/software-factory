@@ -39,6 +39,11 @@ async function prepare(target: Folder): Promise<Workspace> {
       minHeight: 560,
       backgroundColor: '#090a0c',
       title: 'Factory',
+      ...(mac && {
+        titleBarStyle: 'hidden',
+        trafficLightPosition: { x: 14, y: 14 },
+        titleBarOverlay: true,
+      }),
       webPreferences: {
         nodeIntegration: false,
         contextIsolation: true,
