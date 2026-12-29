@@ -2,20 +2,49 @@
 
 A single-operator workspace for local Codex sessions. Use the browser or Electron to run a task, coordinate roles, inspect the transcript and review evidence. Start with the [requirements](REQUIREMENTS.md), [workflow catalogue](docs/FEATURES.md) or [verification notes](docs/VERIFICATION.md).
 
-## Start locally
+## Install Factory
 
-Use Node 24 and pnpm 11.25.0. Running agents requires a signed-in Codex CLI with app-server support. GitHub views also need GitHub CLI with an existing login.
+Factory currently ships from source. The desktop steps below build an **unsigned macOS app** locally. There is no prebuilt installer on GitHub yet. You can also [run Factory in a browser](#run-in-a-browser).
 
-If Factory cannot find Codex, you can still browse the checkout, review earlier work and queue sessions. Confirm `codex --version` runs in the environment that launches Factory. Choose **Check again** in Settings or New session. The check preserves the draft and never starts a turn. It verifies the executable only. An expired login can still prevent a run.
+### 1. Get the source
+
+Install [Git](https://git-scm.com/downloads), [Node.js 24](https://nodejs.org/en/download) and [pnpm 11.25.0](https://pnpm.io/installation). In Terminal, run the following commands once.
 
 ```sh
 git clone https://github.com/suneettipirneni/software-factory.git
 cd software-factory
 pnpm install --frozen-lockfile
-pnpm dev
 ```
 
-Open [Factory on port 5173](http://127.0.0.1:5173/). This starts Vite with hot reload and the local backend. Set `FACTORY_WORKSPACE` to an absolute directory to use another checkout. Stop the service before opening the same workspace in Electron. Use one editing tab per workspace.
+### 2. Install the desktop app on macOS
+
+From the `software-factory` folder, download the project's Electron runtime, build the app and reveal it in Finder.
+
+```sh
+pnpm exec install-electron
+pnpm desktop:package
+open -R release/mac*/Factory.app
+```
+
+Drag **Factory.app** into **Applications** and open it. On Apple silicon the build is in `release/mac-arm64/Factory.app`. Choose the project folder you want agents to work in. Use **File → Open workspace** to switch projects.
+
+To update, quit Factory, run `git pull --ff-only` in this clone, repeat the dependency install and desktop build, then replace the app in Applications.
+
+### 3. Start your first session
+
+You can browse a project and queue work before signing in. To run an agent, install the [Codex CLI](https://github.com/openai/codex) and sign in with `codex login`. In Factory, choose **New session**, keep **Read only** selected and ask Codex to explain how the project runs its tests. Review the transcript and commands before granting write access to a later task. Live runs use your Codex account.
+
+If the launcher cannot find Codex, check `codex --version` and choose **Check again** in Settings or New session. If Codex works only in Terminal, launch `/Applications/Factory.app/Contents/MacOS/Factory` from that shell. GitHub views optionally use [GitHub CLI](https://cli.github.com/) with `gh auth login`.
+
+### Run in a browser
+
+After [getting the source](#1-get-the-source), run `pnpm dev` from the clone. To work on a different project, use the following command with its absolute path instead.
+
+```sh
+FACTORY_WORKSPACE="/absolute/path/to/project" pnpm dev
+```
+
+Open [Factory on port 5173](http://127.0.0.1:5173/). This starts Vite with hot reload and the local backend. Stop the server with **Ctrl+C** before opening the same workspace in Electron. Use one editing tab per workspace.
 
 | Command | Use |
 | --- | --- |
