@@ -45,6 +45,8 @@ test('reviewers can navigate sections, focus failures and curate individual resu
     acceptance: [
       { text: 'Integer totals stay unchanged', done: true },
       { text: 'Half cents round up', done: false },
+      { text: 'Refunds keep their sign', done: true },
+      { text: 'Discounts apply before rounding', done: false },
     ],
     evidence: 'Manual check',
   }
@@ -85,6 +87,12 @@ test('reviewers can navigate sections, focus failures and curate individual resu
   await expect(desk.getByRole('button', { name: 'Approve delivery' })).toBeDisabled()
   await nav.getByRole('button', { name: /Threads/ }).click()
   await desk.getByRole('button', { name: 'Resolve', exact: true }).click()
+  await desk.getByRole('button', { name: 'Add feedback' }).click()
+  await expect(desk.getByLabel('Review notes')).toBeFocused()
+  await desk.getByRole('button', { name: 'Hide verified checks' }).click()
+  await expect(desk.locator('.check-row')).toHaveCount(2)
+  await desk.getByRole('button', { name: 'Show all checks' }).click()
+  await expect(desk.locator('.check-row')).toHaveCount(4)
   await desk.getByRole('button', { name: '1 resolved' }).click()
   await desk.getByRole('button', { name: 'Reopen', exact: true }).click()
   await expect(desk.getByText('Should we round each line before summing?')).toBeVisible()

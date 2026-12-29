@@ -370,3 +370,18 @@
     transition: none;
   }
 }
+@container review (max-width: 390px) {
+  .review-results h3:has(.desk-filter) > span {
+    flex: 1 0 80%;
+  }
+  .review-results h3 .desk-filter {
+    margin-left: 0;
+  }
+  .review-links {
+    gap: 4px;
+  }
+  .review-links button {
+    font-size: 12px;
+    padding-inline: 6px;
+  }
+}

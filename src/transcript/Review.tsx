@@ -131,6 +131,10 @@ function ReviewDesk({
   const verification = useRef<HTMLElement>(null)
   const criteria = useRef<HTMLElement>(null)
   const notes = useRef<HTMLElement>(null)
+  const feedback = useRef<HTMLTextAreaElement>(null)
+  const draft = reviewDraft(task)
+  const [hideComplete, setHideComplete] = useState(false)
+  const canFilter = checks.length > 3 && complete > 0 && complete < checks.length
   function jumpTo(section: HTMLElement | null) {
     section?.focus({ preventScroll: true })
     section?.scrollIntoView({ block: 'start' })
@@ -294,7 +298,7 @@ function ReviewDesk({
           >
             <h3>
               <Terminal />
-              Verification{resumed && ' · This turn'}{' '}
+              <span>Verification{resumed && ' · This turn'}</span>
               {failed > 0 && failed < evidence.length && (
                 <Button
                   variant="ghost"
@@ -328,6 +332,7 @@ function ReviewDesk({
                 <Collapsible className="result-line">
                   <CollapsibleTrigger asChild>
                     <Button variant="ghost" size="sm" title={e.command}>
+                      {e.failed && <span className="sr-only">Failed command</span>}
                       {e.failed ? <CircleAlert className="text-red-300" /> : <Terminal />}
                       <span className="truncate">{e.command}</span>
                       {task.goal && (
@@ -383,6 +388,11 @@ function ReviewDesk({
             )}
           </section>
         )}
+        {!evidence.length && ready && !goalBlock && !task.evidence?.trim() && (
+          <p className="mt-3 text-xs text-muted-foreground">
+            No verification results detected. Add manual evidence below.
+          </p>
+        )}
         <section ref={criteria} tabIndex={-1} aria-label="Acceptance criteria">
           <h3>
             <ListChecks />
@@ -409,33 +419,45 @@ function ReviewDesk({
               value={(complete * 100) / checks.length}
             />
           )}
-          {checks.map((c, i) => (
-            <div className="check-row" key={i}>
-              <Checkbox
-                disabled={done}
-                id={'check' + i}
-                ref={i === firstPending ? nextCheck : undefined}
-                checked={c.done}
-                onCheckedChange={(value) =>
-                  change({
-                    acceptance: checks.map((x, j) => (j === i ? { ...x, done: !!value } : x)),
-                  })
-                }
-              />
-              <label htmlFor={'check' + i}>{c.text}</label>
-              {c.post && <DecisionSource id={c.post} />}
-              {!done && (
-                <Button
-                  size="icon-xs"
-                  variant="ghost"
-                  aria-label="Delete check"
-                  onClick={() => change({ acceptance: checks.filter((_, j) => j !== i) })}
-                >
-                  <Trash2 />
-                </Button>
-              )}
-            </div>
-          ))}
+          {canFilter && (
+            <Button
+              className="self-start"
+              size="xs"
+              variant="ghost"
+              onClick={() => setHideComplete(!hideComplete)}
+            >
+              {hideComplete ? 'Show all checks' : 'Hide verified checks'}
+            </Button>
+          )}
+          {checks.map((c, i) =>
+            canFilter && hideComplete && c.done ? null : (
+              <div className="check-row" key={i}>
+                <Checkbox
+                  disabled={done}
+                  id={'check' + i}
+                  ref={i === firstPending ? nextCheck : undefined}
+                  checked={c.done}
+                  onCheckedChange={(value) =>
+                    change({
+                      acceptance: checks.map((x, j) => (j === i ? { ...x, done: !!value } : x)),
+                    })
+                  }
+                />
+                <label htmlFor={'check' + i}>{c.text}</label>
+                {c.post && <DecisionSource id={c.post} />}
+                {!done && (
+                  <Button
+                    size="icon-xs"
+                    variant="ghost"
+                    aria-label="Delete check"
+                    onClick={() => change({ acceptance: checks.filter((_, j) => j !== i) })}
+                  >
+                    <Trash2 />
+                  </Button>
+                )}
+              </div>
+            ),
+          )}
           {!done && checks.length > 1 && complete < checks.length && (
             <Button
               variant="ghost"
@@ -526,6 +548,7 @@ function ReviewDesk({
             <label htmlFor="feedback">Review notes</label>
           </h3>
           <Textarea
+            ref={feedback}
             id="feedback"
             disabled={done}
             value={task.feedback || ''}
@@ -573,15 +596,13 @@ function ReviewDesk({
           <div>
             <Button
               variant="outline"
-              title={
-                !reviewDraft(task) ? 'Add review notes or leave a patch comment first' : undefined
-              }
-              disabled={saving || !reviewDraft(task)}
+              disabled={saving}
               onClick={() => {
-                change({ decision: 'Changes requested' })
+                if (!draft) feedback.current?.focus()
+                else change({ decision: 'Changes requested' })
               }}
             >
-              Request changes
+              {draft ? 'Request changes' : 'Add feedback'}
             </Button>
             <Button
               disabled={saving || !!repairBlock || decision.phase !== 'ready'}
