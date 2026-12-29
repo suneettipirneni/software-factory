@@ -16,8 +16,9 @@ import type { FloorProps, Zone } from './Floor'
 import type { Task } from '../tasks/types'
 import './phase.css'
 const Log = lazy(() => import('../transcript/Log').then((m) => ({ default: m.Log })))
-export const sequence: Zone[] = ['Queued', 'Planning', 'Building', 'Testing', 'Review', 'Friction']
+import { duration, outcome } from '../tasks/display'
 export function PhasePicker({
+  quiet,
   openTask,
   phase,
   focus,
@@ -29,6 +30,7 @@ export function PhasePicker({
   skin,
   friction,
 }: {
+  quiet: boolean
   openTask: (id: number) => void
   phase: Zone
   focus?: Task
@@ -95,7 +97,7 @@ export function PhasePicker({
           </Button>
         </div>
       </div>
-      {focus && phase !== 'Queued' && focus.entries.length > 0 && (
+      {!quiet && focus && phase !== 'Queued' && focus.entries.length > 0 && (
         <aside className="phase-stream" data-open={stream}>
           <Button
             size="sm"
@@ -122,7 +124,13 @@ export function PhasePicker({
             </Button>
           )}
           {stream && (
-            <Suspense fallback={null}>
+            <Suspense
+              fallback={
+                <small role="status" className="p-3">
+                  Loading transcript…
+                </small>
+              }
+            >
               <Log key={focus.id} task={focus} query="" openTask={openTask} />
             </Suspense>
           )}
@@ -143,9 +151,19 @@ export function PhasePicker({
           <small>
             {focus ? sessionCode(focus.id) + '  /  ' + (index + 1) + ' of ' + rows.length : phase}
           </small>
-          <strong>
+          <strong title={focus?.title}>
             {focus?.title || (issue ? friction + ' open issues' : 'No sessions here')}
           </strong>
+          {focus && (
+            <span
+              className="phase-agent truncate"
+              title={[taskName(focus), focus.model, focus.repo, focus.branch]
+                .filter(Boolean)
+                .join(' · ')}
+            >
+              {taskName(focus)} · {outcome(focus)} · {duration(focus.seconds)} · {focus.repo}
+            </span>
+          )}
         </div>
         {rows.length > 1 && (
           <Button variant="ghost" size="icon-sm" aria-label="Next session" onClick={() => cycle(1)}>

@@ -38,16 +38,6 @@
   font-weight: 450;
   gap: 8px;
 }
-.floor-heading p {
-  margin-top: 8px;
-  font-size: clamp(12px, 1.45cqw, 15px);
-  color: #d1d1d4;
-}
-.floor-heading b {
-  font-weight: 400;
-  color: #66676c;
-  margin-inline: 8px;
-}
 .skin[data-slot] {
   position: absolute;
   z-index: 9;
@@ -160,13 +150,6 @@
   .marker-label[data-slot] svg {
     display: none;
   }
-  .floor-heading p {
-    font-size: 11px;
-    margin-top: 3px;
-  }
-  .floor-heading b {
-    margin: 0 2px;
-  }
   .floor-heading h1 {
     font-size: 18px;
   }
@@ -215,29 +198,6 @@
 .live[data-sample='true'] i {
   background: #b29cff;
   box-shadow: none;
-}
-.floor-heading p {
-  display: flex;
-  gap: 16px;
-  color: #aaacbb;
-  font-size: 12px;
-}
-.floor-heading p span {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-}
-.floor-heading p i {
-  width: 6px;
-  height: 6px;
-  border-radius: 50%;
-  background: #77dbaf;
-}
-.floor-heading p span:nth-child(2) i {
-  background: #eaba67;
-}
-.floor-heading p span:nth-child(3) i {
-  background: #858697;
 }
 .skin[data-slot],
 .camera {
@@ -315,18 +275,8 @@
     font-size: 10px;
     min-width: 13px;
   }
-  .floor-heading p {
-    font-size: 10px;
-    gap: 8px;
-  }
 }
 @container (max-width:480px) {
-  .floor-heading p {
-    gap: 5px;
-  }
-  .floor-heading p i {
-    display: none;
-  }
   .skin[data-slot] {
     top: 14px;
   }
@@ -368,17 +318,6 @@
   background: #ac98ff33;
 }
 @container (max-width:480px) {
-  .floor-heading p {
-    gap: 9px;
-  }
-  .floor-heading p span {
-    gap: 4px;
-  }
-  .floor-heading p i {
-    display: inline-block;
-    width: 4px;
-    height: 4px;
-  }
   .floor-heading h1 {
     gap: 7px;
   }
@@ -402,7 +341,7 @@
 /* The docked phone preview is too short for projected labels and live speech. */
 @media (max-width: 760px) {
   .desk.inspecting .floor:not(.fullscreen) {
-    & .floor-heading p {
+    & .floor-heading .workload-trigger {
       display: none;
     }
     & .camera {
@@ -433,5 +372,110 @@
     & .floor-labels .marker-label::after {
       display: none;
     }
+  }
+}
+.floor-heading .workload-trigger {
+  pointer-events: auto;
+  display: flex;
+  gap: 12px;
+  color: #b4b6c4;
+  font-size: 12px;
+  font-weight: 450;
+  margin: 4px 0 0 -7px;
+  padding-inline: 7px;
+  height: 28px;
+  background: #101116b8;
+}
+.workload-trigger b {
+  color: #e5e5ee;
+  font: 500 12px var(--font-mono);
+}
+.workload-trigger span:first-child b {
+  color: #82dfba;
+}
+.workload-trigger [data-alert='true'] b,
+.floor-workload small[data-alert='true'] {
+  color: #efc07e;
+}
+.workload-trigger svg {
+  width: 13px;
+}
+.floor-workload[data-slot] {
+  width: min(340px, 94vw);
+  max-height: min(68vh, var(--radix-dropdown-menu-content-available-height));
+  scrollbar-width: thin;
+  z-index: 60;
+}
+.floor-workload [role='menuitem'] {
+  padding: 6px 9px;
+  font-size: 12px;
+}
+.floor-workload strong {
+  font-weight: 500;
+}
+.floor-workload small {
+  color: #adaebf;
+  font-size: 11px;
+}
+.floor-workload .workload-zone {
+  background: #ffffff08;
+  color: #cfc6f5;
+  font-weight: 550;
+  margin: 2px 0;
+}
+.floor-workload .workload-zone:focus {
+  background: var(--accent);
+}
+.workload-zone span {
+  font: 11px var(--font-mono);
+}
+.floor-loading {
+  position: absolute;
+  inset: 48% 0 auto;
+  text-align: center;
+  color: var(--muted-foreground);
+  font: 12px var(--font-mono);
+  pointer-events: none;
+  z-index: 1;
+}
+.floor.fullscreen :is(.floor-heading, .skin[data-slot], .phase-head) {
+  margin-top: var(--titlebar-height, 0px);
+}
+.floor .no-gl {
+  align-content: center;
+  padding: 75px 12px;
+  overflow: auto;
+}
+.floor[data-phase] .no-gl .marker-label {
+  display: none;
+}
+@container (max-width: 530px) {
+  .floor-heading .workload-trigger {
+    gap: 8px;
+    font-size: 11px;
+  }
+  .floor .camera button[data-slot] {
+    width: clamp(23px, 7.6cqw, 30px);
+    min-width: 0;
+  }
+  .floor .camera {
+    padding-inline: 4px;
+    gap: 1px;
+  }
+}
+@container (max-width: 365px) {
+  .floor .camera > span {
+    display: none;
+  }
+  .floor .floor-heading h1 {
+    font-size: 16px;
+  }
+  .floor-heading .workload-trigger {
+    gap: 6px;
+  }
+}
+@container (max-width: 410px) {
+  .floor .floor-heading .workload-trigger {
+    margin-top: 11px;
   }
 }
