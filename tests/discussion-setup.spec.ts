@@ -23,6 +23,7 @@ test('discussion overrides stay with the chosen speaker, apply to one exchange a
   await pick('Codex model', 'fixture-codex')
   await pick('Reasoning effort', 'high')
   await expect(configure).toContainText('fixture-codex · high')
+  await expect(configure).toHaveAccessibleName(/Configure Reviewer.*fixture-codex · high/)
   const evidence = process.env.FACTORY_EVIDENCE
   if (evidence) await page.screenshot({ path: join(evidence, 'discussion-options.png') })
   await dialog.getByText('Apply to discussion').click()

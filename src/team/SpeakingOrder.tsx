@@ -48,11 +48,13 @@ export function SpeakingOrder({ plan, state, edit }: Props) {
                   variant="ghost"
                   className="speaker-row"
                   disabled={skipped || (!!selected && !open)}
-                  aria-label={'Configure ' + name}
                 >
                   <Portrait name={agentRole(agent)} />
                   <span className="grid min-w-0 flex-1 gap-0.5 text-left">
-                    <span className="truncate font-medium">{name}</span>
+                    <span className="truncate font-medium">
+                      {!skipped && <span className="sr-only">Configure </span>}
+                      {name}
+                    </span>
                     <span className="truncate text-xs font-normal text-muted-foreground">
                       {skipped
                         ? 'Skipped'
@@ -62,10 +64,8 @@ export function SpeakingOrder({ plan, state, edit }: Props) {
                   </span>
                   {override && <Badge variant="outline">Custom</Badge>}
                   {!skipped && (
-                    <span
-                      className="flex gap-1"
-                      aria-label={'Turns ' + turns.map((n) => n + 1).join(', ')}
-                    >
+                    <span className="flex gap-1">
+                      <span className="sr-only">Turns </span>
                       {turns.map((n) => (
                         <span className="speaker-turn" key={n}>
                           {n + 1}
