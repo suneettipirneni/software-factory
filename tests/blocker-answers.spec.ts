@@ -20,6 +20,7 @@ test('a Team blocker needs a confirmed answer to the same live job, persisted in
   await note.getByRole('button', { name: 'Open team thread' }).click()
   const composer = page.getByLabel('Team message')
   const button = (name: string) => page.getByRole('button', { name, exact: true })
+  await button('Reply to blocker').click()
   await composer.fill('I will confirm with finance.')
   await button('Post').click()
   await expect(composer).toHaveText('')
@@ -153,4 +154,94 @@ test('answer from the question picks the correct Builder when two jobs ask ident
     text: 'Cap the checkout refund too.',
   })
   await expect(page.locator('.team-message').filter({ hasText: 'Blocker answered' })).toHaveCount(2)
+})
+
+test('reopen an answer draft only against its original live question after reload', async ({
+  page,
+}) => {
+  const button = (name: string) => page.getByRole('button', { name, exact: true })
+  const sends: { id: string; blockerId: string; text: string }[] = []
+  page.on('request', (r) => {
+    if (r.url().endsWith('/api/steer')) sends.push(r.postDataJSON())
+  })
+  await page.goto('/')
+  await page.getByLabel('New session', { exact: true }).click()
+  await page.getByLabel('Session title').fill('Test Team publisher blocked refund · invoice')
+  const start = page.waitForResponse('**/api/start')
+  await button('Run with Codex').click()
+  const job = (await (await start).json()).id
+  const log = page.locator('.inspector .log')
+  await expect(log).toContainText('Waiting for guidance.', { timeout: 15000 })
+  await log
+    .locator('[data-kind="blocker"]')
+    .getByRole('button', { name: 'Open team thread' })
+    .click()
+  await button('Reply to blocker').click()
+  const text = 'Limit the invoice to the original payment.'
+  const editor = page.getByLabel('Team message', { exact: true })
+  const saved = page.waitForResponse((r) => {
+    if (!r.url().endsWith('/api/state') || !r.ok()) return false
+    const data = r.request().postDataJSON()
+    return data.key === 'teamDrafts' && data.value[0]?.body === text
+  })
+  await editor.fill(text)
+  const record = (await saved).request().postDataJSON().value[0]
+  expect(record.answerTo?.job).toBe(job)
+  await page.reload()
+  await page.getByTitle('Team', { exact: true }).click()
+  await button('Drafts 1').click()
+  await expect(page.getByRole('dialog')).toContainText('Should I clamp the refund')
+  await button('Open draft').click()
+  await expect(editor).toHaveText(text)
+  await expect(button('Resume answer')).toBeVisible({ timeout: 12000 })
+  await expect(button('Answer blocker')).toHaveCount(0)
+  await page.setViewportSize({ width: 320, height: 800 })
+  if (process.env.FACTORY_EVIDENCE)
+    await page.screenshot({ path: join(process.env.FACTORY_EVIDENCE, 'draft-answer-320.png') })
+  await button('Resume answer').click()
+  await expect(button('Answer blocker')).toBeEnabled()
+  expect(sends).toHaveLength(0)
+  await button('Answer blocker').click()
+  await expect(editor).toHaveText('')
+  expect(sends).toMatchObject([{ id: job, blockerId: record.answerTo.id, text }])
+  await expect(page.locator('.team-message').filter({ hasText: 'Blocker answered' })).toHaveCount(1)
+})
+
+test('a finished session leaves an editable answer without a send target', async ({ page }) => {
+  const button = (name: string) => page.getByRole('button', { name, exact: true })
+  const sends: string[] = []
+  page.on('request', (r) => {
+    if (r.url().endsWith('/api/steer')) sends.push(r.postDataJSON().text)
+  })
+  await page.goto('/')
+  await page.getByLabel('New session', { exact: true }).click()
+  await page.getByLabel('Session title').fill('Test Team publisher blocked refund · complete')
+  await button('Run with Codex').click()
+  const log = page.locator('.inspector .log')
+  await expect(log).toContainText('Waiting for guidance.', { timeout: 15000 })
+  await log
+    .locator('[data-kind="blocker"]')
+    .getByRole('button', { name: 'Open team thread' })
+    .click()
+  const editor = page.getByLabel('Team message', { exact: true })
+  const draft = 'Keep this pending clarification'
+  await editor.fill(draft)
+  await button('Reply to blocker').click()
+  await page
+    .locator('.team-message')
+    .getByRole('button', { name: /Transcript SF-/ })
+    .click()
+  await page.getByLabel('Message', { exact: true }).fill('Complete now')
+  await button('Steer').click()
+  await expect(log).toContainText('Finished after steering.')
+  await page.getByTitle('Close session', { exact: true }).click()
+  await expect(page.locator('.team-blocker')).toContainText('Question unavailable')
+  await expect(button('Answer blocker')).toHaveCount(0)
+  await expect(button('Resume answer')).toHaveCount(0)
+  await expect(editor).toHaveText(draft)
+  await button('Detach').click()
+  await expect(editor).toBeFocused()
+  await expect(editor).toHaveText(draft)
+  await expect(page.locator('.team-blocker')).toHaveCount(0)
+  expect(sends).toEqual(['Complete now'])
 })

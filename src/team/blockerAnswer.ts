@@ -1,3 +1,4 @@
+import type { TeamDraft } from '../../shared/contracts.ts'
 import type { Task } from '../tasks/types.ts'
 import type { Update } from './feed.ts'
 
@@ -62,4 +63,41 @@ export function threadQuestions(root: Update | undefined, tasks: Task[], rows: U
     if (matches.length === 1) questions.set(matches[0], task)
   }
   return questions
+}
+
+// A saved question is a routing hint only. Rejoin it to the current journal
+// and require an explicit selection again after leaving the conversation.
+export function draftAnswer(
+  draft: TeamDraft | undefined,
+  questions: Map<Update, Task>,
+  mode: Answer,
+  selected?: Task,
+) {
+  const saved = draft?.answerTo
+  if (!draft || !saved) return { phase: 'none' } as const
+  for (const [post, task] of questions) {
+    if (
+      post.reply?.type !== 'note' ||
+      post.parent !== draft.parent ||
+      post.channel !== draft.channel ||
+      post.repo !== draft.repo
+    )
+      continue
+    const live = post.reply.update
+    if (
+      live.id !== saved.id ||
+      live.job !== saved.job ||
+      live.source !== saved.source ||
+      live.repo !== saved.repo ||
+      live.body !== saved.body ||
+      live.created !== saved.created ||
+      live.author !== saved.author ||
+      live.replyTo !== saved.replyTo
+    )
+      continue
+    if (mode.phase === 'answering' && mode.id === saved.id && selected === task)
+      return { phase: 'active', saved } as const
+    return { phase: 'resume', saved, post } as const
+  }
+  return { phase: 'unavailable', saved } as const
 }

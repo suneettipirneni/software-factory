@@ -1,3 +1,7 @@
+import { randomUUID } from 'node:crypto'
+import { draftAnswer, threadQuestions } from '../src/team/blockerAnswer.ts'
+import { buildFeed } from '../src/team/feed.ts'
+import type { Task } from '../src/tasks/types.ts'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { stateChange, type TeamDraft } from '../shared/contracts.ts'
@@ -153,4 +157,92 @@ test('save confirmations expire only for the matching snapshot and clear on edit
   assert.equal(saveReceipt(receipt, { type: 'edited', id: draftId(thread) }), second)
   assert.equal(saveReceipt(receipt, { type: 'edited', id: second.id }), undefined)
   assert.equal(saveReceipt(receipt, { type: 'expired', draft: second }), undefined)
+})
+
+const answerTo = {
+  id: randomUUID(),
+  job: randomUUID(),
+  source: 10,
+  repo: thread.repo,
+  kind: 'blocker' as const,
+  created: 10,
+  author: 'Sam',
+  body: 'Should this fail?',
+}
+test('draft question identity survives editing and clears on detach or move, stale retargets are rejected', () => {
+  const [draft] = edit([], thread, 'No')
+  const result = updateDrafts([draft], { type: 'address', draft, answerTo }, 100)
+  assert.ok(result.phase === 'changed')
+  const changed = edit(result.rows, thread, 'No, skip it')
+  const parsed = stateChange.parse({ key: 'teamDrafts', value: changed })
+  assert.ok(parsed.key === 'teamDrafts')
+  const [saved] = loadDrafts(parsed.value)
+  assert.deepEqual(saved.answerTo, answerTo)
+  assert.equal(updateDrafts([saved], { type: 'address', draft }, 120).phase, 'rejected')
+  for (const type of ['move', 'address'] as const) {
+    const cleared = updateDrafts([saved], { type, draft: saved }, 120)
+    assert.ok(cleared.phase === 'changed')
+    assert.equal(cleared.rows[0].answerTo, undefined)
+    assert.equal(cleared.rows[0].body, saved.body)
+  }
+  for (const patch of [
+    { parent: undefined },
+    { repo: 'other' },
+    { answerTo: { ...answerTo, kind: 'finding' } },
+  ]) {
+    assert.equal(
+      stateChange.safeParse({ key: 'teamDrafts', value: [{ ...saved, ...patch }] }).success,
+      false,
+    )
+  }
+})
+test('resume requires the exact unanswered question in the original thread', () => {
+  const task: Task = {
+    repo: thread.repo,
+    id: answerTo.source,
+    job: answerTo.job,
+    profile: answerTo.author,
+    stage: 'Building',
+    title: 'Fix',
+    agent: 'Codex',
+    source: 'Codex',
+    seconds: 1,
+    branch: 'main',
+    following: true,
+    entries: [{ kind: 'status', teamUpdate: answerTo, text: answerTo.body }],
+  }
+  const rows = buildFeed(thread.repo, [], [task], [])
+  const root = rows.find((r) => !!r.work)!
+  const questions = threadQuestions(root, [task], rows)
+  const [original] = edit(
+    [],
+    { repo: root.repo, channel: root.channel, parent: root.id },
+    'My answer',
+  )
+  const draft = { ...original, answerTo }
+  const idle = { phase: 'idle' } as const
+  assert.equal(draftAnswer(original, questions, idle).phase, 'none')
+  assert.equal(draftAnswer(draft, questions, idle).phase, 'resume')
+  assert.equal(
+    draftAnswer(draft, questions, { phase: 'answering', id: answerTo.id }, task).phase,
+    'active',
+  )
+  assert.equal(draftAnswer(draft, new Map(), idle).phase, 'unavailable')
+  for (const patch of [
+    { created: 11 },
+    { source: 12 },
+    { body: 'Changed' },
+    { author: 'Alex' },
+    { job: randomUUID() },
+    { id: randomUUID() },
+    { replyTo: randomUUID() },
+  ]) {
+    assert.equal(
+      draftAnswer({ ...draft, answerTo: { ...answerTo, ...patch } }, questions, idle).phase,
+      'unavailable',
+    )
+  }
+  for (const patch of [{ repo: 'elsewhere' }, { channel: 'different' }, { parent: 'other' }]) {
+    assert.equal(draftAnswer({ ...draft, ...patch }, questions, idle).phase, 'unavailable')
+  }
 })

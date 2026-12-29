@@ -11,6 +11,7 @@ import {
   type Delivery,
   type DeliveryEvent,
   type Destination,
+  type DraftAnswer,
 } from './drafts'
 import { prepareDiscussion, type SourceBrief } from './sourceBrief'
 
@@ -39,9 +40,13 @@ export function useDrafts() {
     }
     return true
   }
-  function editDraft(target: Destination, body: string) {
+  function editDraft(target: Destination, body: string, answerTo?: DraftAnswer | null) {
     if (sending.current.has(draftId(target))) return false
-    return commit({ type: 'edit', target, body })
+    return commit({ type: 'edit', target, body, answerTo })
+  }
+  function addressDraft(draft: TeamDraft, answerTo?: DraftAnswer) {
+    if (sending.current.has(draft.id)) return false
+    return commit({ type: 'address', draft, answerTo })
   }
   function stageBrief(brief: SourceBrief) {
     const target = { repo: brief.project, channel: 'engineering' }
@@ -91,6 +96,7 @@ export function useDrafts() {
     receipt,
     stageBrief,
     editDraft,
+    addressDraft,
     posting,
     acknowledge,
     retryDraft,

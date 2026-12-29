@@ -16,7 +16,9 @@ import { canGuide } from '../transcript/steeringDelivery'
 import { useLiveSteering, usePendingRecipient } from '../transcript/useSteering'
 import type { Task } from '../tasks/types'
 
-import { answerTransition, threadQuestions, type Answer } from './blockerAnswer'
+import type { TeamDraft } from '../../shared/contracts'
+import type { DraftAnswer } from './drafts'
+import { answerTransition, draftAnswer, threadQuestions, type Answer } from './blockerAnswer'
 import type { Update } from './feed'
 
 type Props = { draft: string; sent: (text: string) => void }
@@ -44,7 +46,8 @@ export function useThreadSteering(
   root: Update | undefined,
   tasks: Task[],
   rows: Update[],
-  draft: string,
+  draft: TeamDraft | undefined,
+  address: (draft: TeamDraft, question?: DraftAnswer) => boolean,
 ) {
   const jobs = tasks.map((t) => t.job!)
   const pending = usePendingRecipient(jobs)
@@ -63,7 +66,8 @@ export function useThreadSteering(
   const questions = threadQuestions(root, tasks, rows)
   const byAgent = new Map([...questions].map(([post, owner]) => [owner, post.reply]))
   const selected = task && byAgent.get(task)
-  const question = selected?.type === 'note' ? selected.update : undefined
+  const question =
+    selected?.type === 'note' ? { ...selected.update, kind: 'blocker' as const } : undefined
   const last: Answer = state === current.recipient ? current.answer : { phase: 'idle' }
   const answered =
     task &&
@@ -79,8 +83,17 @@ export function useThreadSteering(
   if (current !== prior || state !== current.recipient || mode !== current.answer)
     set({ scope, recipient: state, answer: mode })
 
+  const recovery = draftAnswer(draft, questions, mode, task)
+  const held =
+    !pending && (recovery.phase === 'resume' || recovery.phase === 'unavailable')
+      ? recovery
+      : undefined
   function select(answer: Answer) {
     set((s) => (s === prior ? { ...s, answer } : s))
+  }
+  function cancel() {
+    if (draft?.answerTo && !address(draft)) return
+    select(answerTransition(mode, { type: 'cancel' }))
   }
   function choose(job: string, post?: Update) {
     if (pending) return
@@ -89,17 +102,87 @@ export function useThreadSteering(
     let answer: Answer = recipient === state ? mode : { phase: 'idle' }
     if (post) {
       if (questions.get(post)?.job !== job || post.reply?.type !== 'note') return
+      if (
+        draft &&
+        !(held?.phase === 'resume' && held.post === post) &&
+        !address(draft, { ...post.reply.update, kind: 'blocker' })
+      )
+        return
       answer = answerTransition(answer, { type: 'choose', id: post.reply.update.id })
-    }
+    } else if (recipient !== state && draft?.answerTo && !address(draft)) return
     set((s) => (s === prior ? { scope, recipient, answer } : s))
   }
-  return { state, task, tasks, pending, choose, questions, byAgent, question, mode, select }
+  function reply() {
+    if (!question || (draft && !address(draft, question))) return
+    select(answerTransition(mode, { type: 'choose', id: question.id }))
+  }
+  return {
+    state,
+    task,
+    tasks,
+    pending,
+    choose,
+    questions,
+    byAgent,
+    question,
+    mode,
+    select,
+    held,
+    cancel,
+    reply,
+  }
 }
 
 type SteeringControl = ReturnType<typeof useThreadSteering>
 
-export function TeamSteer({ control, ...props }: Props & { control: SteeringControl }) {
+export function TeamSteer({
+  control,
+  focus,
+  ...props
+}: Props & { control: SteeringControl; focus: () => void }) {
   const { tasks, task, state, pending, choose, byAgent } = control
+  const held = control.held
+  if (held)
+    return (
+      <div className="team-direction flex-wrap">
+        <div className="team-blocker">
+          <MessageCircleWarning aria-hidden className="size-4 shrink-0" />
+          <span role="status" className="min-w-0 flex-1">
+            <strong>
+              {held.phase === 'resume' ? 'Draft answer' : 'Question unavailable'} ·{' '}
+              {held.saved.author} · {sessionCode(held.saved.source)}
+            </strong>
+            <span className="line-clamp-2 wrap-anywhere text-foreground" title={held.saved.body}>
+              {held.saved.body}
+            </span>
+          </span>
+          {held.phase === 'resume' && (
+            <Button
+              size="xs"
+              variant="outline"
+              onClick={() => {
+                choose(held.saved.job, held.post)
+                focus()
+              }}
+            >
+              <Reply />
+              Resume answer
+            </Button>
+          )}
+          <Button
+            size="xs"
+            variant="ghost"
+            title="Keep the draft without its question"
+            onClick={() => {
+              control.cancel()
+              focus()
+            }}
+          >
+            Detach
+          </Button>
+        </div>
+      </div>
+    )
   if (!tasks.length) return null
   const picker = tasks.length > 1 || !task
   return (
@@ -215,12 +298,7 @@ function Send({
             )}
           </span>
           {!answering && question && (
-            <Button
-              size="xs"
-              type="button"
-              variant="outline"
-              onClick={() => select(answerTransition(mode, { type: 'choose', id: question.id }))}
-            >
+            <Button size="xs" type="button" variant="outline" onClick={control.reply}>
               <Reply />
               Reply to blocker
             </Button>
@@ -232,7 +310,7 @@ function Send({
               title="Cancel blocker reply"
               aria-label="Cancel blocker reply"
               size="icon-xs"
-              onClick={() => select(answerTransition(mode, { type: 'cancel' }))}
+              onClick={control.cancel}
             >
               <X />
             </Button>

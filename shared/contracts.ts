@@ -266,10 +266,12 @@ export const teamDraft = z
     channel: z.string().min(1),
     parent: z.string().optional(),
     body: z.string().max(9000),
+    answerTo: teamUpdate.extend({ kind: z.literal('blocker') }).optional(),
     locations: z.array(z.string().min(1).max(450)).max(12).optional(),
     updated: z.number().int().nonnegative(),
   })
   .strict()
+  .refine((row) => !row.answerTo || (!!row.parent && row.repo === row.answerTo.repo))
 export type TeamDraft = z.infer<typeof teamDraft>
 
 const sessionView = z.object({

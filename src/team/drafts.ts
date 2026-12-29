@@ -38,8 +38,17 @@ export function loadDrafts(rows: TeamDraft[]): TeamDraft[] {
     .map((row) => ({ ...row, id: draftId(row), locations: attached(row.body, row.locations) }))
 }
 
+export type DraftAnswer = NonNullable<TeamDraft['answerTo']>
+
 type Action =
-  | { type: 'edit'; target: Destination; body: string; locations?: string[] }
+  | {
+      type: 'edit'
+      target: Destination
+      body: string
+      locations?: string[]
+      answerTo?: DraftAnswer | null
+    }
+  | { type: 'address'; draft: TeamDraft; answerTo?: DraftAnswer }
   | { type: 'discard' | 'posted' | 'move'; draft: TeamDraft }
 export type DraftResult =
   { phase: 'changed' | 'unchanged'; rows: TeamDraft[] } | { phase: 'rejected'; reason: string }
@@ -80,7 +89,14 @@ export function updateDrafts(rows: TeamDraft[], event: Action, now: number): Dra
     (locations && (locations.length > 12 || locations.some((ref) => !ref || ref.length > 450)))
   )
     return { phase: 'rejected', reason: 'Shorten the message or remove source locations.' }
+  let answerTo: DraftAnswer | undefined
+  if (event.type === 'address') answerTo = event.answerTo
+  if (event.type === 'edit')
+    answerTo = event.answerTo === undefined ? current?.answerTo : (event.answerTo ?? undefined)
+  if (answerTo && (!parent || answerTo.repo !== repo))
+    return { phase: 'rejected', reason: 'Open the original thread to answer this question.' }
   const row = {
+    ...(answerTo ? { answerTo } : {}),
     id: next,
     repo,
     channel,

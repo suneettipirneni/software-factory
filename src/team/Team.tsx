@@ -177,7 +177,15 @@ export function Team({
   const possibleDuplicate = rowDraft && !pending && possiblePost(rowDraft, posts)
   const draft = rowDraft?.body ?? ''
   function set(message: string) {
-    return team.editDraft(destination, message)
+    return team.editDraft(
+      destination,
+      message,
+      steering.pending
+        ? null
+        : steering.mode.phase === 'answering' && !steering.held
+          ? steering.question
+          : undefined,
+    )
   }
   const channelsRef = useRef<HTMLElement>(null)
   // The sidebar becomes a horizontal strip when the editor narrows.
@@ -283,7 +291,7 @@ export function Team({
       ? channelAsk(repo, channel, draft, agents, !!checkout, !!team.live)
       : undefined
   const direct = checkout ? steerTargets(open, scope) : []
-  const steering = useThreadSteering(key, open, direct, scope, draft)
+  const steering = useThreadSteering(key, open, direct, scope, rowDraft, team.addressDraft)
   const chat = projectChat(repo, posts, open)
   const relays = discussionQuotes(repo, posts, tasks)
   const timeline =
@@ -353,6 +361,7 @@ export function Team({
       locations: rowDraft.locations,
       parent: run ? run.thread?.parent : parent,
     })
+    if (rowDraft.answerTo) steering.select({ phase: 'idle' })
     if (run) {
       team.discuss(root, run)
       plan({ phase: 'closed' })
@@ -903,7 +912,7 @@ export function Team({
                   steering.mode.id === p.reply.update.id
                 }
                 aria-label={'Answer ' + sessionCode(questionFor.id) + ' · ' + p.author}
-                disabled={!!pending || !!steering.pending}
+                disabled={!!pending || !!steering.pending || !!steering.held}
                 onClick={() => {
                   steering.choose(questionFor.job!, p)
                   composer.current?.focus({ preventScroll: true })
@@ -1305,10 +1314,11 @@ export function Team({
                 send={() => rowDraft && team.guide(live, rowDraft)}
               />
             )}
-            {checkout && open && (
+            {open && (checkout || steering.held) && (
               <TeamSteer
                 key={'steer:' + key}
                 control={steering}
+                focus={() => composer.current?.focus({ preventScroll: true })}
                 draft={pending ? '' : draft}
                 sent={(text) => {
                   // The receipt itself is a journal reply. Only clear the exact
@@ -1318,7 +1328,7 @@ export function Team({
                 }}
               />
             )}
-            {open && !threadGoal && !privateChat && !direct.length && (
+            {open && !threadGoal && !privateChat && !rowDraft?.answerTo && !direct.length && (
               <DeliveryDirection
                 key={'deliveries:' + key}
                 control={control}
@@ -1329,16 +1339,20 @@ export function Team({
                 sent={recordGuidance}
               />
             )}
-            {open && threadGoal && !direct.length && !threadGoal.proposal && (
-              <GoalDirection
-                key={'goal:' + key + ':' + threadGoal.id}
-                control={control}
-                id={threadGoal.id}
-                draft={pending ? '' : draft}
-                locations={rowDraft?.locations}
-                sent={recordGuidance}
-              />
-            )}
+            {open &&
+              threadGoal &&
+              !rowDraft?.answerTo &&
+              !direct.length &&
+              !threadGoal.proposal && (
+                <GoalDirection
+                  key={'goal:' + key + ':' + threadGoal.id}
+                  control={control}
+                  id={threadGoal.id}
+                  draft={pending ? '' : draft}
+                  locations={rowDraft?.locations}
+                  sent={recordGuidance}
+                />
+              )}
             {possibleDuplicate && (
               <p role="status" className="px-3 text-xs text-muted-foreground">
                 A matching post already exists. Check the thread before posting again or discard

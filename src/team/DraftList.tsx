@@ -1,3 +1,4 @@
+import { sessionCode } from '../../shared/sessionCode'
 import { useReducer } from 'react'
 import { Copy, FilePenLine, Trash2, CornerDownRight } from 'lucide-react'
 import { toast } from 'sonner'
@@ -86,17 +87,29 @@ export function Drafts({ team, repo, posts, jump }: Props) {
                           })}
                         </time>
                       </header>
-                      {d.parent && (
-                        <div className="flex min-w-0 items-center gap-1 text-xs text-muted-foreground">
-                          <CornerDownRight className="size-3 shrink-0" />
-                          {root ? (
-                            <span className="truncate" title={root.body}>
-                              {root.author} · {root.body}
-                            </span>
-                          ) : (
-                            <span className="text-amber-300">Thread unavailable</span>
-                          )}
+                      {d.answerTo ? (
+                        <div className="min-w-0 border-l-2 border-amber-400/60 pl-2 text-xs">
+                          <strong className="block truncate">
+                            Answer to {d.answerTo.author} · {sessionCode(d.answerTo.source)}
+                          </strong>
+                          <p className="line-clamp-2 wrap-anywhere text-muted-foreground">
+                            {d.answerTo.body}
+                          </p>
+                          {orphan && <span className="text-amber-300">Thread unavailable</span>}
                         </div>
+                      ) : (
+                        d.parent && (
+                          <div className="flex min-w-0 items-center gap-1 text-xs text-muted-foreground">
+                            <CornerDownRight className="size-3 shrink-0" />
+                            {root ? (
+                              <span className="truncate" title={root.body}>
+                                {root.author} · {root.body}
+                              </span>
+                            ) : (
+                              <span className="text-amber-300">Thread unavailable</span>
+                            )}
+                          </div>
+                        )
                       )}
                       <p className="line-clamp-2 min-w-0 text-sm whitespace-pre-wrap [overflow-wrap:anywhere]">
                         {d.body}
