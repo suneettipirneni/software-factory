@@ -1,3 +1,4 @@
+import { directionLabel } from '../goals/assignment'
 import { ArrowUpRight, ListChecks, MessagesSquare, Target } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
@@ -151,6 +152,9 @@ export function DeliveryReply({ history, update, open, thread, show, expandedNot
                       <Badge variant="outline">
                         Cycle {handoff.cycle} · {handoff.outcome}
                       </Badge>
+                      {handoff.origin !== 'agent' && handoff.origin !== 'start' && (
+                        <Badge variant="secondary">{directionLabel[handoff.origin]}</Badge>
+                      )}
                       {handoff.task && (
                         <Button
                           size="xs"

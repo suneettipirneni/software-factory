@@ -28,9 +28,13 @@ export function operatorGuidance(g: Goal) {
     start = i
   }
   const lines: string[] = []
+  let direction: string | undefined
   const last = g.steps.at(-1)
   for (const [index, text] of g.feedback.entries()) {
     const decision = byIndex.get(index)
+    const intervention = g.guides?.find(
+      (a) => a.index === index && a.job === last?.job && (a.retry || a.revision),
+    )
     if (decision) {
       const { step, question, author } = decision
       const origin = JSON.stringify({
@@ -51,11 +55,14 @@ export function operatorGuidance(g: Goal) {
       !answerIndices.has(index) &&
       !included.has(index) &&
       (index >= start || pinned.has(index))
-    )
+    ) {
       lines.push(guidancePrefix + text)
+      if (intervention) direction = intervention.receipt
+    }
   }
   return {
     lines,
+    direction,
     range: [start, end] as [number, number],
     receipts: decisions.map((d) => d.guide.receipt),
     retry: decisions.find((d) => d.step === last)?.guide.receipt,

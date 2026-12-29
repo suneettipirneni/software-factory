@@ -1,3 +1,4 @@
+import { assignmentOrigin } from '../goals/assignment.ts'
 import { retryTrace, teamGoalNote } from './retryTrace.ts'
 import {
   waitingQuestion,
@@ -36,7 +37,7 @@ export function deliveryUpdate(goal: Goal, tasks: Task[], notes: Map<string, Tea
     turnsByJob.set(task.job, turnsByJob.has(task.job) ? undefined : task)
   }
   const handoffs = goal.steps.map((step, index) => {
-    const previous = goal.steps[index - 1]
+    const origin = assignmentOrigin(goal, index)
     const message = notes.get(step.job)
     const matched = turnsByJob.get(step.job)
     const current =
@@ -47,7 +48,8 @@ export function deliveryUpdate(goal: Goal, tasks: Task[], notes: Map<string, Tea
     return {
       job: step.job,
       cycle: step.cycle,
-      from: previous?.blockerId ? 'You' : previous?.agent || previous?.role || 'You',
+      from: origin.from,
+      origin: origin.kind,
       author,
       task: current,
       note:

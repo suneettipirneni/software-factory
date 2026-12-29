@@ -1,3 +1,4 @@
+import { assignmentOrigin } from './assignment.ts'
 import { acceptanceChecks } from '../../shared/rechecks.ts'
 import { turns } from '../../shared/pipelines'
 import { useState, useEffect, useRef } from 'react'
@@ -88,7 +89,7 @@ export function useGoals(setTasks: React.Dispatch<React.SetStateAction<Task[]>>)
                 done: false,
               })),
               handoff: {
-                from: previous?.blockerId ? 'You' : previous?.agent || previous?.role || 'You',
+                from: assignmentOrigin(goal, index).from,
                 previous: previous?.id,
                 channel: 'goals',
                 topic: goal.title,

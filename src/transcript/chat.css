@@ -751,27 +751,6 @@
   --trees-selected-fg-override: #e4ecff;
   --trees-border-color-override: #35383b;
 }
-.handoff {
-  font-size: 12px;
-  line-height: 1.7;
-  color: #b0b4bf;
-  padding: 8px 12px;
-  background: #15191f;
-  border: 1px solid #2b3340;
-  border-radius: 10px;
-}
-.handoff > div {
-  display: flex;
-  align-items: center;
-  gap: 7px;
-  color: #d8e6ff;
-  font-size: 13px;
-}
-.handoff svg {
-  width: 14px;
-  height: 14px;
-  color: #93b4e5;
-}
 .log .turn-assistant:not(:has(+ .activity)) .message-tools {
   bottom: 100%;
   margin-bottom: 1px;

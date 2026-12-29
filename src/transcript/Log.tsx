@@ -1,16 +1,15 @@
+import { Handoff } from './Handoff'
+import type { Assignment } from '../goals/assignment'
 import { DelegationCard } from '../team/DelegationCard'
-import { sessionCode } from '../../shared/sessionCode.ts'
 import type { TeamUpdate } from '../../shared/teamUpdate'
 import { taskRole } from '../tasks/identity'
 import { Portrait } from '../workspace/Crew'
 import { memo, useEffect, useRef, useState } from 'react'
 import { useReducedMotion } from 'motion/react'
 import {
-  ArrowRight,
   ArrowRightLeft,
   CircleDashed,
   CircleCheck,
-  CornerDownRight,
   CornerUpRight,
   Quote,
   ChevronDown,
@@ -131,6 +130,7 @@ const Turn = memo(function Turn({
   quote,
   search,
   showAuthor,
+  assignment,
 }: {
   entry: Entry
   taskAgent: Task['agent']
@@ -138,13 +138,25 @@ const Turn = memo(function Turn({
   quote?: (s: string) => void
   search: boolean
   showAuthor: boolean
+  assignment?: Assignment
 }) {
   const { kind, text } = entry
   const hasMore = text.length > 360 && !search
-  const previewLength = text.startsWith('Work as the ') && text.includes('Task\n') ? 0 : 240
-  const brief = previewLength
-    ? text.slice(0, previewLength)
-    : text.split('Task\n')[1].split('\n')[0]
+  const previewLength =
+    assignment || (text.startsWith('Work as the ') && text.includes('Task\n')) ? 0 : 240
+  const brief = assignment ? (
+    <div className="grid gap-1" aria-label="Assignment overview">
+      <span className="text-xs font-medium text-primary">
+        {assignment.role} · Cycle {assignment.cycle} · {assignment.checks}{' '}
+        {assignment.checks === 1 ? 'check' : 'checks'}
+      </span>
+      <span className="line-clamp-3">{assignment.objective}</span>
+    </div>
+  ) : previewLength ? (
+    text.slice(0, previewLength)
+  ) : (
+    text.split('Task\n')[1].split('\n')[0]
+  )
   const reduce = useReducedMotion()
   const [expanded, expand] = useState(false)
   const [recent, setRecent] = useState(incoming)
@@ -243,6 +255,7 @@ const Turn = memo(function Turn({
   )
 })
 export function Log({
+  assignment,
   reviewBrief,
   openSourceMessage,
   task,
@@ -251,6 +264,7 @@ export function Log({
   openTask,
   discussTask,
 }: {
+  assignment?: Assignment
   reviewBrief?: React.ReactNode
   task: Task
   query: string
@@ -270,7 +284,6 @@ export function Log({
         return (text + ' ' + (e.detail || '')).toLowerCase().includes(needle)
       })
     : task.entries
-  const handoff = task.handoff
   const begin = Math.min(start, Math.max(0, entries.length - 80))
   const blocks: { index: number; entries: Entry[] }[] = []
   for (let i = begin; i < entries.length; i++) {
@@ -289,24 +302,8 @@ export function Log({
             open={openSourceMessage}
           />
         )}
-        {handoff && !query && (
-          <div className="handoff">
-            <div>
-              <CornerDownRight />
-              <strong>{handoff.from}</strong>
-              <ArrowRight />
-              <strong>{task.profile}</strong>
-            </div>
-            <span>
-              Handed off by {handoff.from} · #{handoff.channel} · Turn {handoff.turn}/
-              {handoff.limit}
-            </span>
-            {handoff.previous && (
-              <Button variant="link" size="xs" onClick={() => openTask(handoff.previous!)}>
-                Open {sessionCode(handoff.previous)}
-              </Button>
-            )}
-          </div>
+        {!query && task.handoff && (
+          <Handoff task={task} assignment={assignment} openTask={openTask} />
         )}
         {!query && reviewBrief}
         {begin > 0 && (
@@ -331,6 +328,7 @@ export function Log({
                 <TeamNote update={entry.teamUpdate} task={task} discussTask={discussTask} />
               ) : (
                 <Turn
+                  assignment={index === 0 && !query ? assignment : undefined}
                   incoming={incoming}
                   entry={entry}
                   taskAgent={entry.agent || task.agent}

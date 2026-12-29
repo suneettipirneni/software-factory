@@ -136,6 +136,7 @@ Implement each group, test it against these criteria, correct failures and recor
 - [x] R109. Preserve failure evidence through a retry and show the responsible Tester and confirmed rerun in Team.
 - [x] R110. Resume a repeated failure from the owning Team thread with explicit guidance and a durable receipt.
 - [x] R111. Trace acceptance failures from a Team delivery through recorded agent briefs to the next verdict.
+- [x] R112. Attribute a human intervention to the exact receiving brief in Team and the session transcript.
 
 See [release evidence and limits](docs/VERIFICATION.md) for the scope of testing.
 
@@ -707,6 +708,12 @@ Open the source thread, select the exact delivery and choose **Require check**. 
 1. Expand Review history in a Team delivery. Show checks that failed, lacked evidence or arrived during review, retaining the original verdict when a later cycle fixes or regresses the check.
 2. Record complete feedback lines in the actual issued prompt. Link Builder and Tester transcripts only for unique assignments matching the recorded brief. Preserve the original review when links are unavailable.
 3. Open a receiving session to inspect the requested changes and return to the source Reviewer. Keep review evidence out of Team message text and copied discussion context.
+
+### F114 · Identify the sender after an intervention · R112
+
+1. Answer a blocker, resume a repeated failure with instructions or request changes after review. Record a receipt only when the dispatched brief includes that instruction.
+2. Show the operator as sender on the receiving assignment with the decision or change request, original objective, cycle, check count and previous session link. Retain access to the full prompt.
+3. Subsequent assignments credit their actual predecessor, even when earlier guidance remains in context. Ordinary replies, omitted instructions and ambiguous records cannot claim a new handoff.
 
 ## Deliberate exclusions
 

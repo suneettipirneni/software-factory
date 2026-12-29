@@ -1,3 +1,4 @@
+import { assignmentFor } from '../goals/assignment'
 import { ReviewBrief } from './ReviewBrief'
 import { useRepairChanges } from './useRepairChanges'
 import { scheduleAction, type ScheduleAction } from '../workspace/runHistory'
@@ -477,6 +478,7 @@ export function Inspector({
             </div>
           )}
           <Log
+            assignment={assignmentFor(task, goals, tasks)}
             reviewBrief={
               task.goal && (
                 <ReviewBrief task={task} tasks={tasks} goals={goals} openTask={openTask} />

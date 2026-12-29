@@ -77,4 +77,6 @@ test('a Team decision retries just the waiting assignment after a lost response'
   await page.setViewportSize({ width: 1360, height: 900 })
   await record.getByRole('button', { name: 'Builder · SF-' + goal.steps[2].id }).click()
   await expect(page.locator('.inspector')).toContainText('SF-' + goal.steps[2].id)
+  await expect(page.locator('.handoff')).toContainText('Handed off by You')
+  await expect(page.locator('.handoff').getByLabel('Your decision')).toContainText(answer)
 })

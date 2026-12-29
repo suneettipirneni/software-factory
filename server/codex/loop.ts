@@ -823,6 +823,7 @@ export function createLoops(
     if (candidate.guides?.length && step.prompt === prompt) {
       const guidance = operatorGuidance(candidate)
       step.guidanceRange = guidance.range
+      if (guidance.direction) step.directionReceipt = guidance.direction
       if (guidance.retry) step.answerReceipt = guidance.retry
       if (guidance.receipts.length) step.decisionReceipts = guidance.receipts
     }

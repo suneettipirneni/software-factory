@@ -122,6 +122,7 @@ export type Step = {
   recheck?: { reviewJob: string; numbers: number[]; offset: number }
   decisionReceipts?: string[]
   answerReceipt?: string
+  directionReceipt?: string
   // Half-open indices in the feedback log actually included in this prompt.
   guidanceRange?: [number, number]
   gate?:
