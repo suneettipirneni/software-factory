@@ -15,6 +15,7 @@ type DraftPipeline = { phase: 'missing' } | { phase: 'current' | 'changed'; pipe
 
 function matches(saved: Snapshot, live: Snapshot) {
   return (
+    JSON.stringify(saved.flow) === JSON.stringify(live.flow) &&
     saved.id === live.id &&
     saved.repo === live.repo &&
     saved.name === live.name &&
@@ -22,6 +23,7 @@ function matches(saved: Snapshot, live: Snapshot) {
     saved.steps.every((step, index) => {
       const next = live.steps[index]
       return (
+        step.stage === next.stage &&
         step.agent === next.agent &&
         step.role === next.role &&
         step.name === next.name &&
