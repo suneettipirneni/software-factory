@@ -301,8 +301,8 @@ export function Team({
     | NonNullable<ReturnType<typeof existingThread>>
   >({ phase: 'closed' })
   const agents = library.list('Agents')
-  const canQueue = !!live && team.canGuide && !live.canceled && !parent
-  const dm = directChat(channel, repo, agents, !!checkout, !!team.live && !canQueue)
+  const canQueue = !!live && team.canGuide && !live.canceled
+  const dm = directChat(channel, repo, agents, !!checkout, !!team.live && (!canQueue || !!parent))
   const privateChat = dm.phase !== 'channel'
   const person = 'agent' in dm ? dm.agent : undefined
   const [lead, assign] = useState<string>()
@@ -360,7 +360,7 @@ export function Team({
         ))
   const automatic =
     checkout &&
-    (!team.live || canQueue) &&
+    (!team.live || (canQueue && (!parent || savedRoots.has(parent)))) &&
     !orphan &&
     ask?.phase === 'local' &&
     draft.trim() &&

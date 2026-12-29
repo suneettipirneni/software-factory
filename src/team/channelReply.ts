@@ -59,6 +59,7 @@ export type PendingReply = {
   repo: string
   channel: string
   attempt: string
+  thread?: Plan['thread']
   body: string
 }
 type QueueEvent =

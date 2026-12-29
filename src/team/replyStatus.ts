@@ -41,6 +41,7 @@ export function pendingReplies(repo: string, posts: TeamPost[], queue: PendingRe
       request &&
       status.phase === 'paused' &&
       request.id === p.id &&
+      request.thread === p.discussion.thread &&
       request.channel === p.channel &&
       request.body === p.body
     ) {

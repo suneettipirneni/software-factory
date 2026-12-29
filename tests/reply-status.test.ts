@@ -75,3 +75,26 @@ test('dismissing a checkpoint cannot erase an identically numbered foreign or re
   const ambiguous = [post, { ...post }]
   assert.equal(editPost(ambiguous, post, { pinned: true }), ambiguous)
 })
+
+test('a queued thread reply is bound to the original frozen exchange and its project', () => {
+  const parent = { ...root, id: 'topic' }
+  const thread = {
+    repo: 'web',
+    channel: 'review',
+    parent: parent.id,
+    messages: [{ id: parent.id, author: 'You', body: parent.body, clipped: false }],
+  }
+  const discussion = checkpoint({ ...turn, thread }, { phase: 'paused' })
+  const reply = { ...root, parent: parent.id, discussion }
+  const claim = { ...request, thread: discussion.thread }
+  const status = (rows: TeamPost[], q = claim) => pendingReplies('web', rows, [q]).get(reply)?.phase
+  assert.equal(status([parent, reply]), 'queued')
+  assert.equal(status([parent, reply], { ...claim, thread: undefined }), 'paused')
+  assert.equal(
+    status([parent, reply], { ...claim, thread: { ...thread, parent: 'other' } }),
+    'paused',
+  )
+  assert.equal(status([reply]), undefined)
+  assert.equal(status([{ ...parent, repo: 'other' }, reply]), undefined)
+  assert.equal(status([parent, parent, reply]), undefined)
+})

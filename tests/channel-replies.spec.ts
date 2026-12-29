@@ -201,3 +201,51 @@ test('a long message remains keyboard scrollable while its save is pending', asy
   }
   await expect(field).toHaveText('')
 })
+
+test('a quoted reply queues behind unrelated work and retains only its selected exchange', async ({
+  page,
+}) => {
+  const prompts: string[] = []
+  let release!: () => void
+  const hold = new Promise<void>((resolve) => {
+    release = resolve
+  })
+  await page.route('**/api/start', async (route) => {
+    prompts.push(route.request().postDataJSON().prompt)
+    if (prompts.length === 2) await hold
+    await route.continue()
+  })
+  await page.goto('/')
+  await page.getByTitle('Team', { exact: true }).click()
+  const field = page.getByLabel('Team message', { exact: true })
+  const receipts = page.locator('[data-chat-receipt^="discussion-"]')
+  const button = (name: string) => page.getByRole('button', { name, exact: true })
+  await field.fill('Which parser handles this invoice?')
+  await field.press('Enter')
+  await expect(receipts).toHaveCount(1, { timeout: 15000 })
+  try {
+    await field.fill('Check deployment manifests')
+    await field.press('Enter')
+    await expect.poll(() => prompts.length).toBe(2)
+    await receipts.getByTitle('Reply to thread').click()
+    await field.fill('What about missing invoice dates?')
+    await button('Queue for Lead').click()
+    await expect(page.getByText('Reply queued · Lead')).toBeVisible()
+    await expect(field).toHaveText('')
+    await field.fill('Later note for humans only')
+    await button('Post').click()
+    await expect(field).toHaveText('')
+    expect(prompts).toHaveLength(2)
+    if (process.env.FACTORY_EVIDENCE)
+      await page.screenshot({ path: process.env.FACTORY_EVIDENCE + '/queued-thread.png' })
+  } finally {
+    release()
+  }
+  await expect(receipts).toHaveCount(2, { timeout: 20000 })
+  expect(prompts).toHaveLength(3)
+  expect(prompts[2]).toContain('Which parser handles this invoice?')
+  expect(prompts[2]).toContain('"replyTarget":true')
+  expect(prompts[2]).toContain('What about missing invoice dates?')
+  expect(prompts[2]).not.toMatch(/deployment manifests|Later note/)
+  await expect(receipts.last().locator('.quoted-note')).toContainText('missing invoice dates')
+})

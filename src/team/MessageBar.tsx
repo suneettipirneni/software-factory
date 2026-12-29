@@ -250,7 +250,11 @@ export function MessageBar({
         <Button
           size={compact ? 'icon-sm' : 'sm'}
           aria-label={(automatic.queued ? 'Queue for ' : 'Send to ') + automatic.name}
-          title={'Send to ' + automatic.name + ' for a read-only reply (Enter)'}
+          title={
+            (automatic.queued ? 'Queue for ' : 'Send to ') +
+            automatic.name +
+            ' for a read-only reply (Enter)'
+          }
           disabled={locked || blocked || orphan}
           onClick={automatic.send}
         >

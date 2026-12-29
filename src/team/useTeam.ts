@@ -1,4 +1,4 @@
-import { editPost } from './replyStatus'
+import { editPost, pendingReplies } from './replyStatus'
 import { replyQueue, type PendingReply } from './channelReply'
 import { ciPost, type CiBrief } from './ciDiscussion'
 import { githubPost, type GitHubBrief } from './githubDiscussion'
@@ -190,18 +190,10 @@ export function useTeam(store: ReturnType<typeof useTasks>) {
     }
   }
   function queuedPost(request: PendingReply) {
-    const rows = latest.current.filter((p) => p.id === request.id && p.repo === request.repo)
-    const p = rows[0]
-    if (
-      rows.length === 1 &&
-      p.channel === request.channel &&
-      p.author === 'You' &&
-      p.body === request.body &&
-      !p.parent &&
-      p.discussion?.attempt === request.attempt &&
-      p.discussion.status.phase === 'paused'
-    )
-      return p
+    // Use the same scope, thread and receipt checks as the pending list.
+    for (const item of pendingReplies(request.repo, latest.current, [request]).values()) {
+      if (item.phase === 'queued' && item.request === request) return item.post
+    }
   }
   function cancelReply(request: PendingReply) {
     const p = queuedPost(request)
@@ -212,7 +204,7 @@ export function useTeam(store: ReturnType<typeof useTasks>) {
     const running = liveDiscussion(active.current)
     if (!running) return discuss(root, plan)
     if (
-      root.parent ||
+      !existingThread(root, latest.current, root.repo, root.channel, plan.thread) ||
       plan.limit !== 1 ||
       (plan.askedIn !== root.channel && !root.channel.startsWith('@')) ||
       (active.current.phase !== 'starting' && active.current.phase !== 'running') ||
@@ -226,7 +218,14 @@ export function useTeam(store: ReturnType<typeof useTasks>) {
     save(saveTurn(latest.current, next.turn, progress))
     return move({
       type: 'enqueue',
-      request: { id: root.id, repo: root.repo, channel: root.channel, body: root.body, attempt },
+      request: {
+        id: root.id,
+        repo: root.repo,
+        channel: root.channel,
+        body: root.body,
+        attempt,
+        thread: progress.thread,
+      },
     })
   }
   useEffect(() => {
