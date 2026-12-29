@@ -131,6 +131,7 @@ Implement each group, test it against these criteria, correct failures and recor
 - [x] R104. Let an operator require a check from an active Team thread, follow it through retries and inspect the matching Reviewer evidence. Keep optional guidance distinct.
 - [x] R105. Hold delivery when an agent ends a completed assignment with an operator question. Bind the answer to the exact Team note, retry the same role and preserve write approval gates.
 - [x] R106. Preserve operator decisions across delivery cycles and show the exact briefs containing each decision in Team and Goals.
+- [x] R107. Keep existing local production tabs navigable during a renderer rebuild, including previously unopened pages and unsent Team drafts.
 
 See [release evidence and limits](docs/VERIFICATION.md) for the scope of testing.
 
@@ -673,6 +674,12 @@ Open the source thread, select the exact delivery and choose **Require check**. 
 2. Verify capacity for every role before acknowledging a new decision. If a complete answer cannot fit, keep the question open and retain all prior receipts.
 3. Record brief inclusion on the actual assignment reservation. Preserve previously approved prompts unchanged. Never infer inclusion from matching free text or a later agent summary.
 4. Show the decision under the matching Team answer and in Goals. Group links by cycle and open the exact local transcript. Missing or conflicting sessions cannot resolve to a different transcript.
+
+### F109 · Survive an in-place rebuild · R107
+
+1. Open Team on the production server, enter a draft and start a new build. While the original output is unavailable, open Goals for the first time. Return to the same draft without a page reload.
+2. Capture a complete UI on first use. Reject incomplete or mixed output with a retryable response while keeping the workspace API available. Never serve arbitrary workspace files or the internal manifest.
+3. Keep the open service on the original build until shutdown. A new service can open the replacement build independently. A late read cannot revive a closed service.
 
 ## Deliberate exclusions
 

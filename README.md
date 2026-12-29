@@ -53,6 +53,8 @@ Open [Factory on port 5173](http://127.0.0.1:5173/). This starts Vite with hot r
 | `pnpm desktop` | Build and open Electron in the working directory |
 | `pnpm desktop:package` | Build an unpacked desktop app under `release/` |
 
+The production server keeps the first complete UI build it serves until you stop it. You can rebuild while an existing tab is open and continue navigating without reloading it. Restart the production server after finishing active jobs to pick up the new UI. If you open Factory during an incomplete build, finish `pnpm build` and refresh. Use `pnpm dev` for hot reload.
+
 The packaged app prompts for a directory unless `FACTORY_WORKSPACE` is set. File → Open workspace switches folders and stops work in the previous folder after confirmation. `FACTORY_PORT` changes the browser port. Project labels filter work inside the selected directory. Changing a label or connecting a GitHub repository does not change the execution directory.
 
 ### Work on a separate branch

@@ -24,8 +24,8 @@ import { ciQueueRevision, ciLaunch, verifyCiLaunch, type GitHubReader } from './
 import { startRequest, stateChange, steerRequest } from '../shared/contracts.ts'
 import { loopRequest, sameGoalInput } from '../shared/loops.ts'
 import { createServer } from 'node:http'
-import { readFile } from 'node:fs/promises'
-import { basename, extname, resolve } from 'node:path'
+import { renderer } from './renderer.ts'
+import { basename, extname } from 'node:path'
 import { runnerAvailability } from './codex/availability.ts'
 import { UnconfirmedSteer } from './codex/steering.ts'
 import { streamEvents } from './codex/supervisor.ts'
@@ -57,6 +57,7 @@ export async function startFactory(
     runtime.check()
     return runtime
   }
+  const ui = renderer(dist)
   const types: Record<string, string> = {
     '.js': 'application/javascript',
     '.css': 'text/css',
@@ -85,16 +86,12 @@ export async function startFactory(
     }
     if (req.method === 'GET') {
       const file = url === '/' ? '/index.html' : url
-      if (
-        !/^\/(assets\/[-\w.]+|factory\.svg|(?:builder|lead|reviewer|tester)\.webp|index\.html)$/.test(
-          file,
-        )
-      ) {
-        res.writeHead(404).end()
-        return
-      }
       try {
-        const bytes = await readFile(resolve(dist, '.' + file))
+        const bytes = file.startsWith('/') ? await ui.read(file.slice(1)) : undefined
+        if (!bytes) {
+          res.writeHead(404).end()
+          return
+        }
         res.setHeader('Content-Type', types[extname(file)] || 'application/octet-stream')
         // Only Vite's fingerprinted static assets survive a reload. The shell,
         // journal, API responses and errors must always come from this service.
@@ -108,7 +105,9 @@ export async function startFactory(
             : bytes,
         )
       } catch {
-        res.writeHead(404).end()
+        res
+          .writeHead(503, { 'Retry-After': '1', 'Content-Type': 'text/plain; charset=utf-8' })
+          .end('Factory is waiting for a complete renderer build. Retry after pnpm build finishes.')
       }
       return
     }
@@ -600,6 +599,7 @@ export async function startFactory(
       if (closed) return
       clearInterval(clock)
       closed = true
+      ui.close()
       for (const c of contexts.values()) c.close()
       server.close()
       server.closeAllConnections()

@@ -7,9 +7,10 @@ import { startFactory } from '../../server/service'
 
 // Clearing tasks alone does not reset a workspace. On reconnect the renderer
 // restores turns from the goal ledger and any unacknowledged admissions.
-export const test = base.extend<{ githubRead: GitHubReader | undefined }>({
+export const test = base.extend<{ githubRead: GitHubReader | undefined; rendererDir: string }>({
+  rendererDir: resolve('dist'),
   githubRead: [undefined, { option: true }],
-  baseURL: async ({ githubRead }, use) => {
+  baseURL: async ({ githubRead, rendererDir }, use) => {
     const directory = await realpath(await mkdtemp(join(tmpdir(), 'factory-browser-')))
     const { FACTORY_DB, FACTORY_PROJECTS } = process.env
     let server: Awaited<ReturnType<typeof startFactory>> | undefined
@@ -24,7 +25,7 @@ export const test = base.extend<{ githubRead: GitHubReader | undefined }>({
       server = await startFactory(
         directory,
         0,
-        resolve('dist'),
+        rendererDir,
         resolve('tests/fixtures/codex'),
         undefined,
         undefined,
