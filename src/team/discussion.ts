@@ -74,9 +74,14 @@ export function proposePair(
   lead: string,
   peer: string | undefined,
   limit: string,
+  by: 'name' | 'id' = 'name',
 ): Proposal {
-  const first = agents.find((a) => a.name === lead)
-  const second = agents.find((a) => a.name === peer)
+  function unique(value?: string) {
+    const matches = agents.filter((a) => a[by] === value)
+    return matches.length === 1 ? matches[0] : undefined
+  }
+  const first = unique(lead)
+  const second = unique(peer)
   if (!first || !second || first.id === second.id)
     return { error: 'Choose two different profiles.' }
   if (!pairLimits.includes(limit)) return { error: 'Choose a turn limit.' }

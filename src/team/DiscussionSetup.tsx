@@ -1,5 +1,5 @@
-import { useState } from 'react'
-import { Check } from 'lucide-react'
+import { useReducer, useState } from 'react'
+import { ArrowLeftRight, Play, ShieldCheck } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Field, FieldError, FieldLabel } from '@/components/ui/field'
 import { Textarea } from '@/components/ui/textarea'
@@ -14,8 +14,8 @@ import {
 import type { RecordItem } from '../../shared/contracts'
 import type { Pipeline } from '../../shared/pipelines'
 import { Choice, Dialog } from '../ui'
-import { Portrait } from '../workspace/Crew'
-import { agentRole } from '../tasks/identity'
+import { SpeakingOrder } from './SpeakingOrder'
+import { configuredPlan, initialSettings, settingsTransition } from './speakerSettings'
 import { pairLimits, proposePair, proposeTeam, type Plan } from './discussion'
 
 type Props = {
@@ -45,147 +45,191 @@ export function DiscussionSetup({
 }: Props) {
   const existing = replies !== undefined
   const [selection, select] = useState('pair')
-  const [lead, assign] = useState(
-    first || (agents.find((a) => a.id === 'build') || agents[0])?.name || '',
-  )
+  const [settings, edit] = useReducer(settingsTransition, initialSettings)
+  const editing = settings.phase === 'editing'
+  const [lead, assign] = useState(() => {
+    const mentioned = agents.filter((a) => a.name === first)
+    if (first) return mentioned.length === 1 ? mentioned[0].id : ''
+    return (agents.find((a) => a.id === 'build') || agents[0])?.id || ''
+  })
   const [peer, pair] = useState(
-    (
-      agents.find((a) => a.id === 'review' && a.name !== lead) ||
-      agents.find((a) => a.name !== lead)
-    )?.name || '',
+    () =>
+      (agents.find((a) => a.id === 'review' && a.id !== lead) || agents.find((a) => a.id !== lead))
+        ?.id || '',
   )
   const [rounds, count] = useState(existing ? '2' : '4')
   const [budget, limit] = useState<number>()
   const manual = selection === 'pair'
   const saved = pipelines.find((p) => 'team-' + p.id === selection)
   const proposal = manual
-    ? proposePair(agents, lead, peer, rounds)
+    ? proposePair(agents, lead, peer, rounds, 'id')
     : proposeTeam(saved, agents, budget)
   const { plan, error } = proposal
+  const ready = plan && configuredPlan(plan, settings)
   return (
-    <Dialog title={existing ? 'Discuss thread' : 'Start discussion'} close={close}>
-      <Field>
-        <FieldLabel htmlFor="discussion-topic">Topic in #{channel}</FieldLabel>
-        <Textarea
-          id="discussion-topic"
-          aria-label="Discussion topic"
-          placeholder="What should the team decide?"
-          value={existing ? [topic, replies].filter(Boolean).join('\n\n') : topic}
-          readOnly={existing}
-          className={existing ? 'max-h-44 overflow-auto' : ''}
-          onChange={(e) => setTopic(e.target.value)}
-          maxLength={9000}
-        />
-        {existing && (
-          <p className="text-xs text-muted-foreground">
-            The original message and up to 24,000 characters of recent replies will guide the
-            discussion. Agents reply in this thread. Unsent drafts stay private.
-          </p>
-        )}
-      </Field>
-      {(pipelines.length > 0 || !manual) && (
-        <Field>
-          <FieldLabel htmlFor="discussion-team">Discussion team</FieldLabel>
-          <Select
-            value={selection}
-            onValueChange={(value) => {
-              select(value)
-              limit(undefined)
-            }}
-          >
-            <SelectTrigger className="w-full" id="discussion-team" aria-label="Discussion team">
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectGroup>
-                <SelectItem value="pair">Choose two profiles</SelectItem>
-                {pipelines.map((p) => (
-                  <SelectItem key={p.id} value={'team-' + p.id}>
-                    {p.name}
-                  </SelectItem>
-                ))}
-              </SelectGroup>
-            </SelectContent>
-          </Select>
-        </Field>
-      )}
-      {manual ? (
-        <div className="grid grid-cols-1 gap-2 sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto]">
+    <Dialog wide title={existing ? 'Discuss thread' : 'Start discussion'} close={close}>
+      <div className="discussion-setup flex min-h-0 min-w-0 flex-col">
+        <div className="grid min-h-0 grid-cols-1 gap-3 overflow-y-auto px-1 pt-1 pb-3">
           <Field>
-            <FieldLabel>First speaker</FieldLabel>
-            <Choice
-              label="First speaker"
-              value={lead}
-              onChange={assign}
-              options={agents.map((a) => a.name)}
+            <FieldLabel htmlFor="discussion-topic">Topic in #{channel}</FieldLabel>
+            <Textarea
+              id="discussion-topic"
+              aria-label="Discussion topic"
+              placeholder="What should the team decide?"
+              value={existing ? [topic, replies].filter(Boolean).join('\n\n') : topic}
+              readOnly={existing}
+              className={existing ? 'max-h-44 overflow-auto' : ''}
+              onChange={(e) => setTopic(e.target.value)}
+              maxLength={9000}
             />
+            {existing && (
+              <p className="text-xs text-muted-foreground">
+                The original message and up to 24,000 characters of recent replies will guide the
+                discussion. Agents reply in this thread. Unsent drafts stay private.
+              </p>
+            )}
           </Field>
-          <Field>
-            <FieldLabel>Partner</FieldLabel>
-            <Choice
-              label="Partner"
-              value={peer}
-              onChange={pair}
-              options={agents.map((a) => a.name)}
-            />
-          </Field>
-          <Field>
-            <FieldLabel>Turn limit</FieldLabel>
-            <Choice label="Turn limit" value={rounds} options={pairLimits} onChange={count} />
-          </Field>
-        </div>
-      ) : (
-        plan && (
-          <div className="discussion-order">
-            <div className="flex items-center justify-between gap-2 border-b px-3 py-1.5">
-              <span>Speaking order</span>
-              <label className="flex items-center gap-2 whitespace-nowrap">
-                Turn limit
-                <Choice
-                  label="Turn limit"
-                  value={String(plan.limit)}
-                  options={plan.speakers.slice(1).map((_, i) => String(i + 2))}
-                  onChange={(v) => limit(Number(v))}
-                />
-              </label>
+          <fieldset disabled={editing} className="grid min-w-0 grid-cols-1 gap-3">
+            {(pipelines.length > 0 || !manual) && (
+              <Field>
+                <FieldLabel htmlFor="discussion-team">Discussion team</FieldLabel>
+                <Select
+                  value={selection}
+                  onValueChange={(value) => {
+                    select(value)
+                    limit(undefined)
+                  }}
+                >
+                  <SelectTrigger
+                    className="w-full"
+                    id="discussion-team"
+                    aria-label="Discussion team"
+                  >
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectGroup>
+                      <SelectItem value="pair">Choose two profiles</SelectItem>
+                      {pipelines.map((p) => (
+                        <SelectItem key={p.id} value={'team-' + p.id}>
+                          {p.name}
+                        </SelectItem>
+                      ))}
+                    </SelectGroup>
+                  </SelectContent>
+                </Select>
+              </Field>
+            )}
+            {manual && (
+              <div className="discussion-pair">
+                <SpeakerSelect label="First speaker" value={lead} change={assign} agents={agents} />
+                <Button
+                  size="icon-sm"
+                  variant="outline"
+                  title="Swap speakers"
+                  aria-label="Swap speakers"
+                  disabled={!lead || !peer || lead === peer}
+                  onClick={() => {
+                    assign(peer)
+                    pair(lead)
+                  }}
+                >
+                  <ArrowLeftRight />
+                </Button>
+                <SpeakerSelect label="Partner" value={peer} change={pair} agents={agents} />
+              </div>
+            )}
+          </fieldset>
+          {plan && (
+            <div className="discussion-order">
+              <div className="flex flex-wrap items-center justify-between gap-2 border-b px-3 py-1.5">
+                <span className="font-medium">Speaking order</span>
+                <fieldset
+                  disabled={editing}
+                  className="flex items-center gap-2 whitespace-nowrap text-xs text-muted-foreground"
+                >
+                  Turn limit
+                  <Choice
+                    label="Turn limit"
+                    value={String(plan.limit)}
+                    options={
+                      manual ? pairLimits : plan.speakers.slice(1).map((_, i) => String(i + 2))
+                    }
+                    onChange={manual ? count : (v) => limit(Number(v))}
+                  />
+                </fieldset>
+              </div>
+              <SpeakingOrder plan={plan} state={settings} edit={edit} />
+              <p className="border-t px-3 py-2 text-xs text-muted-foreground" aria-live="polite">
+                {manual
+                  ? 'Models and reasoning apply only to this discussion.'
+                  : plan.limit === plan.speakers.length
+                    ? 'One turn per profile.'
+                    : 'Only the first ' +
+                      plan.limit +
+                      ' of ' +
+                      plan.speakers.length +
+                      ' profiles will speak.'}
+                {plan.speakers.some((s) => s.assignments.length > 1) &&
+                  ' Repeated profiles combine their briefs in one turn.'}
+              </p>
             </div>
-            <ol aria-label="Speaking order">
-              {plan.speakers.map(({ agent, assignments }, index) => (
-                <li key={agent.id} data-skipped={index >= plan.limit}>
-                  <span className="font-mono text-muted-foreground">{index + 1}</span>
-                  <Portrait name={agentRole(agent)} />
-                  <span className="truncate font-medium">{agent.name}</span>
-                  <span className="ml-auto truncate text-muted-foreground">
-                    {index >= plan.limit ? 'Skipped' : assignments.map((s) => s.role).join(' · ')}
-                  </span>
-                </li>
-              ))}
-            </ol>
-            <p className="border-t px-3 py-2 text-muted-foreground" aria-live="polite">
-              {plan.limit === plan.speakers.length
-                ? 'One turn per profile.'
-                : 'Only the first ' +
-                  plan.limit +
-                  ' of ' +
-                  plan.speakers.length +
-                  ' profiles will speak.'}
-              {plan.speakers.some((s) => s.assignments.length > 1) &&
-                ' Repeated profiles combine their briefs in one turn.'}
-            </p>
-          </div>
-        )
-      )}
-      {error && <FieldError>{error}</FieldError>}
-      <p className="text-xs text-muted-foreground">
-        Each turn uses your Codex account with read-only access to{' '}
-        <span className="break-all font-mono">{checkout}</span>. Use Guide to send context to the
-        named next speaker. Post keeps replies local. After reload, you choose whether to resume
-        further turns.
-      </p>
-      <Button disabled={!plan || !topic.trim() || !checkout} onClick={() => plan && run(plan)}>
-        <Check />
-        {plan ? 'Run ' + plan.limit + ' read-only turns' : 'Run discussion'}
-      </Button>
+          )}
+          {error && <FieldError>{error}</FieldError>}
+          <p className="text-xs text-muted-foreground">
+            Guide sends context to the next speaker. Post keeps replies local. After a reload,
+            choose whether to resume.
+          </p>
+        </div>
+        <div className="discussion-footer">
+          <span className="flex min-w-0 items-center gap-1.5 text-xs text-muted-foreground">
+            <ShieldCheck className="size-4 shrink-0" />
+            <span className="truncate" title={checkout}>
+              Codex · {checkout || 'Select a checkout'}
+            </span>
+          </span>
+          <Button
+            disabled={!ready || !topic.trim() || !checkout}
+            onClick={() => ready && run(ready)}
+          >
+            <Play />
+            {plan ? 'Run ' + plan.limit + ' read-only turns' : 'Run discussion'}
+          </Button>
+        </div>
+      </div>
     </Dialog>
+  )
+}
+
+function SpeakerSelect({
+  label,
+  value,
+  change,
+  agents,
+}: {
+  label: string
+  value: string
+  change: (v: string) => void
+  agents: RecordItem[]
+}) {
+  return (
+    <Field>
+      <FieldLabel>{label}</FieldLabel>
+      <Select value={value} onValueChange={change}>
+        <SelectTrigger className="w-full" aria-label={label}>
+          <SelectValue placeholder="Choose profile" />
+        </SelectTrigger>
+        <SelectContent>
+          <SelectGroup>
+            {agents.map((a) => (
+              <SelectItem value={a.id} key={a.id}>
+                {a.name}
+                {agents.some((other) => other.id !== a.id && other.name === a.name) && ' · ' + a.id}
+              </SelectItem>
+            ))}
+          </SelectGroup>
+        </SelectContent>
+      </Select>
+    </Field>
   )
 }

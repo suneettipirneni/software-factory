@@ -59,7 +59,7 @@ export function AgentRuntime({
   }
   return (
     <div className="grid gap-2">
-      <div className="grid grid-cols-[minmax(0,1fr)_minmax(120px,35%)] gap-3">
+      <div className="runtime-fields grid grid-cols-[minmax(0,1fr)_minmax(120px,35%)] gap-3">
         <Field>
           <FieldLabel>
             <Cpu className="size-3.5" />
