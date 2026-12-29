@@ -1,3 +1,5 @@
+import { isDeepStrictEqual } from 'node:util'
+import { reviewRevision } from '../shared/reviewRevision.ts'
 import { readRepairRows } from './db/repairReader.ts'
 import { assertReferenceSelection } from './db/referenceGate.ts'
 import { admittedOwner, assertResume, guardAssociations, reservedOwner } from './db/jobOwnership.ts'
@@ -234,6 +236,38 @@ export function openStore(
       .map((e) => e.body)
   }
   const goalPosts = () => (collection('team') as LocalState['team'] | undefined) ?? []
+  // Claim the reviewed turn and its exact operator feedback together. A stale
+  // catalog must never overwrite a newer cycle or reopen an approved delivery.
+  function reviseGoal(previous: Goal, next: Goal) {
+    db.transaction(
+      (tx) => {
+        const saved = tx.select().from(goals).where(eq(goals.id, previous.id)).get()?.body
+        if (!saved || !isDeepStrictEqual(saved, JSON.parse(JSON.stringify(previous))))
+          throw Error('The goal changed. Refresh Goals before trying again.')
+        const final = saved.steps.at(-1)!
+        const job = find(final.job)
+        const rows =
+          (collection('tasks') as LocalState['tasks'] | undefined)?.filter(
+            (t) => t.id === final.id || t.job === final.job,
+          ) ?? []
+        const review = reviewRevision(saved, rows[0])
+        if (
+          rows.length !== 1 ||
+          review.phase !== 'ready' ||
+          review.request.guidance !== next.feedback.at(-1) ||
+          job?.outcome !== 'completed' ||
+          job.owner?.kind !== 'goal' ||
+          job.owner.goal !== saved.id ||
+          job.owner.id !== final.id ||
+          job.owner.repo !== saved.repo
+        )
+          throw Error('The review changed. Refresh and check the saved feedback before retrying.')
+        const result = tx.update(goals).set({ body: next }).where(eq(goals.id, saved.id)).run()
+        if (result.changes !== 1) throw Error('Could not save the revision.')
+      },
+      { behavior: 'immediate' },
+    )
+  }
   function saveGoal(body: Goal) {
     // The durable launch receipt replaces the draft in the same commit.
     // A failed checkpoint leaves the previous state intact for recovery.
@@ -275,6 +309,7 @@ export function openStore(
     ...repairStore(db),
     ...deliveryStore(db),
     repairJournal: (id: string) => readRepairRows(db, id),
+    reviseGoal,
     saveGoal,
     fileNotice(body: import('../shared/friction.ts').Notice) {
       return db.insert(notices).values({ job: body.job, body }).returning({ id: notices.id }).get()

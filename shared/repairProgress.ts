@@ -1,3 +1,4 @@
+import { acceptanceChecks } from './rechecks.ts'
 import { z } from 'zod'
 import { branchTopic, branchTopicId, type BranchTopic } from './branchTopic.ts'
 import { task, type LocalState } from './contracts.ts'
@@ -129,14 +130,14 @@ function projectReview(goal: Goal, journal: Journal, progress: RepairProgress): 
     row.replaces !== undefined
   )
     return unavailable
-  const verified = goal.checks.filter((text) =>
+  const verified = acceptanceChecks(goal).filter((text) =>
     row.acceptance?.some((check) => check.text === text && check.done),
   ).length
   const unresolved = row.comments?.filter((comment) => !comment.resolved).length ?? 0
   if (row.decision !== 'Approved') return { ...progress, verified, unresolved }
   // This is the recorded decision only. No claim about the current Git state.
   const proof = row.repairProof
-  if (!proof || !approved(row) || verified !== goal.checks.length) return unavailable
+  if (!proof || !approved(row) || verified !== acceptanceChecks(goal).length) return unavailable
   return {
     ...progress,
     phase: 'approved',
@@ -205,7 +206,7 @@ function projectCheckpoint(
     cycle: goal.cycle,
     turns: turns(goal.budget, goal.pipeline),
     completed: goalProgress(goal).completed,
-    checks: goal.checks.length,
+    checks: acceptanceChecks(goal).length,
   }
   return phase === 'review' ? projectReview(goal, journal, progress) : progress
 }

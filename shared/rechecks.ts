@@ -1,3 +1,4 @@
+import { sessionCode } from './sessionCode.ts'
 import type { Goal } from './loops.ts'
 
 export type Criterion = { state: 'missing' } | { state: 'pass' | 'fail'; evidence: string }
@@ -28,4 +29,24 @@ export function pendingSuites(g: Goal) {
 
 export function latestReview(g: Goal) {
   return g.steps.findLast((s) => s.role === 'Reviewer' && s.outcome === 'completed' && s.criteria)
+}
+
+// Keep the original launch input immutable for admission replay. A request
+// becomes a required check on the next cycle, never on its own authoring turn.
+export function revisionChecks(g: Goal, cycle = g.cycle) {
+  return (g.guides ?? []).flatMap((guide) => {
+    if (!guide.revision) return []
+    const source = g.steps.find((s) => s.job === guide.job && s.role === 'Reviewer')
+    if (!source || source.cycle >= cycle) return []
+    return [
+      {
+        index: guide.index,
+        text:
+          'Verify all changes requested on ' + sessionCode(source.id) + ' · Cycle ' + source.cycle,
+      },
+    ]
+  })
+}
+export function acceptanceChecks(g: Goal, cycle = g.cycle) {
+  return [...g.checks, ...revisionChecks(g, cycle).map((r) => r.text)]
 }

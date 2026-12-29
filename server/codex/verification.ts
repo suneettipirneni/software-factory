@@ -1,4 +1,4 @@
-import { pendingSuites } from '../../shared/rechecks.ts'
+import { acceptanceChecks, pendingSuites } from '../../shared/rechecks.ts'
 import type { Goal, Step } from '../../shared/loops.ts'
 
 // Only a check whose exit status reaches the shell can qualify. The Reviewer
@@ -124,6 +124,11 @@ export function verificationProblem(g: Goal, reviewer: Step) {
   if (pending.length) return 'Passing rerun required · ' + pending[0].command.slice(0, 180)
   const issue = problem(reviewer)
   if (issue) return 'Reviewer · ' + issue
+  if (
+    (reviewer.criteria || g.guides?.some((r) => r.revision)) &&
+    reviewer.criteria?.length !== acceptanceChecks(g).length
+  )
+    return 'Incomplete acceptance evidence'
   const gap = reviewer.criteria?.findIndex((c) => c.state !== 'pass')
   if (gap !== undefined && gap >= 0) {
     const row = reviewer.criteria![gap]

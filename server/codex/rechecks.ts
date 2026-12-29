@@ -1,5 +1,10 @@
 import type { Goal, Step } from '../../shared/loops.ts'
-import { latestReview, pendingSuites, type Criterion } from '../../shared/rechecks.ts'
+import {
+  acceptanceChecks,
+  latestReview,
+  pendingSuites,
+  type Criterion,
+} from '../../shared/rechecks.ts'
 
 export function criterionReport(summary: string, count: number): Criterion[] {
   const rows: Criterion[] = Array.from({ length: count }, () => ({ state: 'missing' }))
@@ -19,7 +24,7 @@ export function criterionReport(summary: string, count: number): Criterion[] {
 export function reviewFormat(g: Goal) {
   return (
     'Report exactly ' +
-    g.checks.length +
+    acceptanceChecks(g).length +
     ' acceptance checks before the final verdict. For each numbered criterion in order, write one plain line: CHECK <number> PASS <specific evidence> or CHECK <number> FAIL <gap and suggested fix>. Keep evidence under 300 characters. Use FAIL for missing proof. Recheck every criterion this cycle. Any FAIL requires VERDICT: REVISE.'
   )
 }

@@ -1,3 +1,4 @@
+import { acceptanceChecks } from './rechecks.ts'
 import type { LocalState } from './contracts.ts'
 import { failedTool } from './review.ts'
 import { blockers, deliveryProblem } from './deliveries.ts'
@@ -127,7 +128,9 @@ function checkGoal(row: Row, goals: Goal[]) {
     final.verification?.state === 'failed'
   )
     throw Error('Waiting for the final Reviewer to complete.')
-  if (owner.checks.some((text) => !row.acceptance?.some((c) => c.text === text && c.done)))
+  if (
+    acceptanceChecks(owner).some((text) => !row.acceptance?.some((c) => c.text === text && c.done))
+  )
     throw Error('Verify all goal checks before approval.')
 }
 

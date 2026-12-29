@@ -21,10 +21,8 @@ async function workspace(t: TestContext, checkout = false) {
   // Observe actual stdio dispatch, independently of the copy saved on Goal.steps.
   writeFileSync(capture, '')
   writeFileSync(
-    binary,
-    `#!/usr/bin/env node
-import ${JSON.stringify(fixture)}
-import { createInterface } from 'node:readline'
+    join(root, 'capture.mjs'),
+    `import { createInterface } from 'node:readline'
 import { appendFileSync } from 'node:fs'
 let access
 createInterface({ input: process.stdin }).on('line', line => {
@@ -33,6 +31,15 @@ createInterface({ input: process.stdin }).on('line', line => {
   if (method === 'turn/start') appendFileSync(${JSON.stringify(capture)},
     JSON.stringify({ access, thread: params.threadId, prompt: params.input[0].text, model: params.model, effort: params.effort }) + '\\n')
 })
+`,
+  )
+  // Register the observer first. A synchronous fixture can complete the
+  // turn and get stopped by the supervisor before a later listener runs.
+  writeFileSync(
+    binary,
+    `#!/usr/bin/env node
+import './capture.mjs'
+import ${JSON.stringify(fixture)}
 `,
     { mode: 0o700 },
   )

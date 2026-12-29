@@ -1,3 +1,4 @@
+import { acceptanceChecks } from '../../shared/rechecks.ts'
 import { turns } from '../../shared/pipelines'
 import { useState, useEffect, useRef } from 'react'
 import { toast } from 'sonner'
@@ -26,9 +27,12 @@ export function useGoals(setTasks: React.Dispatch<React.SetStateAction<Task[]>>)
     }
     const n = ++revision.current
     try {
-      if (action.action === 'start' && action.input.source) await flushWrites()
+      if (action.action === 'revise-delivery' || (action.action === 'start' && action.input.source))
+        await flushWrites()
       const rows =
-        action.action === 'guide' ? await sendGuide(action) : await request<Goal[]>('goals', action)
+        action.action === 'guide' || action.action === 'revise-delivery'
+          ? await sendGuide(action)
+          : await request<Goal[]>('goals', action)
       if (n !== revision.current) return false
       set(rows)
       rejectDecision((old) =>
@@ -70,7 +74,7 @@ export function useGoals(setTasks: React.Dispatch<React.SetStateAction<Task[]>>)
               goal: goal.id,
               goalRole: step.role,
               goalCycle: step.cycle,
-              acceptance: goal.checks.map((text) => ({ text, done: false })),
+              acceptance: acceptanceChecks(goal, step.cycle).map((text) => ({ text, done: false })),
               handoff: {
                 from: previous?.agent || previous?.role || 'You',
                 previous: previous?.id,
@@ -130,11 +134,16 @@ export function useGoals(setTasks: React.Dispatch<React.SetStateAction<Task[]>>)
 // A dropped HTTP response must never cause a second instruction. Only clear
 // the editor if the journal identifies this exact submission, even after the
 // next agent has started or another window has sent identical text.
-async function sendGuide(action: Extract<z.infer<typeof loopRequest>, { action: 'guide' }>) {
+async function sendGuide(
+  action: Extract<z.infer<typeof loopRequest>, { action: 'guide' | 'revise-delivery' }>,
+) {
   const receipt = crypto.randomUUID()
   let rows: Goal[]
   try {
-    rows = await request<Goal[]>('goals', { ...action, receipt })
+    rows = await request<Goal[]>(
+      'goals',
+      action.action === 'guide' ? { ...action, receipt } : action,
+    )
   } catch (error) {
     rows = await request<Goal[]>('goals', { action: 'list' }).catch(() => {
       throw error
@@ -147,6 +156,10 @@ async function sendGuide(action: Extract<z.infer<typeof loopRequest>, { action: 
 
   function confirmed(rows: Goal[]) {
     const goal = rows.find((g) => g.id === action.id)
+    if (action.action === 'revise-delivery')
+      return goal?.guides?.some(
+        (g) => g.revision && g.job === action.job && goal.feedback[g.index] === action.guidance,
+      )
     const from = action.from
     if (
       !goal ||

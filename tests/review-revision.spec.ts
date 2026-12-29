@@ -1,0 +1,66 @@
+import { test } from './fixtures/workspace'
+import { expect } from '@playwright/test'
+
+test('human feedback goes back to Builder, Tester and Reviewer once after a lost response', async ({
+  page,
+}) => {
+  const click = (name: string) => page.getByRole('button', { name, exact: true }).click()
+  const feedback = 'Also check a mixed cart with an expired discount.'
+  await page.goto('/')
+  await page.getByTitle('Goals', { exact: true }).click()
+  await click('New goal')
+  await page.getByLabel('Goal title').fill('Enforce criterion retries')
+  await page.getByLabel('Desired result').fill('Implement cart pricing')
+  await page.getByLabel('Success criteria').fill('Price exact\nEmpty cart supported')
+  await page.getByLabel('Maximum cycles').click()
+  await page.getByRole('option', { name: '3', exact: true }).click()
+  await click('Start goal')
+  await expect(page.getByLabel('Acceptance evidence')).toContainText('Review · Cycle 2', {
+    timeout: 20000,
+  })
+  await click('Review delivery')
+  await page.getByLabel('Review notes', { exact: true }).fill(feedback)
+  await click('Request changes')
+  await click('Review revision in Goals')
+  const panel = page.getByLabel('Revision handoff')
+  await expect(panel).toContainText(feedback)
+  await expect(panel).toContainText('Read only')
+  if (process.env.FACTORY_EVIDENCE)
+    await page.screenshot({ path: process.env.FACTORY_EVIDENCE + '/human-handoff.png' })
+  const requests: unknown[] = []
+  await page.route('**/api/goals', async (route) => {
+    const query = route.request().postDataJSON()
+    if (query.action !== 'revise-delivery') return route.continue()
+    requests.push(query)
+    const response = await route.fetch()
+    if (!response.ok()) return route.fulfill({ response })
+    await route.abort()
+  })
+  const reviewed = page.waitForResponse(
+    async (r) =>
+      r.url().endsWith('/api/goals') &&
+      r.ok() &&
+      (await r.json())[0]?.cycle === 3 &&
+      (await r.json())[0]?.status === 'review',
+  )
+  await click('Start revision')
+  await expect(page.getByLabel('Acceptance evidence')).toContainText('Review · Cycle 3', {
+    timeout: 16000,
+  })
+  const [goal] = await (await reviewed).json()
+  await expect(page.getByLabel('Acceptance evidence')).toContainText('3/3 passed')
+  expect(goal.steps.at(-1).criteria[2].evidence).toContain('expired discount')
+  await page.getByRole('button', { name: /Verify all changes requested/ }).click()
+  await expect(page.getByLabel('Acceptance evidence')).toContainText(feedback)
+  expect(requests).toHaveLength(1)
+  expect(goal.steps).toHaveLength(10)
+  for (const step of goal.steps.slice(-3)) expect(step.prompt).toContain(feedback)
+  expect(goal.guides).toHaveLength(1)
+  await page.reload()
+  await page.getByTitle('Team', { exact: true }).click()
+  await page.locator('aside').getByText('goals', { exact: true }).click()
+  const message = page.locator('.team-message').filter({ hasText: feedback })
+  await expect(message).toHaveCount(1)
+  await expect(message).toContainText('Revision after')
+  await expect(message).toContainText('In SF-' + goal.steps[7].id + ' brief')
+})

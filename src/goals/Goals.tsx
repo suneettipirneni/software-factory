@@ -1,3 +1,4 @@
+import { RevisionRequest } from './RevisionRequest'
 import { CycleCrew, stepStatus } from './CycleCrew'
 import { AcceptanceProgress } from './AcceptanceProgress'
 import { FlowProgress } from './Flow'
@@ -127,12 +128,16 @@ export function Goals({
   const final = goal?.steps.at(-1)
   const delivery =
     goal?.status === 'review' && final
-      ? tasks.find((t) => t.id === final.id && t.job === final.job)
+      ? tasks.find(
+          (t) =>
+            t.id === final.id && t.job === final.job && t.repo === goal.repo && t.goal === goal.id,
+        )
       : undefined
   const progress = goal && goalProgress(goal)
   const phase = goal && goalPhase(goal)
   const stall = phase === 'paused' ? goal.stall : undefined
   const decision = delivery?.decision || (delivery?.stage === 'Done' ? 'Archived' : undefined)
+  const revising = delivery?.decision === 'Changes requested'
   const active = goal?.status === 'running'
   const canResume = goal && (!!goalTransition(goal, 'resume') || phase === 'recovering')
   function form(seed?: (typeof kits)[number]) {
@@ -290,7 +295,7 @@ export function Goals({
               />
               {phase !== 'approval' && (
                 <>
-                  <p>{decision ? 'Operator decision · ' + decision : goal.note}</p>
+                  {!revising && <p>{decision ? 'Operator decision · ' + decision : goal.note}</p>}
                   <BuilderReview goal={goal} control={control} />
                 </>
               )}
@@ -305,7 +310,7 @@ export function Goals({
                   </pre>
                 </figure>
               )}
-              {delivery && (
+              {delivery && !revising && (
                 <Button
                   className="justify-self-start"
                   variant={decision ? 'outline' : 'default'}
@@ -314,6 +319,15 @@ export function Goals({
                   <ClipboardCheck />
                   {decision ? 'View delivery record' : 'Review delivery'}
                 </Button>
+              )}
+              {delivery && revising && (
+                <RevisionRequest
+                  edit={() => show(delivery, 'Review')}
+                  goal={goal}
+                  task={delivery}
+                  control={control}
+                  available={launchEnabled && goal.repo === connection?.project}
+                />
               )}
               <AcceptanceProgress
                 key={'checks-' + goal.id}

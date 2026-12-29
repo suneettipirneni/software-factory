@@ -82,9 +82,17 @@ export function goalGuides(
     if (!channel || !parent || index < 0 || !text || seen.has(id)) continue
     seen.add(id)
     const next = goal.steps[index + 1]
-    const recipient = next?.agent || next?.role || nextRecipient(goal, index)
+    const recipient =
+      next?.agent ||
+      next?.role ||
+      (guide.revision
+        ? goal.proposal?.agent || goal.pipeline?.steps[goal.slot ?? 0]?.name || goal.next
+        : nextRecipient(goal, index))
     const label =
-      'Guidance after ' + sessionCode(goal.steps[index].id) + ' → ' + recipient.replace(/\s+/g, ' ')
+      (guide.revision ? 'Revision after ' : 'Guidance after ') +
+      sessionCode(goal.steps[index].id) +
+      ' → ' +
+      recipient.replace(/\s+/g, ' ')
     rows.push({
       id,
       parent,

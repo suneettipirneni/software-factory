@@ -1,5 +1,7 @@
+import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible'
 import { useState } from 'react'
 import {
+  ChevronDown,
   ArrowUpRight,
   CheckCircle2,
   CircleDashed,
@@ -8,7 +10,12 @@ import {
   RotateCcw,
 } from 'lucide-react'
 import type { Goal, Step } from '../../shared/loops'
-import { pendingSuites, type Criterion } from '../../shared/rechecks'
+import {
+  revisionChecks,
+  acceptanceChecks,
+  pendingSuites,
+  type Criterion,
+} from '../../shared/rechecks'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Choice } from '../ui'
@@ -48,6 +55,8 @@ export function AcceptanceProgress({ goal, tasks, inspect }: Props) {
   const review = reviews.at(-1)
   const earlier = reviews.slice(0, -1).reverse()
   const before = view.phase === 'compare' ? earlier.find((s) => s.job === view.job) : undefined
+  const revisions = revisionChecks(goal)
+  const checks = acceptanceChecks(goal)
   const suites = pendingSuites(goal)
   const passed = review?.criteria?.filter((r) => r.state === 'pass').length ?? 0
   const title = (step: Step) => 'Cycle ' + step.cycle
@@ -79,7 +88,7 @@ export function AcceptanceProgress({ goal, tasks, inspect }: Props) {
           <strong className="text-sm">Acceptance criteria</strong>
           {review && (
             <Badge variant="secondary">
-              {passed}/{goal.checks.length} passed
+              {passed}/{checks.length} passed
             </Badge>
           )}
         </div>
@@ -122,7 +131,8 @@ export function AcceptanceProgress({ goal, tasks, inspect }: Props) {
             </div>
           </div>
         )}
-        {goal.checks.map((text, i) => {
+        {checks.map((text, i) => {
+          const revision = revisions[i - goal.checks.length]
           const result = review?.criteria?.[i]
           const prior = before?.criteria?.[i]
           const fixed = prior?.state === 'fail' && result?.state === 'pass'
@@ -133,7 +143,21 @@ export function AcceptanceProgress({ goal, tasks, inspect }: Props) {
                 <span className="shrink-0 font-mono text-xs text-muted-foreground">
                   {String(i + 1).padStart(2, '0')}
                 </span>
-                <span>{text}</span>
+                {revision ? (
+                  <Collapsible className="min-w-0">
+                    <CollapsibleTrigger className="group flex items-center gap-1 text-left text-primary hover:underline">
+                      {text}
+                      <ChevronDown className="size-3.5 shrink-0 transition-transform group-data-[state=open]:rotate-180" />
+                    </CollapsibleTrigger>
+                    <CollapsibleContent>
+                      <div className="scroll-fade-y mt-2 max-h-44 overflow-auto border-l-2 border-amber-300/40 pl-2 text-xs whitespace-pre-wrap text-muted-foreground">
+                        {goal.feedback[revision.index]}
+                      </div>
+                    </CollapsibleContent>
+                  </Collapsible>
+                ) : (
+                  <span>{text}</span>
+                )}
                 {(fixed || regressed) && (
                   <span
                     className={
@@ -150,7 +174,11 @@ export function AcceptanceProgress({ goal, tasks, inspect }: Props) {
                 {before && (
                   <div>
                     <small>{title(before)}</small>
-                    <Evidence row={prior} />
+                    {revision && !prior ? (
+                      <span className="text-xs text-muted-foreground">Requested later</span>
+                    ) : (
+                      <Evidence row={prior} />
+                    )}
                   </div>
                 )}
                 <div>

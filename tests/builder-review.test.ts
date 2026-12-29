@@ -1,8 +1,9 @@
+import { reviewRevision } from '../shared/reviewRevision.ts'
 import assert from 'node:assert/strict'
 import { EventEmitter } from 'node:events'
 import test, { type TestContext } from 'node:test'
 import { setImmediate as tick } from 'node:timers/promises'
-import { createLoops } from '../server/codex/loop.ts'
+import { briefing, createLoops } from '../server/codex/loop.ts'
 import { openStore } from '../server/storage.ts'
 import type { Job, Request } from '../server/harness.ts'
 import { goalPhase, type Goal, type GoalInput } from '../shared/loops.ts'
@@ -38,6 +39,11 @@ function setup(t: TestContext) {
   const fault = { writes: 'normal', lookup: false, reject: false }
   const store = {
     find: db.find,
+    reviseGoal(previous: Goal, next: Goal) {
+      if (fault.writes === 'before') throw Error('offline')
+      db.reviseGoal(previous, next)
+      if (fault.writes === 'after') throw Error('lost acknowledgement')
+    },
     goals() {
       if (fault.lookup) throw Error('unavailable')
       return db.goals()
@@ -423,4 +429,127 @@ test('stale cycle, slot, predecessor and elevated access fail closed', (t) => {
   const restored = w.restart()
   w.decide(restored)
   assert.equal(w.calls[0].req.access, 'read-only')
+})
+
+async function requested(t: TestContext, budget = 2) {
+  const w = setup(t)
+  const g = w.start({ budget })
+  w.decide(g)
+  await w.finish()
+  await w.finish()
+  await w.finish('completed', 'CHECK 1 PASS Tests green\nVERDICT: PASS')
+  assert.equal(g.status, 'review')
+  const final = g.steps.at(-1)!
+  const row = {
+    id: final.id,
+    job: final.job,
+    goal: g.id,
+    repo: g.repo,
+    title: g.title,
+    agent: 'Codex' as const,
+    source: 'Codex' as const,
+    stage: 'Review' as const,
+    branch: 'main',
+    seconds: 1,
+    entries: [],
+    outcome: 'completed',
+    decision: 'Changes requested',
+    feedback: 'Handle an empty cart',
+    comments: [
+      { resolved: true, body: 'Resolved private thread', path: 'ignore.ts' },
+      {
+        resolved: false,
+        path: 'cart.ts',
+        line: { start: 5, end: 6, side: 'additions' },
+        body: 'Cap this',
+        replies: [{ body: 'Try a negative discount' }],
+      },
+    ],
+  }
+  w.db.save({ key: 'tasks', value: [row] })
+  return { w, g, row }
+}
+
+test('human revision pins the saved reviewer, sends only open threads, and requires fresh Builder approval', async (t) => {
+  const { w, g, row } = await requested(t)
+  const review = reviewRevision(g, row)
+  assert.ok(review.phase === 'ready')
+  const request = review.request
+  assert.match(request.guidance, /Try a negative discount/)
+  assert.doesNotMatch(request.guidance, /Resolved private/)
+  for (const patch of [{ job: 'wrong' }, { guidance: 'injected' }]) {
+    assert.throws(() => w.handle({ ...request, ...patch }))
+    assert.equal(g.status, 'review')
+  }
+  for (const patch of [{ feedback: 'Updated' }, { comments: [] }, { decision: 'Approved' }]) {
+    w.db.save({ key: 'tasks', value: [{ ...row, ...patch }] })
+    assert.throws(() => w.handle(request), /review changed/)
+    assert.equal(g.status, 'review')
+  }
+  w.db.save({ key: 'tasks', value: [row] })
+  w.fault.writes = 'before'
+  assert.throws(() => w.handle(request), /offline/)
+  assert.equal(g.status, 'review')
+  w.fault.writes = 'normal'
+  w.handle(request)
+  assert.equal(g.cycle, 2)
+  assert.equal(goalPhase(g), 'approval')
+  assert.ok(g.proposal?.prompt.includes(request.guidance))
+  const proposal = g.proposal!.id
+  w.restart()
+  const [restored] = w.handle(request)
+  assert.equal(restored.proposal?.id, proposal)
+  assert.equal(restored.guides?.length, 1)
+  assert.equal(w.calls.length, 3)
+  w.decide(restored)
+  assert.equal(w.calls.length, 4)
+  w.handle(request)
+  assert.equal(w.calls.length, 4)
+  await w.finish()
+  await w.finish()
+  await w.finish(
+    'completed',
+    'CHECK 1 PASS retested\nCHECK 2 PASS verified negative discount and empty cart\nVERDICT: PASS',
+  )
+  assert.equal(restored.status, 'review')
+  assert.equal(restored.cycle, 2)
+  assert.throws(() => w.handle({ ...request, job: restored.steps.at(-1)!.job }), /cycle limit/)
+})
+
+test('a lost revision commit acknowledgement never launches the next turn', async (t) => {
+  const { w, g, row } = await requested(t)
+  const review = reviewRevision(g, row)
+  assert.ok(review.phase === 'ready')
+  w.fault.writes = 'after'
+  w.fault.lookup = true
+  assert.throws(() => w.handle(review.request), /lost acknowledgement/)
+  assert.throws(() => w.handle(review.request), /unavailable/)
+  w.fault.lookup = false
+  w.handle({ action: 'list' })
+  assert.equal(goalPhase(g), 'paused')
+  w.fault.writes = 'normal'
+  w.handle(review.request)
+  assert.equal(w.calls.length, 3)
+  assert.equal(g.guides?.length, 1)
+  w.resume(g)
+  assert.equal(goalPhase(g), 'approval')
+  assert.ok(g.proposal?.prompt.includes(review.request.guidance))
+})
+
+test('a passing verdict without evidence for human feedback triggers another gated cycle', async (t) => {
+  const { w, g, row } = await requested(t, 3)
+  const review = reviewRevision(g, row)
+  assert.ok(review.phase === 'ready')
+  w.handle(review.request)
+  const prompt = briefing({ ...g, feedback: [...g.feedback, ...Array(5).fill('x'.repeat(4000))] })
+  assert.ok(prompt.includes(review.request.guidance))
+  w.decide(g)
+  await w.finish()
+  await w.finish()
+  await w.finish('completed', 'CHECK 1 PASS tests passed\nVERDICT: PASS')
+  assert.equal(g.cycle, 3)
+  assert.equal(goalPhase(g), 'approval')
+  assert.match(g.proposal!.prompt, /Criterion 2 · Missing evidence/)
+  assert.ok(g.proposal!.prompt.includes(review.request.guidance))
+  assert.equal(w.calls.length, 6)
 })

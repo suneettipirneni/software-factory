@@ -220,6 +220,29 @@ test('goal ownership survives stripped identifiers and only the completed final 
     () => approve({ ...final, acceptance: [{ text: 'Replacement', done: true }] }),
     /goal checks/,
   )
+  const revised: Goal = {
+    ...goal,
+    cycle: 2,
+    budget: 2,
+    feedback: ['Cover empty cart'],
+    guides: [
+      { receipt: 'guide', thread: 'goal', revision: true, job: 'earlier', index: 0, created: 1 },
+    ],
+    steps: [
+      ...goal.steps.slice(0, 1),
+      { ...step, id: 3, job: 'earlier', role: 'Reviewer' },
+      { ...goal.steps[1], cycle: 2 },
+    ],
+  }
+  db.saveGoal(revised)
+  assert.throws(() => approve(final), /goal checks/)
+  approve({
+    ...final,
+    acceptance: [
+      ...final.acceptance!,
+      { text: 'Verify all changes requested on SF-3 · Cycle 1', done: true },
+    ],
+  })
   db.saveGoal({ ...goal, status: 'exhausted' })
   assert.throws(() => approve(final), /Verification/)
 })

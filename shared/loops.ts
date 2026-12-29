@@ -1,3 +1,4 @@
+import { revisionRequest } from './reviewRevision.ts'
 import { repairContext } from './repairs.ts'
 import { goalSource } from './goalSource.ts'
 import type { Runtime } from './models.ts'
@@ -19,6 +20,7 @@ export const goalInput = z
   .strict()
 const decision = { id: z.string().min(1), proposal: z.string().min(1) }
 export const loopRequest = z.discriminatedUnion('action', [
+  revisionRequest,
   z.strictObject({
     action: z.literal('approve-builder'),
     ...decision,
@@ -82,6 +84,7 @@ export type Measurement = {
   job: string
 }
 export type GoalGuide = {
+  revision?: true
   receipt: string
   job: string
   index: number
@@ -198,6 +201,7 @@ export type GoalEvent =
   | 'advance'
   | 'stall'
   | 'plateau'
+  | 'request-changes'
   | 'verified'
   | 'exhausted'
 
@@ -221,12 +225,19 @@ const transitions: Record<GoalPhase, Partial<Record<GoalEvent, Goal['status']>>>
   recovering: { ...inFlight, advance: 'blocked' },
   blocked: { ...active, resume: 'running' },
   stopped: {},
-  review: {},
+  review: { 'request-changes': 'paused' },
   exhausted: {},
 }
 
 export function goalTransition(g: Goal, event: GoalEvent) {
   const step = pendingStep(g)
+  if (
+    event === 'request-changes' &&
+    (g.cycle >= g.budget ||
+      g.steps.at(-1)?.role !== 'Reviewer' ||
+      g.steps.at(-1)?.outcome !== 'completed')
+  )
+    return
   if (event === 'propose' && (!g.reviewBuilders || g.next !== 'Builder')) return
   if (
     (event === 'approve' || event === 'revise') &&

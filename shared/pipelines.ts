@@ -206,10 +206,11 @@ export function freezeTeam(team: Pipeline, profiles: RecordItem[]): Snapshot {
     }),
   }
 }
+// Lead scoping, TDD Red and optimization baselines run once. Use the
+// same cursor for dispatch, handoff previews and the total turn budget.
+export function repeatSlot(team?: Snapshot) {
+  return team?.flow || (team ?? standard).steps[0]?.role === 'Lead' ? 1 : 0
+}
 export function turns(budget: number, team?: Snapshot) {
-  const steps = team?.steps || standard.steps
-  return (
-    steps.length * budget -
-    (steps[0]?.role === 'Lead' || team?.flow?.kind === 'tdd' ? budget - 1 : 0)
-  )
+  return (team ?? standard).steps.length * budget - repeatSlot(team) * (budget - 1)
 }

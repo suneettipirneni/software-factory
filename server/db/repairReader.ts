@@ -1,3 +1,4 @@
+import { acceptanceChecks } from '../../shared/rechecks.ts'
 import { createHash } from 'node:crypto'
 import { lstatSync, readFileSync } from 'node:fs'
 import { homedir } from 'node:os'
@@ -137,7 +138,9 @@ function approvedDeliveries(tx: NodeSQLiteDatabase, goal: Goal, tasks: Journal['
     (row.goalRole !== undefined && row.goalRole !== 'Reviewer') ||
     (row.goalCycle !== undefined && row.goalCycle !== last.cycle) ||
     !approved(row) ||
-    !goal.checks.every((text) => row.acceptance?.some((check) => check.text === text && check.done))
+    !acceptanceChecks(goal).every((text) =>
+      row.acceptance?.some((check) => check.text === text && check.done),
+    )
   )
     return
 

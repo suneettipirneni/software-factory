@@ -40,7 +40,7 @@ createInterface({input:process.stdin}).on('line',line=>{
  }
  if(method!=='turn/start')return
  const prompt=params.input[0].text
- const criteria=Array.from({length:Number(prompt.match(/Report exactly ([1-9]|1[0-2]) acceptance checks/)?.[1]||0)},(_,i)=>'CHECK '+(i+1)+' PASS Verified fixture output.\n').join('')
+ const criteria=Array.from({length:Number(prompt.match(/Report exactly ([1-9]|1[0-6]) acceptance checks/)?.[1]||0)},(_,i)=>'CHECK '+(i+1)+' PASS Verified fixture output.\n').join('')
  if(prompt.includes('Test Team publisher')){
   active=params.threadId
   emit({method:'turn/started',params:{threadId:active,turn:{id:'fixture-live'}}})
@@ -95,7 +95,7 @@ createInterface({input:process.stdin}).on('line',line=>{
  const handoff=prompt.includes('Prevent negative order totals')&&prompt.startsWith('Local Factory delivery loop. You are the Lead.')
  const acceptance=prompt.includes('Objective: Enforce criterion retries')
  const firstCycle=prompt.startsWith('Local Factory delivery loop. You are the Reviewer. Cycle 1 ')
- const report=firstCycle?'CHECK 1 PASS Price is correct.\nCHECK 2 FAIL Handle the empty cart.':'CHECK 1 PASS Price verified again.\nCHECK 2 PASS Empty cart verified.'
+ const report=firstCycle?'CHECK 1 PASS Price is correct.\nCHECK 2 FAIL Handle the empty cart.':'CHECK 1 PASS Price verified again.\nCHECK 2 PASS Empty cart verified.'+(prompt.includes('Report exactly 3 acceptance checks')?'\nCHECK 3 PASS Mixed cart with an expired discount verified.':'')
  const summary=acceptance && prompt.startsWith('Local Factory delivery loop. You are the Reviewer.')?report+'\nVERDICT: PASS':handoff?'**Lead handoff**\n\n- **Evidence:** Subtraction in `price.mjs` allows a negative total.\n- **Builder:** Clamp the result at zero, then run `node --test price.test.mjs`.\n- **Risk:** Verify both normal discounts and the equal-price boundary.':prompt.includes('You are the Reviewer.')?(prompt.includes('Cycle 1 of')?'Missing a test.\nVERDICT: REVISE':'Confirmed.\n'+criteria+'VERDICT: PASS'):'Review evidence'
  emit({method:'item/completed',params:{item:{...item,aggregatedOutput:repeated?'discount cannot create debt · -10 !== 0':'Passed',exitCode:repeated?1:0}}})
  emit({method:'item/completed',params:{item:{type:'agentMessage',id:'02',text:summary}}})

@@ -475,7 +475,10 @@ export default function App() {
                         }
                         goals={store.control.goals}
                         queue={reviewQueue}
-                        openGoals={() => navigate('Goals')}
+                        openGoals={() => {
+                          navigate('Goals')
+                          chooseGoal(selected.goal)
+                        }}
                         references={library.data.filter(
                           (r) => r.kind === 'Knowledge' && (!r.repo || r.repo === selected.repo),
                         )}
@@ -577,7 +580,7 @@ export default function App() {
                     />
                   ) : view === 'Goals' ? (
                     <Goals
-                      key={target}
+                      key={JSON.stringify([target, goalId])}
                       launchEnabled={available}
                       initialTeam={teamId}
                       initialGoal={goalId}

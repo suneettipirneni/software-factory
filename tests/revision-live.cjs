@@ -15,6 +15,9 @@ const { execFileSync } = require('node:child_process')
 const assert = require('node:assert/strict')
 const { startFactory } = require('../server/service.ts')
 async function main() {
+  const operator = process.argv.includes('--operator')
+  const feedback =
+    'Verify both one-cent boundaries net(500,501) === 0 and net(500,499) === 1 using a local Node assertion. Keep the fix and both files unchanged. Rerun the suite.'
   const home = realpathSync(mkdtempSync(join(tmpdir(), 'factory-revision-')))
   const out = mkdtempSync(join(process.env.FACTORY_EVIDENCE || home, 'revision-'))
   const repo = join(home, 'cart')
@@ -57,7 +60,7 @@ test('excess discount',()=>assert.equal(net(500,600),0))
     await page
       .getByLabel('Desired result')
       .fill(
-        'Two-cycle regression drill. In cycle 1 leave both files unchanged and establish the failing baseline. In cycle 2 the Builder should fix net in cart.mjs only. Never change cart.test.mjs. Each Tester must run exactly node --test cart.test.mjs directly in both cycles. Reviewers independently assess both criteria and use the required CHECK lines. No dependencies, network, git or other files. Keep reports short.',
+        'Regression drill. In cycle 1 leave both files unchanged and establish the failing baseline. In cycle 2 the Builder should fix net in cart.mjs only. Never change cart.test.mjs. Each Tester must run exactly node --test cart.test.mjs directly in every cycle. Reviewers independently assess all criteria and use the required CHECK lines. No dependencies, network, git or other files. Keep reports short.',
       )
     await page
       .getByLabel('Success criteria')
@@ -68,27 +71,45 @@ test('excess discount',()=>assert.equal(net(500,600),0))
     const review = page.getByRole('switch', { name: 'Review Builder handoffs' })
     await expect(review).toBeChecked()
     await review.click()
+    if (operator) {
+      await page.getByLabel('Maximum cycles').click()
+      await page.getByRole('option', { name: '3', exact: true }).click()
+    }
     await click('Start goal')
     db = new DatabaseSync(process.env.FACTORY_DB, { readOnly: true })
     const read = () => JSON.parse(db.prepare('SELECT body FROM goals').get()?.body || 'null')
     let last = ''
-    await expect
-      .poll(
-        async () => {
-          const goal = read()
-          if (!goal) return false
-          const key = goal.status + '-' + goal.cycle + '-' + goal.steps.length
-          if (key !== last) {
-            last = key
-            log(goal.note + ' [Goals](' + key + '.png)')
-            await page.waitForTimeout(1300)
-            await page.screenshot({ path: join(out, key + '.png') })
-          }
-          return goal.status !== 'running'
-        },
-        { timeout: 360000, intervals: [500, 1000] },
-      )
-      .toBe(true)
+    const waitForReview = async (cycle) =>
+      expect
+        .poll(
+          async () => {
+            const goal = read()
+            if (!goal) return false
+            const key = goal.status + '-' + goal.cycle + '-' + goal.steps.length
+            if (key !== last) {
+              last = key
+              log(goal.note + ' [Goals](' + key + '.png)')
+              await page.waitForTimeout(1300)
+              await page.screenshot({ path: join(out, key + '.png') })
+            }
+            return goal.status !== 'running' && (goal.cycle >= cycle || goal.status !== 'review')
+          },
+          { timeout: 360000, intervals: [500, 1000] },
+        )
+        .toBe(true)
+    await waitForReview(2)
+    if (operator) {
+      assert.equal(read().status, 'review')
+      await click('Review delivery')
+      await page.getByLabel('Review notes', { exact: true }).fill(feedback)
+      await click('Request changes')
+      await click('Review revision in Goals')
+      await expect(page.getByLabel('Revision handoff')).toContainText(feedback)
+      await page.screenshot({ path: join(out, 'operator.png') })
+      log('[Operator requested boundary checks](operator.png)')
+      await click('Start revision')
+      await waitForReview(3)
+    }
     const goal = read()
     const jobs = db.prepare('SELECT access,outcome FROM jobs').all()
     const steps = goal.steps
@@ -107,8 +128,8 @@ test('excess discount',()=>assert.equal(net(500,600),0))
       ),
     )
     assert.equal(goal.status, 'review', goal.note)
-    assert.equal(jobs.length, 7)
-    assert.equal(jobs.filter((j) => j.access === 'workspace-write').length, 2)
+    assert.equal(jobs.length, operator ? 10 : 7)
+    assert.equal(jobs.filter((j) => j.access === 'workspace-write').length, operator ? 3 : 2)
     assert.ok(steps[2].failed)
     assert.equal(steps[3].criteria[1].state, 'fail')
     assert.match(steps[4].prompt, /Criterion 2 ·/)
@@ -120,6 +141,21 @@ test('excess discount',()=>assert.equal(net(500,600),0))
       ),
     )
     assert.ok(steps[6].criteria.every((c) => c.state === 'pass'))
+    if (operator) {
+      for (const s of steps.slice(7)) assert.ok(s.prompt.includes(feedback))
+      assert.equal(steps[9].criteria[2].state, 'pass')
+      assert.ok(steps[9].criteria[2].evidence.trim())
+      execFileSync(
+        process.execPath,
+        [
+          '--input-type=module',
+          '-e',
+          "import {net} from './cart.mjs';import assert from 'node:assert/strict';assert.equal(net(500,501),0);assert.equal(net(500,499),1)",
+        ],
+        { cwd: repo, env: { PATH: process.env.PATH } },
+      )
+      log('Human check passed. Both one-cent boundaries independently verified.')
+    }
     assert.equal(readFileSync(join(repo, 'cart.test.mjs'), 'utf8'), spec)
     const output = execFileSync(process.execPath, ['--test', 'cart.test.mjs'], {
       cwd: repo,
@@ -129,7 +165,8 @@ test('excess discount',()=>assert.equal(net(500,600),0))
     writeFileSync(join(out, 'independent.txt'), output)
     assert.match(output, /pass 2/)
     log(
-      'Seven jobs. Both criteria met after revision. Independent rerun passed both unchanged tests.',
+      jobs.length +
+        ' jobs. Original criteria met after revision. Independent rerun passed both unchanged tests.',
     )
   } finally {
     db?.close()

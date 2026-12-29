@@ -613,8 +613,8 @@ function ReviewDesk({
             </Button>
           </div>
           {task.decision === 'Changes requested' && (
-            <Button variant="ghost" onClick={() => go('Transcript')}>
-              Continue in transcript
+            <Button variant="ghost" onClick={() => (task.goal ? openGoals() : go('Transcript'))}>
+              {task.goal ? 'Review revision in Goals' : 'Continue in transcript'}
               <ChevronRight />
             </Button>
           )}
