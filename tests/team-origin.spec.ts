@@ -196,6 +196,8 @@ test('two Builders in one thread receive independently addressed guidance with s
   }
   const selector = page.getByRole('button', { name: /^Guidance recipient/ })
   const steer = button(page, 'Steer session')
+  await expect(page.locator('.team-direction')).toHaveCount(1)
+  await expect(composer).toHaveCount(1)
   await expect(selector).toBeVisible()
   await composer.fill('I will update the issue.')
   await button(page, 'Post').click()

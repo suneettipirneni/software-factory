@@ -1027,7 +1027,7 @@ export function Team({
             )}
             {checkout && open && (
               <TeamSteer
-                key={key}
+                key={'steer:' + key}
                 tasks={direct}
                 draft={pending ? '' : draft}
                 sent={(text) => {
@@ -1040,7 +1040,7 @@ export function Team({
             )}
             {open && threadGoal && !direct.length && !threadGoal.proposal && (
               <GoalDirection
-                key={open.id}
+                key={'goal:' + key + ':' + threadGoal.id}
                 control={control}
                 id={threadGoal.id}
                 draft={pending ? '' : draft}
@@ -1079,7 +1079,7 @@ export function Team({
             )}
             {unavailable && <p className="px-3 text-xs text-muted-foreground">{unavailable}</p>}
             <MessageBar
-              key={key}
+              key={'composer:' + key}
               composer={composer}
               draft={draft}
               edit={set}

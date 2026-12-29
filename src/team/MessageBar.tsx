@@ -200,7 +200,6 @@ export function MessageBar({
       </span>
       <Button
         size="sm"
-        aria-label="Post"
         className="team-post"
         data-saved={saved || undefined}
         title={guiding ? 'Guide the next turn' : 'Post a message locally (Enter)'}
