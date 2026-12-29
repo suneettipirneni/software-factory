@@ -1,0 +1,127 @@
+.delegation[data-slot='card'] {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  flex: none;
+  gap: 1px;
+  padding: 5px 9px;
+  border-radius: var(--work-radius, 8px);
+  color: var(--muted-foreground);
+  font: 12px/17px var(--font-sans);
+  overflow-wrap: anywhere;
+}
+.delegation strong {
+  color: var(--foreground);
+  font-weight: 550;
+}
+.delegation svg {
+  width: 14px;
+  height: 14px;
+  flex: none;
+}
+.delegation-route {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 1px 6px;
+  padding-block: 2px;
+}
+.delegation-route > svg:first-child {
+  color: var(--primary);
+}
+.delegation-route button {
+  margin-left: auto;
+  padding-inline: 0;
+}
+.delegation .delegation-toggle {
+  display: flex;
+  align-items: center;
+  justify-content: start;
+  width: calc(100% + 8px);
+  margin-inline: -4px;
+  padding-inline: 4px;
+  gap: 5px;
+  text-align: start;
+  font-size: 12px;
+  height: auto;
+  min-height: 26px;
+}
+.delegation-toggle > span {
+  color: var(--foreground);
+  font-weight: 500;
+  flex-shrink: 0;
+  max-width: 60%;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  overflow: hidden;
+}
+.delegation-toggle > bdi {
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  overflow: hidden;
+  font-weight: 400;
+}
+.delegation-toggle svg {
+  transition: transform 155ms ease;
+}
+.delegation-toggle[aria-expanded='true'] svg {
+  transform: rotate(90deg);
+}
+.delegation p {
+  font-size: 11px;
+  line-height: 16px;
+  margin: 3px 0;
+}
+.delegation blockquote,
+.delegation-list {
+  margin-block: 3px;
+  max-height: min(160px, 22dvh);
+  overflow: auto;
+  scrollbar-width: thin;
+  white-space: pre-wrap;
+}
+.delegation blockquote {
+  border-left: 2px solid var(--border);
+  padding: 2px 8px;
+  color: var(--foreground);
+}
+.delegation-options {
+  border-top: 1px solid var(--border);
+  margin-top: 2px;
+  padding-top: 2px;
+}
+.delegation-options button > span {
+  margin-left: auto;
+  color: var(--muted-foreground);
+  font-weight: 450;
+}
+.delegation-list label {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 6px 3px;
+  font: inherit;
+  cursor: pointer;
+}
+.delegation-list strong {
+  display: block;
+  margin-bottom: 2px;
+}
+.delegation-list label:hover {
+  background: var(--accent);
+}
+.delegation-list [role='checkbox'] {
+  margin-top: 2px;
+  flex: none;
+}
+.delegation :is(button, blockquote):focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: -2px;
+}
+@media (prefers-reduced-motion: reduce) {
+  .delegation-toggle svg {
+    transition: none;
+  }
+  .delegation [data-slot='collapsible-content'] {
+    animation: none;
+  }
+}

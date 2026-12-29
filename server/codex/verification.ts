@@ -1,0 +1,116 @@
+import type { Goal, Step } from '../../shared/loops.ts'
+
+// Only a check whose exit status reaches the shell can qualify. The Reviewer
+// still has to assess whether the check actually covers the acceptance criteria.
+export function checkCommand(raw: string) {
+  const command = raw
+    .trim()
+    .replace(/^(?:\S*\/)?(?:ba|z)?sh\s+-\w*c\s+/, '')
+    .replace(/^(['"])(.*)\1$/s, '$2')
+    .trim()
+    .replace(/;$/, '')
+  if (!command) return false
+  // Skip quoted arguments when identifying shell sequencing. For "a && b"
+  // both exits are required, while "a ; b" only establishes the exit of b.
+  const structure = command.replace(/'[^']*'|"[^"]*"/g, (text) => 'x'.repeat(text.length))
+  const start = Math.max(structure.lastIndexOf(';'), structure.lastIndexOf('\n')) + 1
+  const chain = structure.slice(start)
+  if (chain.includes('||')) return false
+  const pipefail = /(?:^|[;\n])\s*set\s+-[a-z]*o\s+pipefail\s*[;\n]\s*$/.test(
+    structure.slice(0, start),
+  )
+  let offset = start
+  for (const part of chain.split('&&')) {
+    const original = command.slice(offset, offset + part.length).trim()
+    offset += part.length + 2
+    if ((!part.includes('|') || pipefail) && isCheck(original)) return true
+  }
+  return false
+}
+
+function isCheck(command: string) {
+  const executable = command.replace(/^(?:env\s+)?(?:\w+=\S+\s+)*(?:\S*\/)?/, '')
+  if (
+    !executable ||
+    /^(?:[:#]|(?:true|false|pwd|ls|cd|cat|head|tail|echo|printf|sleep|exit|whoami|which|date|uname|find|tree|sed|wc|touch|export|set|help)(?:\s|$))/i.test(
+      executable,
+    )
+  )
+    return false
+  if (
+    /^(?:git\s+(?:status|log|show|branch|rev-parse)|git\s+diff(?!.*--check))(?:\s|$)/.test(
+      executable,
+    )
+  )
+    return false
+  if (/^(?:node|python3?|npm|pnpm|yarn|bun)\s+-v$/.test(executable)) return false
+  if (/(?:^|\s)(?:--version|--help|--listTests|--list|--dry-run|-h)$/.test(executable)) return false
+  if (
+    /^(?:node|python3?|ruby)\s+-(?:e|c|p)\s+['"]?\s*(?:console\.log\(|print\(|pass\b|process\.exit\(0\)|0\b|true\b)/.test(
+      executable,
+    )
+  )
+    return false
+  return !/^(?:test\s+(?:true|1|[^\s]+)|\[\s+(?:true|1)\s+\])$/.test(executable)
+}
+
+export function failedSuite(output: string) {
+  const lines = output.slice(-6000).replace(/\u001b\[[0-9;]*m/g, '')
+  return /^(?:[ \t]*(?:ℹ|#)\s+fail\s+[1-9]\d*\s*$|[ \t]*(?:Tests?\s*:?\s+|=+\s*)?[1-9]\d* failed\b)/im.test(
+    lines,
+  )
+}
+
+export function emptySuite(output: string) {
+  const lines = output.slice(-6000).replace(/\u001b\[[0-9;]*m/g, '')
+  return /^(?:\s*(?:ℹ|#)[ \t]+(?:tests|pass)[ \t]+0[ \t]*$|\s*(?:no tests? (?:were |files? )?(?:found|collected|ran|executed)|collected 0 items|tests?:\s*0 total|0 passed|0 tests? (?:passed|run)|ran 0 tests?)\b)/im.test(
+    lines,
+  )
+}
+
+// Retries replace attempts for the same slot only, even for identical profiles.
+export function testerAttempts(g: Goal) {
+  const tests = g.steps.filter((s) => s.role === 'Tester' && s.cycle === g.cycle)
+  if (!g.pipeline) return [tests.at(-1)]
+  return g.pipeline.steps.flatMap((s, slot) =>
+    s.role === 'Tester' ? [tests.findLast((t) => t.slot === slot)] : [],
+  )
+}
+
+function problem(step: Step) {
+  if (step.outcome !== 'completed') return 'turn ' + (step.outcome || 'not completed')
+  if (!step.summary?.trim()) return 'missing report'
+  if (step.failed !== 0) return step.verification?.reason || 'failed tools'
+  if (step.role === 'Tester') {
+    if (step.verification)
+      return step.verification.state === 'checked' ? undefined : step.verification.reason
+    // Pre-upgrade checkpoints only contain commands and bounded excerpts.
+    if (!step.commands.some(checkCommand)) return 'no qualifying check'
+    if (step.evidence?.some(emptySuite)) return 'no tests executed'
+  }
+}
+
+export function verificationProblem(g: Goal, reviewer: Step) {
+  const tests = testerAttempts(g)
+  if (!tests.length) return 'No Tester assigned'
+  const prior = new Set(g.steps.filter((s) => s.cycle !== g.cycle).map((s) => s.job))
+  if (prior.has(reviewer.job)) return 'Reviewer reused a prior cycle job'
+  const jobs = new Set([reviewer.job])
+  for (const [index, tester] of tests.entries()) {
+    const name = 'Tester ' + (index + 1) + (tester?.agent ? ' (' + tester.agent + ')' : '')
+    if (!tester) return name + ' has no attempt in this cycle'
+    if (prior.has(tester.job)) return name + ' reused a prior cycle job'
+    if (jobs.has(tester.job)) return name + ' reused another job'
+    jobs.add(tester.job)
+    const issue = problem(tester)
+    if (issue) return name + ' · ' + issue
+  }
+  const issue = problem(reviewer)
+  if (issue) return 'Reviewer · ' + issue
+  const lines = reviewer.summary!.trimEnd().split('\n')
+  if (lines.slice(0, -1).some((line) => /^\s*VERDICT:/i.test(line)))
+    return 'Reviewer issued conflicting verdicts'
+  if (lines.at(-1)?.trim() === 'VERDICT: REVISE') return 'Reviewer requested changes'
+  if (lines.at(-1)?.trim() !== 'VERDICT: PASS')
+    return 'Reviewer did not end with a standalone verdict'
+}

@@ -1,0 +1,238 @@
+.working-tree {
+  container-type: inline-size;
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+  gap: 18px;
+  width: 100%;
+  max-width: 1520px;
+  margin: 0 auto;
+}
+.tree-heading,
+.tree-branch,
+.tree-filter > div,
+.tree-caption,
+.tree-row {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+}
+.tree-heading {
+  flex-wrap: wrap;
+}
+.tree-branch {
+  flex-wrap: wrap;
+  font-size: 12px;
+  color: var(--muted-foreground);
+}
+.tree-branch strong {
+  color: var(--foreground);
+  font-weight: 500;
+  overflow-wrap: anywhere;
+}
+.tree-branch code,
+.tree-branch strong,
+.tree-row button span {
+  font-family: var(--font-mono);
+}
+.tree-branch > svg,
+.tree-caption > svg,
+.tree-row > svg {
+  width: 16px;
+  height: 16px;
+  flex: none;
+}
+.tree-body {
+  display: grid;
+  grid-template-columns: clamp(262px, 29%, 405px) minmax(0, 1fr);
+  flex: 1;
+  min-height: 0;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  overflow: hidden;
+}
+.tree-paths,
+.tree-patch {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  overflow: hidden;
+}
+.tree-paths {
+  background: var(--background);
+  border-right: 1px solid var(--border);
+}
+.tree-filter {
+  display: grid;
+  gap: 6px;
+  padding: 12px 12px 6px;
+  border-bottom: 1px solid var(--border);
+}
+.tree-filter > div {
+  justify-content: space-between;
+}
+.tree-list {
+  flex: 1;
+  overflow: auto;
+  scrollbar-width: thin;
+  padding: 0 10px;
+}
+.tree-list [data-slot='accordion-trigger'] {
+  align-items: center;
+  gap: 8px;
+  padding-inline: 5px;
+}
+.tree-list [data-slot='accordion-content'] > div {
+  height: auto;
+}
+.tree-row {
+  padding-left: 8px;
+  gap: 6px;
+  border-radius: 7px;
+}
+.tree-row[data-current='true'] {
+  background: var(--accent);
+}
+.tree-row button[data-slot='button'] {
+  min-width: 0;
+  flex: 1;
+  padding-inline: 6px;
+  gap: 5px;
+}
+.tree-file {
+  direction: rtl;
+  text-align: left;
+  flex: 1;
+}
+.tree-row button span {
+  font-size: 12px;
+  font-weight: 450;
+}
+.tree-row > [data-status] {
+  margin-inline-end: 6px;
+  font-size: 12px;
+  font-weight: 450;
+}
+.tree-row [data-status],
+.tree-row > svg {
+  color: var(--muted-foreground);
+}
+.tree-row [data-status='Added'] {
+  color: var(--chart-2);
+}
+.tree-row [data-status='Modified'] {
+  color: var(--chart-3);
+}
+.tree-row [data-status='Deleted'],
+.tree-row [data-status='Conflict'] {
+  color: var(--destructive);
+}
+.tree-actions {
+  border-top: 1px solid var(--border);
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-items: center;
+  padding: 12px;
+  gap: 9px;
+}
+.tree-actions p {
+  grid-column: 1 / -1;
+  font-size: 12px;
+  color: var(--muted-foreground);
+}
+.tree-actions button[data-slot],
+.tree-filter input[data-slot] {
+  height: var(--work-control);
+  font-size: var(--work-control-text);
+  border-radius: var(--work-radius);
+}
+.tree-actions button[data-slot] {
+  gap: 4px;
+  padding-inline: 3px;
+}
+.tree-actions button[data-slot] svg {
+  width: 14px;
+  height: 14px;
+}
+.tree-patch {
+  container-type: inline-size;
+  --diffs-font-family: var(--font-mono);
+  --diffs-font-size: 12px;
+  overflow-wrap: anywhere;
+}
+.tree-caption {
+  font-size: 13px;
+  background: var(--card);
+  padding: 13px 15px;
+  border-bottom: 1px solid var(--border);
+}
+.tree-caption > svg {
+  color: var(--muted-foreground);
+}
+@container (max-width:760px) {
+  .tree-body {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: minmax(228px, 40%) minmax(280px, 1fr);
+    min-height: 530px;
+  }
+  .tree-paths {
+    border-right: 0;
+    border-bottom: 1px solid var(--border);
+  }
+  .tree-filter {
+    display: flex;
+    gap: 5px;
+    align-items: center;
+    padding: 8px;
+  }
+  .tree-filter > div {
+    gap: 2px;
+  }
+  .tree-actions {
+    padding: 8px;
+  }
+  .tree-filter input {
+    min-width: 0;
+  }
+  .tree-branch span {
+    overflow-wrap: anywhere;
+  }
+}
+.tree-patch > .tree-private {
+  gap: 10px;
+  padding: 14px;
+  overflow: auto;
+  justify-content: safe center;
+}
+.tree-private [data-slot='empty-icon'] {
+  margin-bottom: 0;
+}
+.tree-private code {
+  max-width: min(100%, 52ch);
+  max-height: 5.5em;
+  flex-shrink: 0;
+  overflow: auto;
+  overflow-wrap: anywhere;
+  font-size: 12px;
+  line-height: 1.35;
+  text-wrap: initial;
+}
+.tree-private [data-slot='empty-description'] {
+  max-width: 42ch;
+  font-size: 13px;
+  line-height: 1.5;
+}
+.tree-private small {
+  font-size: 11px;
+  color: var(--muted-foreground);
+}
+.tree-patch > .tree-preview-error {
+  width: auto;
+  margin: 10px;
+}
+.tree-preview-error [data-slot='alert-description'] {
+  display: grid;
+  justify-items: start;
+  gap: 10px;
+}

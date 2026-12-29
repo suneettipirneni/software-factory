@@ -1,0 +1,91 @@
+.patch-note[data-thread-id] {
+  container: discussion / inline-size;
+  padding: 7px 10px 9px;
+  border-radius: 6px;
+}
+.change-reader .patch-note[data-thread-id] {
+  margin: 8px;
+}
+.patch-note[data-thread-id] .thread-heading,
+.patch-note[data-thread-id] .thread-author,
+.patch-note[data-thread-id] .thread-form > div {
+  flex-wrap: wrap;
+  gap: 5px;
+}
+.patch-note[data-thread-id] .thread-heading button:first-child {
+  flex: 1 1 76px;
+  height: 26px;
+}
+.patch-note .thread-heading button[aria-expanded]:not(:hover, :focus-visible) {
+  background: transparent;
+}
+.thread-heading strong {
+  direction: rtl;
+  text-align: left;
+}
+.thread-heading strong > [aria-hidden] {
+  direction: ltr;
+  unicode-bidi: isolate;
+}
+.thread-location,
+.thread-count {
+  flex: none;
+  font-size: 11px;
+  color: var(--muted-foreground);
+  font-variant-numeric: tabular-nums;
+}
+.thread-location {
+  max-width: 60%;
+}
+.thread-count {
+  margin-left: auto;
+}
+.patch-note .thread-heading [data-slot='badge'] {
+  font-size: 11px;
+  padding-inline: 5px;
+  height: 18px;
+  border-radius: 4px;
+}
+.patch-note .thread-heading .thread-draft {
+  color: var(--primary);
+  background: color-mix(in srgb, var(--primary) 8%, transparent);
+}
+.patch-note[data-thread-id] .thread-author {
+  margin: 5px 0 2px;
+}
+.patch-note[data-thread-id] .thread-form {
+  margin-top: 8px;
+}
+.patch-note .thread-form textarea {
+  padding: 7px 9px;
+  min-height: 52px;
+  max-height: min(30dvh, 240px);
+  font-size: 14px;
+  line-height: 1.4;
+}
+.patch-note[data-thread-id] .thread-form small {
+  margin-right: auto;
+  font-size: 11px;
+  color: var(--muted-foreground);
+}
+@container discussion (max-width: 354px) {
+  .patch-note[data-thread-id] .thread-heading {
+    gap: 4px;
+  }
+  .thread-heading button:not([aria-expanded]) {
+    padding-inline: 4px;
+  }
+  .thread-heading button:not([aria-expanded]) svg {
+    display: none;
+  }
+  .thread-count > span {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+  .patch-note .thread-form small {
+    flex-basis: 100%;
+  }
+}

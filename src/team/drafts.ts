@@ -1,0 +1,102 @@
+import type { TeamDraft, TeamPost } from '../../shared/contracts.ts'
+import { locationText } from './sourceBrief.ts'
+
+export type Destination = Pick<TeamDraft, 'repo' | 'channel' | 'parent'>
+export function draftId({ repo, channel, parent }: Destination) {
+  return JSON.stringify([repo, channel, parent ?? null])
+}
+export function draftParent(draft: Destination, posts: TeamPost[]) {
+  return posts.find(
+    (p) =>
+      p.id === draft.parent && p.repo === draft.repo && p.channel === draft.channel && !p.parent,
+  )
+}
+// A crash can land between the post write and the draft cleanup. Equal text
+// alone is never proof of delivery, so warn instead of deleting the draft.
+export function possiblePost(draft: TeamDraft, posts: TeamPost[]) {
+  return posts.some(
+    (p) =>
+      p.author === 'You' &&
+      p.repo === draft.repo &&
+      p.channel === draft.channel &&
+      p.parent === draft.parent &&
+      p.created >= draft.updated &&
+      (p.body === draft.body.trim() ||
+        p.body === 'Guidance for the next turn\n\n' + draft.body.trim()),
+  )
+}
+
+export function attached(body: string, locations?: string[]) {
+  const refs = [...new Set(locations)].filter((ref) => body.includes(locationText(ref)))
+  return refs.length ? refs : undefined
+}
+export function loadDrafts(rows: TeamDraft[]): TeamDraft[] {
+  return rows
+    .filter((row) => row.body.trim())
+    .map((row) => ({ ...row, id: draftId(row), locations: attached(row.body, row.locations) }))
+}
+
+type Action =
+  | { type: 'edit'; target: Destination; body: string; locations?: string[] }
+  | { type: 'discard' | 'posted' | 'move'; draft: TeamDraft }
+export type DraftResult =
+  { phase: 'changed' | 'unchanged'; rows: TeamDraft[] } | { phase: 'rejected'; reason: string }
+
+// Never remove a newer edit on a delayed post acknowledgement. A move is a
+// single snapshot, so an orphan cannot replace an unfinished channel draft.
+export function updateDrafts(rows: TeamDraft[], event: Action, now: number): DraftResult {
+  const target = event.type === 'edit' ? event.target : event.draft
+  const id = draftId(target)
+  const current = rows.find((row) => row.id === id)
+  if (event.type !== 'edit' && current !== event.draft)
+    return { phase: 'rejected', reason: 'This draft has changed. Open the latest version.' }
+  const rest = rows.filter((row) => row.id !== id)
+  if (
+    event.type === 'discard' ||
+    event.type === 'posted' ||
+    (event.type === 'edit' && !event.body.trim())
+  ) {
+    return current ? { phase: 'changed', rows: rest } : { phase: 'unchanged', rows }
+  }
+  if (!current && rows.length >= 200)
+    return { phase: 'rejected', reason: 'Draft limit reached. Post or discard a draft first.' }
+  const { repo, channel } = target
+  const parent = event.type === 'move' ? undefined : target.parent
+  const next = draftId({ repo, channel, parent })
+  if (event.type === 'move' && (!target.parent || rest.some((row) => row.id === next)))
+    return {
+      phase: 'rejected',
+      reason: 'This channel already has a draft. Finish it before moving this reply.',
+    }
+  const body = event.type === 'edit' ? event.body : event.draft.body
+  const locations = attached(
+    body,
+    event.type === 'edit' ? (event.locations ?? current?.locations) : current?.locations,
+  )
+  if (
+    body.length > 9000 ||
+    (locations && (locations.length > 12 || locations.some((ref) => !ref || ref.length > 450)))
+  )
+    return { phase: 'rejected', reason: 'Shorten the message or remove source locations.' }
+  const row = {
+    id: next,
+    repo,
+    channel,
+    parent,
+    body,
+    locations,
+    updated: Math.max(now, (current?.updated ?? -1) + 1),
+  }
+  return { phase: 'changed', rows: [row, ...rest] }
+}
+
+export type Delivery = { phase: 'posting' | 'retry'; draft: TeamDraft }
+export type DeliveryEvent = { type: 'post' | 'failed' | 'saved' | 'retry'; draft: TeamDraft }
+export function delivery(state: Delivery | undefined, event: DeliveryEvent): Delivery | undefined {
+  if (event.type === 'post') return state ?? { phase: 'posting', draft: event.draft }
+  if (!state || event.draft !== state.draft) return state
+  if (event.type === 'retry')
+    return state.phase === 'retry' ? { ...state, phase: 'posting' } : state
+  if (state.phase !== 'posting') return state
+  return event.type === 'saved' ? undefined : { phase: 'retry', draft: event.draft }
+}

@@ -1,0 +1,61 @@
+.friction-log .friction-entry textarea {
+  min-height: 32px;
+  max-height: 30vh;
+}
+.friction-log .friction-entry .triage {
+  margin-top: 6px;
+}
+.friction-log .friction-report {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  container-type: inline-size;
+}
+.friction-log .friction-report :is(button, p, textarea) {
+  margin: 0;
+}
+.friction-log .friction-report button.ml-auto {
+  margin-left: auto;
+}
+.friction-proof {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  gap: 7px 16px;
+  background: var(--background);
+  padding: 10px 12px;
+  border-radius: var(--work-radius);
+  font-size: 13px;
+  line-height: 1.55;
+}
+.friction-proof dt,
+.friction-choices label {
+  color: var(--muted-foreground);
+  font-size: 12px;
+}
+.friction-choices,
+.friction-choices label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.friction-choices label {
+  max-width: 100%;
+}
+.friction-choices [role='combobox'] {
+  width: auto;
+  max-width: min(220px, 100%);
+  color: var(--foreground);
+}
+.friction-choices [data-slot='select-value'] {
+  overflow: hidden;
+}
+@container (max-width:520px) {
+  .friction-proof {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 3px;
+  }
+  .friction-proof dd + dt {
+    margin-top: 6px;
+  }
+}

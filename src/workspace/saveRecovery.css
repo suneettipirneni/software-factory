@@ -1,0 +1,163 @@
+.topbar:has(.save-conflict-trigger) {
+  min-width: 0;
+}
+.factory .topbar:has(.save-conflict-trigger) button[title='Repository'] {
+  flex-shrink: 1;
+  min-width: 0;
+}
+.topbar .save-conflict-trigger[data-slot] {
+  color: #f4c879;
+  background: #f4c8790d;
+  border-color: #f4c87938;
+  gap: 6px;
+}
+.topbar .save-conflict-trigger:hover {
+  background: #f4c8791a;
+}
+@container workbench (max-width: 1280px) {
+  .topbar .save-conflict-trigger[data-slot] {
+    width: 28px;
+    padding: 0;
+  }
+  .save-conflict-trigger span {
+    display: none;
+  }
+  .topbar:has(.save-conflict-trigger) .desk-option {
+    display: none;
+  }
+}
+@media (max-width: 760px) {
+  .topbar .save-conflict-trigger[data-slot] {
+    width: 30px;
+    height: 30px;
+    padding: 0;
+  }
+  .save-conflict-trigger span {
+    display: none;
+  }
+}
+.save-conflict[data-slot='dialog-content'] {
+  display: flex;
+  flex-direction: column;
+  width: min(472px, 100vw - 24px);
+  max-width: none;
+  max-height: calc(100dvh - 24px);
+  overflow: auto;
+  gap: 14px;
+  padding: 16px;
+  border-radius: 12px;
+  font-size: 13px;
+  line-height: 1.5;
+}
+.save-conflict [data-slot='dialog-header'] {
+  gap: 5px;
+}
+.save-conflict [data-slot='dialog-title'] {
+  font-size: 17px;
+  line-height: 24px;
+  padding-right: 28px;
+  outline: none;
+}
+.save-conflict [data-slot='dialog-description'] {
+  font-size: 13px;
+  line-height: 1.5;
+}
+.save-conflict .save-later {
+  position: absolute;
+  top: 12px;
+  right: 12px;
+}
+.save-conflict ul {
+  min-height: 56px;
+  max-height: min(30dvh, 264px);
+  overflow: auto;
+  scrollbar-width: thin;
+  background: var(--background);
+  border: 1px solid var(--border);
+  border-radius: 7px;
+}
+.save-conflict ul:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 2px;
+}
+.save-conflict li {
+  display: flex;
+  gap: 9px;
+  padding: 8px 10px;
+}
+.save-conflict li + li {
+  border-top: 1px solid var(--border);
+}
+.save-conflict li svg {
+  flex: none;
+  width: 15px;
+  height: 15px;
+  margin-top: 2px;
+  color: #81d6b8;
+}
+.save-conflict li .lucide-triangle-alert {
+  color: #f4c879;
+}
+.save-conflict li strong {
+  display: block;
+  font-weight: 550;
+}
+.save-conflict li span,
+.save-copy span,
+.save-decision p {
+  font-size: 12px;
+  color: var(--muted-foreground);
+  font-variant-numeric: tabular-nums;
+}
+.save-copy {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+}
+.save-conflict button[data-variant] {
+  border-radius: 6px;
+  font-size: 12px;
+  gap: 5px;
+}
+.save-decision {
+  padding-top: 12px;
+  border-top: 1px solid var(--border);
+  display: grid;
+  gap: 10px;
+}
+.save-decision p {
+  color: var(--foreground);
+}
+.save-decision [role='alert'] {
+  color: #ffb3ab;
+}
+.save-conflict [data-slot='alert-description'],
+.save-decision button[data-variant='destructive'] {
+  color: #ffb3ab;
+}
+.save-decision > div,
+.save-decision [role='status'] {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.save-decision [role='status'] {
+  height: 28px;
+}
+@media (max-width: 440px) {
+  .save-conflict[data-slot='dialog-content'] {
+    padding: 12px;
+    gap: 10px;
+  }
+  .save-copy,
+  .save-decision > div {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 5px;
+  }
+  .save-conflict button[data-variant]:not(.save-later) {
+    height: 33px;
+  }
+}

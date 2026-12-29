@@ -1,0 +1,135 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { teamPost, stateChange } from '../shared/contracts.ts'
+import { discussionCheckpoint } from '../shared/discussionCheckpoint.ts'
+import { proposePair, transitionDiscussion as step, turnRequest } from '../src/team/discussion.ts'
+import {
+  checkpoint,
+  recoverDiscussion,
+  replyPost,
+  saveTurn,
+  restoreTurn,
+} from '../src/team/recovery.ts'
+import type { Task } from '../src/tasks/types.ts'
+
+const agents = ['Ada', 'Bert'].map((name) => ({
+  id: name,
+  name,
+  kind: 'Agents' as const,
+  repo: 'app',
+  body: 'Read carefully',
+  effort: 'high' as const,
+}))
+const plan = proposePair(agents, 'Ada', 'Bert', '2').plan!
+const root = {
+  id: 'topic',
+  repo: 'app',
+  channel: 'planning',
+  author: 'You',
+  body: 'How to ship?',
+  created: 1,
+}
+const turn = { ...plan, root, turns: 0, attempt: crypto.randomUUID() }
+const launch = turnRequest(turn, [])
+const task: Task = {
+  ...launch,
+  id: 5,
+  job: 'job-a',
+  source: 'Codex',
+  agent: 'Codex',
+  stage: 'Planning',
+  branch: 'main',
+  seconds: 0,
+  entries: [],
+  following: true,
+}
+const topic = teamPost.parse({
+  ...root,
+  discussion: checkpoint(turn, { phase: 'watching', current: 5, job: 'job-a', canceled: false }),
+})
+const complete: Task = {
+  ...task,
+  following: false,
+  outcome: 'completed',
+  entries: [{ kind: 'assistant', text: 'Test first' }],
+}
+
+test('the persisted plan is scoped, bounded and strips unrelated profile metadata', () => {
+  const c = topic.discussion!
+  assert.ok(c)
+  assert.equal(c.speakers[0].agent.effort, 'high')
+  assert.ok(stateChange.safeParse({ key: 'team', value: [topic] }).success)
+  for (const patch of [
+    { limit: 12 },
+    { limit: 3 },
+    { turns: 2 },
+    { turns: 1 },
+    { previous: 42 },
+    { repo: 'foreign' },
+    { speakers: [c.speakers[0], c.speakers[0]] },
+  ]) {
+    assert.equal(discussionCheckpoint.safeParse({ ...c, ...patch }).success, false)
+  }
+  for (const patch of [
+    { id: 'other' },
+    { repo: 'other' },
+    { channel: 'other' },
+    { parent: 'nested' },
+    { author: 'Factory' },
+  ]) {
+    assert.equal(restoreTurn({ ...topic, ...patch }), undefined)
+  }
+})
+test('recovery only watches an exact job or a unique attempt saved during admission', () => {
+  const admitting = {
+    ...root,
+    discussion: checkpoint(turn, { phase: 'admitting', canceled: false }),
+  }
+  for (const post of [admitting, topic]) {
+    assert.equal(recoverDiscussion([post], [task]).state.phase, 'reattached')
+    for (const tasks of [
+      [],
+      [task, task],
+      [{ ...task, repo: 'other' }],
+      [{ ...task, profileId: 'different' }],
+      [{ ...task, access: 'workspace-write' as const }],
+      [{ ...task, handoff: undefined }],
+    ]) {
+      const recovery = recoverDiscussion([post], tasks)
+      assert.equal(recovery.state.phase, 'idle')
+      assert.equal(recovery.posts[0].discussion?.status.phase, 'uncertain')
+    }
+  }
+  assert.equal(recoverDiscussion([topic], [{ ...task, job: 'resumed' }]).state.phase, 'idle')
+  const canceled = { ...root, discussion: checkpoint(turn, { phase: 'admitting', canceled: true }) }
+  assert.equal(recoverDiscussion([canceled], [task]).state.phase, 'interrupt-failed')
+})
+test('restored replies are posted exactly once with attribution and wait for operator resume', () => {
+  const { state } = recoverDiscussion([topic], [complete])
+  assert.ok(state.phase === 'reattached')
+  const observed = { type: 'observed', turn: state.turn, task: complete } as const
+  const paused = step(state, observed)
+  assert.ok(paused.phase === 'paused')
+  assert.equal(step(paused, observed), paused)
+  const reply = replyPost(state.turn, complete)
+  assert.equal(reply.author, 'Ada')
+  assert.equal(reply.parent, topic.id)
+  const c = checkpoint(paused.turn, { phase: 'paused' })
+  const rows = saveTurn(saveTurn([topic], paused.turn, c, reply), paused.turn, c, reply)
+  assert.equal(rows.length, 2)
+  const again = recoverDiscussion(rows, [complete])
+  assert.equal(again.state.phase, 'idle')
+  const next = restoreTurn(again.posts[0])!
+  const resumed = step(again.state, { type: 'resume', turn: next })
+  assert.ok(resumed.phase === 'starting')
+  assert.equal(step(resumed, { type: 'resume', turn: next }), resumed)
+  const request = turnRequest(resumed.turn, rows)
+  assert.equal(request.handoff?.from, 'Ada')
+  assert.equal(request.handoff?.previous, 5)
+  assert.equal(request.profile, 'Bert')
+  assert.match(request.prompt, /Test first/)
+  assert.equal(request.access, 'read-only')
+  const final = { ...complete, id: 6, job: 'job-b', profileId: 'Bert' }
+  const running = step(resumed, { type: 'admitted', turn: next, task: final })
+  assert.equal(step(running, { type: 'observed', turn: next, task: final }).phase, 'finished')
+})

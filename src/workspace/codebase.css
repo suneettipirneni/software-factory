@@ -1,0 +1,218 @@
+.view .codebase {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+  container-type: inline-size;
+  max-width: none;
+  gap: 18px;
+}
+.view .codebase .toolbar {
+  margin: 0;
+}
+.codebase .toolbar h2 {
+  font-size: 24px;
+  letter-spacing: -0.04em;
+}
+.codebase p,
+.source-grid footer {
+  color: var(--muted-foreground);
+  font-size: 12px;
+}
+.source-grid {
+  display: grid;
+  grid-template-columns: minmax(210px, 20%) minmax(0, 1fr) 276px;
+  min-height: 0;
+  flex: 1;
+  gap: 12px;
+}
+.source-grid :is(article, section, aside) {
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  background: #111217;
+  overflow: hidden;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+.source-grid header,
+.source-grid footer,
+.brief strong {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 13px;
+  flex: none;
+}
+.source-grid header {
+  border-bottom: 1px solid var(--border);
+  font-weight: 540;
+  height: 49px;
+  background: linear-gradient(100deg, #1d1c26, #16171c);
+}
+.source-grid header > svg,
+.brief strong svg {
+  width: 16px;
+  color: var(--lilac);
+}
+.source-grid code {
+  margin-right: auto;
+  font-size: 12px;
+}
+.source-grid .change-tree {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+  padding: 9px;
+  border: 0;
+  overflow: hidden;
+}
+.source-grid .change-tree > [data-slot='input'] {
+  flex: none;
+}
+.source-scroll,
+.brief {
+  overflow: auto;
+  min-height: 0;
+  flex: 1;
+}
+.source-scroll {
+  --diffs-font-family: var(--font-mono);
+  --diffs-font-size: 12px;
+}
+.source-grid footer {
+  border-top: 1px solid var(--border);
+}
+.source-grid aside header {
+  background: var(--violet-wash);
+}
+.brief {
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+  padding: 14px;
+}
+.brief > * {
+  flex: none;
+}
+.brief strong {
+  font-weight: 520;
+  font-size: 12px;
+  padding: 6px 0 0;
+}
+.brief [role='group'] {
+  display: flex;
+  gap: 3px;
+}
+.brief [role='group'] button[data-slot] {
+  padding: 3px;
+  flex: auto;
+  font-size: 11px;
+  gap: 3px;
+}
+.brief [aria-pressed='true'] {
+  background: #332c4c;
+  color: #d3caff;
+}
+.brief .agent-face {
+  width: 20px;
+  height: 20px;
+}
+.brief textarea {
+  min-height: 114px;
+}
+.brief [title] span {
+  margin-right: auto;
+  font: 11px var(--font-mono);
+}
+.brief [data-variant='default'] {
+  margin-top: 10px;
+}
+@container (max-width:980px) {
+  .source-grid {
+    grid-template-columns: 210px minmax(0, 1fr);
+    grid-template-rows: 440px auto;
+    flex: none;
+  }
+  .source-grid aside {
+    grid-column: 1/-1;
+  }
+  .brief [role='group'] {
+    max-width: 330px;
+  }
+}
+@container (max-width:600px) {
+  .source-grid {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: 236px 360px auto;
+  }
+}
+.pinned-source {
+  display: flex;
+  align-items: center;
+  background: var(--secondary);
+  border-radius: var(--radius-sm);
+  padding-right: 3px;
+}
+.pinned-source button:first-child {
+  min-width: 0;
+  flex: 1;
+}
+.source-tabs {
+  display: none;
+}
+@container (max-width:980px) {
+  .source-tabs {
+    display: flex;
+    gap: 3px;
+    border-bottom: 1px solid var(--border);
+    padding: 4px;
+  }
+  .source-tabs button {
+    flex: 1;
+    color: var(--muted-foreground);
+  }
+  .source-tabs button[aria-pressed='true'] {
+    background: var(--secondary);
+    color: var(--foreground);
+  }
+  .source-grid[data-active]:has(> .inner-group) {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: minmax(0, 1fr);
+    flex: 1;
+    min-height: 320px;
+  }
+  .source-grid[data-active]:not([data-active='Source']) article,
+  .source-grid[data-active]:not([data-active='Explorer']) section,
+  .source-grid[data-active]:not([data-active='Brief']) aside {
+    display: none;
+  }
+  .source-grid article header {
+    gap: 2px;
+    padding-inline: 7px;
+  }
+  .source-grid article header > svg {
+    display: none;
+  }
+  .codebase .toolbar > div:first-child {
+    min-width: 0;
+    flex: 1;
+  }
+  .codebase .toolbar > div:first-child p {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+}
+@container (max-width: 640px) {
+  .codebase .search-code-label {
+    display: none;
+  }
+}
+/* Keep the filename and line reference visible as the pane narrows. */
+.source-location {
+  direction: rtl;
+  text-align: left;
+}

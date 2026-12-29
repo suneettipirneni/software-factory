@@ -1,0 +1,125 @@
+import { ArrowUpRight, ListChecks, MessagesSquare, Target } from 'lucide-react'
+import { Button } from '@/components/ui/button'
+import { Badge } from '@/components/ui/badge'
+import {
+  Trace,
+  TraceCollapsible,
+  TraceCollapsibleTrigger,
+  TraceCollapsibleContent,
+} from '@/components/ui/trace'
+import { currentWork } from '../tasks/activity'
+import { Progress } from '@/components/ui/progress'
+import type { Task } from '../tasks/types'
+import type { deliveryUpdate } from './deliveryUpdate'
+
+type Props = {
+  update: ReturnType<typeof deliveryUpdate>
+  open: () => void
+  thread?: () => void
+  show: (task: Task, tab: string) => void
+}
+export function DeliveryReply({ update, open, thread, show }: Props) {
+  const { title, label, detail, phase, task, completed, total, checked, testers, cycle } = update
+  const latest = update.handoffs.at(-1)
+  const live = phase === 'working' && task?.following ? currentWork(task) : undefined
+  const review = phase === 'review' && !task?.decision
+  return (
+    <div className="grid min-w-0 flex-1 gap-2 rounded-lg border bg-card p-3">
+      <div className="flex min-w-0 flex-wrap items-center gap-2">
+        <Target className="size-4 shrink-0 text-primary" aria-hidden />
+        <strong className="min-w-0 wrap-anywhere">{title}</strong>
+        <Badge variant="secondary">{label}</Badge>
+      </div>
+      <div className="flex min-w-0 flex-wrap items-center gap-2 text-xs text-muted-foreground">
+        <span>Cycle {cycle}</span>
+        <Progress
+          value={Math.min(100, (completed * 100) / total)}
+          className="max-w-24"
+          aria-label="Assignments completed"
+        />
+        <span>
+          {completed} of {total} turns complete
+        </span>
+        <span>
+          {checked}/{testers} Tester checks this cycle
+        </span>
+      </div>
+      <div className="text-xs wrap-anywhere">
+        {live ? live.label + ' · ' + live.elapsed : detail}
+      </div>
+      {latest?.note && (
+        <p className="line-clamp-3 text-xs wrap-anywhere">
+          <strong>
+            {latest.author} · {latest.note.kind}
+          </strong>{' '}
+          {latest.note.body}
+        </p>
+      )}
+      {!!update.handoffs.length && (
+        <Trace>
+          <TraceCollapsible>
+            <TraceCollapsibleTrigger>
+              Agent handoffs · {update.handoffs.length}
+            </TraceCollapsibleTrigger>
+            <TraceCollapsibleContent>
+              <ol aria-label="Delivery assignments" className="grid gap-2">
+                {update.handoffs.map((handoff) => (
+                  <li key={handoff.job} className="grid min-w-0 gap-1 text-xs wrap-anywhere">
+                    <div className="flex flex-wrap items-center gap-1">
+                      <span>
+                        {handoff.from} → {handoff.author}
+                      </span>
+                      <Badge variant="outline">
+                        Cycle {handoff.cycle} · {handoff.outcome}
+                      </Badge>
+                      {handoff.task && (
+                        <Button
+                          size="xs"
+                          variant="ghost"
+                          onClick={() => show(handoff.task!, 'Transcript')}
+                        >
+                          Transcript
+                        </Button>
+                      )}
+                    </div>
+                    {handoff.note && (
+                      <span>
+                        {handoff.note.kind} · {handoff.note.body}
+                      </span>
+                    )}
+                  </li>
+                ))}
+              </ol>
+            </TraceCollapsibleContent>
+          </TraceCollapsible>
+        </Trace>
+      )}
+      <div className="flex flex-wrap gap-1">
+        {thread && (
+          <Button
+            size="xs"
+            variant={phase === 'approval' ? 'default' : 'secondary'}
+            onClick={thread}
+          >
+            <MessagesSquare data-icon="inline-start" />
+            {phase === 'approval' ? 'Review handoff' : 'Agent thread'}
+          </Button>
+        )}
+        {task && (
+          <Button
+            size="xs"
+            variant={review ? 'default' : 'secondary'}
+            onClick={() => show(task, review ? 'Review' : 'Transcript')}
+          >
+            <ListChecks data-icon="inline-start" />
+            {review ? 'Review delivery' : 'Latest session'}
+          </Button>
+        )}
+        <Button size="xs" variant="ghost" onClick={open}>
+          Open goal
+          <ArrowUpRight data-icon="inline-end" />
+        </Button>
+      </div>
+    </div>
+  )
+}

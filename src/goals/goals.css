@@ -1,0 +1,121 @@
+.goals {
+  container-type: inline-size;
+  max-width: 1200px;
+}
+.loop-empty,
+.goal-layout article {
+  border: 1px solid var(--border);
+  border-radius: 15px;
+  padding: clamp(16px, 3cqw, 40px);
+  background: #101114;
+  display: grid;
+  gap: 14px;
+  overflow-wrap: anywhere;
+}
+.loop-empty > svg {
+  color: #94caff;
+}
+.loop-empty p,
+.goal-layout p {
+  color: #b4b5be;
+  line-height: 1.55;
+  white-space: pre-wrap;
+}
+.loop-empty p > svg {
+  display: inline;
+  width: 15px;
+  margin-right: 5px;
+}
+.loop-empty ol {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(165px, 1fr));
+  gap: 10px;
+  margin: 12px 0;
+}
+.loop-empty li {
+  padding: 18px;
+  background: #191b1f;
+  border-radius: 10px;
+  display: grid;
+  gap: 5px;
+  font-size: 13px;
+}
+.loop-empty li small {
+  font: 12px var(--font-mono);
+  color: #92bdf8;
+  margin-bottom: 14px;
+}
+.goal-layout {
+  display: grid;
+  grid-template-columns: 216px minmax(0, 1fr);
+  gap: 16px;
+}
+.goal-layout article {
+  /* Let the editor pane scroll instead of compressing the output and progress bar. */
+  flex-shrink: 0;
+  grid-template-columns: minmax(0, 1fr);
+}
+.goal-stall {
+  min-width: 0;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: #0a0b0d;
+}
+.goal-stall figcaption {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 7px 11px;
+  border-bottom: 1px solid var(--border);
+  color: #e6bc74;
+  font-size: 12px;
+  font-weight: 500;
+}
+.goal-layout .goal-stall pre {
+  margin: 0;
+  border-radius: 0 0 8px 8px;
+  overflow-wrap: anywhere;
+}
+.goal-layout aside button {
+  width: 100%;
+  justify-content: start;
+}
+.goal-layout header,
+.cycle {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.cycle {
+  justify-content: space-between;
+  margin-top: 10px;
+  font-size: 13px;
+}
+.goal-layout h3 {
+  border-top: 1px solid var(--border);
+  padding-top: 16px;
+}
+@container (max-width:740px) {
+  .goal-layout {
+    display: block;
+  }
+  .goal-layout aside {
+    display: flex;
+    overflow: auto;
+    margin-bottom: 10px;
+  }
+  .goal-layout aside button {
+    width: auto;
+  }
+}
+
+.goal-layout pre {
+  max-height: 280px;
+  overflow: auto;
+  font: 12px/1.55 var(--font-mono);
+  white-space: pre-wrap;
+  padding: 12px;
+  background: #0a0b0d;
+  border-radius: 8px;
+}

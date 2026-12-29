@@ -1,0 +1,88 @@
+import { test, expect } from '@playwright/test'
+import { join } from 'node:path'
+
+test('an agent finding opens the right thread, local chat stays local and guidance reaches the running job once', async ({
+  page,
+}) => {
+  const title = 'Test Team publisher ' + crypto.randomUUID().slice(0, 8)
+  const finding = 'Refund exceeds the original payment.'
+  const commands: string[] = []
+  let launches = 0
+  page.on('request', (r) => {
+    if (r.url().endsWith('/api/start')) launches++
+    if (r.url().endsWith('/api/steer')) commands.push(r.postDataJSON().text)
+  })
+  async function capture(name: string) {
+    if (process.env.FACTORY_EVIDENCE)
+      await page.screenshot({ path: join(process.env.FACTORY_EVIDENCE, name + '.png') })
+  }
+  await page.goto('/')
+  await page.getByLabel('New session', { exact: true }).click()
+  await page.getByLabel('Session title').fill(title)
+  await page.getByText('Run with Codex', { exact: true }).click()
+  const log = page.locator('.inspector .log')
+  await expect(log).toContainText('Waiting for guidance.', { timeout: 15000 })
+  const note = log.locator('[data-kind="finding"]')
+  await expect(note).toContainText(finding)
+  await page.locator('.floor.ready').waitFor({ timeout: 20000 })
+  await capture('01-transcript')
+  const thread = () => note.getByRole('button', { name: 'Open team thread' }).click()
+  await thread()
+  const post = page.locator('.team-message').filter({ hasText: finding })
+  await expect(post).toHaveCount(1)
+  const composer = page.getByLabel('Team message')
+  const steer = page.getByRole('button', { name: 'Steer session', exact: true })
+  await composer.fill('I am checking the release notes.')
+  await page.getByRole('button', { name: 'Post', exact: true }).click()
+  await expect(composer).toHaveValue('')
+  expect(commands).toHaveLength(0)
+  await composer.fill('Rejected')
+  await steer.click()
+  await expect(page.getByText(/Codex rejected/)).toBeVisible()
+  await expect(composer).toHaveValue('Rejected')
+  const instruction = 'Verify the tax calculation before closing.'
+  await composer.fill(instruction)
+  await capture('02-active')
+  let release!: () => void
+  const hold = new Promise<void>((resolve) => {
+    release = resolve
+  })
+  const blocked = page.waitForRequest('**/api/steer')
+  await page.route(
+    '**/api/steer',
+    async (route) => {
+      await hold
+      await route.continue()
+    },
+    { times: 1 },
+  )
+  await steer.click()
+  await blocked
+  await composer.fill('Complete now')
+  release()
+  const sent = page.locator('.team-message').filter({ hasText: instruction })
+  await expect(sent).toHaveCount(1)
+  await expect(composer).toHaveValue('Complete now')
+  await page.setViewportSize({ width: 320, height: 800 })
+  await capture('03-receipt-320')
+  await steer.click()
+  await expect(steer).toHaveCount(0)
+  await expect(composer).toHaveValue('')
+  await expect(page.locator('.team-message').first()).toContainText('Finished after steering.')
+  await page.setViewportSize({ width: 1280, height: 860 })
+  await page.reload()
+  await page.getByTitle('Sessions', { exact: true }).click()
+  await page.getByText(title, { exact: true }).first().click()
+  await expect(note).toHaveCount(1)
+  await expect(log).toContainText(instruction)
+  await expect(log).not.toContainText('I am checking the release notes.')
+  await thread()
+  await expect(post).toHaveCount(1)
+  await expect(sent).toHaveCount(1)
+  await expect(
+    page.locator('.team-message').filter({ hasText: 'I am checking the release notes.' }),
+  ).toHaveCount(1)
+  await capture('04-replayed')
+  expect(launches).toBe(1)
+  expect(commands).toEqual(['Rejected', instruction, 'Complete now'])
+})

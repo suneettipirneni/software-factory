@@ -1,0 +1,178 @@
+import { canGuide } from '../transcript/steeringDelivery.ts'
+import type { TeamUpdate } from '../../shared/teamUpdate.ts'
+import type { Entry, Task } from '../tasks/types.ts'
+import type { Update } from './feed.ts'
+
+export type SessionReply =
+  | { type: 'steering'; requestId: string }
+  | { type: 'note'; update: TeamUpdate; state: 'history' | 'current' | 'superseded' }
+
+// The inbox also renders on clock and selection changes. Index immutable
+// transcript snapshots once, but recheck job and project scope on every read.
+type Candidate = { index: number; entry: Entry }
+const indexed = new WeakMap<Entry[], Candidate[]>()
+function candidates(entries: Entry[], saved: TeamUpdate[] = []) {
+  const journal = indexReplies(entries)
+  if (!saved.length) return journal
+  return journal.concat(
+    saved.map((teamUpdate) => ({
+      index: entries.length,
+      entry: { kind: 'status' as const, text: teamUpdate.body, teamUpdate },
+    })),
+  )
+}
+function indexReplies(entries: Entry[]) {
+  const cached = indexed.get(entries)
+  if (cached) return cached
+  const positions: Candidate[] = []
+  for (let i = 0; i < entries.length; i++) {
+    if (entries[i].teamUpdate || entries[i].steeringId)
+      positions.push({ index: i, entry: entries[i] })
+  }
+  indexed.set(entries, positions)
+  return positions
+}
+
+// A resumed task keeps the old journal before base. Preserve original author,
+// time and ID there, but never let an earlier job block the current session.
+export function sessionReplies(
+  task: Task,
+  channel: string,
+  parent: string,
+  seen: Set<string>,
+  saved?: TeamUpdate[],
+) {
+  const replies: Update[] = []
+  if (task.source !== 'Codex' || task.side || !task.job) return replies
+  const source = { repo: task.repo, channel, parent, task: task.id }
+  let latest: Extract<SessionReply, { type: 'note' }> | undefined
+  for (const { index, entry } of candidates(task.entries, saved)) {
+    if (entry.kind === 'user' && entry.steeringId && entry.text.trim()) {
+      const id = 'steering-' + entry.steeringId
+      if (seen.has(id)) continue
+      seen.add(id)
+      const time = Date.parse(entry.time ?? '')
+      replies.push({
+        ...source,
+        id,
+        author: 'You',
+        body: entry.text,
+        created: Number.isFinite(time) ? time : (task.createdAt ?? 0),
+        reply: { type: 'steering', requestId: entry.steeringId },
+      })
+      continue
+    }
+    const note = entry.teamUpdate
+    if (entry.kind !== 'status' || !note || note.source !== task.id || note.repo !== task.repo)
+      continue
+    const history = index < task.entries.length && index < (task.base ?? 0)
+    if (!history && task.profile && note.author !== task.profile) continue
+    if (history ? note.job === task.job : note.job !== task.job) continue
+    const id = 'team-update-' + note.id
+    if (seen.has(id)) continue
+    seen.add(id)
+    const reply: Extract<SessionReply, { type: 'note' }> = {
+      type: 'note',
+      update: note,
+      state: history ? 'history' : 'current',
+    }
+    if (!history) {
+      // A partial replay may be followed by older goal checkpoint notes.
+      if (latest && latest.update.created > note.created) reply.state = 'superseded'
+      else {
+        if (latest) latest.state = 'superseded'
+        latest = reply
+      }
+    }
+    replies.push({
+      ...source,
+      id,
+      author: note.author,
+      body: note.body,
+      created: note.created,
+      reply,
+    })
+  }
+  return replies
+}
+
+export function steerTargets(root: Update | undefined, rows: Update[]): Task[] {
+  if (!root || root.parent !== undefined) return []
+  const jobs = new Set<string>()
+  const sessions = new Set<number>()
+  const duplicateJobs = new Set<string>()
+  const duplicateSessions = new Set<number>()
+  const candidates: Task[] = []
+  for (const p of rows) {
+    const t = p.work
+    if (
+      !t ||
+      p.repo !== root.repo ||
+      t.repo !== root.repo ||
+      p.channel !== root.channel ||
+      (p.parent === undefined ? p.id !== root.id : p.parent !== root.id)
+    )
+      continue
+
+    // A stale or completed work row can still contradict a live identity.
+    // Notes and steering receipts reference a task but never own a session.
+    if (sessions.has(t.id)) duplicateSessions.add(t.id)
+    sessions.add(t.id)
+    if (t.job) {
+      if (jobs.has(t.job)) duplicateJobs.add(t.job)
+      jobs.add(t.job)
+    }
+    if (p.task !== undefined && p.task !== t.id) {
+      duplicateSessions.add(p.task)
+      duplicateSessions.add(t.id)
+      continue
+    }
+    if (
+      canGuide(t) &&
+      t.job?.trim() &&
+      p.phase === 'Active' &&
+      !t.paused &&
+      (!t.outcome || t.outcome === 'running') &&
+      t.stage !== 'Done' &&
+      t.stage !== 'Queued'
+    )
+      candidates.push(t)
+  }
+  return candidates.filter((t) => !duplicateSessions.has(t.id) && !duplicateJobs.has(t.job!))
+}
+
+export function steerTarget(root: Update | undefined, rows: Update[]) {
+  const targets = steerTargets(root, rows)
+  return targets.length === 1 ? targets[0] : undefined
+}
+
+export type Recipient =
+  | { phase: 'initial' }
+  | { phase: 'choose' }
+  | { phase: 'selected'; job: string }
+  | { phase: 'lost'; job: string }
+
+type RecipientEvent =
+  { type: 'observe'; jobs: string[] } | { type: 'select'; jobs: string[]; job: string }
+
+export function recipientTransition(state: Recipient, event: RecipientEvent): Recipient {
+  const { jobs } = event
+  const eligible = (job: string) =>
+    !!job.trim() && jobs.includes(job) && jobs.indexOf(job) === jobs.lastIndexOf(job)
+
+  if (event.type === 'select') {
+    if (!eligible(event.job) || (state.phase === 'selected' && state.job === event.job))
+      return state
+    return { phase: 'selected', job: event.job }
+  }
+  switch (state.phase) {
+    case 'initial':
+      if (jobs.length > 1) return { phase: 'choose' }
+      return jobs.length && eligible(jobs[0]) ? { phase: 'selected', job: jobs[0] } : state
+    case 'selected':
+      return eligible(state.job) ? state : { phase: 'lost', job: state.job }
+    case 'choose':
+    case 'lost':
+      return state
+  }
+}

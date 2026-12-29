@@ -1,0 +1,253 @@
+import assert from 'node:assert/strict'
+import { EventEmitter } from 'node:events'
+import { setImmediate as tick } from 'node:timers/promises'
+import test from 'node:test'
+import { advance, createLoops, results } from '../server/codex/loop.ts'
+import { goalPhase, goalTransition, type Goal, type Step } from '../shared/loops.ts'
+import { freezeTeam, standard } from '../shared/pipelines.ts'
+import type { Job } from '../server/harness.ts'
+
+const failure = 'discount cannot create debt · -10 !== 0'
+const summary = JSON.stringify({
+  type: 'item.completed',
+  item: { type: 'agent_message', text: 'Repair the boundary.\nVERDICT: REVISE' },
+})
+function step(cycle: number, slot: number, output = ''): Step {
+  const id = cycle * 10 + slot
+  const role = slot === 0 ? 'Builder' : slot === 3 ? 'Reviewer' : 'Tester'
+  const s: Step = {
+    id,
+    job: 'turn-' + id,
+    cycle,
+    role,
+    slot,
+    started: 0,
+    files: [],
+    commands: [],
+    failed: 0,
+    prompt: '',
+  }
+  const events = [summary]
+  if (role === 'Tester')
+    events.unshift(
+      JSON.stringify({
+        type: 'item.completed',
+        item: {
+          type: 'command_execution',
+          command: 'pnpm test',
+          exit_code: output ? 1 : 0,
+          aggregated_output: output || 'Tests passed',
+        },
+      }),
+    )
+  results({ outcome: 'completed', events }, s)
+  return s
+}
+function setup(): Goal {
+  const pipeline = freezeTeam(standard, [])
+  const [, builder, tester, reviewer] = pipeline.steps
+  pipeline.steps = [builder, tester, tester, reviewer]
+  return {
+    id: 'x',
+    title: 'Ship',
+    repo: 'repair',
+    write: false,
+    instructions: 'Fix ledger',
+    pipeline,
+    checks: ['No debt'],
+    started: 0,
+    status: 'running',
+    cycle: 2,
+    slot: 3,
+    next: 'Reviewer',
+    feedback: [],
+    budget: 3,
+    note: '',
+    steps: [
+      step(1, 0),
+      step(1, 1),
+      step(1, 2, failure + ' (1.5ms)'),
+      step(1, 3),
+      step(2, 0),
+      step(2, 1),
+      step(2, 2, failure + ' (2.7ms)'),
+      { ...step(2, 3), outcome: undefined, summary: undefined },
+    ],
+  }
+}
+
+test('same failing slot and assertion pause before spending the next cycle', () => {
+  const g = setup()
+  assert.ok(advance(g, step(2, 3)))
+  assert.equal(goalPhase(g), 'paused')
+  assert.equal(g.cycle, 2)
+  assert.equal(g.stall?.job, 'turn-23')
+  assert.match(g.stall!.evidence, /Tester 2 · SF-12 → SF-22/)
+  assert.ok(g.stall!.evidence.includes(failure))
+  assert.match(g.note, /fix the blocker/)
+  assert.equal(goalTransition(g, 'dispatch'), undefined)
+  assert.equal(advance(g, step(2, 3)), false)
+})
+
+test('passing checks, diagnostics, changed files, missing reports and successful retries distinguish progress', () => {
+  const changes: Record<string, (g: Goal) => void> = {
+    passing: (g) => {
+      g.steps[2] = step(1, 2)
+      g.steps[6] = step(2, 2)
+    },
+    different: (g) => {
+      g.steps[6] = step(2, 2, 'failed to connect')
+    },
+    freshCheck: (g) => {
+      g.steps[6].commands.push('git diff --check')
+    },
+    differentCommand: (g) => {
+      g.steps[6] = step(2, 2, failure)
+      g.steps[6].evidence![0] = g.steps[6].evidence![0].replace('pnpm test', 'pnpm build')
+    },
+    improved: (g) => {
+      g.steps[1] = step(1, 1, 'unrelated failure')
+    },
+    patch: (g) => {
+      g.steps[4].files = ['ledger.mjs']
+    },
+    missing: (g) => {
+      g.steps[2].evidence = []
+    },
+    stale: (g) => {
+      g.steps[6].job = g.steps[2].job
+    },
+    retry: (g) => {
+      g.steps.splice(7, 0, { ...step(2, 2), job: 'retry' })
+    },
+    differentSlot: (g) => {
+      g.steps[5] = step(2, 1, failure)
+      g.steps[6] = step(2, 2)
+    },
+  }
+  for (const [label, mutate] of Object.entries(changes)) {
+    const g = setup()
+    mutate(g)
+    assert.ok(advance(g, step(2, 3)), label)
+    assert.equal(g.status, 'running', label)
+    assert.equal(g.cycle, 3, label)
+    assert.equal(g.stall, undefined, label)
+  }
+})
+
+test('last allowed cycle exhausts even for the same failure; successful review takes precedence', () => {
+  const g = setup()
+  g.budget = 2
+  assert.equal(goalTransition(g, 'stall'), undefined)
+  advance(g, step(2, 3))
+  assert.equal(g.status, 'exhausted')
+  assert.equal(goalTransition(g, 'resume'), undefined)
+  const pass = setup()
+  pass.steps[6] = step(2, 2)
+  advance(pass, { ...step(2, 3), summary: 'VERDICT: PASS' })
+  assert.equal(pass.status, 'review')
+})
+
+function recovery() {
+  let saved = setup()
+  let offline = false
+  const calls: string[] = []
+  const reviewer: Job = {
+    id: 'turn-23',
+    access: 'read-only',
+    done: true,
+    outcome: 'completed',
+    events: [summary],
+    updates: new EventEmitter(),
+    stop() {},
+  }
+  const start = () =>
+    createLoops(
+      {
+        goals: () => [structuredClone(saved)],
+        saveGoal: (g) => {
+          if (offline) throw Error('offline')
+          saved = structuredClone(g)
+        },
+      },
+      {
+        find: (id) => (id === reviewer.id ? reviewer : undefined),
+        start: (req, id) => {
+          calls.push(req.prompt)
+          return {
+            ...reviewer,
+            id: id!,
+            done: false,
+            outcome: 'running',
+            events: [],
+            updates: new EventEmitter(),
+          }
+        },
+      },
+    )
+  return {
+    start,
+    calls,
+    fail: (fault: boolean) => {
+      offline = fault
+    },
+  }
+}
+
+test('replay, failed resume write, stale clicks and a deliberate bounded resume dispatch exactly one Builder', async () => {
+  const f = recovery()
+  const first = f.start()
+  assert.equal(first.handle({ action: 'list' })[0].status, 'paused')
+  first.close()
+  const loop = f.start()
+  const [g] = loop.handle({ action: 'list' })
+  const resume = { action: 'resume', id: g.id, job: 'turn-23', guidance: 'Inspect the sign first' }
+  assert.throws(() => loop.handle({ ...resume, job: 'turn-13' }), /changed/)
+  assert.throws(() => loop.handle({ ...resume, job: undefined }), /changed/)
+  f.fail(true)
+  assert.throws(() => loop.handle(resume), /offline/)
+  assert.equal(g.status, 'paused')
+  assert.equal(g.cycle, 2)
+  assert.deepEqual(g.feedback, [])
+  assert.deepEqual(f.calls, [])
+  f.fail(false)
+  loop.handle(resume)
+  await tick()
+  assert.equal(g.cycle, 3)
+  assert.equal(g.next, 'Builder')
+  assert.equal(g.stall, undefined)
+  assert.equal(f.calls.length, 1)
+  assert.match(f.calls[0], /Inspect the sign first/)
+  assert.throws(() => loop.handle(resume), /Wait/)
+  loop.close()
+})
+
+test('retrying a lost pause checkpoint cannot authorize another cycle', () => {
+  const f = recovery()
+  f.fail(true)
+  const loop = f.start()
+  const [g] = loop.handle({ action: 'list' })
+  assert.equal(goalPhase(g), 'recovering')
+  f.fail(false)
+  loop.handle({ action: 'resume', id: g.id, guidance: '' })
+  assert.equal(g.status, 'paused')
+  assert.equal(g.cycle, 2)
+  assert.equal(g.stall?.job, 'turn-23')
+  assert.deepEqual(f.calls, [])
+  loop.handle({ action: 'stop', id: g.id })
+  assert.throws(
+    () => loop.handle({ action: 'resume', id: g.id, job: 'turn-23', guidance: '' }),
+    /no longer active/,
+  )
+  loop.close()
+})
+
+test('a long common stack cannot hide unrelated failing assertions', () => {
+  const g = setup()
+  const stack = '\n    at node:internal/test_runner'.repeat(140)
+  g.steps[2] = step(1, 2, failure + stack)
+  g.steps[6] = step(2, 2, 'a different assertion' + stack)
+  advance(g, step(2, 3))
+  assert.equal(g.status, 'running')
+  assert.equal(g.cycle, 3)
+})

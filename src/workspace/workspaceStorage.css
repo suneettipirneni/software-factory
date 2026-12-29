@@ -1,0 +1,32 @@
+.workspace-storage {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 7px;
+  font-size: 12px;
+  line-height: 1.5;
+  padding-bottom: 10px;
+  border-bottom: 1px solid var(--border);
+}
+.workspace-storage [data-slot='alert-description'] {
+  display: grid;
+  gap: 6px;
+  justify-items: start;
+  font-size: 12px;
+}
+.workspace-storage [data-space='low'],
+.rail .local-info[data-health='warning'] :is(small, svg) {
+  color: #f4c879;
+}
+.workspace-storage [data-space='critical'],
+.rail .local-info[data-health='danger'] :is(small, svg) {
+  color: #ff9388;
+}
+.rail .local-info[data-health='warning'] i,
+.rail .local-info[data-health='danger'] i {
+  background: currentColor;
+  color: #f4c879;
+  box-shadow: none;
+}
+.rail .local-info[data-health='danger'] i {
+  color: #ff9388;
+}

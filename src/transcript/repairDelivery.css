@@ -1,0 +1,178 @@
+.repair-delivery[data-slot='dialog-content'] {
+  --delivery-pad: 16px;
+  width: min(500px, 100vw - 24px);
+  max-width: none;
+  max-height: calc(100dvh - 24px);
+  overflow: auto;
+  overscroll-behavior: contain;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 12px;
+  padding: var(--delivery-pad);
+  border-radius: 12px;
+  font-size: 12px;
+  line-height: 1.45;
+  font-variant-numeric: tabular-nums;
+}
+
+.repair-delivery [data-slot='dialog-header'] {
+  gap: 5px;
+  padding-right: 26px;
+}
+.repair-delivery [data-slot='dialog-title'] {
+  font-size: 17px;
+  line-height: 22px;
+}
+.repair-delivery :is([data-slot='dialog-description'], [data-slot='tabs-content']) {
+  text-wrap: pretty;
+}
+.repair-delivery
+  :is(
+    [data-slot='dialog-description'],
+    [data-slot='tabs-content'],
+    [data-slot='alert-description']
+  ),
+.repair-delivery-scope p,
+.repair-delivery-path {
+  color: var(--muted-foreground);
+  font-size: 12px;
+  line-height: 17px;
+}
+.repair-delivery-scope {
+  min-width: 0;
+}
+.repair-delivery-refs,
+.repair-delivery-count,
+.repair-delivery-actions,
+.repair-delivery-path {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  justify-content: space-between;
+}
+.repair-delivery-refs {
+  flex-wrap: wrap;
+  justify-content: flex-start;
+  margin: -4px -4px 7px;
+  gap: 0 7px;
+}
+.repair-delivery-refs button {
+  padding-inline: 4px;
+  color: var(--muted-foreground);
+  font-weight: 400;
+}
+.repair-delivery code {
+  color: var(--foreground);
+  font: 11px/16px var(--font-mono);
+}
+.repair-delivery-count {
+  padding: 5px 9px;
+  border: 1px solid var(--border);
+  border-radius: 8px 8px 0 0;
+  background: var(--muted);
+  color: var(--muted-foreground);
+}
+.repair-delivery-count strong {
+  font-weight: 550;
+  color: var(--foreground);
+}
+.repair-delivery-scope ul {
+  overflow: auto;
+  max-height: min(22dvh, 155px);
+  overscroll-behavior: contain;
+  border: 1px solid var(--border);
+  border-top: 0;
+  border-radius: 0 0 8px 8px;
+  scrollbar-width: thin;
+}
+.repair-delivery-scope li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: baseline;
+  gap: 8px;
+  padding: 4px 9px;
+  font-size: 11px;
+  color: var(--muted-foreground);
+}
+.repair-delivery-scope li + li {
+  border-top: 1px solid var(--border);
+}
+.repair-delivery-scope li bdi {
+  color: var(--foreground);
+  font-family: var(--font-mono);
+  white-space: pre-wrap;
+}
+.repair-delivery-scope [data-excluded='true'],
+.repair-delivery [data-slot='alert']:not([data-success='true']) [data-slot='alert-title'] {
+  color: var(--warning, #fac878);
+}
+.repair-delivery-scope p {
+  margin-top: 5px;
+  font-size: 11px;
+  text-wrap: pretty;
+}
+.repair-delivery form,
+.repair-delivery-outcome {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 12px;
+}
+.repair-delivery[data-slot='dialog-content'] [data-slot='tabs'] {
+  gap: 9px;
+  min-width: 0;
+}
+.repair-delivery [data-slot='tabs-list'] {
+  width: 100%;
+}
+.repair-delivery[data-slot='dialog-content'] [data-slot='tabs-trigger'] {
+  font-size: 12px;
+}
+.repair-delivery [data-slot='field'] {
+  gap: 5px;
+}
+.repair-delivery [data-slot='field-label'],
+.repair-delivery input {
+  color: var(--foreground);
+}
+.repair-delivery [data-slot='alert-title'] {
+  font-size: 13px;
+}
+.repair-delivery [data-success='true'] [data-slot='alert-title'],
+.repair-delivery [data-success='true'] > svg {
+  color: var(--success, #6bddbd);
+}
+.repair-delivery-path code {
+  display: block;
+  overflow-wrap: anywhere;
+}
+.repair-delivery-path > div {
+  min-width: 0;
+}
+.repair-delivery-actions {
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  margin: 0 calc(-1 * var(--delivery-pad)) calc(-1 * var(--delivery-pad));
+  border-top: 1px solid var(--border);
+  padding: 10px var(--delivery-pad);
+  background: var(--card);
+}
+.repair-delivery :is(ul, [data-slot='tabs-content']):focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: -2px;
+}
+@media (max-width: 450px) {
+  .repair-delivery[data-slot='dialog-content'] {
+    --delivery-pad: 12px;
+    gap: 10px;
+  }
+  .repair-delivery-refs {
+    gap: 2px;
+  }
+  .repair-delivery-refs button {
+    gap: 3px;
+    min-height: 30px;
+  }
+  .repair-delivery-actions button {
+    font-size: 12px;
+    padding-inline: 8px;
+  }
+}

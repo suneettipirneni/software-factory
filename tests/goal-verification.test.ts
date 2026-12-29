@@ -1,0 +1,195 @@
+import assert from 'node:assert/strict'
+import test from 'node:test'
+import { convertItem } from '../server/codex/protocol.ts'
+import { advance, results, briefing } from '../server/codex/loop.ts'
+import { goalProgress, type Goal, type Step } from '../shared/loops.ts'
+import { freezeTeam, standard } from '../shared/pipelines.ts'
+
+function step(slot: number, cycle = 1): Step {
+  return {
+    id: slot + 1,
+    job: 'job-' + slot + '-' + cycle,
+    slot,
+    cycle,
+    role: slot === 2 ? 'Reviewer' : 'Tester',
+    started: 0,
+    commands: [],
+    failed: 0,
+    files: [],
+    prompt: '',
+  }
+}
+const cmd = (command: string, aggregated_output = '') => ({
+  type: 'command_execution',
+  command,
+  exit_code: 0,
+  status: 'completed',
+  aggregated_output,
+})
+function completed(slot: number, items: object[], cycle = 1) {
+  const s = step(slot, cycle)
+  results(
+    {
+      outcome: 'completed',
+      events: [
+        ...items,
+        { type: 'agent_message', text: slot === 2 ? 'Checked.\n  VERDICT: PASS  ' : 'I checked' },
+      ].map((item) => JSON.stringify({ type: 'item.completed', item })),
+    },
+    s,
+  )
+  return s
+}
+function review(tests: Step[], budget = 1, reviewer = completed(2, [])) {
+  const pipeline = freezeTeam(standard, [])
+  const [, , tester, reviewerSlot] = pipeline.steps
+  pipeline.steps = [tester, tester, reviewerSlot]
+  const goal: Goal = {
+    pipeline,
+    checks: ['Pass'],
+    write: false,
+    budget,
+    title: 'Check',
+    repo: 'x',
+    instructions: 'Verify',
+    id: '1',
+    started: 1,
+    feedback: [],
+    slot: 2,
+    cycle: 1,
+    next: 'Reviewer',
+    status: 'running',
+    note: '',
+    steps: [...tests, step(2)],
+  }
+  assert.equal(advance(goal, reviewer), true)
+  return goal
+}
+const first = completed(0, [cmd('pnpm test', '1 passed')])
+
+test('no-op shell successes and empty or masked suites do not prove a Tester slot', () => {
+  for (const [command, out] of [
+    ['true'],
+    [':'],
+    ['/bin/zsh -lc \'echo "Tests passed"\''],
+    ['cd app && ls'],
+    ['pwd'],
+    ['cat src/main.ts'],
+    ['git status --short'],
+    ['echo test && exit 0'],
+    ['node -e "console.log(1)"'],
+    ['pnpm test || true'],
+    ['pnpm test | tail -5'],
+    ['pnpm test; true'],
+    ['pnpm test --help'],
+    ['test true'],
+    ['node --test', 'ℹ tests 0\nℹ pass 0\nℹ fail 0'],
+    ['vitest run', 'No test files found, exiting with code 0'],
+    ['pytest', 'collected 0 items'],
+  ]) {
+    const second = completed(1, [cmd(command, out)])
+    const g = review([first, second])
+    assert.equal(g.status, 'exhausted', command)
+    assert.match(g.note, /Tester 2 · No (qualifying check|tests executed)/)
+    assert.equal(goalProgress(g).checked, 1)
+  }
+})
+test('silent checks, wrappers and a successful replacement for a failed attempt qualify', () => {
+  for (const command of [
+    'test -f ledger.mjs',
+    'git diff --check',
+    "/bin/zsh -lc 'cd app && pnpm test'",
+    'python -c "import app; assert app.ready"',
+    'node --check main.js',
+    'pytest -v',
+    'pnpm test && echo done',
+  ]) {
+    const old = completed(1, [{ ...cmd('test -f a'), exit_code: 1 }])
+    const latest = completed(1, [cmd('ls'), cmd(command), cmd('pwd')])
+    old.job = 'old'
+    const g = review([first, old, latest])
+    assert.equal(g.status, 'review', command)
+    assert.deepEqual(goalProgress(g), { completed: 3, checked: 2, testers: 2 })
+  }
+})
+test('unfinished, rejected and error-valued tools veto even explicit acceptance', () => {
+  for (const extra of [
+    { type: 'item.started', item: { id: 'z', type: 'command_execution' } },
+    {
+      type: 'item.completed',
+      item: {
+        type: 'mcp_tool_call',
+        status: 'completed',
+        tool: 'Check',
+        result: { isError: true },
+      },
+    },
+    { type: 'item.completed', item: { type: 'mcp_tool_call', status: 'failed', tool: 'Check' } },
+    { type: 'item.completed', item: { ...cmd('pnpm test'), status: 'declined' } },
+    {
+      type: 'item.completed',
+      item: convertItem({
+        id: 'change',
+        type: 'fileChange',
+        status: 'failed',
+        changes: [{ path: 'unapplied.ts', kind: { type: 'update' }, diff: '+new' }],
+      }),
+    },
+  ]) {
+    const tester = step(1)
+    results(
+      {
+        outcome: 'completed',
+        events: [
+          { type: 'item.completed', item: cmd('pnpm test') },
+          extra,
+          { type: 'item.completed', item: { type: 'agent_message', text: 'Passed' } },
+        ].map((e) => JSON.stringify(e)),
+      },
+      tester,
+    )
+    assert.equal(tester.failed, 1)
+    assert.deepEqual(tester.files, [])
+    assert.equal(review([first, tester]).status, 'exhausted')
+  }
+  const reviewer = completed(2, [
+    { type: 'mcp_tool_call', status: 'completed', result: { success: false } },
+  ])
+  assert.match(
+    review([first, completed(1, [cmd('pnpm test')])], 1, reviewer).note,
+    /Reviewer · Tool failed/,
+  )
+})
+test('new cycle clears previous progress, retains failure reasons and rejects reused job evidence', () => {
+  const duplicate = { ...first, slot: 1 }
+  assert.match(review([first, duplicate]).note, /reused another job/)
+  const missing = completed(1, [cmd('echo fake')])
+  const g = review([first, missing], 2)
+  assert.equal(g.cycle, 2)
+  assert.equal(goalProgress(g).checked, 0)
+  assert.match(briefing(g), /No qualifying check/)
+  assert.match(review([first, completed(1, [cmd('pnpm test')], 2)]).note, /Tester 2 has no attempt/)
+})
+
+test('a green shell exit cannot hide a reported test failure or stale journal', () => {
+  for (const output of [
+    'ℹ tests 2\nℹ pass 1\nℹ fail 1',
+    'Tests: 1 failed, 1 passed',
+    '=== 1 failed in 0.04s ===',
+  ]) {
+    const tester = completed(1, [cmd('pnpm test', output)])
+    assert.match(review([first, tester]).note, /Runner reported failures/)
+  }
+  const second = completed(1, [cmd('pnpm test')])
+  const prior = { ...second, cycle: 0 }
+  assert.match(review([prior, first, second]).note, /prior cycle job/)
+  const interrupted = step(1)
+  results(
+    {
+      outcome: 'interrupted',
+      events: [JSON.stringify({ type: 'item.completed', item: cmd('pnpm test', '1 passed') })],
+    },
+    interrupted,
+  )
+  assert.equal(interrupted.verification?.state, 'failed')
+})

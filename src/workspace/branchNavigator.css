@@ -1,0 +1,265 @@
+.branch-nav {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  overflow: auto;
+  background: var(--background);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+
+.branch-nav > [data-slot='tabs'],
+.branch-nav [role='tabpanel']:not([hidden]) {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  gap: 0;
+  min-height: 0;
+}
+
+.branch-nav > [data-slot='tabs'] {
+  min-height: 154px;
+}
+
+.branch-nav [role='tablist'] {
+  width: 100%;
+  flex-shrink: 0;
+  border-bottom: 1px solid var(--border);
+  padding-inline: 8px;
+}
+
+.branch-nav [role='tab'] {
+  font-size: 12px;
+}
+
+.branch-nav [role='tab']::after {
+  bottom: -4px;
+}
+
+.branch-nav [role='tab'] span {
+  color: var(--muted-foreground);
+  font-size: 11px;
+}
+
+.branch-nav-filter {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 6px;
+  padding: 8px;
+}
+
+.branch-nav-filter :is(input, button) {
+  height: var(--work-control, 28px);
+  border-radius: var(--work-radius, 5px);
+  padding-inline: 8px;
+  font-size: 12px;
+}
+
+.branch-nav-filter [aria-pressed='true'] {
+  color: var(--primary);
+  background: color-mix(in srgb, var(--primary) 12%, transparent);
+  border-color: color-mix(in srgb, var(--primary) 45%, transparent);
+}
+
+.branch-nav-progress,
+.branch-nav-scope {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0 10px 7px;
+  font-size: 11px;
+  color: var(--muted-foreground);
+  line-height: 16px;
+}
+
+.branch-nav-progress [data-slot='progress'] {
+  flex: 1;
+  min-width: 16px;
+}
+
+.branch-nav-scope {
+  flex-shrink: 0;
+  justify-content: space-between;
+  min-height: 32px;
+  border-top: 1px solid var(--border);
+  padding: 3px 9px;
+  background: var(--card);
+}
+
+.branch-nav-scope [role='status'] {
+  color: var(--foreground);
+  font-weight: 500;
+}
+
+.branch-nav-list,
+.branch-nav-empty {
+  flex: 1;
+  position: relative;
+  min-height: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  font-size: 12px;
+  line-height: 17px;
+}
+
+.branch-nav-empty {
+  display: grid;
+  justify-items: center;
+  align-content: safe center;
+  padding: 6px;
+  gap: 6px;
+  color: var(--muted-foreground);
+}
+
+.branch-nav-file {
+  display: grid;
+  grid-template-columns: 16px minmax(0, 1fr);
+  gap: 6px;
+  align-items: center;
+  padding-left: 10px;
+}
+
+.branch-nav-file:hover {
+  background: var(--muted);
+}
+
+.branch-nav-file[data-current] {
+  background: var(--accent);
+}
+
+.branch-nav-file[data-current] button .branch-nav-name {
+  color: var(--primary);
+}
+
+.branch-nav-file [data-slot='checkbox']::after {
+  inset: -5px;
+}
+
+.branch-nav-entry {
+  position: relative;
+  display: grid;
+  min-width: 0;
+  grid-template-columns: minmax(0, 1fr) auto;
+  column-gap: 6px;
+  align-content: center;
+  min-height: 32px;
+  padding: 5px 9px 5px 2px;
+  line-height: 16px;
+}
+
+.branch-nav-entry [data-slot='button'] {
+  position: static;
+  height: auto;
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  font-size: 12px;
+  line-height: 16px;
+  font-weight: 450;
+  scale: none;
+}
+
+/* Keep the whole entry clickable while metadata stays outside the button label. */
+.branch-nav-entry button::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+}
+
+.branch-nav [role='tabpanel']:focus-visible,
+.branch-nav-entry:has(button:focus-visible) {
+  outline: 2px solid var(--ring);
+  outline-offset: -2px;
+}
+
+.branch-nav-entry button:focus-visible {
+  outline: none;
+  box-shadow: none;
+}
+
+.branch-nav-name {
+  min-width: 0;
+  flex: 1;
+  text-align: left;
+  overflow: hidden;
+  white-space: pre;
+  text-overflow: ellipsis;
+  direction: rtl;
+}
+
+small.branch-nav-name,
+.branch-nav-stat,
+.branch-nav-partial {
+  font-size: 11px;
+  color: var(--muted-foreground);
+}
+
+.branch-nav-stat {
+  grid-area: 1 / 2 / 3 / 3;
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  font-family: var(--font-mono);
+}
+
+.branch-nav-stat svg,
+.branch-nav-stat span:first-of-type {
+  color: var(--success);
+}
+
+.branch-nav-stat span:last-child {
+  color: #ff9388;
+}
+
+.branch-nav-commit,
+.branch-nav-partial {
+  display: flex;
+  gap: 7px;
+  padding: 7px 10px;
+  border-bottom: 1px solid var(--border);
+  overflow-wrap: anywhere;
+}
+
+.branch-nav-commit > svg {
+  flex-shrink: 0;
+  color: var(--muted-foreground);
+}
+
+.branch-nav-commit button {
+  display: flex;
+  margin: 2px 0 -2px -6px;
+  padding-inline: 5px;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  color: var(--muted-foreground);
+  text-transform: none;
+}
+
+.branch-nav-commit button:hover {
+  color: var(--foreground);
+}
+
+.branch-nav-commit button[aria-disabled='true'] {
+  cursor: progress;
+  opacity: 0.6;
+}
+
+@container (max-width: 760px) {
+  .branch-nav {
+    border-bottom: 1px solid var(--border);
+  }
+
+  .branch-nav-entry {
+    min-height: 36px;
+  }
+
+  .branch-nav-scope button,
+  .branch-nav-commit button,
+  .branch-nav-empty button {
+    min-height: 30px;
+  }
+}

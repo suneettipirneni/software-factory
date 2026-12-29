@@ -1,0 +1,349 @@
+.session-pulse {
+  --ink: #bcaaff;
+  display: flex;
+  gap: 6px;
+  flex: none;
+  overflow-x: auto;
+  scrollbar-width: thin;
+  margin-top: 14px;
+}
+.session-pulse button[data-slot] {
+  isolation: isolate;
+  position: relative;
+  height: 54px;
+  flex: 1 0 auto;
+  padding: 0 15px;
+  color: #cac9d4;
+  font-size: 13px;
+  gap: 9px;
+  background: linear-gradient(115deg, color-mix(in srgb, var(--ink) 5%, #121317), #14151a);
+  border: 1px solid #ffffff0e;
+  border-radius: 9px;
+  overflow: hidden;
+}
+.session-pulse [data-category='Active'],
+.session-pulse [data-category='Approved'] {
+  --ink: #66debb;
+}
+.session-pulse [data-category='Review'],
+.session-pulse [data-category='Unchecked'] {
+  --ink: #ffcc7a;
+}
+.session-pulse [data-category='Queued'],
+.session-pulse [data-category='Open threads'] {
+  --ink: #82caff;
+}
+.session-pulse [data-category='Failed'],
+.session-pulse [data-category='Missing evidence'] {
+  --ink: #ff928e;
+}
+.session-pulse button[data-slot]:is([aria-pressed='true'], :hover) {
+  background: color-mix(in srgb, var(--ink) 11%, #111216);
+  border-color: color-mix(in srgb, var(--ink) 32%, transparent);
+  color: white;
+}
+.session-pulse svg {
+  color: var(--ink);
+}
+.session-pulse strong {
+  font-size: 19px;
+  letter-spacing: -0.04em;
+  margin-left: auto;
+  font-weight: 550;
+  font-variant-numeric: tabular-nums;
+  color: white;
+}
+.session-pulse i {
+  position: absolute;
+  left: 0;
+  bottom: 0;
+  height: 2px;
+  background: var(--ink);
+  opacity: 0.76;
+  transition: width 0.25s ease;
+}
+@container (max-width:790px) {
+  .session-pulse button[data-slot] {
+    height: 37px;
+    padding: 0 10px;
+    gap: 6px;
+    font-size: 12px;
+  }
+  .session-pulse strong {
+    font-size: 14px;
+  }
+  .session-pulse svg {
+    display: none;
+  }
+}
+[data-slot='dialog-content']:has(.compare-sessions) {
+  max-width: min(940px, calc(100% - 20px));
+  grid-template-columns: minmax(0, 1fr);
+}
+.compare-sessions [role='tabpanel'] {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+.compare-sessions section {
+  min-width: 0;
+  font-size: 13px;
+  color: #d6d6e0;
+  background: #101115;
+  padding: 14px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+}
+.compare-sessions section > button[data-slot] {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  width: 100%;
+  padding: 8px;
+  height: auto;
+  margin-bottom: 12px;
+  text-align: left;
+  background: linear-gradient(110deg, #29253c, #191a21);
+}
+.compare-sessions section > button[data-slot]:hover {
+  box-shadow: inset 0 0 0 1px #a59ee1;
+}
+.compare-sessions button span {
+  flex: 1;
+  min-width: 0;
+}
+.compare-sessions button :is(small, strong) {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.compare-sessions button strong {
+  font-size: 14px;
+  margin: 3px 0;
+}
+.compare-sessions small {
+  font: 11px var(--font-mono);
+  color: #b7b9cb;
+}
+.compare-sessions dl {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 6px;
+  border-bottom: 1px solid var(--border);
+  padding: 0 3px 13px;
+}
+.compare-sessions dt {
+  color: #a5a6af;
+}
+.compare-sessions dd {
+  font: 12px var(--font-mono);
+  text-align: right;
+}
+.compare-sessions h4 {
+  color: white;
+  margin: 16px 0 7px;
+}
+.compare-path,
+.compare-step {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  padding: 10px 4px;
+  border-bottom: 1px solid var(--border);
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+.compare-path[data-shared='true'] {
+  color: #c9baff;
+  background: #a696ff12;
+}
+.compare-step svg {
+  width: 14px;
+  flex: none;
+  height: 14px;
+  align-self: center;
+}
+.compare-step small {
+  margin-left: auto;
+  white-space: nowrap;
+}
+@media (max-width: 650px) {
+  .compare-sessions [role='tabpanel'] {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+/* Align the page heading, filter strip and selection rail. Header and body
+   share the same identity layout so a compact checkbox never shifts the title. */
+.factory .tasks {
+  --session-edge: var(--work-inset);
+  & .sessions :is(th, td):first-child {
+    padding-inline: var(--session-edge) 6px;
+  }
+  & .sessions th:first-child [data-slot='checkbox'] {
+    margin: 0;
+  }
+  & .sessions .session-identity {
+    gap: var(--work-gap);
+  }
+  & .sessions .session-name[data-slot] {
+    border: 0;
+    border-radius: 2px;
+  }
+  & .sessions .session-name .session-inline-agent {
+    display: none;
+    font: inherit;
+    color: inherit;
+    margin: 0;
+  }
+  & .sessions .session-name strong {
+    line-height: 1.35;
+  }
+  & .sessions .session-name small {
+    line-height: 1.4;
+  }
+  & .sessions :is(th, td):is(:nth-child(4), :nth-child(5)) {
+    text-align: right;
+    padding-inline-end: 16px;
+  }
+  & .sessions td:nth-child(4) :is(.plus, .minus) {
+    display: inline-block;
+    min-width: 3ch;
+    margin: 0;
+  }
+  & .sessions td:nth-child(4) .plus {
+    margin-right: 1ch;
+  }
+  & .sessions td:last-child {
+    text-align: center;
+    padding-inline-end: var(--session-edge);
+  }
+  & .sessions th:last-child {
+    width: calc(32px + var(--session-edge));
+  }
+  & .sessions .status[data-slot] {
+    vertical-align: middle;
+    white-space: normal;
+    text-wrap: balance;
+    line-height: 1.4;
+    height: auto;
+    padding-block: 2px;
+  }
+  & .sessions .status i {
+    flex: none;
+  }
+  & .session-pulse button[data-slot] {
+    flex-basis: 0;
+    padding-inline: var(--session-edge);
+  }
+  & .selection-actions {
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+}
+@container (min-width: 730px) {
+  .factory .tasks .sessions {
+    & :is(th, td):is(:nth-child(2), :nth-child(4)) {
+      display: table-cell;
+    }
+    & th:first-child {
+      width: auto;
+    }
+    & th:nth-child(2) {
+      width: 19%;
+    }
+    & th:nth-child(3) {
+      width: max(122px, 14cqi);
+    }
+    & th:nth-child(4) {
+      width: max(102px, 11cqi);
+    }
+    & th:nth-child(5) {
+      width: max(90px, 9cqi);
+    }
+  }
+}
+@container (max-width: 729px) {
+  .factory .tasks .sessions {
+    & .session-name .session-inline-agent {
+      display: inline;
+    }
+    & th:nth-child(5) {
+      width: 96px;
+    }
+  }
+}
+@container (max-width: 530px) {
+  .factory .tasks .sessions .session-identity {
+    gap: 8px;
+  }
+  .factory .tasks .sessions td {
+    padding-block: 5px;
+  }
+  .factory .view .tasks .session-pulse button[data-slot] {
+    flex-direction: column-reverse;
+    align-items: center;
+    justify-content: center;
+    gap: 1px;
+    padding: 4px;
+    height: auto;
+    white-space: normal;
+    text-wrap: balance;
+    font-size: 11px;
+    line-height: 1.3;
+  }
+  .factory .view .tasks .session-pulse button[data-slot] strong {
+    margin: 0;
+  }
+}
+
+.tasks small.work-match {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  width: 100%;
+  min-width: 0;
+  margin-top: 2px;
+  font: 11px/1.5 var(--font-mono);
+  color: var(--muted-foreground);
+}
+.work-match b {
+  flex: none;
+  font: 500 11px/1.5 var(--font-sans);
+  color: var(--foreground);
+}
+/* Trim context from the outside, keeping the actual hit in view. */
+.work-context {
+  min-width: 0;
+  display: flex;
+  overflow: hidden;
+}
+.work-context .truncate,
+.work-context mark {
+  white-space: pre;
+}
+.work-context mark {
+  flex: none;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  padding-inline: 2px;
+  color: var(--primary);
+  background: color-mix(in srgb, var(--primary) 14%, transparent);
+}
+.tasks .work-search-state {
+  padding: 6px var(--session-edge);
+  font-size: 12px;
+  color: var(--muted-foreground);
+}
+.tasks .board button:has(.work-match) {
+  padding: 10px;
+  gap: 4px;
+}
+@container (max-width: 480px) {
+  .tasks .sessions small.work-match {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 0;
+  }
+}

@@ -1,0 +1,266 @@
+import { noticeReporter } from './friction.ts'
+import { randomUUID } from 'node:crypto'
+import { EventEmitter } from 'node:events'
+import type { ServerResponse } from 'node:http'
+import { journalFailure, launch, type Job, type Request } from '../harness.ts'
+import type { openStore } from '../storage.ts'
+
+type Journal = ReturnType<typeof openStore>
+type JournalStatus = { phase: 'clear' | 'pending'; pending: number }
+export function supervisor(
+  cwd: string,
+  binary: string,
+  db: Journal,
+  preview?: import('../browser.ts').PreviewService,
+  verifyCheckout?: () => void,
+) {
+  const active = new Map<string, Job>()
+  // Failed writes release the worker immediately. Retain at most the admitted
+  // turns until their terminal errors can be committed, never rerun the work.
+  const pending = new Map<string, Job>()
+  let closed = false
+  db.recover()
+  function repair(job: Job) {
+    if (job.journal !== 'failure-pending') return
+    const seq = job.events.length - 1
+    try {
+      append(job, job.events[seq], seq)
+    } catch {
+      // A lost commit response followed by a read outage can leave the slot
+      // occupied. Never overwrite a committed event or retry its tool action.
+      try {
+        const row = db.find(job.id)
+        const saved = db.events(job.id)
+        if (!row || saved.length !== seq + 1) return
+        if (row.outcome === 'running') {
+          const failure = journalFailure(saved.length)
+          // Advance the retained cursor before trying the new slot. If this
+          // commit also loses its acknowledgement, retry the exact same event.
+          job.events = [...saved, failure]
+          append(job, failure, saved.length)
+        } else {
+          // A terminal transaction was durable before the connection failed.
+          // Let subsequent lookups use the authoritative journal.
+          job.outcome = row.outcome
+          job.events = saved
+          job.journal = 'commit-verified'
+          pending.delete(job.id)
+          return
+        }
+      } catch {
+        return
+      }
+    }
+    job.journal = 'failure-recorded'
+    pending.delete(job.id)
+  }
+  function journalStatus(): JournalStatus {
+    return { phase: pending.size ? 'pending' : 'clear', pending: pending.size }
+  }
+  function retryJournal(): JournalStatus {
+    if (closed) throw Error('Workspace closed.')
+    verifyCheckout?.()
+    for (const failed of pending.values()) repair(failed)
+    return journalStatus()
+  }
+  function retain(job: Job) {
+    const snapshot: Job = {
+      ...job,
+      stop() {},
+      steer: undefined,
+      updates: new EventEmitter(),
+    }
+    pending.set(job.id, snapshot)
+    repair(snapshot)
+    job.journal = snapshot.journal
+  }
+  function append(job: Job, line: string, seq = job.events.length) {
+    try {
+      db.append(job.id, seq, line, job.thread, job.outcome)
+    } catch (error) {
+      // Only an exact readback can resolve an ambiguous commit.
+      if (db.find(job.id)?.outcome !== job.outcome || db.events(job.id)[seq] !== line) throw error
+    }
+  }
+  function find(id?: string): Job | undefined {
+    if (!id) return
+    const live = active.get(id)
+    if (live) return live
+    const failed = pending.get(id)
+    if (failed) {
+      repair(failed)
+      return failed
+    }
+    const row = db.find(id)
+    if (!row) return
+    // A committed admission without a live child still owns its request ID.
+    if (row.outcome === 'running') {
+      const events = db.events(id)
+      events.push(journalFailure(events.length))
+      const orphan: Job = {
+        id,
+        access: row.access,
+        thread: row.thread || undefined,
+        events,
+        done: true,
+        outcome: 'failed',
+        journal: 'failure-pending',
+        updates: new EventEmitter(),
+        stop() {},
+      }
+      retain(orphan)
+      return orphan
+    }
+    let lines: string[] | undefined
+    return {
+      id,
+      access: row.access,
+      thread: row.thread || undefined,
+      outcome: row.outcome,
+      done: true,
+      updates: new EventEmitter(),
+      stop() {},
+      get events() {
+        if (!lines) {
+          lines = db.events(id)
+          if (row.outcome === 'interrupted')
+            lines.push(
+              JSON.stringify({
+                seq: lines.length,
+                type: 'error',
+                message: 'Local runner restarted before this turn finished.',
+              }),
+            )
+        }
+        return lines
+      },
+    }
+  }
+  function start(
+    input: Request,
+    id: string = randomUUID(),
+    admission?: import('../db/admissions.ts').Admission,
+  ) {
+    if (input.side && (input.access !== 'read-only' || input.browser))
+      throw Error('Side chats are read-only.')
+    if (closed) throw Error('Workspace closed.')
+    // A transport retry must attach to the original job, never start another write.
+    const existing = find(id)
+    if (existing) return existing
+    for (const failed of pending.values()) repair(failed)
+    if (pending.size)
+      throw Error('Local event storage failed. Check disk space before starting another turn.')
+    if (
+      active.size >= 4 ||
+      (active.size && input.access === 'workspace-write') ||
+      [...active.values()].some(
+        (j) =>
+          (j.access === 'workspace-write' && !input.side) ||
+          (input.thread && j.thread === input.thread),
+      )
+    )
+      throw Error('Workspace is busy. Wait for the current run to finish.')
+    verifyCheckout?.()
+    const browser = input.browser ? preview?.claim(input.browser, id) : undefined
+    if (input.browser && !browser) throw Error('Preview unavailable.')
+    let job: Job
+    try {
+      db.start(id, input.access, admission)
+    } catch (error) {
+      browser?.release()
+      throw error
+    }
+    try {
+      job = launch(cwd, input, binary, {
+        id,
+        browser,
+        interactive:
+          !!admission &&
+          !input.side &&
+          !admission.session?.handoff &&
+          !admission.session?.automation &&
+          admission.queueId === undefined,
+        report:
+          input.origin && !input.side ? noticeReporter(input.origin, id, db.fileNotice) : undefined,
+        record: append,
+      })
+    } catch {
+      browser?.release()
+      // Admission is durable, even when process creation fails synchronously.
+      // Expose the terminal event through the same replay path as async errors.
+      const line = JSON.stringify({
+        seq: 0,
+        type: 'error',
+        message: 'Could not launch the local Codex process.',
+      })
+      const failed: Job = {
+        id,
+        access: input.access,
+        thread: input.thread,
+        done: true,
+        events: [],
+        outcome: 'failed',
+        updates: new EventEmitter(),
+        stop() {},
+      }
+      try {
+        append(failed, line)
+        failed.events.push(line)
+      } catch {
+        failed.events.push(journalFailure(0))
+        failed.journal = 'failure-pending'
+        retain(failed)
+      }
+      return failed
+    }
+    active.set(id, job)
+    job.updates.on('update', () => {
+      if (job.done) {
+        active.delete(id)
+        if (job.journal === 'failure-pending') retain(job)
+        browser?.release()
+      }
+    })
+    return job
+  }
+  function close() {
+    closed = true
+    for (const job of active.values()) job.stop()
+    for (const failed of pending.values()) repair(failed)
+  }
+  return { start, find, close, journalStatus, retryJournal, activeCount: () => active.size }
+}
+export type Supervisor = ReturnType<typeof supervisor>
+export function streamEvents(job: Job, offset: number, res: ServerResponse) {
+  if (!Number.isSafeInteger(offset) || offset < 0 || offset > job.events.length)
+    throw Error('Invalid event cursor.')
+  res.writeHead(200, {
+    'Content-Type': 'application/x-ndjson',
+    'Cache-Control': 'no-store, no-transform',
+  })
+  res.flushHeaders()
+  function detach() {
+    job.updates.off('update', push)
+    res.off('drain', subscribe)
+  }
+  function push() {
+    if (res.destroyed || res.writableEnded) return detach()
+    while (offset < job.events.length) {
+      if (!res.write(job.events[offset++] + '\n')) {
+        detach()
+        res.once('drain', subscribe)
+        return
+      }
+    }
+    if (job.done) {
+      detach()
+      res.end(JSON.stringify({ type: 'end', resumable: !!job.thread, outcome: job.outcome }) + '\n')
+    }
+  }
+  function subscribe() {
+    job.updates.on('update', push)
+    push()
+  }
+  res.once('close', detach)
+  subscribe()
+}

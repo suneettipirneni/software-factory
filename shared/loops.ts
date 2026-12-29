@@ -1,0 +1,220 @@
+import { repairContext } from './repairs.ts'
+import { goalSource } from './goalSource.ts'
+import type { Runtime } from './models.ts'
+import { snapshot } from './pipelines.ts'
+import { z } from 'zod'
+export const goalInput = z
+  .object({
+    title: z.string().trim().min(1).max(120),
+    repo: z.string().min(1).max(140),
+    instructions: z.string().trim().min(1).max(16000),
+    checks: z.array(z.string().trim().min(1).max(500)).min(1).max(12),
+    budget: z.number().int().min(1).max(5),
+    write: z.boolean(),
+    reviewBuilders: z.boolean().optional(),
+    pipeline: snapshot.optional(),
+    source: goalSource.optional(),
+    repair: repairContext.optional(),
+  })
+  .strict()
+const decision = { id: z.string().min(1), proposal: z.string().min(1) }
+export const loopRequest = z.discriminatedUnion('action', [
+  z.strictObject({
+    action: z.literal('approve-builder'),
+    ...decision,
+    checkout: z
+      .string()
+      .regex(/^[a-f0-9]{64}$/)
+      .optional(),
+  }),
+  z.strictObject({ action: z.literal('reject-builder'), ...decision }),
+  z.strictObject({
+    action: z.literal('revise-builder'),
+    ...decision,
+    guidance: z.string().trim().min(1).max(4000),
+  }),
+  z.object({
+    action: z.literal('start'),
+    requestId: z.uuid().optional(),
+    draftRevision: z.uuid().optional(),
+    input: goalInput,
+  }),
+  z.object({ action: z.literal('list') }),
+  z.object({ action: z.literal('pause'), id: z.string() }),
+  z.object({ action: z.literal('stop'), id: z.string() }),
+  z.object({
+    action: z.literal('resume'),
+    id: z.string(),
+    job: z.string().optional(),
+    guidance: z.string().max(4000),
+  }),
+  z.object({
+    action: z.literal('guide'),
+    id: z.string().min(1),
+    job: z.string().min(1),
+    guidance: z.string().max(4000).trim().min(1),
+  }),
+])
+export type GoalInput = z.infer<typeof goalInput>
+
+// A running goal has additional mutable fields. Only its admitted brief
+// identifies a retry, including the original permissions and Team excerpt.
+const admittedInput = goalInput.strip()
+export function sameGoalInput(goal: Goal, input: GoalInput) {
+  return JSON.stringify(admittedInput.parse(goal)) === JSON.stringify(goalInput.parse(input))
+}
+export type Role = 'Lead' | 'Builder' | 'Tester' | 'Reviewer'
+export type Step = {
+  agent?: string
+  slot?: number
+  role: Role
+  cycle: number
+  id: number
+  job: string
+  started: number
+  outcome?: string
+  summary?: string
+  evidence?: string[]
+  teamUpdates?: import('./teamUpdate.ts').TeamUpdate[]
+  verification?: { state: 'checked' | 'missing' | 'failed'; reason: string }
+  commands: string[]
+  failed: number
+  files: string[]
+  prompt: string
+}
+export type BuilderProposal = {
+  id: string
+  created: number
+  prompt: string
+  cycle: number
+  slot: number
+  agent: string
+  access: 'read-only' | 'workspace-write'
+  model?: string
+  effort: Runtime['effort']
+  from?: number
+}
+export type BuilderDecision = {
+  checkout?: Pick<import('./builderCheckout.ts').BuilderCheckout, 'revision' | 'git'>
+  proposal: string
+  at: number
+  agent: string
+  cycle: number
+  slot: number
+  action: 'approved' | 'revised' | 'rejected'
+  guidance?: string
+  job?: string
+}
+export type Goal = GoalInput & {
+  requestId?: string
+  proposal?: BuilderProposal
+  decisions?: BuilderDecision[]
+  id: string
+  steps: Step[]
+  status: 'running' | 'paused' | 'stopped' | 'review' | 'exhausted' | 'blocked'
+  note: string
+  feedback: string[]
+  stall?: { job: string; evidence: string }
+  slot?: number
+  next: Role
+  cycle: number
+  started: number
+}
+
+// The durable status is also consumed by older clients. The in-flight step
+// distinguishes a pending pause or interrupted checkpoint from a safe boundary.
+export function pendingStep(g: Goal) {
+  const step = g.steps.at(-1)
+  // Before outcomes were recorded, a summary indicated a completed step.
+  return step && !step.outcome && !step.summary ? step : undefined
+}
+
+export function goalPhase(g: Goal) {
+  switch (g.status) {
+    case 'running':
+      return pendingStep(g) ? 'working' : 'ready'
+    case 'paused':
+      if (g.proposal) return 'approval'
+      return pendingStep(g) ? 'pausing' : 'paused'
+    case 'blocked':
+      return pendingStep(g) ? 'recovering' : 'blocked'
+    default:
+      return g.status
+  }
+}
+
+export type GoalPhase = ReturnType<typeof goalPhase>
+export type GoalEvent =
+  | 'propose'
+  | 'approve'
+  | 'revise'
+  | 'reject'
+  | 'dispatch'
+  | 'pause'
+  | 'resume'
+  | 'guide'
+  | 'stop'
+  | 'restart'
+  | 'failure'
+  | 'advance'
+  | 'stall'
+  | 'verified'
+  | 'exhausted'
+
+// Transitions target the persisted status. Reserving or settling a step in
+// the same checkpoint determines the resulting phase. Missing events are illegal.
+const active = { stop: 'stopped', failure: 'blocked' } as const
+const inFlight = {
+  ...active,
+  restart: 'blocked',
+  stall: 'paused',
+  verified: 'review',
+  exhausted: 'exhausted',
+} as const
+const transitions: Record<GoalPhase, Partial<Record<GoalEvent, Goal['status']>>> = {
+  ready: { ...active, dispatch: 'running', pause: 'paused', restart: 'blocked', propose: 'paused' },
+  approval: { stop: 'stopped', approve: 'running', revise: 'paused', reject: 'stopped' },
+  working: { ...inFlight, pause: 'paused', guide: 'running', advance: 'running' },
+  pausing: { ...inFlight, advance: 'paused' },
+  paused: { ...active, resume: 'running' },
+  recovering: { ...inFlight, advance: 'blocked' },
+  blocked: { ...active, resume: 'running' },
+  stopped: {},
+  review: {},
+  exhausted: {},
+}
+
+export function goalTransition(g: Goal, event: GoalEvent) {
+  const step = pendingStep(g)
+  if (event === 'propose' && (!g.reviewBuilders || g.next !== 'Builder')) return
+  if (
+    (event === 'approve' || event === 'revise') &&
+    (!g.reviewBuilders ||
+      g.next !== 'Builder' ||
+      step ||
+      g.proposal?.cycle !== g.cycle ||
+      g.proposal.slot !== (g.slot ?? 0))
+  )
+    return
+  if (event === 'stall' && (step?.role !== 'Reviewer' || g.cycle < 2 || g.cycle >= g.budget)) return
+  if (event === 'resume' && g.stall && (g.cycle >= g.budget || g.stall.job !== g.steps.at(-1)?.job))
+    return
+  if (event === 'guide' && step?.role === 'Reviewer' && step.cycle >= g.budget) return
+  if ((event === 'verified' || event === 'exhausted') && step?.role !== 'Reviewer') return
+  if (event === 'exhausted' && g.cycle < g.budget) return
+  return transitions[goalPhase(g)][event]
+}
+
+// Count completed assignments, not dispatches. Retries reuse a slot and the
+// optional Lead is only run once. A fresh cycle cannot inherit prior checks.
+export function goalProgress(goal: Goal) {
+  const assignments = new Map<string, Step>()
+  for (const step of goal.steps) assignments.set(step.cycle + ':' + (step.slot ?? step.role), step)
+  const current = [...assignments.values()]
+  const completed = current.filter((s) => s.outcome === 'completed' && s.summary?.trim())
+  const testers = goal.pipeline?.steps.filter((s) => s.role === 'Tester').length ?? 1
+  const checked = completed.filter(
+    (s) => s.cycle === goal.cycle && s.role === 'Tester' && s.verification?.state === 'checked',
+  ).length
+  return { completed: completed.length, checked, testers }
+}

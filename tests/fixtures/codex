@@ -1,0 +1,96 @@
+#!/usr/bin/env node
+import {createInterface} from 'node:readline'
+if(process.argv.includes('--version')){console.log('codex-cli test-fixture');process.exit()}
+const emit=event=>console.log(JSON.stringify(event))
+let resumed=false,preview=false,active,team=false
+createInterface({input:process.stdin}).on('line',line=>{
+ const {method,id,params,result,error}=JSON.parse(line)
+ if(id>=71&&id<=75){
+  const expected=team&&id>=74
+  if(!!result?.success!==expected || (id<73&&!error)) return emit({method:'turn/completed',params:{turn:{status:'failed'}}})
+  if(id===75) {
+    emit({method:'item/completed',params:{item:{type:'agentMessage',id:'ready',text:team?'Waiting for guidance.':'No Team tool.'}}})
+    if(!team) emit({method:'turn/completed',params:{turn:{id:'fixture-live',status:'completed'}}})
+  }
+  return
+ }
+ if(id===40&&result){
+ const ok=result.success&&result.contentItems[0].text.includes('42')&&result.contentItems[1].imageUrl.startsWith('data:image/jpeg')
+ emit({method:'turn/completed',params:{turn:{status:ok?'completed':'failed'}}})
+ return
+ }
+ if(method==='model/list')emit({id,result:{data:[{model:'fixture-codex',isDefault:true,supportedReasoningEfforts:[{reasoningEffort:'medium'},{reasoningEffort:'high'},{reasoningEffort:'xhigh'}],defaultReasoningEffort:'medium'}]}})
+ if(method==='initialize')emit({id,result:{}})
+ if(method==='thread/start'||method==='thread/resume'){
+ preview=!!params.dynamicTools?.some(t=>t.name==='factory_browser')
+ team=!!params.dynamicTools?.some(t=>t.name==='factory_team_update')
+ resumed=method==='thread/resume'
+ emit({id,result:{thread:{id:params.threadId||crypto.randomUUID()}}})
+ }
+ if(method==='turn/steer'){
+  const text=params.input?.[0]?.text
+  if(!active||params.threadId!==active||params.expectedTurnId!=='fixture-live'||text==='Rejected')
+    return emit({id,error:{message:'Rejected steer'}})
+  emit({id,result:{turnId:'fixture-live'}})
+  if(text==='Complete now'){
+   emit({method:'item/completed',params:{item:{type:'agentMessage',id:'final',text:'Finished after steering.'}}})
+   emit({method:'turn/completed',params:{turn:{id:'fixture-live',status:'completed'}}})
+  }
+  return
+ }
+ if(method!=='turn/start')return
+ const prompt=params.input[0].text
+ if(prompt.includes('Test Team publisher')){
+  active=params.threadId
+  emit({method:'turn/started',params:{threadId:active,turn:{id:'fixture-live'}}})
+  const call={threadId:active,turnId:'fixture-live',callId:'note',tool:'factory_team_update',arguments:{kind:'finding',body:'Refund exceeds the original payment.'}}
+  const sendNote=(id,patch)=>emit({method:'item/tool/call',id,params:{...call,...patch}})
+  sendNote(71,{turnId:'foreign'})
+  sendNote(72,{threadId:crypto.randomUUID()})
+  sendNote(73,{arguments:{...call.arguments,author:'Impostor'}})
+  sendNote(74,{})
+  sendNote(75,{})
+  return
+ }
+ if(prompt.includes('Test live steer')){
+  active=params.threadId
+  emit({method:'turn/started',params:{threadId:active,turn:{id:'fixture-live'}}})
+  emit({method:'item/completed',params:{item:{type:'agentMessage',id:'start',text:'Checking the existing implementation.'}}})
+  return
+ }
+ if(prompt.includes('Verify runtime routing')&&(params.model!=='fixture-codex'||params.effort!=='xhigh')){emit({id,error:{message:'Wrong runtime'}});return}
+ if(prompt==='Broken frame'){console.log('{invalid');return}
+ if(prompt==='Exit early')process.exit(4)
+ if(prompt==='Skip startup')return
+ if(preview&&prompt==='Check preview tool'){
+ emit({method:"turn/started",params:{}})
+ emit({method:'item/tool/call',id:40,params:{threadId:params.threadId,callId:'verify',tool:'factory_browser',arguments:{action:'click',x:50,y:50}}})
+ return
+ }
+ const item={type:'commandExecution',id:'01',command:'pnpm test'}
+ emit({method:'turn/started',params:{}})
+ emit({method:'item/started',params:{item}})
+ if(prompt.includes('Hold this run'))return
+ if(prompt==='Oversized'){console.log('x'.repeat(5000));return}
+ if(prompt.startsWith('Local Factory delivery loop.')){
+ if(prompt.includes('Audit patch lineage')&&prompt.startsWith('Local Factory delivery loop. You are the Builder.')){
+ const cycle=prompt.startsWith('Local Factory delivery loop. You are the Builder. Cycle 1')?1:2
+ emit({method:'item/completed',params:{item:{type:'fileChange',id:'edit',changes:[{path:'src/cart.ts',kind:{type:'update'},diff:'@@ -1 +1 @@\n-const n = '+(cycle-1)+'\n+const n = '+cycle+'\n'}]}}})
+ }
+ const repeated=prompt.includes('Stall checkout verification')&&prompt.startsWith('Local Factory delivery loop. You are the Tester.')&&!prompt.includes('Operator guidance: Verify clamping')
+ const handoff=prompt.includes('Prevent negative order totals')&&prompt.startsWith('Local Factory delivery loop. You are the Lead.')
+ const summary=handoff?'**Lead handoff**\n\n- **Evidence:** Subtraction in `price.mjs` allows a negative total.\n- **Builder:** Clamp the result at zero, then run `node --test price.test.mjs`.\n- **Risk:** Verify both normal discounts and the equal-price boundary.':prompt.includes('You are the Reviewer.')?(prompt.includes('Cycle 1 of')?'Missing a test.\nVERDICT: REVISE':'Confirmed.\nVERDICT: PASS'):'Review evidence'
+ emit({method:'item/completed',params:{item:{...item,aggregatedOutput:repeated?'discount cannot create debt · -10 !== 0':'Passed',exitCode:repeated?1:0}}})
+ emit({method:'item/completed',params:{item:{type:'agentMessage',id:'02',text:summary}}})
+ emit({method:'turn/completed',params:{turn:{status:'completed'}}})
+ return
+ }
+ setTimeout(()=>{
+ emit({method:'item/completed',params:{item:{...item,aggregatedOutput:'Passed',exitCode:0}}})
+ emit({method:'item/agentMessage/delta',params:{itemId:'02',delta:'**Factory** '}})
+ },600)
+ setTimeout(()=>{
+ emit({method:'item/completed',params:{item:{id:'02',type:'agentMessage',text:'**Factory** '+(resumed?'resumed':'ready')}}})
+ emit({method:'turn/completed',params:{turn:{status:'completed'}}})
+ },1400)
+})

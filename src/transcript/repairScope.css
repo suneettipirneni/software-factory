@@ -1,0 +1,172 @@
+.repair-review-scope {
+  flex: none;
+  min-width: 0;
+  container-type: inline-size;
+  font-size: 12px;
+  line-height: 17px;
+  font-variant-numeric: tabular-nums;
+  color: var(--foreground);
+  background: var(--card);
+  border-block: 1px solid var(--border);
+}
+
+.changes .repair-review-scope {
+  border-top: 0;
+}
+
+.repair-scope-head,
+.repair-scope-ack,
+.repair-scope-list li {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 8px;
+}
+
+.repair-scope-head {
+  gap: 2px;
+  padding: 3px 6px;
+}
+
+.repair-scope-head [data-slot='collapsible-trigger'] {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  flex: 1;
+  min-width: 0;
+  height: auto;
+  min-height: 28px;
+  padding: 4px;
+  gap: 2px 6px;
+  font-size: 12px;
+  white-space: normal;
+  text-align: left;
+}
+
+.repair-scope-head [aria-expanded='true'] svg {
+  transform: rotate(90deg);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .repair-scope-head [aria-expanded] svg {
+    transition: transform 160ms ease-out;
+  }
+}
+
+.repair-scope-head small,
+.repair-scope-hint,
+.repair-scope-ack span[role='status'] {
+  font-size: 11px;
+  line-height: 16px;
+  color: var(--muted-foreground);
+}
+
+.repair-review-scope [data-slot='collapsible-content'] {
+  overflow: hidden;
+}
+
+.repair-scope-list {
+  max-height: min(24dvh, 190px);
+  overflow: auto;
+  scrollbar-width: thin;
+  border-top: 1px solid var(--border);
+}
+
+.repair-scope-list:focus-visible,
+.repair-review-scope button:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: -2px;
+}
+
+/* Pending selections and refreshes stay focusable until the response arrives. */
+.repair-review-scope button[aria-disabled='true'] {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+/* Leave room for the revision prompt or approval receipt in the same pane. */
+.repair-review-scope:not([data-mode='review']) .repair-scope-list {
+  max-height: min(17dvh, 140px);
+}
+
+.repair-scope-hint {
+  padding: 5px 10px;
+}
+
+.repair-scope-list ul + ul {
+  border-top: 1px solid var(--border);
+}
+
+.repair-scope-list li {
+  gap: 3px;
+  padding-inline-start: 10px;
+}
+
+.repair-scope-list li:hover {
+  background: var(--muted);
+}
+
+.repair-scope-path {
+  flex: 1;
+  min-width: 0;
+  text-align: left;
+  direction: rtl;
+  white-space: pre;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font: 11px/17px var(--font-mono);
+}
+
+.repair-scope-list [data-preview='included'] .repair-scope-path {
+  color: var(--primary);
+}
+
+.repair-scope-ack {
+  display: grid;
+  grid-template-columns: 16px minmax(0, 1fr) auto;
+  padding: 6px 10px;
+  gap: 2px 8px;
+  border-top: 1px solid var(--border);
+}
+
+.repair-scope-ack [data-slot='checkbox']::after {
+  inset: -5px;
+}
+
+.repair-scope-ack label {
+  font-size: 12px;
+  line-height: 17px;
+  cursor: pointer;
+}
+
+.repair-scope-ack [data-state='unchecked'] ~ span[role='status'] {
+  color: var(--warning, #fac878);
+}
+
+@container (max-width: 379px) {
+  .repair-scope-head [data-slot='collapsible-trigger'] {
+    grid-template-columns: auto minmax(0, 1fr);
+  }
+
+  .repair-scope-head small {
+    grid-column: 2;
+  }
+
+  .repair-inspect-new {
+    width: 28px;
+    padding-inline: 0;
+  }
+
+  .repair-inspect-new span {
+    display: none;
+  }
+}
+
+@container (max-width: 290px) {
+  .repair-scope-ack {
+    grid-template-columns: 16px minmax(0, 1fr);
+  }
+
+  .repair-scope-ack span[role='status'] {
+    grid-column: 2;
+  }
+}

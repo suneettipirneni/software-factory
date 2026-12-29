@@ -1,0 +1,142 @@
+// Opt in. One signed-in Codex turn in a disposable read-only checkout.
+const { _electron, expect } = require('@playwright/test')
+const { DatabaseSync } = require('node:sqlite')
+const { randomUUID } = require('node:crypto')
+const assert = require('node:assert/strict')
+const {
+  realpathSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  writeFileSync,
+  appendFileSync,
+} = require('node:fs')
+const { join, resolve } = require('node:path')
+const { tmpdir } = require('node:os')
+const root = realpathSync(mkdtempSync(join(tmpdir(), 'sf-steer-')))
+const base = resolve(process.env.FACTORY_EVIDENCE || root)
+mkdirSync(base, { recursive: true })
+const out = mkdtempSync(join(base, 'live-'))
+const repo = join(root, 'checkout')
+mkdirSync(repo)
+const source = 'export const netCents = (price, discount) => price - discount\n'
+writeFileSync(join(repo, 'ledger.mjs'), source)
+const dbPath = join(root, 'qa.sqlite')
+const fromTeam = process.env.FACTORY_STEER_FROM_TEAM === '1'
+const start = Date.now()
+const log = (message) => {
+  const line = Math.round((Date.now() - start) / 100) / 10 + 's · ' + message
+  appendFileSync(join(out, 'JOURNAL.md'), line + '\n\n')
+  console.log(line)
+}
+const label = (name) => p.getByLabel(name, { exact: true })
+const button = (name) => p.getByRole('button', { name, exact: true })
+let app, p
+async function capture(name, reason) {
+  await p.screenshot({ path: join(out, name + '.png') })
+  log('[' + reason + '](' + name + '.png)')
+}
+async function main() {
+  console.log('Evidence', out)
+  writeFileSync(join(out, 'JOURNAL.md'), '# Live steering · ' + new Date().toISOString() + '\n\n')
+  app = await _electron.launch({
+    executablePath: resolve(
+      process.argv[2] || 'release/mac-arm64/Factory.app/Contents/MacOS/Factory',
+    ),
+    args: ['--user-data-dir=' + join(root, 'profile')],
+    env: { ...process.env, FACTORY_WORKSPACE: repo, FACTORY_PROJECTS: '', FACTORY_DB: dbPath },
+  })
+  p = await app.firstWindow()
+  p.setDefaultTimeout(20000)
+  const errors = []
+  let launches = 0
+  p.on('pageerror', (e) => errors.push(e.message))
+  p.on('request', (r) => {
+    if (r.url().endsWith('/api/start')) launches++
+  })
+  await p.locator('.floor.ready').waitFor({ timeout: 35000 })
+  await label('New session').first().click()
+  await label('Session title').fill('Review checkout discounts')
+  await label('Instructions').fill(
+    'Read only. Send a short progress message. Run exactly one shell command: sleep 7 && cat ledger.mjs . Then briefly explain what happens when the discount exceeds the price. Do not edit, delegate, use the network or run other commands.',
+  )
+  await expect(label('Access')).toContainText('Read only')
+  await button('Run with Codex').click()
+  const marker = 'CHECK-' + randomUUID().slice(0, 6)
+  await button('Steer').waitFor({ timeout: 40000 })
+  const instruction =
+    'Also calculate netCents(80, 120). Include the number and end with ' + marker + '.'
+  if (!fromTeam) await label('Message').fill(instruction)
+  await p.locator('.log .tool').first().waitFor({ timeout: 40000 })
+  await capture('01-in-flight', 'Read-only checkout review in progress')
+  if (fromTeam) {
+    await p.getByTitle('Session actions').click()
+    await p.getByText('Open team thread', { exact: true }).click()
+    await label('Team message').fill(instruction)
+    await expect(button('Steer session')).toBeEnabled()
+    await capture('01-team', 'Thread for the running job with a pending instruction')
+  }
+  const result = p.waitForResponse((r) => r.url().endsWith('/api/steer'))
+  await button(fromTeam ? 'Steer session' : 'Steer').click()
+  const response = await result
+  assert.equal(response.status(), 200, await response.text())
+  if (fromTeam) {
+    const receipt = p.locator('.team-message').filter({ hasText: marker })
+    await expect(receipt).toHaveCount(1)
+    await expect(receipt.locator('[data-note="steering"]')).toBeVisible()
+    await expect(label('Team message')).toHaveValue('')
+    await capture('02-team', 'One confirmed Team receipt, with the draft cleared')
+    await receipt.getByRole('button', { name: /Transcript SF-/ }).click()
+  }
+  await expect(p.locator('.log').getByText('Steered by you')).toHaveCount(1)
+  await capture('02-accepted', 'Instruction accepted during the same command')
+  await expect(label('Send to Codex')).toBeVisible({ timeout: 100000 })
+  await expect(p.locator('.log .turn-assistant').last()).toContainText(marker)
+  await expect(p.locator('.log .turn-assistant').last()).toContainText(/[-−]40/)
+  await p.waitForTimeout(500)
+  await capture('03-completed', 'Codex used the new input and computed the boundary case')
+  assert.equal(launches, 1)
+  assert.equal(readFileSync(join(repo, 'ledger.mjs'), 'utf8'), source)
+  assert.deepEqual(errors, [])
+  const db = new DatabaseSync(dbPath, { readOnly: true })
+  const jobs = db.prepare('SELECT access,outcome FROM jobs').all()
+  const events = db
+    .prepare('SELECT body FROM events ORDER BY seq')
+    .all()
+    .map((row) => JSON.parse(row.body))
+  db.close()
+  const timeline = events.map(({ type, timestamp, seq }) => ({ type, timestamp, seq }))
+  writeFileSync(join(out, 'timeline.json'), JSON.stringify(timeline, null, 2))
+  assert.equal(jobs.length, 1)
+  assert.equal(jobs[0].access, 'read-only')
+  assert.equal(jobs[0].outcome, 'completed')
+  for (const type of ['turn.started', 'turn.steered', 'turn.completed'])
+    assert.equal(events.filter((e) => e.type === type).length, 1)
+  assert.equal(events.find((e) => e.type === 'turn.steered').text, instruction)
+  const command = events.find(
+    (e) => e.type === 'item.started' && e.item.type === 'command_execution',
+  )
+  const finish =
+    command && events.find((e) => e.type === 'item.completed' && e.item.id === command.item.id)
+  const receipt = events.find((e) => e.type === 'turn.steered')
+  assert.ok(
+    command && finish && command.seq < receipt.seq && receipt.seq < finish.seq,
+    'Receipt was outside the running command',
+  )
+  log(
+    'One completed read-only job. One steering receipt. ' +
+      events.filter((e) => e.type === 'agent_message.delta').length +
+      ' streamed text updates. Unchanged source. [Event timeline](timeline.json)',
+  )
+  log('Workflow complete.')
+}
+main()
+  .catch(async (e) => {
+    log('Failed · ' + e.message.slice(0, 300))
+    await p?.screenshot({ path: join(out, 'failure.png') }).catch(() => {})
+    process.exitCode = 1
+  })
+  .finally(async () => {
+    await app?.close()
+    require('./workflow-report.cjs')(out)
+  })

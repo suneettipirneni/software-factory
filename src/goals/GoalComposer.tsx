@@ -1,0 +1,375 @@
+import { useRef, useState } from 'react'
+import { useGoalLaunch } from './useGoalLaunch'
+import { draftPipeline } from './draftPipeline'
+import type { GoalDraft } from '../../shared/goalDrafts'
+import {
+  Select,
+  SelectContent,
+  SelectGroup,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@/components/ui/select'
+import { ShieldCheck } from 'lucide-react'
+import { Alert, AlertDescription } from '@/components/ui/alert'
+import { Button } from '@/components/ui/button'
+import { Input } from '@/components/ui/input'
+import { Textarea } from '@/components/ui/textarea'
+import { Switch } from '@/components/ui/switch'
+import { Field, FieldGroup, FieldLabel } from '@/components/ui/field'
+import { Choice, Dialog } from '../ui'
+import { standard, freezeTeam, turns, type Pipeline } from '../../shared/pipelines'
+import type { Goal, GoalInput } from '../../shared/loops'
+import type { Connection, RecordItem } from '../../shared/contracts'
+import type { useGoals } from './useGoals'
+import { threadSnapshot, type ThreadSelection } from './teamBrief'
+import { GoalDrafts } from './GoalDrafts'
+import { RepairDetails } from './RepairContext'
+import { ThreadContext } from './ThreadContext'
+import './builderReview.css'
+
+type Props = {
+  connection: Connection
+  teams: Pipeline[]
+  initialTeam?: string
+  agents: RecordItem[]
+  control: ReturnType<typeof useGoals>
+  seed?: Pick<GoalInput, 'title' | 'instructions' | 'checks' | 'source'>
+  thread?: ThreadSelection
+  draft?: GoalDraft
+  launchEnabled?: boolean
+  close: () => void
+  cancel?: () => void
+  started: (goal: Goal) => void
+}
+
+export function GoalComposer({
+  connection,
+  teams,
+  initialTeam,
+  agents,
+  control,
+  seed,
+  draft,
+  launchEnabled = true,
+  thread,
+  close,
+  cancel = close,
+  started,
+}: Props) {
+  const { launch, busy, run, conflict } = useGoalLaunch({
+    draft,
+    control,
+    project: connection.project,
+    close,
+    started,
+  })
+  const initial = draft?.input ?? seed
+  const [selected, select] = useState(() => (thread ? [thread.selected] : []))
+  const [excerpt, setExcerpt] = useState<[number, number]>()
+  const pipelinePicker = useRef<HTMLButtonElement>(null)
+  const [detached, detach] = useState(false)
+  const source = detached
+    ? undefined
+    : thread
+      ? threadSnapshot(thread, selected, excerpt)
+      : initial?.source
+  const [teamId, chooseTeam] = useState<string>()
+  const options = [standard, ...teams]
+  const original = draft?.input
+  const saved = original && !teamId ? draftPipeline(original, teams, agents) : undefined
+  const team = options.find(
+    (t) => t.id === (teamId ?? original?.pipeline?.id ?? initialTeam ?? standard.id),
+  )
+  const pipeline = team ? freezeTeam(team, agents) : original?.pipeline
+  const check =
+    saved ??
+    draftPipeline(
+      {
+        repo: connection.project,
+        pipeline,
+      },
+      teams,
+      agents,
+    )
+  const needsChoice = check.phase !== 'current'
+  const hasBuilder =
+    !needsChoice && pipeline?.steps.some((step) => step.role === 'Builder') === true
+  const [write, allow] = useState(original?.write ?? false)
+  const [reviewChoice, setReviewChoice] = useState<boolean | undefined>(original?.reviewBuilders)
+  const gated = !!original?.repair && write
+  const reviewBuilders = hasBuilder && (gated || (reviewChoice ?? write))
+  const [budget, limit] = useState(String(original?.budget ?? 2))
+  const current = control.goals.find((g) => g.status === 'running')
+  const uncertain = launch.phase === 'uncertain'
+  const frozen = busy || uncertain
+  const canStart =
+    !conflict &&
+    !busy &&
+    !control.busy &&
+    (uncertain || (!needsChoice && !current && launchEnabled))
+  function submit(data: FormData, intent: 'start' | 'save') {
+    if (intent === 'start' ? !canStart : frozen || needsChoice) return
+    void run(intent, {
+      repo: connection.project,
+      title: String(data.get('title') ?? ''),
+      instructions: String(data.get('instructions') ?? ''),
+      checks: String(data.get('checks') ?? '')
+        .split('\n')
+        .map((s) => s.trim())
+        .filter(Boolean),
+      pipeline,
+      budget: Number(budget),
+      write: hasBuilder && write,
+      reviewBuilders,
+      repair: original?.repair,
+      source,
+    })
+  }
+  const notice = conflict
+    ? 'This draft started in another window. Copy any unsaved changes before closing.'
+    : launch.phase === 'failed'
+      ? launch.message
+      : needsChoice && !uncertain
+        ? 'Choose a current team before saving or starting.'
+        : uncertain
+          ? 'Start unconfirmed. Retry sends the same request. If you close, check Goals and Drafts before starting again.'
+          : !launchEnabled
+            ? 'Codex is unavailable. You can still save a draft.'
+            : current
+              ? 'A goal is running. Save a draft or pause it before starting another.'
+              : undefined
+  return (
+    <Dialog
+      wide
+      title={draft ? 'Edit goal draft' : 'New delivery goal'}
+      close={() => !busy && cancel()}
+    >
+      <form className="flex min-h-0 min-w-0 flex-col gap-3" onSubmit={(e) => e.preventDefault()}>
+        <fieldset
+          className="min-h-0 min-w-0 overflow-y-auto px-1 py-1"
+          disabled={frozen}
+          inert={frozen}
+        >
+          <FieldGroup className="min-w-0 gap-3">
+            {original?.repair && <RepairDetails repair={original.repair} />}
+            {source && (
+              <ThreadContext
+                source={source}
+                picker={
+                  thread
+                    ? { options: thread.options, change: select, excerpt: setExcerpt }
+                    : undefined
+                }
+              />
+            )}
+            {initial?.source && !thread && (
+              <Button
+                variant="link"
+                size="sm"
+                className="self-start"
+                type="button"
+                onClick={() => detach(!detached)}
+              >
+                {detached ? 'Restore Team context' : 'Remove Team context'}
+              </Button>
+            )}
+            <Field className="gap-1">
+              <FieldLabel htmlFor="goal-title">Goal title</FieldLabel>
+              <Input
+                id="goal-title"
+                required
+                name="title"
+                defaultValue={initial?.title}
+                placeholder="Goal title"
+                maxLength={120}
+              />
+            </Field>
+            <Field className="gap-1">
+              <FieldLabel htmlFor="goal-target">Desired result</FieldLabel>
+              <Textarea
+                id="goal-target"
+                required
+                name="instructions"
+                defaultValue={initial?.instructions}
+                placeholder="Describe the result, constraints and verification approach…"
+                maxLength={16000}
+              />
+            </Field>
+            <Field className="gap-1">
+              <FieldLabel htmlFor="goal-criteria">Success criteria</FieldLabel>
+              <Textarea
+                id="goal-criteria"
+                required
+                name="checks"
+                defaultValue={initial?.checks.join('\n')}
+                placeholder="Success criteria, one per line"
+                maxLength={5000}
+              />
+            </Field>
+            <div className="flex flex-wrap gap-3">
+              <Field className="min-w-0 flex-[2_1_175px] gap-1">
+                <FieldLabel>Team pipeline</FieldLabel>
+                <Select
+                  value={needsChoice ? '' : team?.id}
+                  onValueChange={(id) => {
+                    chooseTeam(id)
+                    allow(false)
+                    setReviewChoice(undefined)
+                  }}
+                >
+                  <SelectTrigger ref={pipelinePicker} aria-label="Team pipeline" className="w-full">
+                    <SelectValue placeholder="Select a team" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectGroup>
+                      {options.map((t) => (
+                        <SelectItem key={t.id} value={t.id}>
+                          {t.name}
+                        </SelectItem>
+                      ))}
+                    </SelectGroup>
+                  </SelectContent>
+                </Select>
+              </Field>
+              <Field className="min-w-0 flex-[1_1_120px] gap-1">
+                <FieldLabel>Maximum cycles</FieldLabel>
+                <Choice
+                  label="Maximum cycles"
+                  value={budget}
+                  options={['1', '2', '3', '4', '5']}
+                  onChange={limit}
+                />
+              </Field>
+            </div>
+            {needsChoice && (
+              <Alert>
+                <AlertDescription>
+                  {original?.repair && !original.pipeline
+                    ? 'Choose a team in this checkout. Enable Builder edits to implement the fix.'
+                    : check.phase === 'changed'
+                      ? 'The saved pipeline or an agent has changed.'
+                      : 'The team or one of its agents is unavailable.'}{' '}
+                  Permissions reset to read only when selecting a team.
+                </AlertDescription>
+              </Alert>
+            )}
+            <p className="wrap-anywhere">
+              {needsChoice && original?.pipeline
+                ? 'Saved team · ' + original.pipeline.name + ' · '
+                : ''}
+              {(needsChoice ? original?.pipeline : pipeline)?.steps
+                .map((s) => (s.name === s.role ? s.role : s.name + ' (' + s.role + ')'))
+                .join(' → ')}
+            </p>
+            {hasBuilder && (
+              <div className="builder-settings">
+                <label>
+                  Allow Builder to edit this workspace
+                  <Switch
+                    checked={write}
+                    onCheckedChange={(next) => {
+                      allow(next)
+                      setReviewChoice(undefined)
+                    }}
+                  />
+                </label>
+                <label>
+                  Review Builder handoffs
+                  <Switch
+                    checked={reviewBuilders}
+                    disabled={gated}
+                    onCheckedChange={setReviewChoice}
+                    aria-describedby="builder-review-help"
+                  />
+                </label>
+                <p id="builder-review-help">
+                  {gated
+                    ? 'Each Builder turn requires your approval. Check the target branch and prompt before approving.'
+                    : reviewBuilders
+                      ? 'Pause before every Builder turn, including retries. Review the exact prompt, request changes or end the goal.'
+                      : 'Builders start automatically, including on retries.'}{' '}
+                  {write && 'Only Builders can edit files.'}
+                </p>
+              </div>
+            )}
+            <p className="text-xs text-muted-foreground wrap-anywhere">
+              Work continues while the local service runs. Later roles receive summaries and
+              selected output from earlier turns.
+            </p>
+          </FieldGroup>
+        </fieldset>
+        {notice && (
+          <Alert variant={conflict || launch.phase === 'failed' ? 'destructive' : 'default'}>
+            <AlertDescription className="max-h-28 overflow-auto wrap-anywhere">
+              <div className="flex flex-wrap items-center gap-2">
+                <span>{notice}</span>
+                {needsChoice && !uncertain && (
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    onClick={() => pipelinePicker.current?.click()}
+                  >
+                    Select pipeline
+                  </Button>
+                )}
+                {launch.phase === 'failed' && launch.message.includes('30 drafts') && (
+                  <GoalDrafts project={connection.project} />
+                )}
+              </div>
+            </AlertDescription>
+          </Alert>
+        )}
+        <footer className="flex min-w-0 flex-wrap items-center gap-3 border-t pt-3">
+          <div className="grid min-w-0 flex-[1_1_210px] gap-1 text-xs">
+            <span className="flex items-center gap-2">
+              <ShieldCheck aria-hidden className="size-4 shrink-0" />
+              {hasBuilder && write
+                ? reviewBuilders
+                  ? 'Review before edits'
+                  : 'Automatic edits'
+                : 'Read only'}{' '}
+              · Up to {turns(Number(budget), pipeline)} turns
+            </span>
+            <span
+              className="truncate text-muted-foreground"
+              dir="rtl"
+              title={connection.cwd}
+              aria-label={connection.cwd}
+            >
+              <bdi dir="ltr">{connection.cwd}</bdi>
+            </span>
+          </div>
+          <div className="ml-auto flex flex-wrap gap-2">
+            {!uncertain && (
+              <Button
+                type="button"
+                variant="outline"
+                disabled={conflict || frozen || needsChoice}
+                onClick={(e) => submit(new FormData(e.currentTarget.form!), 'save')}
+              >
+                {launch.phase === 'saving' && launch.intent === 'save' ? 'Saving…' : 'Save draft'}
+              </Button>
+            )}
+            <Button
+              type="button"
+              disabled={!canStart}
+              onClick={(e) => {
+                const form = e.currentTarget.form!
+                if (uncertain || form.reportValidity()) submit(new FormData(form), 'start')
+              }}
+            >
+              {launch.phase === 'uncertain'
+                ? 'Retry start'
+                : launch.phase === 'submitting' ||
+                    (launch.phase === 'saving' && launch.intent === 'start')
+                  ? 'Starting…'
+                  : 'Start goal'}
+            </Button>
+          </div>
+        </footer>
+      </form>
+    </Dialog>
+  )
+}

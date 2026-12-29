@@ -1,0 +1,215 @@
+import { ciPost, type CiBrief } from './ciDiscussion'
+import { githubPost, type GitHubBrief } from './githubDiscussion'
+import { branchPost, type BranchBrief } from './branchDiscussion'
+import { sessionCode } from '../../shared/sessionCode.ts'
+import { useDrafts } from './useDrafts'
+import { useSteeringReceipts } from '../transcript/useSteering'
+import {
+  liveDiscussion,
+  existingThread,
+  response,
+  turnRequest,
+  transitionDiscussion,
+  type DiscussionState,
+  type DiscussionEvent,
+  type DiscussionTurn,
+  type Plan,
+} from './discussion'
+import { useState, useRef, useEffect } from 'react'
+import { toast } from 'sonner'
+import type { TeamPost } from '../../shared/contracts'
+import { stop } from '../tasks/codex'
+import { checkpoint, recoverDiscussion, restoreTurn, replyPost, saveTurn } from './recovery'
+import { persist, stored, flushWrites } from '../workspace/storage'
+import type { useTasks } from '../tasks/useTasks'
+
+export function useTeam(store: ReturnType<typeof useTasks>) {
+  useSteeringReceipts(store.tasks)
+  const drafts = useDrafts()
+  const [initial] = useState(() => recoverDiscussion(stored<TeamPost[]>('team', []), store.tasks))
+  const [posts, set] = useState<TeamPost[]>(initial.posts)
+  const [state, update] = useState<DiscussionState>(initial.state)
+  // Async admissions and clicks can race ahead of the next render.
+  const active = useRef(state)
+  const live = liveDiscussion(state)
+  const latest = useRef(posts)
+  function save(next: TeamPost[]) {
+    latest.current = next
+    set(next)
+    persist('team', next)
+  }
+  function post(value: Omit<TeamPost, 'id' | 'created'>) {
+    const row = { ...value, created: Date.now(), id: crypto.randomUUID() }
+    save([...latest.current, row])
+    return row
+  }
+  function shareGitHub(draft: GitHubBrief) {
+    const row = githubPost(latest.current, draft)
+    save([...latest.current, row])
+    return row
+  }
+  function shareCi(draft: CiBrief) {
+    const row = ciPost(latest.current, draft)
+    save([...latest.current, row])
+    return row
+  }
+  function shareBranch(draft: BranchBrief) {
+    const row = branchPost(latest.current, draft)
+    save([...latest.current, row])
+    return row
+  }
+  function change(id: string, patch: Partial<TeamPost>) {
+    save(latest.current.map((p) => (p.id === id ? { ...p, ...patch } : p)))
+  }
+  function note(root: TeamPost, body: string) {
+    post({ repo: root.repo, channel: root.channel, parent: root.id, author: 'Factory', body })
+  }
+  async function launch(turn: DiscussionTurn) {
+    try {
+      // Journal the intent and previous reply before spending another turn.
+      await flushWrites()
+      const now = active.current
+      if (now.phase === 'canceling-start' && now.turn === turn) {
+        send({ type: 'rejected', turn, message: 'Canceled before launch.' })
+        return
+      }
+      if (now.phase !== 'starting' || now.turn !== turn) return
+      const task = await store.create(turnRequest(turn, latest.current, store.tasks), true)
+      send({ type: 'admitted', turn, task })
+    } catch (error) {
+      send({
+        type: 'rejected',
+        turn,
+        message: error instanceof Error ? error.message : 'Codex is unavailable.',
+      })
+    }
+  }
+  function send(event: DiscussionEvent) {
+    const prior = active.current
+    let next = transitionDiscussion(prior, event)
+    if (next === prior || next.phase === 'idle') return
+    if (next.phase === 'starting') {
+      next = { ...next, turn: { ...next.turn, attempt: crypto.randomUUID() } }
+    }
+    const { turn } = next
+    const observed =
+      event.type === 'observed' && 'job' in prior && prior.job === event.task.job
+        ? event.task
+        : undefined
+    const reply = observed && 'turn' in prior ? replyPost(prior.turn, observed) : undefined
+    let progress: TeamPost['discussion']
+    try {
+      if (next.phase === 'starting' || next.phase === 'canceling-start') {
+        progress = checkpoint(turn, {
+          phase: 'admitting',
+          canceled: next.phase === 'canceling-start',
+        })
+      } else if ('job' in next) {
+        progress = checkpoint(turn, {
+          phase: 'watching',
+          current: next.current,
+          job: next.job,
+          canceled: next.phase !== 'running',
+        })
+      } else if (next.phase !== 'finished' && turn.attempt) {
+        if (observed?.outcome === 'completed' && response(observed) && next.phase === 'stopped') {
+          if (turn.turns + 1 < turn.limit)
+            progress = checkpoint(
+              { ...turn, turns: turn.turns + 1, previous: observed.id },
+              { phase: 'paused' },
+            )
+        } else {
+          progress = checkpoint(turn, {
+            phase:
+              event.type === 'rejected' || (event.type === 'observed' && !observed)
+                ? 'uncertain'
+                : 'paused',
+          })
+        }
+      }
+    } catch {
+      next = {
+        phase: 'failed',
+        turn,
+        message: 'Unable to save this discussion safely. Check the team and start again.',
+      }
+    }
+    active.current = next
+    update(next)
+    save(saveTurn(latest.current, turn, progress, reply))
+    if ('message' in next) {
+      note(turn.root, next.message)
+      return
+    }
+    if (next.phase === 'starting') {
+      if (event.type === 'start' && turn.team) {
+        const order = turn.speakers
+          .slice(0, turn.limit)
+          .map((s) => s.agent.name)
+          .join(' → ')
+        note(turn.root, turn.team + ' · ' + turn.limit + ' read-only turns · ' + order)
+      }
+      void launch(turn)
+    } else if (next.phase === 'stopping') {
+      void stop(next.job).catch(() => send({ type: 'interrupt-failed', turn }))
+    } else if (next.phase === 'interrupt-failed') {
+      toast.error('Further handoffs stopped. Retry Stop or open ' + sessionCode(next.current) + '.')
+    }
+  }
+  function discuss(root: TeamPost, plan: Plan, expected?: string) {
+    const current = existingThread(root, latest.current, root.repo, root.channel)
+    if (
+      !current ||
+      (expected !== undefined && current.context !== expected) ||
+      liveDiscussion(active.current)
+    ) {
+      toast.error('This thread changed. Review it again before starting.')
+      return false
+    }
+    send({ type: 'start', root, plan })
+    return true
+  }
+  function resume(topic: TeamPost, project: string) {
+    if (topic.repo !== project || !latest.current.includes(topic)) return
+    const status = topic.discussion?.status
+    if (status?.phase !== 'paused' && status?.phase !== 'uncertain') return
+    const turn = restoreTurn(topic)
+    if (turn) send({ type: 'resume', turn })
+  }
+  function dismiss(topic: TeamPost) {
+    const phase = topic.discussion?.status.phase
+    if ((phase === 'paused' || phase === 'uncertain') && latest.current.includes(topic))
+      change(topic.id, { discussion: undefined })
+  }
+  function cancel() {
+    if (live) send({ type: 'cancel', root: live.root })
+  }
+  useEffect(() => {
+    if (state !== active.current || !('job' in state)) return
+    const task = store.tasks.find((t) => t.id === state.current && t.repo === state.turn.root.repo)
+    if (task) send({ type: 'observed', turn: state.turn, task })
+  }, [store.tasks, state])
+  const current = live?.job
+    ? store.tasks.find(
+        (t) => t.id === live.current && t.repo === live.root.repo && t.job === live.job,
+      )
+    : undefined
+  return {
+    ...drafts,
+    posts,
+    post,
+    shareGitHub,
+    shareCi,
+    shareBranch,
+    change,
+    discuss,
+    retryStop: state.phase === 'interrupt-failed',
+    resume,
+    dismiss,
+    cancel,
+    live,
+    current,
+    stream: current ? response(current) : undefined,
+  }
+}
+export type TeamState = ReturnType<typeof useTeam>

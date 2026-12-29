@@ -1,0 +1,57 @@
+import { checkoutOverride } from './db/checkoutOverride.ts'
+import { checkoutOwner, journalIdentity } from './db/ownership.ts'
+import { workspaceBackups } from './db/backups.ts'
+import { identity } from './scopes.ts'
+import { checkoutStore } from './db/checkoutStore.ts'
+import { supervisor } from './codex/supervisor.ts'
+import { createLoops } from './codex/loop.ts'
+import { modelCatalog } from './codex/models.ts'
+import { codebase } from './codebase.ts'
+import { createPreview } from './browser.ts'
+
+// Each checkout owns its journal, model process limits, goal loop and browser profile.
+// Leaving the view disconnects the viewer, not the underlying process.
+export function workspaceRuntime(
+  id: string,
+  { path: cwd, key }: { path: string; key: string },
+  binary: string,
+  dist: string,
+  ports: () => number[],
+) {
+  const file = checkoutOverride(id, cwd, key)
+  const storage = checkoutStore(cwd, key, dist, file)
+  const preview = createPreview(ports)
+  try {
+    const journal = journalIdentity(storage.file)
+    const check = () => {
+      if (storage.file !== ':memory:' && journalIdentity(storage.file) !== journal)
+        throw Error('The local database changed. Reopen the workspace.')
+      if (identity(cwd) !== key)
+        throw Error('The checkout changed. Reopen the project before starting another run.')
+    }
+    const runner = supervisor(cwd, binary, storage, preview, check)
+    const loops = createLoops(storage, runner)
+    storage.tick()
+    return {
+      cwd,
+      journal,
+      check,
+      storage,
+      preview,
+      runner,
+      loops,
+      backups: workspaceBackups(storage.file, checkoutOwner(cwd, key), check),
+      catalog: modelCatalog(cwd, binary),
+      source: codebase(cwd),
+      close() {
+        loops.close()
+        runner.close()
+        preview.close()
+        storage.close()
+      },
+    }
+  } catch (error) {
+    storage.close()
+    throw error
+  }
+}

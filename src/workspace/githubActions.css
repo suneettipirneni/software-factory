@@ -1,0 +1,197 @@
+.gh-run-ref {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 10px;
+}
+.gh-run-ref a {
+  color: #a8ceff;
+  font-size: 11px;
+  overflow-wrap: anywhere;
+}
+.gh-run-ref a:hover {
+  text-decoration: underline;
+}
+.gh-jobs-error[data-slot] {
+  justify-items: start;
+  gap: 8px;
+}
+.gh-jobs {
+  container: jobs / inline-size;
+}
+.gh-jobs > header,
+.gh-job > header,
+.gh-job [data-slot='collapsible-content'] a {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+}
+.gh-jobs > header {
+  flex-wrap: wrap;
+  padding: 6px 0;
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  background: var(--background);
+  border-bottom: 1px solid var(--border);
+}
+.gh-jobs > header strong {
+  margin-right: auto;
+  font-weight: 550;
+}
+.gh-jobs > [data-slot='alert'] {
+  margin-block: 8px;
+}
+.gh-jobs [data-slot='alert-description'] {
+  font-size: 12px;
+  line-height: 1.5;
+}
+.gh-job {
+  padding: 6px 0;
+  border-top: 1px solid var(--border);
+}
+.gh-job button[aria-expanded] {
+  min-height: 26px;
+  height: auto;
+  line-height: 17px;
+  padding: 4px 6px;
+}
+.gh-job[data-selected='true'] button[aria-expanded] {
+  background: color-mix(in srgb, var(--primary) 14%, transparent);
+  color: var(--primary);
+}
+.gh-job button[aria-expanded] svg {
+  transition: transform 160ms;
+}
+.gh-job button[aria-expanded='true'] svg {
+  transform: rotate(90deg);
+}
+.gh-job [data-slot='collapsible-content'] {
+  padding-left: 22px;
+}
+.gh-job [data-slot='collapsible-content'] > small {
+  display: block;
+  margin: 4px 6px 0;
+  line-height: 1.45;
+}
+.gh-job [data-slot='collapsible-content'] a {
+  padding: 4px 6px;
+  color: var(--muted-foreground);
+}
+.gh-job [data-slot='collapsible-content'] a:hover {
+  background: var(--accent);
+}
+.gh-job [data-slot='collapsible-content'] a[data-failed='true'],
+.gh-job [data-slot='collapsible-content'] a[data-failed='true'] small,
+.gh-job [data-variant='destructive'] {
+  color: #ff9e94;
+}
+.gh-job :is(a, button) {
+  scroll-margin-top: 48px;
+}
+.gh-job a svg {
+  flex: none;
+}
+.gh-job a bdi {
+  flex: 1;
+  min-width: 0;
+}
+.gh-jobs > small,
+.gh-jobs > p {
+  font-size: 12px;
+  color: var(--muted-foreground);
+}
+@container jobs (max-width: 430px) {
+  .gh-jobs > header > button[data-size='sm']:last-child {
+    width: 100%;
+  }
+  .gh-job :is(a, button) {
+    scroll-margin-top: 84px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .gh-job button[aria-expanded] svg {
+    transition: none;
+  }
+}
+.gh-item-meta .ci-thread-link {
+  display: grid;
+  width: 100%;
+  height: auto;
+  gap: 2px;
+  padding: 7px;
+  white-space: normal;
+  text-align: left;
+  justify-items: start;
+  justify-content: stretch;
+  grid-template-columns: minmax(0, 1fr);
+  border: 1px solid var(--border);
+}
+.ci-thread-link span {
+  font-size: 11px;
+  color: var(--muted-foreground);
+}
+.gh-run-ref code,
+.gh-job [data-slot='collapsible-content'] span {
+  overflow-wrap: anywhere;
+}
+@container jobs (max-width:430px) {
+  .gh-jobs > header {
+    position: static;
+  }
+  .gh-jobs > header button[aria-haspopup='dialog'] {
+    flex: 1;
+  }
+}
+.gh-ci-share.gh-share[data-slot='dialog-content'] {
+  width: min(480px, calc(100vw - 24px));
+}
+.gh-job .gh-other-steps [data-slot='collapsible-content'] {
+  padding-left: 0;
+}
+.gh-job .gh-other-steps button[data-slot] {
+  color: var(--muted-foreground);
+}
+.gh-passed {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: #79dca2;
+}
+.gh-job a[data-failed='true'] {
+  background: color-mix(in srgb, var(--destructive) 7%, transparent);
+  border-radius: 4px;
+}
+.gh-job [data-slot='collapsible-content'] a code {
+  min-width: 2ch;
+  text-align: right;
+}
+.gh-job a bdi {
+  overflow-wrap: anywhere;
+}
+@container (max-width:700px) {
+  .gh-grid .editor-pane > .gh-item-meta {
+    height: auto;
+    align-items: start;
+    align-content: start;
+  }
+  .gh-grid .editor-pane .ci-thread-link {
+    align-content: start;
+    height: auto;
+  }
+}
+.ci-unmatched {
+  display: grid;
+  gap: 4px;
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+.ci-unmatched strong {
+  color: var(--muted-foreground);
+  font-weight: 500;
+}
+@media (max-width: 440px) {
+  .ci-draft-confirm[data-slot] [data-slot='alert-dialog-footer'] {
+    flex-direction: column-reverse;
+  }
+}

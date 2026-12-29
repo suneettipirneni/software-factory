@@ -1,0 +1,109 @@
+name: Factory CI
+
+on:
+  pull_request:
+  push:
+    branches: [main, master]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  verify:
+    name: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, macos-15]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 35
+    env:
+      TZ: UTC
+      GIT_TERMINAL_PROMPT: '0'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '24.22.3'
+          package-manager-cache: false
+      # Read the exact pnpm version from package.json.
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - name: Install locked dependencies
+        run: pnpm install --frozen-lockfile
+      - name: Verify the local Codex fixture
+        run: |
+          test -x tests/fixtures/codex
+          test "$(tests/fixtures/codex --version)" = 'codex-cli test-fixture'
+      - name: Run unit tests
+        run: |
+          pnpm test
+          node tests/desktop-smoke.cjs --check
+      # Integration tests launch both the preview browser and Playwright.
+      - name: Install Chromium with system dependencies
+        run: pnpm exec playwright install --with-deps chromium
+      - name: Run integration tests
+        run: pnpm test:integration
+      - name: Type check, build and run the isolated browser suite
+        if: runner.os == 'Linux'
+        run: pnpm test:e2e --forbid-only --reporter=list
+      - name: Check workspace accessibility and keyboard navigation at two widths
+        if: runner.os == 'Linux'
+        timeout-minutes: 5
+        run: pnpm test:accessibility
+      - name: Recover an interrupted session from a live SQLite backup
+        if: runner.os == 'Linux'
+        run: node --experimental-strip-types tests/backup-live.cjs
+      - name: Verify Team knowledge and Builder decisions with the local fixture
+        if: runner.os == 'Linux'
+        timeout-minutes: 5
+        run: |
+          node tests/knowledge-live.cjs
+          node tests/builder-live.cjs
+          node tests/builder-live.cjs --from-team --resume-draft
+          node --experimental-strip-types tests/branch-live.cjs
+      - name: Verify isolated repair approval and recovery after a concurrent edit
+        if: runner.os == 'Linux'
+        timeout-minutes: 3
+        run: node --experimental-strip-types tests/branch-live.cjs --repair --new-files
+      - name: Type check, build and verify the unsigned desktop bundle
+        if: runner.os == 'macOS'
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+        run: |
+          pnpm exec install-electron
+          pnpm desktop:package
+          test -x release/mac-arm64/Factory.app/Contents/MacOS/Factory
+          test -f release/mac-arm64/Factory.app/Contents/Resources/playwright-core/package.json
+      - name: Smoke test the packaged app without a Codex account
+        if: runner.os == 'macOS'
+        timeout-minutes: 3
+        run: node tests/desktop-smoke.cjs
+      - name: Reopen a reviewed repair in the desktop app and return to Team
+        if: runner.os == 'macOS'
+        timeout-minutes: 5
+        run: node --experimental-strip-types tests/branch-live.cjs --repair --new-files --desktop
+
+  # One stable required check even when the platform matrix changes.
+  gate:
+    name: Factory verification
+    needs: verify
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 2
+    steps:
+      - name: Require both platforms
+        env:
+          RESULT: ${{ needs.verify.result }}
+        run: |
+          case "$RESULT" in
+            success) echo "All required platforms passed." ;;
+            failure) echo "::error::Inspect failed checks before rerunning failed jobs."; exit 1 ;;
+            *) echo "::error::Incomplete verification. Run the workflow on the current revision."; exit 1 ;;
+          esac

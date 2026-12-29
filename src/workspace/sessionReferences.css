@@ -1,0 +1,94 @@
+.reference-dialog[data-slot='dialog-content'] {
+  max-width: min(42rem, calc(100% - 24px));
+  gap: 12px;
+  scrollbar-width: thin;
+}
+.reference-dialog [data-slot='dialog-header'] {
+  gap: 4px;
+  padding-right: 20px;
+}
+.reference-dialog [data-slot='dialog-description'] {
+  font-size: 13px;
+}
+.reference-toggle[aria-expanded='true'] .reference-title {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.reference-detail {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 6px;
+  padding: 6px 0 12px;
+  font-size: 12px;
+  color: var(--muted-foreground);
+}
+.reference-version {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  padding-left: 8px;
+  gap: 4px;
+}
+.reference-version > div {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 2px 12px;
+  overflow-wrap: anywhere;
+}
+.reference-version time {
+  margin-left: auto;
+  font-variant-numeric: tabular-nums;
+}
+.reference-dialog[data-slot='dialog-content'] [data-slot='tabs'] {
+  gap: 8px;
+}
+.reference-dialog [data-slot='tabs-trigger'] {
+  font-size: 12px;
+}
+.reference-dialog [data-slot='tabs-content'] {
+  min-width: 0;
+  --diffs-font-family: var(--font-mono);
+  --diffs-font-size: 12px;
+  --diffs-line-height: 19px;
+}
+.reference-dialog[data-slot='dialog-content'] .reference-text {
+  max-height: 45dvh;
+  min-width: 0;
+  margin: 0;
+  padding: 10px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  overflow: auto;
+  font: 12px/1.55 var(--font-mono);
+  scrollbar-width: thin;
+}
+@media (max-width: 520px) {
+  .reference-dialog [data-slot='tabs-list'] {
+    width: 100%;
+  }
+  .reference-dialog .reference-toggle {
+    gap: 5px;
+    padding-inline: 4px;
+    font-size: 13px;
+  }
+  .reference-toggle[aria-expanded='true'] .reference-number {
+    display: none;
+  }
+  .reference-version {
+    align-items: start;
+    padding-left: 4px;
+  }
+  .reference-version > div {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 1px;
+  }
+  .reference-version time {
+    margin-left: 0;
+  }
+  .reference-version + .reference-version {
+    padding-top: 6px;
+    border-top: 1px solid var(--border);
+  }
+}

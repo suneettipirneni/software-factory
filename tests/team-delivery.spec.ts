@@ -1,0 +1,125 @@
+import { expect, type Page } from '@playwright/test'
+import { join } from 'node:path'
+import { test } from './fixtures/workspace'
+import type { GoalInput } from '../shared/loops'
+
+const button = (page: Page, name: string) => page.getByRole('button', { name, exact: true })
+async function shot(page: Page, name: string) {
+  if (process.env.FACTORY_EVIDENCE)
+    await page.screenshot({ path: join(process.env.FACTORY_EVIDENCE, name + '.png') })
+}
+async function post(page: Page, body: string) {
+  await page.getByLabel('Team message').fill(body)
+  await button(page, 'Post').click()
+}
+async function draft(page: Page) {
+  await page.getByLabel('Goal title').fill('Verify rounding')
+  await page.getByLabel('Desired result').fill('Inspect the pricing policy.')
+  await page.getByLabel('Success criteria').fill('Discounts stay within range')
+  await page.getByRole('switch', { name: 'Review Builder handoffs' }).click()
+}
+test('lost Team start acknowledgement recovers one delivery, with a return route and source isolation', async ({
+  page,
+}) => {
+  const starts: { input: GoalInput; requestId: string }[] = []
+  let release!: () => void
+  const waiting = new Promise<void>((resolve) => {
+    release = resolve
+  })
+  let recovering = false
+  await page.route('**/api/goals', async (route) => {
+    const body = route.request().postDataJSON()
+    if (body.action === 'start') {
+      starts.push(body)
+      if (starts.length === 1) {
+        const response = await route.fetch()
+        expect(response.ok()).toBeTruthy()
+        recovering = true
+        await waiting
+        return route.abort()
+      }
+      recovering = false
+    }
+    if (recovering && body.action === 'list') return route.abort()
+    return route.continue()
+  })
+  await page.goto('/')
+  await page.getByTitle('Team', { exact: true }).click()
+  await post(page, 'Root observation')
+  await button(page, 'Reply').click()
+  await post(page, 'Boundary case')
+  await post(page, 'Off-topic reply')
+  await button(page, 'Plan goal').nth(1).click()
+  await page.getByRole('checkbox', { name: /Root observation/ }).click()
+  await draft(page)
+  const start = button(page, 'Start goal')
+  await expect(start).toBeInViewport()
+  await shot(page, 'goal-draft')
+  await page.setViewportSize({ width: 320, height: 720 })
+  await expect(start).toBeInViewport()
+  const modal = page.getByRole('dialog')
+  expect(await modal.evaluate((e) => e.scrollWidth <= e.clientWidth + 1)).toBeTruthy()
+  await shot(page, 'goal-draft-320')
+  try {
+    await start.click()
+    await expect(page.getByLabel('Goal title')).toBeDisabled()
+  } finally {
+    release()
+  }
+  await expect(button(page, 'Retry start')).toBeVisible()
+  await expect(page.getByLabel('Goal title')).toBeDisabled()
+  await button(page, 'Retry start').click()
+  const reply = page.getByRole('article', { name: 'Delivery · Verify rounding' })
+  await expect(reply).toContainText('Builder approval needed', { timeout: 18000 })
+  expect(starts).toHaveLength(2)
+  expect(starts[1]).toEqual(starts[0])
+  expect(starts[0].input.source?.messages.map((m) => m.body)).toEqual([
+    'Root observation',
+    'Boundary case',
+  ])
+  await expect(reply.getByRole('progressbar')).toHaveAttribute('aria-valuenow', /\d+/)
+  expect(await reply.evaluate((e) => e.scrollWidth <= e.clientWidth + 1)).toBeTruthy()
+  await button(page, 'Agent handoffs · 1').click()
+  await expect(page.getByRole('list', { name: 'Delivery assignments' })).toContainText('You → Lead')
+  await shot(page, 'goal-reply-320')
+  await reply.getByRole('button', { name: 'Review handoff' }).click()
+  await expect(page.locator('.builder-handoff')).toBeVisible()
+  await button(page, 'Return to source thread').click()
+  await expect(reply).toBeFocused()
+  await page.setViewportSize({ width: 1360, height: 900 })
+  await reply.getByRole('button', { name: 'Open goal' }).click()
+  await expect(page.locator('.goal-layout h2')).toHaveText('Verify rounding')
+  await button(page, 'Open source thread').click()
+  await expect(reply).toHaveCount(1)
+  await expect(page.locator('.team-message[data-jump=true]')).toContainText('Boundary case')
+  await shot(page, 'goal-reply')
+})
+test('oversize post requires explicit selection and never autofills excluded text into the title', async ({
+  page,
+}) => {
+  await page.goto('/')
+  await page.getByTitle('Team', { exact: true }).click()
+  await post(page, 'Excluded ' + 'x'.repeat(8100) + 'Chosen clause')
+  await button(page, 'Plan goal').click()
+  await expect(page.getByLabel('Goal title')).toHaveValue('')
+  await draft(page)
+  await button(page, 'Start goal').click()
+  await expect(page.getByRole('alert')).toContainText('8,000')
+  const excerpt = page.getByLabel('Choose source excerpt')
+  await excerpt.selectText()
+  await excerpt.press('ArrowRight')
+  for (const _ of 'Chosen clause') await excerpt.press('Shift+ArrowLeft')
+  await button(page, 'Use selection').click()
+  await expect(page.getByRole('status').filter({ hasText: 'Selected excerpt' })).toContainText(
+    'Chosen clause',
+  )
+  await button(page, 'Start goal').click()
+  await expect(page.getByRole('article', { name: 'Delivery · Verify rounding' })).toContainText(
+    'Builder approval needed',
+    { timeout: 16000 },
+  )
+  await button(page, 'Review handoff').click()
+  await button(page, 'Full prompt').click()
+  await expect(page.getByLabel('Full Builder prompt')).toContainText('Chosen clause')
+  await expect(page.getByLabel('Full Builder prompt')).not.toContainText('Excluded')
+})

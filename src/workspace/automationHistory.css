@@ -1,0 +1,108 @@
+.automation-history {
+  container: history / inline-size;
+  margin-top: 20px;
+  font-size: 12px;
+  min-width: 0;
+}
+.automation-history header,
+.run-state,
+.run-timing span {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+}
+.automation-history header {
+  padding-bottom: 8px;
+  flex-wrap: wrap;
+}
+.automation-history h3 {
+  font-weight: 550;
+  font-size: 13px;
+}
+.automation-history svg {
+  width: 14px;
+  height: 14px;
+  flex: none;
+}
+.automation-history header > svg,
+.automation-history small,
+.automation-history p,
+.run-timing {
+  color: var(--muted-foreground);
+}
+.automation-history small {
+  font-size: 11px;
+}
+.automation-history p {
+  padding: 10px 0;
+}
+.automation-run {
+  display: grid;
+  align-items: center;
+  grid-template-columns: minmax(114px, 0.7fr) minmax(0, 2fr) minmax(182px, 1.3fr) 132px;
+  gap: 12px;
+  padding: 8px 0;
+  border-top: 1px solid var(--border);
+}
+.run-actions {
+  display: flex;
+  align-items: center;
+  justify-self: end;
+  gap: 4px;
+}
+.automation-run[data-phase='Queued'] .run-state {
+  color: var(--resource-color);
+}
+.automation-run[data-phase='Running'] .run-state,
+.automation-run[data-phase='Needs review'] .run-state {
+  color: var(--primary);
+}
+.automation-run[data-phase='Attention'] .run-state {
+  color: #ff9e94;
+}
+.automation-run[data-phase='Finished'] .run-state svg {
+  color: #89dbb2;
+}
+.run-subject,
+.run-timing {
+  display: grid;
+  min-width: 0;
+  gap: 1px;
+}
+.run-subject strong,
+.run-subject small {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.run-subject strong {
+  font-weight: 500;
+}
+.run-timing small {
+  color: var(--resource-color);
+}
+@container history (max-width: 640px) {
+  .automation-run {
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 5px 8px;
+  }
+  .run-state {
+    grid-column: 1;
+    grid-row: 1;
+  }
+  .run-subject {
+    grid-row: 2;
+    grid-column: 1/-1;
+  }
+  .run-timing {
+    grid-row: 3;
+    grid-column: 1/-1;
+    display: flex;
+    gap: 4px 10px;
+    flex-wrap: wrap;
+  }
+  .run-actions {
+    grid-row: 1;
+    grid-column: 2;
+  }
+}

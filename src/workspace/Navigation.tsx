@@ -1,0 +1,311 @@
+import { useWorkspaceSignal } from './useWorkspaceHealth'
+import { Fragment, useState, useLayoutEffect, useRef, type ReactNode } from 'react'
+import { usePanelRef } from 'react-resizable-panels'
+import { ResizableHandle, ResizablePanel, ResizablePanelGroup } from '@/components/ui/resizable'
+import {
+  Check,
+  UsersRound,
+  Target,
+  Globe,
+  FolderCode,
+  GitPullRequest,
+  GitCompare,
+  MessagesSquare,
+  BookOpen,
+  Bot,
+  ChartNoAxesColumn,
+  ClipboardCheck,
+  Database,
+  Layers,
+  History,
+  Settings,
+  Zap,
+  Activity,
+  Network,
+  Files,
+  TriangleAlert,
+  SquareCheck,
+  PanelLeft,
+  PanelLeftClose,
+  Monitor,
+  Terminal,
+} from 'lucide-react'
+import { Button } from '@/components/ui/button'
+import { Tooltip, TooltipTrigger, TooltipContent } from '@/components/ui/tooltip'
+import { Menu } from '@/ui'
+import {
+  DropdownMenuItem,
+  DropdownMenuLabel,
+  DropdownMenuSeparator,
+} from '@/components/ui/dropdown-menu'
+export const primary = {
+  'Factory floor': Layers,
+  Sessions: SquareCheck,
+  Goals: Target,
+  'Needs review': ClipboardCheck,
+  Team: MessagesSquare,
+  Codebase: FolderCode,
+  Browser: Globe,
+  'Working tree': GitCompare,
+  GitHub: GitPullRequest,
+  Activity,
+  Map: Network,
+  Reports: Files,
+}
+export const manage = {
+  Agents: Bot,
+  Teams: UsersRound,
+  Playbooks: BookOpen,
+  Knowledge: Database,
+  Automations: Zap,
+  Insights: ChartNoAxesColumn,
+  Commands: Terminal,
+  Friction: TriangleAlert,
+  History,
+}
+export const pages = { ...primary, ...manage }
+export type View = keyof typeof pages
+type Nav = { view: View; navigate: (page: View) => void; open: (s: string) => void }
+const groups = [
+  ['Workspace', ['Factory floor', 'Sessions', 'Goals', 'Needs review', 'Team']],
+  [
+    'Operations',
+    [
+      'Codebase',
+      'Browser',
+      'Working tree',
+      'GitHub',
+      'Activity',
+      'Map',
+      'Reports',
+      'Commands',
+      'History',
+    ],
+  ],
+  [
+    'Resources',
+    ['Agents', 'Teams', 'Playbooks', 'Knowledge', 'Automations', 'Insights', 'Friction'],
+  ],
+] as const
+export function Navigation({
+  view,
+  navigate,
+  open,
+  counts,
+  workspace,
+  children,
+  focused,
+}: Nav & {
+  children: ReactNode
+  focused: boolean
+  counts: Partial<Record<View, number>>
+  workspace?: string
+}) {
+  const health = useWorkspaceSignal()
+  const folder = workspace?.split('/').pop() || 'Offline mode'
+  const status = workspace ? health.label : 'Simulation only'
+  const panel = usePanelRef()
+  const frame = useRef<HTMLDivElement>(null)
+  const [saved, setSaved] = useState(() => {
+    try {
+      const width = Number(localStorage.getItem('factory.sidebarWidth'))
+      return {
+        width: width >= 164 && width <= 324 ? width : 182,
+        collapsed: localStorage.getItem('factory.navigation') === 'compact',
+      }
+    } catch {
+      return { width: 182, collapsed: false }
+    }
+  })
+  const [mobile, setMobile] = useState(() => matchMedia('(max-width:760px)').matches)
+  useLayoutEffect(() => {
+    const media = matchMedia('(max-width:760px)')
+    const update = () => setMobile(media.matches)
+    media.addEventListener('change', update)
+    return () => media.removeEventListener('change', update)
+  }, [])
+  const [tablet, adapt] = useState(() => matchMedia('(max-width:1020px)').matches)
+  const collapsed = saved.collapsed || tablet || focused
+  const labels = !collapsed
+  useLayoutEffect(() => {
+    const media = matchMedia('(max-width:1020px)')
+    const update = () => adapt(media.matches)
+    media.addEventListener('change', update)
+    return () => media.removeEventListener('change', update)
+  }, [])
+  function animate(on: boolean) {
+    if (frame.current) frame.current.dataset.animate = String(on)
+  }
+  useLayoutEffect(() => {
+    animate(true)
+    if (collapsed) panel.current?.collapse()
+    else panel.current?.resize(saved.width)
+  }, [collapsed, panel, saved.width])
+  function remember(width: number, hidden: boolean) {
+    const next = { width: hidden ? saved.width : Math.round(width), collapsed: hidden }
+    try {
+      localStorage.setItem('factory.sidebarWidth', String(next.width))
+      localStorage.setItem('factory.navigation', hidden ? 'compact' : 'full')
+    } catch {}
+    adapt(false)
+    setSaved(next)
+  }
+  function toggle() {
+    if (focused) return
+    remember(saved.width, labels)
+  }
+  const initial = useRef(collapsed ? 48 : saved.width)
+  return (
+    <ResizablePanelGroup
+      className="shell-group"
+      elementRef={frame}
+      orientation="horizontal"
+      onLayoutChanged={(_, meta) => {
+        if (meta.isUserInteraction && panel.current && !focused) {
+          remember(panel.current.getSize().inPixels, panel.current.isCollapsed())
+        }
+      }}
+    >
+      <ResizablePanel
+        id="navigation"
+        className="navigation-pane"
+        panelRef={panel}
+        defaultSize={initial.current}
+        minSize={164}
+        maxSize={324}
+        groupResizeBehavior="preserve-pixel-size"
+        collapsible
+        collapsedSize={48}
+      >
+        <nav className={'rail' + (labels ? ' named' : '')} aria-label="Workspace">
+          <Button
+            variant="ghost"
+            className="logo"
+            aria-label="Factory · Toggle navigation labels"
+            aria-expanded={labels}
+            disabled={focused}
+            title="Toggle navigation labels"
+            onClick={toggle}
+          >
+            <img src="/factory.svg" width="26" height="26" alt="" />
+            <span>Factory</span>
+            <PanelLeftClose />
+          </Button>
+          <div className="rail-links">
+            {groups.map(([section, items]) => (
+              <div key={section} className="nav-group">
+                <h3>{section}</h3>
+                {items.map((name) => {
+                  const Icon = pages[name]
+                  return (
+                    <Tooltip key={name}>
+                      <TooltipTrigger asChild>
+                        <Button
+                          variant="ghost"
+                          size="icon"
+                          title={name}
+                          aria-current={view === name ? 'page' : undefined}
+                          onClick={() => navigate(name)}
+                        >
+                          <Icon />
+                          <span>{name === 'Team' ? 'Team chat' : name}</span>
+                          {!!counts[name] && <small> {counts[name]}</small>}
+                        </Button>
+                      </TooltipTrigger>
+                      <TooltipContent side="right">
+                        {name === 'Team' ? 'Team chat' : name}
+                      </TooltipContent>
+                    </Tooltip>
+                  )
+                })}
+              </div>
+            ))}
+          </div>
+          <Button
+            variant="ghost"
+            size="icon"
+            aria-label="Settings"
+            title="Settings"
+            onClick={() => open('Settings')}
+          >
+            <Settings />
+            <span>Settings</span>
+          </Button>
+          <Button
+            className="local-info"
+            data-health={health.tone}
+            aria-label={folder + ' ' + status + ' · Workspace details'}
+            variant="ghost"
+            title="Workspace details"
+            onClick={() => open('Workspace')}
+          >
+            {health.tone === 'normal' ? <Monitor /> : <TriangleAlert />}
+            <span>
+              {folder}
+              <small> {status}</small>
+            </span>
+            <i data-connected={!!workspace} />
+          </Button>
+        </nav>
+      </ResizablePanel>
+      <ResizableHandle
+        aria-label="Resize navigation"
+        className="sidebar-grip"
+        disabled={focused}
+        title="Resize navigation · Double-click to reset"
+        onPointerDown={() => animate(false)}
+        onKeyDown={() => animate(true)}
+        onDoubleClick={() => {
+          if (!focused) {
+            animate(true)
+            remember(182, false)
+            panel.current?.resize(182)
+          }
+        }}
+      />
+      <ResizablePanel className="workspace-pane" id="workbench" minSize={mobile ? 0 : 520}>
+        {children}
+      </ResizablePanel>
+    </ResizablePanelGroup>
+  )
+}
+export function MobileMenu({ navigate, open, view }: Nav) {
+  const health = useWorkspaceSignal()
+  return (
+    <div className="mobile-nav">
+      <Menu label="Open navigation" icon trigger={<PanelLeft />}>
+        {groups.map(([section, items]) => (
+          <Fragment key={section}>
+            <DropdownMenuLabel className="text-xs text-muted-foreground">
+              {section}
+            </DropdownMenuLabel>
+            {items.map((name) => {
+              const Icon = pages[name]
+              return (
+                <DropdownMenuItem
+                  key={name}
+                  title={name}
+                  aria-current={view === name ? 'page' : undefined}
+                  onSelect={() => navigate(name)}
+                >
+                  <Icon />
+                  {name === 'Team' ? 'Team chat' : name}
+                  {view === name && <Check className="ml-auto text-primary" />}
+                </DropdownMenuItem>
+              )
+            })}
+            <DropdownMenuSeparator />
+          </Fragment>
+        ))}
+        <DropdownMenuItem title="Workspace details" onSelect={() => open('Workspace')}>
+          {health.tone === 'normal' ? <Monitor /> : <TriangleAlert />}
+          Workspace details{health.tone === 'normal' ? '' : ' · ' + health.label}
+        </DropdownMenuItem>
+        <DropdownMenuItem title="Settings" onSelect={() => open('Settings')}>
+          <Settings />
+          Settings
+        </DropdownMenuItem>
+      </Menu>
+    </div>
+  )
+}

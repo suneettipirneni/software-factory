@@ -1,0 +1,204 @@
+.floor[data-phase] .floor-heading,
+.floor[data-phase] .skin[data-slot],
+.floor[data-phase] .floor-labels {
+  display: none;
+}
+.floor[data-phase]::after {
+  content: '';
+  pointer-events: none;
+  position: absolute;
+  inset: 0;
+  background: radial-gradient(ellipse at 50% 47%, transparent 27%, #05050b55 70%, #05050bcd);
+}
+.phase-head,
+.phase-steps,
+.phase-picker,
+.phase-steps strong {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+}
+.phase-head,
+.phase-picker {
+  position: absolute;
+  z-index: 9;
+}
+.phase-head {
+  left: 12px;
+  right: 12px;
+  top: 12px;
+  justify-content: space-between;
+  pointer-events: none;
+}
+.phase-head > * {
+  pointer-events: auto;
+}
+.phase-steps,
+.phase-picker {
+  background: #111219ed;
+  border: 1px solid #ffffff26;
+  border-radius: 12px;
+  box-shadow: 0 6px 22px #0004;
+  padding: 4px;
+}
+.phase-steps strong {
+  font-size: 13px;
+  min-width: 92px;
+  justify-content: center;
+}
+.phase-steps svg {
+  width: 15px;
+  color: #cfbafb;
+}
+.phase-steps small {
+  color: var(--muted-foreground);
+}
+.phase-picker {
+  left: 50%;
+  transform: translateX(-50%);
+  bottom: calc(3% + 48px);
+  width: min(405px, 96%);
+  padding: 8px 10px;
+  gap: 4px;
+}
+.phase-picker > div {
+  display: grid;
+  flex: 1 1 0;
+  min-width: 0;
+  padding: 0 4px;
+  gap: 2px;
+}
+.phase-picker small {
+  font: 11px var(--font-mono);
+  color: #c1b6e8;
+}
+.phase-picker strong {
+  min-width: 0;
+  font-size: 13px;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  overflow: hidden;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .phase-picker div {
+    animation: bubble-in 0.22s ease-out;
+  }
+}
+@container (max-width:370px) {
+  .phase-steps {
+    gap: 1px;
+  }
+  .phase-picker {
+    padding: 7px 4px;
+    gap: 1px;
+  }
+}
+.phase-picker button[data-slot] {
+  flex: none;
+}
+.phase-stream {
+  position: absolute;
+  z-index: 5;
+  right: 12px;
+  top: max(62px, calc(97% - 121px - min(370px, 50%)));
+  display: flex;
+  flex-direction: column;
+  background: #101016e8;
+  backdrop-filter: blur(18px);
+  border: 1px solid #ffffff24;
+  border-radius: 12px;
+  overflow: hidden;
+  box-shadow: 0 6px 18px #0004;
+  width: clamp(220px, 30cqw, 355px);
+  max-height: 54%;
+}
+.phase-stream[data-open='true'] {
+  height: min(370px, 50%);
+}
+.phase-stream > button[title='Session stream'] {
+  justify-content: flex-start;
+  flex: none;
+  background: #ffffff06;
+  border-bottom: 1px solid var(--border);
+  border-radius: 0;
+  height: 32px;
+}
+.phase-stream > button small {
+  font-size: 11px;
+  color: var(--muted-foreground);
+  margin-left: auto;
+}
+.phase-stream > button[aria-expanded='false'] svg:last-child {
+  transform: rotate(-90deg);
+}
+.phase-stream .stream-preview {
+  justify-content: start;
+  font-weight: 420;
+  color: #d9d9e1;
+}
+.phase-stream .log > div:first-child > div {
+  padding: 8px 10px;
+  gap: 8px;
+}
+.phase-stream .log .flex:has(> .turn) {
+  padding-inline: 0;
+}
+.phase-stream .prose-text {
+  font-size: 13px;
+}
+.phase-stream .diff > button :is(b, em) {
+  flex: none;
+  white-space: nowrap;
+  text-align: right;
+  min-width: 3ch;
+}
+.phase-stream .run-info [data-slot='trace-title'] {
+  white-space: normal;
+  overflow-wrap: anywhere;
+  font-size: 12px;
+}
+.phase-stream .run-info [data-slot='trace-description'] {
+  font-size: 11px;
+  white-space: nowrap;
+  min-width: 0;
+  flex-shrink: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .phase-stream {
+    transition: height 180ms ease-out;
+  }
+  .phase-stream > button[aria-expanded] svg:last-child {
+    transition: transform 180ms ease;
+  }
+}
+.phase-stream[data-open='false'] {
+  height: 62px;
+}
+.phase-stream .log {
+  min-height: 0;
+  font-size: 12px;
+  overflow: auto;
+}
+@container (max-width:725px) {
+  .phase-stream {
+    width: calc(100% - 20px);
+    left: 10px;
+    right: auto;
+    top: 55px;
+    bottom: auto;
+  }
+  .phase-stream[data-open='true'] {
+    max-height: none;
+    height: min(390px, calc(97% - 178px));
+  }
+  .floor[data-phase] .signals {
+    display: none;
+  }
+}
+@media (max-height: 625px) and (min-width: 1021px) {
+  .phase-stream[data-open='true'] {
+    max-height: min(360px, calc(100% - 200px));
+  }
+}

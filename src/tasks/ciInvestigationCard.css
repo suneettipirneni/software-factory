@@ -1,0 +1,196 @@
+.ci-pin[data-slot='card'] {
+  container: ci-pin / inline-size;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  flex: none;
+  min-width: 0;
+  gap: 0;
+  padding: 5px 9px;
+  border-radius: var(--work-radius, 8px);
+  font: 12px/17px var(--font-sans);
+  color: var(--muted-foreground);
+  overflow-wrap: anywhere;
+  font-variant-numeric: tabular-nums;
+}
+
+.ci-pin svg {
+  width: 14px;
+  height: 14px;
+  flex: none;
+}
+
+.ci-pin code {
+  font: 11px/16px var(--font-mono);
+}
+
+.ci-pin-origin,
+.ci-pin-origin > span,
+.ci-pin-status,
+.ci-pin-status > span,
+.ci-pin-job {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+}
+.ci-pin-origin,
+.ci-pin-status,
+.ci-pin-job {
+  gap: 2px 8px;
+  flex-wrap: wrap;
+}
+.ci-pin-origin > span {
+  color: var(--foreground);
+  font-weight: 500;
+}
+.ci-pin-origin a {
+  margin-inline-start: auto;
+  max-width: 100%;
+  min-height: 24px;
+  height: auto;
+  padding-inline: 0;
+  color: var(--primary);
+  font-weight: 450;
+  text-align: start;
+  white-space: normal;
+}
+.ci-pin-origin button {
+  padding-inline: 4px;
+}
+.ci-pin .ci-pin-toggle {
+  display: grid;
+  grid-template-columns: auto auto minmax(0, 1fr);
+  width: calc(100% + 8px);
+  margin-inline: -4px;
+  padding-inline: 4px;
+  text-align: start;
+  font-weight: 500;
+  color: var(--foreground);
+  gap: 5px;
+}
+.ci-pin-toggle bdi {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: 400;
+  color: var(--muted-foreground);
+}
+.ci-pin-toggle svg {
+  transition: transform 160ms ease;
+}
+.ci-pin-toggle[aria-expanded='true'] svg {
+  transform: rotate(90deg);
+}
+.ci-pin-jobs {
+  max-height: min(23dvh, 158px);
+  overflow: auto;
+  scrollbar-width: thin;
+  padding-inline: 4px;
+}
+.ci-pin-jobs > li {
+  border-top: 1px solid var(--border);
+  padding-block: 5px;
+}
+.ci-pin-job {
+  justify-content: space-between;
+  align-items: baseline;
+  font-weight: 500;
+  color: var(--foreground);
+}
+.ci-pin-jobs bdi {
+  white-space: pre-wrap;
+}
+.ci-pin-jobs ol li {
+  display: grid;
+  grid-template-columns: fit-content(18%) minmax(0, 1fr) fit-content(38%);
+  gap: 0 6px;
+  align-items: baseline;
+  position: relative;
+  margin-top: 2px;
+}
+.ci-pin-jobs p {
+  font-size: 11px;
+}
+.ci-pin-jobs [data-failed='true'] {
+  color: var(--destructive);
+}
+.ci-pin-status {
+  min-height: 21px;
+  padding-top: 3px;
+  margin-top: 3px;
+  border-top: 1px solid var(--border);
+  font-size: 11px;
+  line-height: 16px;
+}
+.ci-pin-status > [role='status'] {
+  align-items: start;
+}
+.ci-pin-status svg {
+  margin-top: 1px;
+}
+.ci-pin-status button {
+  color: var(--foreground);
+  margin-inline-start: auto;
+}
+.ci-pin[data-phase='checking'] [role='status'] {
+  color: var(--primary);
+}
+.ci-pin[data-phase='edited'] [role='status'],
+.ci-pin-partial {
+  color: var(--warning, #fac878);
+}
+.ci-pin[data-phase='launched'] [role='status'] svg {
+  color: var(--success, #6bddbd);
+}
+.ci-pin :is(a, button, ul):focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: -2px;
+}
+@container ci-pin (max-width: 360px) {
+  .ci-pin-origin a {
+    margin-inline-start: 0;
+  }
+  .ci-pin-origin button {
+    margin-inline-start: auto;
+  }
+  .ci-pin :is(a, button) {
+    min-height: 28px;
+  }
+  .ci-pin-status button {
+    margin-inline-start: 0;
+  }
+  .ci-pin-jobs ol li {
+    grid-template-columns: fit-content(22%) minmax(0, 1fr);
+  }
+  .ci-pin-jobs ol [data-failed] {
+    grid-column: 2;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .ci-pin-toggle svg {
+    transition: none;
+  }
+  .ci-pin [data-slot='collapsible-content'],
+  .ci-pin [data-slot='spinner'] {
+    animation: none;
+  }
+}
+
+.ci-compare {
+  min-width: 0;
+  margin-top: 5px;
+  font: 12px/17px var(--font-sans);
+  color: var(--foreground);
+  overflow-wrap: anywhere;
+}
+.ci-compare svg {
+  width: 13px;
+  height: 13px;
+}
+.ci-compare [role='status']:not(:empty) {
+  margin-top: 7px;
+  max-height: 22dvh;
+  overflow-y: auto;
+  scrollbar-width: thin;
+  color: var(--muted-foreground);
+}

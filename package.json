@@ -1,0 +1,113 @@
+{
+  "name": "software-factory",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "node --experimental-strip-types server/dev.ts",
+    "recover": "node --experimental-strip-types server/recover.ts",
+    "dev:offline": "vite",
+    "build": "tsc --noEmit && vite build",
+    "preview": "vite preview",
+    "test": "node --experimental-strip-types --test tests/*.test.ts",
+    "test:integration": "node --experimental-strip-types --test tests/*.integration.ts",
+    "test:e2e": "playwright test",
+    "test:accessibility": "node --experimental-strip-types tests/accessibility.cjs",
+    "factory": "pnpm run build && node --experimental-strip-types server/factory.ts",
+    "desktop:build": "pnpm run build && esbuild desktop/main.ts --bundle --platform=node --external:electron --outfile=desktop/main.cjs",
+    "desktop": "pnpm run desktop:build && electron .",
+    "desktop:package": "pnpm run desktop:build && electron-builder --dir"
+  },
+  "dependencies": {
+    "@ai-sdk/react": "^4.0.217",
+    "@base-ui/react": "^1.10.0",
+    "@fontsource-variable/geist": "^6.0.1",
+    "@fontsource-variable/jetbrains-mono": "^6.0.1",
+    "@lobehub/icons-static-svg": "^1.107.0",
+    "@pierre/diffs": "^1.7.3",
+    "@pierre/trees": "^1.5.0",
+    "@react-three/drei": "^10.7.9",
+    "@react-three/fiber": "^9.8.2",
+    "@shadcn/react": "^0.3.1",
+    "@streamdown/code": "^2.0.2",
+    "@tailwindcss/vite": "^4.3.5",
+    "ai": "^7.1.21",
+    "class-variance-authority": "^0.7.1",
+    "cmdk": "^1.1.1",
+    "cn": "^0.5.2",
+    "date-fns": "^4.4.0",
+    "drizzle-orm": "^1.0.0-rc.6",
+    "embla-carousel-react": "^8.6.0",
+    "input-otp": "^1.5.0",
+    "lucide-react": "^1.96.0",
+    "motion": "^15.0.3",
+    "nanoid": "^6.0.2",
+    "next-themes": "^0.4.6",
+    "radix-ui": "^1.10.1",
+    "react": "^19.3.1",
+    "react-day-picker": "^10.0.3",
+    "react-dom": "^19.3.1",
+    "react-resizable-panels": "^4.28.2",
+    "recharts": "^3.8.0",
+    "shadcn": "^4.24.1",
+    "shiki": "^4.8.2",
+    "sonner": "^2.0.8",
+    "streamdown": "^2.8.4",
+    "tailwindcss": "^4.3.5",
+    "three": "^0.188.0",
+    "tw-animate-css": "^1.5.0",
+    "use-stick-to-bottom": "^1.1.6",
+    "vaul": "^1.1.2",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@axe-core/playwright": "^4.14.1",
+    "@playwright/test": "^1.65.1",
+    "@types/node": "^26.6.12",
+    "@types/react": "^19.3.4",
+    "@types/react-dom": "^19.3.0",
+    "@types/three": "^0.188.0",
+    "@vitejs/plugin-react": "^6.4.0",
+    "drizzle-kit": "^1.0.0-rc.6",
+    "electron": "^45.8.2",
+    "electron-builder": "^26.18.0",
+    "esbuild": "^0.28.2",
+    "playwright-core": "^1.65.1",
+    "prettier": "^3.10.3",
+    "typescript": "^7.1.2",
+    "vite": "^8.4.6"
+  },
+  "main": "desktop/main.cjs",
+  "version": "0.2.0",
+  "description": "Local software factory for Codex",
+  "author": "Factory",
+  "build": {
+    "extraResources": [
+      {
+        "from": "node_modules/playwright-core",
+        "to": "playwright-core",
+        "filter": [
+          "**/*"
+        ]
+      }
+    ],
+    "appId": "dev.softwarefactory.desktop",
+    "productName": "Factory",
+    "files": [
+      "dist/**",
+      "desktop/main.cjs",
+      "server/db/migrations/**",
+      "!node_modules/**"
+    ],
+    "directories": {
+      "output": "release"
+    },
+    "npmRebuild": false,
+    "electronDist": "node_modules/electron/dist",
+    "mac": {
+      "icon": "desktop/icon.png",
+      "identity": null,
+      "category": "public.app-category.developer-tools"
+    }
+  },
+  "packageManager": "pnpm@11.25.0"
+}

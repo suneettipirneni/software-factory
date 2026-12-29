@@ -1,0 +1,423 @@
+import assert from 'node:assert/strict'
+import { EventEmitter } from 'node:events'
+import test, { type TestContext } from 'node:test'
+import { setImmediate as tick } from 'node:timers/promises'
+import { createLoops } from '../server/codex/loop.ts'
+import { openStore } from '../server/storage.ts'
+import type { Job, Request } from '../server/harness.ts'
+import { goalPhase, type Goal, type GoalInput } from '../shared/loops.ts'
+import { freezeTeam, standard } from '../shared/pipelines.ts'
+
+function input(builders = 1): GoalInput {
+  const pipeline = freezeTeam(standard, [])
+  const [, builder, tester, reviewer] = pipeline.steps
+  pipeline.steps = [
+    ...Array.from({ length: builders }, (_, i) => ({
+      ...builder,
+      name: 'Ada ' + i,
+      model: 'local-' + i,
+      effort: 'high' as const,
+    })),
+    tester,
+    reviewer,
+  ]
+  return {
+    reviewBuilders: true,
+    write: true,
+    budget: 2,
+    repo: 'local',
+    title: 'Ship',
+    checks: ['Verify'],
+    instructions: 'Fix the bug',
+    pipeline,
+  }
+}
+function setup(t: TestContext) {
+  const db = openStore('.', ':memory:')
+  const calls: { req: Request; job: Job; checkpoint: Goal }[] = []
+  const fault = { writes: 'normal', lookup: false, reject: false }
+  const store = {
+    find: db.find,
+    goals() {
+      if (fault.lookup) throw Error('unavailable')
+      return db.goals()
+    },
+    saveGoal(g: Goal) {
+      if (fault.writes === 'before' || (fault.writes === 'proposal' && g.proposal))
+        throw Error('offline')
+      db.saveGoal(g)
+      if (fault.writes === 'after') throw Error('lost acknowledgement')
+    },
+  }
+  const runner = {
+    find: (id?: string) => calls.find((c) => c.job.id === id)?.job,
+    start(req: Request, id?: string) {
+      assert.ok(id)
+      if (fault.reject) throw Error('busy')
+      const checkpoint = db.goals().find((g) => g.steps.at(-1)?.job === id)!
+      db.start(id, req.access)
+      const job: Job = {
+        id,
+        access: req.access,
+        outcome: 'running',
+        done: false,
+        events: [],
+        updates: new EventEmitter(),
+        stop() {
+          this.done = true
+          this.outcome = 'stopped'
+          this.updates.emit('update')
+        },
+      }
+      calls.push({ req, job, checkpoint })
+      return job
+    },
+  }
+  let loop = createLoops(store, runner)
+  t.after(() => {
+    loop.close()
+    db.close()
+  })
+  const handle = (body: unknown) => loop.handle(body)
+  function start(options: Partial<GoalInput> = {}) {
+    return handle({ action: 'start', input: { ...input(), ...options } })[0]
+  }
+  function decide(
+    g: Goal,
+    action = 'approve-builder',
+    guidance?: string,
+    proposal = g.proposal?.id,
+  ) {
+    return handle({ id: g.id, action, proposal, ...(guidance !== undefined ? { guidance } : {}) })
+  }
+  async function finish(outcome = 'completed', summary = 'Done') {
+    const { job } = calls.at(-1)!
+    job.outcome = outcome
+    job.done = true
+    job.events.push(
+      JSON.stringify({
+        type: 'item.completed',
+        item: {
+          type: 'command_execution',
+          command: 'pnpm test',
+          exit_code: 0,
+          aggregated_output: '12 tests passed',
+        },
+      }),
+      JSON.stringify({ type: 'item.completed', item: { type: 'agent_message', text: summary } }),
+      JSON.stringify({ type: outcome === 'completed' ? 'turn.completed' : 'error' }),
+    )
+    job.events.forEach((line, index) =>
+      db.append(job.id, index, line, undefined, index === 2 ? outcome : 'running'),
+    )
+    job.updates.emit('update')
+    await tick()
+  }
+  return {
+    db,
+    calls,
+    fault,
+    start,
+    handle,
+    decide,
+    finish,
+    resume: (g: Goal) => handle({ action: 'resume', id: g.id, guidance: '' }),
+    restart() {
+      loop.close()
+      loop = createLoops(store, runner)
+      return handle({ action: 'list' })[0]
+    },
+  }
+}
+
+test('first Builder awaits a durable review, revisions rotate without spend and approval freezes runtime across restart', (t) => {
+  const w = setup(t)
+  let goal = w.start()
+  const first = goal.proposal!
+  assert.equal(goalPhase(goal), 'approval')
+  assert.equal(first.slot, 0)
+  assert.equal(first.agent, 'Ada 0')
+  assert.equal(first.access, 'workspace-write')
+  assert.equal(first.from, undefined)
+  assert.equal(w.db.goals()[0].proposal?.id, first.id)
+  assert.throws(() => w.resume(goal))
+  assert.throws(() => w.decide(goal, 'revise-builder', ' '))
+  w.decide(goal, 'revise-builder', 'Also test null.')
+  const second = goal.proposal!
+  assert.notEqual(second.id, first.id)
+  w.decide(goal, 'revise-builder', 'Preserve empty strings.')
+  const frozen = goal.proposal!
+  assert.notEqual(frozen.id, second.id)
+  assert.match(frozen.prompt, /Also test null\./)
+  assert.match(frozen.prompt, /Preserve empty strings\./)
+  assert.equal(goal.steps.length, 0)
+  assert.equal(w.calls.length, 0)
+  goal = w.restart()
+  assert.equal(goal.proposal?.id, frozen.id)
+  for (const action of ['approve-builder', 'reject-builder', 'revise-builder'])
+    assert.throws(() =>
+      w.decide(goal, action, action === 'revise-builder' ? 'stale' : undefined, first.id),
+    )
+  // A changed profile or current instructions must never regenerate an approved proposal.
+  goal.pipeline!.steps[0].model = 'changed'
+  goal.pipeline!.steps[0].effort = 'low'
+  goal.instructions = 'changed'
+  w.decide(goal)
+  assert.equal(w.calls.length, 1)
+  const { req, job, checkpoint } = w.calls[0]
+  assert.equal(req.prompt, frozen.prompt)
+  assert.equal(req.model, frozen.model)
+  assert.equal(req.access, frozen.access)
+  assert.equal(req.effort, frozen.effort)
+  assert.equal(checkpoint.proposal, undefined)
+  assert.equal(checkpoint.steps[0].job, job.id)
+  assert.deepEqual(
+    checkpoint.decisions!.map((d) => d.action),
+    ['revised', 'revised', 'approved'],
+  )
+  assert.equal(checkpoint.decisions!.at(-1)?.job, job.id)
+  assert.throws(() => w.decide(goal, 'approve-builder', undefined, frozen.id))
+  assert.equal(w.calls.length, 1)
+})
+
+test('manual pause after Lead waits for resume, then opens a read-only approval and stop is terminal', async (t) => {
+  const w = setup(t)
+  const goal = w.start({ pipeline: undefined, write: false })
+  w.handle({ action: 'pause', id: goal.id })
+  await w.finish()
+  assert.equal(goalPhase(goal), 'paused')
+  assert.equal(w.db.goals()[0].proposal, undefined)
+  w.resume(goal)
+  assert.equal(goalPhase(goal), 'approval')
+  assert.equal(goal.proposal?.from, goal.steps[0].id)
+  assert.equal(goal.proposal?.slot, 1)
+  assert.equal(goal.proposal?.access, 'read-only')
+  const stale = goal.proposal!.id
+  w.handle({ action: 'stop', id: goal.id })
+  assert.equal(w.db.goals()[0].proposal, undefined)
+  assert.equal(w.restart().status, 'stopped')
+  assert.throws(() => w.decide(goal, 'approve-builder', undefined, stale))
+  assert.equal(w.calls.length, 1)
+})
+
+test('every Builder in every cycle requires a distinct approval; testers and reviewer continue normally', async (t) => {
+  const w = setup(t)
+  const g = w.start(input(2))
+  const ids = new Set<string>()
+  for (const cycle of [1, 2]) {
+    for (const slot of [0, 1]) {
+      assert.equal(goalPhase(g), 'approval')
+      const proposal = g.proposal!
+      assert.equal(proposal.cycle, cycle)
+      assert.equal(proposal.slot, slot)
+      assert.equal(proposal.agent, 'Ada ' + slot)
+      ids.add(proposal.id)
+      w.decide(g)
+      await w.finish()
+    }
+    assert.equal(g.next, 'Tester')
+    await w.finish()
+    assert.equal(g.next, 'Reviewer')
+    await w.finish('completed', cycle === 1 ? 'VERDICT: REVISE' : 'VERDICT: PASS')
+  }
+  assert.equal(ids.size, 4)
+  assert.equal(g.status, 'review')
+  assert.equal(w.calls.length, 8)
+  assert.equal(g.decisions?.length, 4)
+})
+
+test('failed or refused Builder attempts require fresh approval before retry; rejection terminates', async (t) => {
+  const w = setup(t)
+  const g = w.start()
+  const stale = g.proposal!.id
+  w.fault.reject = true
+  w.decide(g)
+  assert.equal(g.status, 'blocked')
+  assert.equal(w.calls.length, 0)
+  w.fault.reject = false
+  w.resume(g)
+  assert.notEqual(g.proposal?.id, stale)
+  w.decide(g)
+  await w.finish('failed')
+  assert.equal(g.status, 'blocked')
+  w.resume(g)
+  assert.equal(goalPhase(g), 'approval')
+  assert.equal(g.steps.length, 1)
+  w.decide(g, 'reject-builder')
+  assert.equal(g.decisions?.at(-1)?.action, 'rejected')
+  assert.equal(g.proposal, undefined)
+  assert.equal(w.restart().status, 'stopped')
+  assert.throws(() => w.resume(g))
+  assert.equal(w.calls.length, 1)
+})
+
+test('a failed proposal write exposes no unsaved prompt and cannot run until storage recovers', async (t) => {
+  const w = setup(t)
+  w.fault.writes = 'proposal'
+  const goal = w.start()
+  assert.equal(goal.status, 'blocked')
+  assert.equal(w.db.goals()[0].proposal, undefined)
+  assert.throws(() => w.resume(goal), /Checkpoint failed/)
+  assert.equal(w.calls.length, 0)
+  w.fault.writes = 'normal'
+  w.resume(goal)
+  assert.equal(goalPhase(goal), 'approval')
+  assert.equal(w.calls.length, 0)
+  w.decide(goal)
+  assert.equal(w.calls.length, 1)
+})
+
+test('offline approval, rejection and revision retain the same pending proposal and spend nothing', (t) => {
+  const w = setup(t)
+  const g = w.start()
+  const original = structuredClone(g.proposal)
+  w.fault.writes = 'before'
+  for (const action of ['revise-builder', 'approve-builder', 'reject-builder']) {
+    assert.throws(
+      () => w.decide(g, action, action === 'revise-builder' ? 'discard' : undefined),
+      /offline/,
+    )
+    assert.deepEqual(g.proposal, original)
+    assert.equal(g.decisions, undefined)
+    assert.deepEqual(g.feedback, [])
+    assert.equal(w.calls.length, 0)
+  }
+  w.fault.writes = 'normal'
+  w.decide(g)
+  assert.equal(g.decisions?.length, 1)
+  assert.equal(w.calls.length, 1)
+})
+
+test('lost approval acknowledgement and read outage cannot dispatch; recovery requires new approval', (t) => {
+  const w = setup(t)
+  const g = w.start()
+  const original = g.proposal!.id
+  w.fault.writes = 'after'
+  w.fault.lookup = true
+  assert.throws(() => w.decide(g), /lost acknowledgement/)
+  assert.equal(w.calls.length, 0)
+  assert.equal(w.db.goals()[0].decisions?.[0]?.proposal, original)
+  assert.throws(() => w.decide(g), /unavailable/)
+  w.fault.lookup = false
+  w.fault.writes = 'normal'
+  assert.throws(() => w.decide(g, 'approve-builder', undefined, original))
+  assert.equal(goalPhase(g), 'recovering')
+  w.resume(g)
+  assert.equal(goalPhase(g), 'approval')
+  assert.notEqual(g.proposal?.id, original)
+  assert.equal(g.steps.length, 0)
+  assert.equal(w.calls.length, 0)
+  w.decide(g)
+  assert.equal(w.calls.length, 1)
+  assert.equal(g.decisions?.length, 2)
+})
+
+test('a restart after approved reservation and before launch cannot reuse its permission', (t) => {
+  const w = setup(t)
+  const g = w.start()
+  const original = g.proposal!.id
+  w.fault.writes = 'after'
+  assert.throws(() => w.decide(g))
+  w.fault.writes = 'normal'
+  const recovered = w.restart()
+  assert.equal(recovered.status, 'blocked')
+  assert.equal(recovered.steps.length, 0)
+  assert.equal(w.calls.length, 0)
+  w.resume(recovered)
+  assert.equal(goalPhase(recovered), 'approval')
+  assert.notEqual(recovered.proposal!.id, original)
+  assert.equal(w.calls.length, 0)
+})
+
+test('a paused approval cannot race another active goal or bypass a failed stop', (t) => {
+  const w = setup(t)
+  const awaiting = w.start()
+  const proposal = awaiting.proposal!.id
+  const other = w.start({ reviewBuilders: false })
+  assert.equal(w.calls.length, 1)
+  assert.throws(() => w.decide(awaiting), /Wait/)
+  assert.equal(awaiting.proposal?.id, proposal)
+  w.handle({ action: 'stop', id: other.id })
+  w.fault.writes = 'before'
+  assert.throws(() => w.handle({ action: 'stop', id: awaiting.id }), /Stopped locally/)
+  assert.throws(() => w.decide(awaiting, 'approve-builder', undefined, proposal))
+  w.fault.writes = 'normal'
+  w.handle({ action: 'stop', id: awaiting.id })
+  assert.ok(w.db.goals().every((g) => g.status === 'stopped' && !g.proposal))
+  assert.equal(w.calls.length, 1)
+})
+
+test('pause and resume between settlement and scheduled dispatch creates exactly one proposal', async (t) => {
+  const w = setup(t)
+  const g = w.start({ pipeline: undefined })
+  const settled = w.finish()
+  w.handle({ action: 'pause', id: g.id })
+  w.resume(g)
+  const proposed = g.proposal!.id
+  await settled
+  assert.equal(g.proposal?.id, proposed)
+  w.decide(g)
+  assert.equal(w.calls.length, 2)
+})
+
+test('a pending decision read on one goal cannot prevent pausing before another goal writes', async (t) => {
+  const w = setup(t)
+  const awaiting = w.start()
+  const working = w.start({ pipeline: undefined, reviewBuilders: false })
+  w.fault.writes = 'after'
+  w.fault.lookup = true
+  assert.throws(
+    () => w.decide(awaiting, 'revise-builder', 'Check conversion'),
+    /lost acknowledgement/,
+  )
+  w.fault.writes = 'normal'
+  w.handle({ action: 'pause', id: working.id })
+  w.fault.lookup = false
+  await w.finish()
+  w.handle({ action: 'list' })
+  assert.equal(goalPhase(working), 'paused')
+  assert.equal(w.db.goals().find((g) => g.id === working.id)?.status, 'paused')
+  assert.deepEqual(
+    w.calls.map(({ req }) => req.access),
+    ['read-only'],
+  )
+  assert.match(awaiting.proposal!.prompt, /Check conversion/)
+})
+
+test('an unconfirmed revision cannot prevent cancelling another active goal', (t) => {
+  const w = setup(t)
+  const awaiting = w.start()
+  const working = w.start({ reviewBuilders: false })
+  w.fault.writes = 'after'
+  w.fault.lookup = true
+  assert.throws(
+    () => w.decide(awaiting, 'revise-builder', 'Check conversion'),
+    /lost acknowledgement/,
+  )
+  w.fault.writes = 'normal'
+  w.handle({ action: 'stop', id: working.id })
+  assert.equal(w.calls[0].job.outcome, 'stopped')
+  w.fault.lookup = false
+  w.handle({ action: 'list' })
+  assert.match(awaiting.proposal!.prompt, /Check conversion/)
+  assert.equal(awaiting.decisions?.length, 1)
+})
+
+test('stale cycle, slot, predecessor and elevated access fail closed', (t) => {
+  const w = setup(t)
+  const g = w.start({ write: false })
+  const original = g.proposal!
+  for (const patch of [
+    { cycle: 2 },
+    { slot: 4 },
+    { from: 9001 },
+    { access: 'workspace-write' as const },
+  ]) {
+    g.proposal = { ...original, ...patch }
+    assert.throws(() => w.decide(g), /no longer current/)
+  }
+  assert.equal(w.calls.length, 0)
+  const restored = w.restart()
+  w.decide(restored)
+  assert.equal(w.calls[0].req.access, 'read-only')
+})

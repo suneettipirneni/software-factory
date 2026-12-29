@@ -1,0 +1,411 @@
+.team-page {
+  position: relative;
+  display: flex;
+  flex: 1;
+  min-height: 0;
+  container-type: inline-size;
+}
+.team-page .team-channels {
+  width: 100%;
+  padding: 20px 12px;
+  background: #101113;
+  border-right: 1px solid var(--border);
+  overflow: auto;
+}
+.team-page .team-channels h3,
+.team-page header,
+.channel-label,
+.team-banner,
+.team-tools {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.team-page .team-channels h3 {
+  margin: 0 8px 24px;
+}
+.team-page .team-channels svg,
+.welcome svg {
+  width: 18px;
+}
+.channel-label {
+  margin: 20px 8px 8px;
+  font-size: 12px;
+  color: #a6a7ac;
+  justify-content: space-between;
+}
+.team-page .team-channels > button {
+  justify-content: start;
+  width: 100%;
+  color: #ccced6;
+}
+.team-page i {
+  width: 7px;
+  height: 7px;
+  border-radius: 100%;
+  background: #6cdca1;
+}
+.team-page .team-conversation {
+  min-width: 0;
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+}
+.team-page .team-conversation > header {
+  padding: 13px 24px;
+  border-bottom: 1px solid var(--border);
+}
+.team-page h3 {
+  margin-right: auto;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.team-page header input {
+  max-width: min(216px, 46%);
+}
+.team-page [role='log'] > div > div {
+  padding: 12px 0;
+}
+.welcome {
+  padding: 24px;
+  display: grid;
+  justify-items: start;
+  gap: 9px;
+  color: #adaeb6;
+}
+.welcome h2 {
+  color: white;
+  font-size: 24px;
+}
+.team-message {
+  display: flex;
+  gap: 12px;
+  padding: 9px 24px;
+  overflow-wrap: anywhere;
+  line-height: 1.6;
+}
+.team-message:hover {
+  background: #ffffff04;
+}
+.team-message.reply {
+  margin-left: 28px;
+}
+.team-message header {
+  font-size: 12px;
+  color: #a9aab1;
+  flex-wrap: wrap;
+}
+.team-message header button {
+  margin-left: auto;
+}
+.team-message strong {
+  color: #f6f6f7;
+  font-size: 14px;
+  font-weight: 580;
+}
+.team-message [aria-pressed='true'] {
+  color: #98cdff;
+  background: #1c2e3e;
+}
+.portrait {
+  display: grid;
+  place-items: center;
+  border-radius: 9px;
+  width: 34px;
+  height: 34px;
+  background: #242442;
+  color: #b6afff;
+  font-size: 12px;
+  font-weight: 650;
+}
+.portrait[data-person='You'] {
+  background: #343438;
+  color: #eee;
+}
+.portrait[data-person='Reviewer'] {
+  background: #14332d;
+  color: #95efd4;
+}
+.team-note {
+  margin: 10px 25px;
+  color: #a6a7ac;
+  font-size: 12px;
+}
+.team-tools {
+  color: #abadb7;
+  margin: 5px 0;
+}
+.team-composer {
+  margin: 12px 20px 20px;
+  padding: 8px 10px 5px;
+  border-radius: 14px;
+  border: 1px solid #36373d;
+  background: #191a1e;
+}
+.team-composer textarea[data-slot] {
+  border: none;
+  resize: none;
+  box-shadow: none;
+  background: none;
+  max-height: 22vh;
+}
+.team-composer .team-tools,
+.team-banner {
+  justify-content: space-between;
+}
+.team-banner {
+  border-bottom: 1px solid var(--border);
+  padding: 6px 10px;
+  color: #afbdda;
+  font-size: 13px;
+}
+@container (max-width:780px) {
+  .team-page .team-channels {
+    position: absolute;
+    top: 0;
+    display: flex;
+    width: 100%;
+    padding: 5px;
+    height: 46px;
+    gap: 4px;
+    align-items: center;
+    overflow: auto;
+  }
+  .team-page .team-channels > button {
+    width: auto;
+  }
+  .team-page .team-channels h3,
+  .team-page .team-channels .channel-label {
+    margin: 0;
+    font-size: 0;
+  }
+  .team-page .team-conversation {
+    margin-top: 46px;
+  }
+  .team-message,
+  .team-page .team-conversation > header {
+    padding: 8px;
+  }
+  .team-composer {
+    margin: 7px;
+  }
+}
+.team-page aside small {
+  margin-left: auto;
+  color: var(--primary);
+}
+.team-page aside [data-role='Reviewer'] {
+  color: #efbc77;
+}
+.team-page aside [data-role='Tester'] {
+  color: #74dcb1;
+}
+.team-page aside [data-role='Builder'] {
+  color: var(--primary);
+}
+.team-emblem {
+  display: grid;
+  place-items: center;
+  width: 46px;
+  height: 46px;
+  border-radius: 14px;
+  background: #282441;
+  color: var(--primary);
+  margin-bottom: 6px;
+}
+.team-emblem svg {
+  width: 23px;
+}
+.team-prompts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 14px;
+}
+.team-prompts button[data-slot] {
+  height: 40px;
+  gap: 10px;
+  color: #e0dfeb;
+  font-size: 13px;
+}
+.team-prompts svg:first-child {
+  color: var(--primary);
+}
+.team-prompts svg:last-child {
+  color: var(--muted-foreground);
+  width: 14px;
+}
+.team-composer:focus-within {
+  border-color: #7668aa;
+}
+.welcome {
+  overflow-wrap: anywhere;
+}
+.discussion-order {
+  min-width: 0;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  font-size: 13px;
+}
+.discussion-order ol {
+  max-height: 32dvh;
+  overflow-y: auto;
+}
+.discussion-order li {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 5px 12px;
+}
+.discussion-order li[data-skipped='true'] {
+  opacity: 0.58;
+}
+.discussion-order .agent-face {
+  width: 22px;
+  height: 22px;
+}
+
+.team-location {
+  min-width: 0;
+  margin-right: auto;
+}
+.team-location :is(h3, small) {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  line-height: 1.3;
+}
+.team-location small {
+  font-size: 11px;
+  color: var(--muted-foreground);
+}
+.team-search {
+  position: relative;
+  width: min(216px, 43%);
+  flex: none;
+}
+.team-search > svg {
+  position: absolute;
+  width: 14px;
+  inset: 50% auto auto 9px;
+  transform: translateY(-50%);
+  color: var(--muted-foreground);
+  pointer-events: none;
+}
+.team-page .team-search input {
+  max-width: none;
+  width: 100%;
+  padding-left: 30px;
+  font-size: 13px;
+}
+.team-filters {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  background: color-mix(in srgb, var(--primary) 6%, transparent);
+  border-bottom: 1px solid var(--border);
+  padding: 4px 10px;
+  color: var(--primary);
+  font-size: 12px;
+}
+.team-message .portrait {
+  flex: none;
+  font-size: 11px;
+}
+.team-message .thread-context {
+  max-width: 100%;
+  padding-inline: 0 6px;
+  color: var(--muted-foreground);
+  font-weight: 450;
+}
+.team-page .team-channels > [aria-current] {
+  color: var(--primary);
+  background: color-mix(in srgb, var(--primary) 11%, transparent);
+}
+.team-page .team-channels > button > i {
+  margin-left: auto;
+  flex: none;
+}
+.team-page .team-channels > button:has(.agent-face) {
+  padding-inline: 8px;
+}
+.team-banner i {
+  flex: none;
+}
+.team-page .team-composer textarea {
+  min-height: 48px;
+}
+@container (max-width: 780px) {
+  .team-page .team-channels > button {
+    flex: none;
+    max-width: 78%;
+  }
+  .team-page .welcome {
+    padding: 16px;
+    min-width: 0;
+  }
+  .team-page .welcome h2 {
+    font-size: 20px;
+    line-height: 1.3;
+  }
+  .team-page .team-crew img {
+    width: min(24cqw, 95px);
+    height: auto;
+    margin-right: -4cqw;
+  }
+  .team-page .team-prompts {
+    margin-top: 6px;
+    max-width: 100%;
+  }
+  .team-page .team-prompts button {
+    width: 100%;
+    justify-content: start;
+    height: 35px;
+  }
+  .team-page .team-prompts svg:last-child {
+    margin-left: auto;
+  }
+  .team-message.reply {
+    margin-left: 12px;
+  }
+  .team-message {
+    gap: 7px;
+  }
+  .team-message .team-tools {
+    gap: 2px;
+    flex-wrap: wrap;
+  }
+  .team-message .portrait {
+    width: 28px;
+    height: 28px;
+  }
+}
+.team-message .portrait .agent-face {
+  width: 100%;
+  height: auto;
+}
+.team-page .team-channels > button:has(.agent-face) {
+  gap: 6px;
+  padding-left: 5px;
+}
+.team-page .team-channels > button:has(.agent-face) .agent-face {
+  width: 25px;
+  height: 25px;
+}
+.team-page .team-channels > button:has(.lucide-hash) {
+  padding-left: 9px;
+}
+@container (max-width: 400px) {
+  .team-page .team-channels h3 {
+    display: none;
+  }
+  .team-page .team-channels > button[data-slot] {
+    gap: 4px;
+    padding-inline: 5px;
+    font-size: 12px;
+  }
+  .team-page .team-channels .channel-label {
+    gap: 0;
+  }
+}

@@ -1,0 +1,203 @@
+.reference-picker {
+  min-inline-size: 0;
+  container: references / inline-size;
+  font-size: 12px;
+  line-height: 1.45;
+}
+.reference-toolbar,
+.reference-name,
+.reference-source,
+.reference-missing > div {
+  display: flex;
+  gap: 5px;
+  align-items: center;
+}
+.reference-toolbar [data-slot='input-group'] {
+  flex: 1;
+  height: 29px;
+  background: #191a1e;
+  border-radius: 6px;
+}
+.session-setup .reference-toolbar input[type='search'] {
+  background: transparent;
+  font-size: 13px;
+}
+.reference-toolbar input::-webkit-search-cancel-button {
+  display: none;
+}
+.reference-toolbar > button {
+  padding-inline: 7px;
+  height: 28px;
+  color: var(--muted-foreground);
+  font-variant-numeric: tabular-nums;
+}
+.reference-toolbar > button[aria-pressed='true'] {
+  color: var(--foreground);
+  background: var(--muted);
+}
+.reference-list,
+.reference-missing {
+  overflow: auto;
+  max-height: min(32dvh, 202px);
+  scrollbar-width: thin;
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  background: #121316;
+}
+.reference-list:has(.reference-row[data-state='open']) {
+  max-height: min(42dvh, 310px);
+}
+.reference-row + .reference-row {
+  border-top: 1px solid var(--border);
+}
+.reference-row[data-selected='true'] {
+  background: color-mix(in srgb, var(--primary) 7%, transparent);
+}
+.reference-summary {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: start;
+  gap: 9px;
+  padding: 7px 6px 7px 10px;
+}
+.reference-summary [data-slot='checkbox'] {
+  margin-top: 2px;
+}
+.reference-name label {
+  min-width: 0;
+  cursor: pointer;
+  font-size: 13px;
+  line-height: 19px;
+}
+.reference-name [data-slot='badge'] {
+  font-size: 11px;
+  font-weight: 500;
+  height: 17px;
+  padding-inline: 5px;
+  border-radius: 4px;
+  color: var(--primary);
+  background: color-mix(in srgb, var(--primary) 11%, transparent);
+}
+.reference-source,
+.reference-preview small {
+  font-size: 11px;
+  color: var(--muted-foreground);
+}
+.reference-source > :not(:first-child) {
+  flex: none;
+  white-space: nowrap;
+}
+.reference-source > :not(:first-child)::before {
+  content: '·';
+  margin-inline-end: 5px;
+}
+.reference-excerpt {
+  margin-top: 3px;
+  color: #c6c7cf;
+}
+.reference-summary [aria-expanded] {
+  align-self: center;
+  color: var(--muted-foreground);
+}
+.reference-summary [aria-expanded='true'] svg {
+  transform: rotate(180deg);
+}
+.reference-preview {
+  display: grid;
+  gap: 3px;
+  border-top: 1px solid var(--border);
+  padding: 8px 12px 11px;
+  overflow-wrap: anywhere;
+  background: var(--background);
+}
+.reference-preview:focus-visible {
+  outline: 1px solid var(--ring);
+  outline-offset: -2px;
+}
+.reference-preview p {
+  margin-top: 4px;
+  font-size: 13px;
+  line-height: 1.55;
+  white-space: pre-wrap;
+}
+.reference-missing {
+  max-height: 98px;
+  padding: 4px 7px;
+  color: #f1c684;
+}
+.reference-missing > div {
+  justify-content: space-between;
+}
+.reference-empty {
+  color: var(--muted-foreground);
+  padding-block: 3px;
+}
+@container references (max-width: 340px) {
+  .reference-toolbar {
+    gap: 2px;
+  }
+  .reference-toolbar > button {
+    padding-inline: 5px;
+  }
+  .reference-summary {
+    padding-inline: 8px 4px;
+    gap: 7px;
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .reference-summary [aria-expanded] svg {
+    transition: transform 160ms ease;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .reference-picker [data-slot='collapsible-content'] {
+    animation: none;
+  }
+}
+.reference-review[data-slot='alert'] {
+  grid-template-columns: minmax(0, 1fr);
+  gap: 6px;
+  padding: 9px 11px;
+}
+.reference-review-heading,
+.reference-review li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 5px 10px;
+}
+.reference-review-heading [data-slot='alert-title'] {
+  font-size: 13px;
+  font-weight: 560;
+}
+.reference-review [data-slot='alert-description'] {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 7px;
+  text-wrap: wrap;
+}
+.reference-review ul {
+  max-height: min(20dvh, 144px);
+  overflow: auto;
+  scrollbar-width: thin;
+}
+.reference-review li {
+  font-size: 12px;
+  padding-block: 2px;
+  overflow-wrap: anywhere;
+}
+.reference-review li > span:first-child {
+  flex: 1 1 6rem;
+  min-width: 0;
+}
+.reference-review li > span:last-child {
+  max-width: 100%;
+  font-variant-numeric: tabular-nums;
+  color: var(--primary);
+}
+.reference-review [data-slot='field-label'] {
+  min-height: 24px;
+  color: var(--foreground);
+  cursor: pointer;
+}

@@ -1,0 +1,118 @@
+.revision-bar {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 10px;
+  border-bottom: 1px solid var(--border);
+  font-size: 12px;
+  color: var(--muted-foreground);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.revision-bar [data-slot='progress'] {
+  height: 3px;
+  flex: 1;
+  min-width: 0;
+}
+.revision-bar > button:first-child {
+  color: var(--foreground);
+}
+.inspector .change-layout .change-tree {
+  gap: 4px;
+  padding: 6px 8px;
+  --trees-padding-inline-override: 2px;
+  --trees-item-padding-x-override: 6px;
+  --trees-border-radius-override: 4px;
+  --trees-selected-bg-override: color-mix(in srgb, var(--primary) 14%, #101114);
+  --trees-selected-fg-override: var(--foreground);
+}
+.inspector .change-tree > input {
+  flex: none;
+  height: 28px;
+  font-size: 13px;
+  border-radius: 6px;
+}
+.inspector .change-reader {
+  container: patch-reader / inline-size;
+}
+.change-reader section[data-patch-id] > header {
+  gap: 4px;
+  padding: 4px 8px;
+}
+.change-reader section[data-patch-id] > header > .truncate {
+  direction: rtl;
+  text-align: left;
+}
+.change-reader section[data-patch-id] > header > .truncate > [aria-hidden] {
+  direction: ltr;
+  unicode-bidi: isolate;
+}
+.change-reader section[data-target='true'] > header {
+  background: color-mix(in srgb, var(--primary) 7%, var(--background));
+}
+.change-reader header .patch-number {
+  flex: none;
+  padding: 2px 5px;
+  background: var(--muted);
+  border-radius: 4px;
+  font: 11px var(--font-mono);
+  color: var(--muted-foreground);
+}
+.change-reader header [data-slot='button'] {
+  font-family: var(--font-sans);
+}
+.change-reader header [aria-pressed='true'] {
+  color: var(--primary);
+}
+.change-reader section[data-target='true'] .patch-number {
+  color: var(--primary);
+}
+.change-reader .diff-thread-marker[data-slot='button'] {
+  min-height: 26px;
+  gap: 7px;
+  font-size: 12px;
+}
+.change-reader .diff-thread-marker:focus-visible {
+  outline: 1px solid var(--ring);
+  outline-offset: -2px;
+}
+.revision-help {
+  padding: 8px 12px;
+  border-bottom: 1px solid var(--border);
+  font-size: 12px;
+  color: var(--muted-foreground);
+}
+@container (max-width: 760px) {
+  /* A search field and three tree rows, with remaining files scrollable. */
+  .inspector .change-layout .change-tree {
+    height: clamp(92px, 29%, 140px);
+  }
+}
+@container patch-reader (max-width: 390px) {
+  .change-reader header .review-caption {
+    display: none;
+  }
+  .change-reader header [aria-pressed] {
+    width: 28px;
+    height: 28px;
+    padding: 0;
+  }
+  .change-reader header [aria-pressed='true'] {
+    background: color-mix(in srgb, var(--primary) 12%, transparent);
+  }
+  .change-reader header [data-size='sm'] {
+    padding-inline: 5px;
+    font-size: 12px;
+  }
+}
+@container (max-width: 390px) {
+  .revision-bar {
+    gap: 4px;
+    padding-inline: 6px;
+  }
+  .change-toolbar {
+    padding-inline: 6px;
+    gap: 4px;
+  }
+}

@@ -1,0 +1,308 @@
+import { staffed } from './staffing'
+import { taskRole } from '../tasks/identity'
+import { useCameraMove, distance } from './useCameraMove'
+import { pose, position } from './portrait'
+import { SignalProjection } from './SignalProjection'
+import { Canvas, useThree, useFrame } from '@react-three/fiber'
+import { OrbitControls } from '@react-three/drei'
+import { prepareScene } from './prepareScene'
+import { useState, useRef, useMemo, useLayoutEffect, useEffect } from 'react'
+import * as T from 'three'
+import { grid, setupLighting } from './environment'
+import { worker } from './crew'
+import { world, type Skin } from './world'
+import { colors, type Task } from '../tasks/types'
+import type { FloorProps, CameraAction } from './Floor'
+import { points } from './markers'
+
+function release(obj: T.Object3D) {
+  obj.traverse((o) => {
+    if (o instanceof T.Mesh || o instanceof T.Sprite || o instanceof T.LineSegments) {
+      o.geometry.dispose()
+      o.material.map?.dispose()
+      o.material.dispose()
+    }
+    if (o instanceof T.DirectionalLight) o.shadow.dispose()
+  })
+}
+function SetPieces({
+  skin,
+  moving,
+  covered,
+  vacant,
+  software,
+  ready,
+  children,
+}: {
+  ready: () => void
+  children: React.ReactNode
+  software: boolean
+  skin: Skin
+  moving: boolean
+  covered: boolean
+  vacant: boolean
+}) {
+  const { scene, gl, camera, invalidate } = useThree()
+  const elapsed = useRef(0)
+  const [set, setModel] = useState<{ model: T.Scene; animate: (time: number) => void }>()
+  const [failure, setFailure] = useState<Error>()
+  const preparation = useRef<ReturnType<typeof prepareScene> | null>(null)
+  const hidden = useRef(covered)
+  useLayoutEffect(() => {
+    hidden.current = covered
+    preparation.current?.setPaused(covered)
+  }, [covered])
+  useEffect(() => {
+    const model = new T.Scene()
+    grid(model)
+    setupLighting(model, software)
+    const pending = prepareScene(
+      world(model, skin),
+      async () => gl.compileAsync(model, camera),
+      (animate) => {
+        animate(0)
+        setModel({ model, animate })
+      },
+      (error) => setFailure(error instanceof Error ? error : Error(String(error))),
+    )
+    preparation.current = pending
+    pending.setPaused(hidden.current)
+    return () => {
+      preparation.current = null
+      pending.cancel()
+      release(model)
+      model.environment?.dispose()
+    }
+  }, [skin, software, gl, camera])
+  useLayoutEffect(() => {
+    if (!set) return
+    scene.environment = set.model.environment
+    scene.environmentIntensity = set.model.environmentIntensity
+    gl.shadowMap.needsUpdate = true
+    const previous = scene.onAfterRender
+    scene.onAfterRender = function (...args) {
+      scene.onAfterRender = previous
+      previous.apply(this, args)
+      ready()
+    }
+    invalidate()
+    return () => {
+      scene.onAfterRender = previous
+      scene.environment = null
+    }
+  }, [set, scene, gl, ready, invalidate])
+  useLayoutEffect(() => {
+    const alreadyStaffed = set?.model.getObjectByName('standby-lead')
+    if (alreadyStaffed) alreadyStaffed.visible = vacant
+  }, [set, vacant])
+  useFrame((_, dt) => {
+    if (moving && set) {
+      elapsed.current += Math.min(dt, 0.09)
+      set.animate(elapsed.current)
+    }
+  })
+  if (failure) throw failure
+  return set ? (
+    <>
+      <primitive object={set.model} />
+      {children}
+    </>
+  ) : null
+}
+function Agent({
+  task,
+  index,
+  skin,
+  moving,
+  focus,
+  portrait,
+  onClick,
+}: {
+  task: Task
+  index: number
+  skin: Skin
+  moving: boolean
+  focus: boolean
+  portrait: boolean
+  onClick: () => void
+}) {
+  const role = taskRole(task)
+  const color =
+    role === 'Reviewer'
+      ? 0xffaa25
+      : role === 'Tester'
+        ? 0x21b69b
+        : role === 'Lead'
+          ? 0x409bfb
+          : 0x9564f0
+  const bot = useMemo(() => worker(new T.Group(), color, skin), [skin, color])
+  useEffect(() => () => release(bot), [bot])
+  const body = useRef<T.Group>(null!)
+  const target = useMemo(
+    () => position(task.stage === 'Done' ? 'Review' : task.stage, index),
+    [task.stage, index],
+  )
+  const animate = useMemo(() => pose(bot), [bot])
+  const initial = useRef(target)
+  const time = useRef(0)
+  useFrame(({ gl, camera }, dt) => {
+    const b = body.current
+    if (moving) time.current += dt
+    const walking = b.position.distanceTo(target) > 0.045
+    b.position.lerp(target, moving ? 1 - Math.exp(-Math.min(dt, 0.09) * 4) : 1)
+    bot.position.y =
+      moving && !task.paused
+        ? Math.abs(Math.sin(time.current * (walking ? 15 : 3))) * (walking ? 0.117 : 0.035)
+        : 0
+    const yaw = walking
+      ? Math.atan2(target.x - b.position.x, target.z - b.position.z)
+      : 0.21 + Math.sin(time.current * 1.92 + index) * 0.23
+    animate(camera.position, b.position, portrait, moving, Math.min(dt, 0.1), yaw, time.current)
+    bot.scale.setScalar(task.stage === 'Planning' ? 1 : 1.075)
+    if (focus) {
+      const location = [task.stage, b.position.x.toFixed(2), b.position.z.toFixed(2)].join(':')
+      if (gl.domElement.dataset.worker !== location) gl.domElement.dataset.worker = location
+    }
+  })
+  return (
+    <group
+      name={'bot-' + task.id}
+      ref={body}
+      position={initial.current}
+      onClick={(e) => {
+        e.stopPropagation()
+        if (e.delta < 5) onClick()
+      }}
+    >
+      <primitive object={bot} />
+      {focus && (
+        <mesh rotation={[-Math.PI / 2, 0, 0]} position-y={0.028}>
+          <ringGeometry args={[0.456, 0.498, 48]} />
+          <meshBasicMaterial color={colors[task.stage]} />
+        </mesh>
+      )}
+    </group>
+  )
+}
+function Viewport({
+  props,
+  action,
+  onZoom,
+  ready,
+}: {
+  props: FloorProps
+  action: CameraAction
+  onZoom: (value: number) => void
+  ready: () => void
+}) {
+  const { size, camera, invalidate, gl, setDpr } = useThree()
+  const software = useMemo(() => {
+    const context = gl.getContext()
+    const info = context.getExtension('WEBGL_debug_renderer_info')
+    return (
+      !!info &&
+      /swiftshader|llvmpipe|software/i.test(context.getParameter(info.UNMASKED_RENDERER_WEBGL))
+    )
+  }, [gl])
+  useLayoutEffect(() => {
+    if (!software) return
+    setDpr(props.motion ? 0.85 : 1)
+    gl.shadowMap.autoUpdate = false
+    gl.shadowMap.needsUpdate = true
+  }, [software, gl, setDpr, props.skin, props.motion])
+
+  const { control, cancel, changed } = useCameraMove(action, props.motion, onZoom)
+  // A modest telephoto perspective maintains readable stations without
+  // flattening the highlights across surfaces that point the same way.
+  const aspect = Math.max(1, size.width) / Math.max(1, size.height)
+  const fov = T.MathUtils.radToDeg(2 * Math.atan(Math.max(16.45, 19.25 / aspect) / (distance * 2)))
+  useLayoutEffect(() => {
+    if (camera instanceof T.PerspectiveCamera) {
+      camera.aspect = aspect
+      camera.fov = fov
+    }
+    camera.updateProjectionMatrix()
+    invalidate()
+  }, [aspect, fov, camera, invalidate])
+
+  // Keep labels in the main React tree. Only move the overlay when the
+  // camera changes so orbiting never needs to update React state.
+  const projected = useMemo(() => new T.Vector3(), [])
+  useFrame(() => {
+    const overlay = props.overlay?.current
+    if (!overlay || !props.labels || !size.width || !size.height) return
+    camera.updateMatrixWorld()
+    points.forEach(({ at }, index) => {
+      const el = overlay.children[index] as HTMLElement
+      projected.set(...at).project(camera)
+      const x = Math.round(((projected.x + 1) * size.width) / 2)
+      const y = Math.round(((1 - projected.y) * size.height) / 2)
+      const transform = 'translate3d(' + x + 'px,' + y + 'px,0) translate(-50%, -50%)'
+      if (el.style.transform !== transform) el.style.transform = transform
+    })
+  })
+
+  return (
+    <>
+      <OrbitControls
+        ref={control}
+        makeDefault
+        enablePan={false}
+        enableDamping={false}
+        rotateSpeed={0.57}
+        minPolarAngle={0.32}
+        maxPolarAngle={1.44}
+        minDistance={distance / 5.5}
+        maxDistance={distance / 0.6}
+        onStart={cancel}
+        onChange={changed}
+      />
+      {props.plane && <SignalProjection plane={props.plane} />}
+      <SetPieces
+        key={props.skin}
+        ready={ready}
+        software={software}
+        skin={props.skin}
+        moving={props.motion}
+        covered={props.covered}
+        vacant={!props.tasks.some((t) => t.stage === 'Planning')}
+      >
+        {staffed(props.tasks, props.selected).map(({ task: t, index }) => (
+          <Agent
+            key={t.id}
+            task={t}
+            index={index}
+            skin={props.skin}
+            moving={props.motion}
+            portrait={(props.portrait && t.id === props.selected?.id) || false}
+            focus={t.id === props.selected?.id}
+            onClick={() => props.show(t)}
+          />
+        ))}
+      </SetPieces>
+    </>
+  )
+}
+export default function Scene({
+  props,
+  action,
+  onZoom,
+  ready,
+}: {
+  props: FloorProps
+  action: CameraAction
+  onZoom: (value: number) => void
+  ready: () => void
+}) {
+  return (
+    <Canvas
+      shadows="percentage"
+      frameloop={props.motion && !props.covered ? 'always' : 'demand'}
+      dpr={[1.25, 2]}
+      camera={{ position: [10, 17, 22.5], fov: 30, near: 0.1, far: 130 }}
+      gl={{ antialias: true, alpha: false }}
+    >
+      <Viewport props={props} action={action} onZoom={onZoom} ready={ready} />
+    </Canvas>
+  )
+}

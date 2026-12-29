@@ -1,0 +1,7 @@
+allowBuilds:
+  esbuild: true
+  electron: true
+  fsevents: false
+  electron-winstaller: false
+minimumReleaseAgeExclude:
+  - react-resizable-panels@4.28.2

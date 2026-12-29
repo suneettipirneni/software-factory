@@ -1,0 +1,472 @@
+import { RepairReturn } from './RepairReturn'
+import { sessionCode } from '../../shared/sessionCode.ts'
+import { goalPhase, goalProgress, goalTransition } from '../../shared/loops'
+import { turns, type Pipeline } from '../../shared/pipelines'
+import { WorkspacePage, WorkspaceToolbar } from '@/components/ui/workspace'
+import { EditorSplit } from '../workspace/EditorSplit'
+import { Portrait } from '../workspace/Crew'
+import { kits } from './GoalKits'
+import { BuilderReview } from './BuilderReview'
+import { useState, useEffect } from 'react'
+import { toast } from 'sonner'
+import { goalDrafts } from './draftStore'
+import { request } from '../workspace/storage'
+import {
+  Target,
+  Plus,
+  Pause,
+  Play,
+  Square,
+  ClipboardCheck,
+  CircleAlert,
+  Terminal,
+  ArrowUpRight,
+  RotateCcw,
+} from 'lucide-react'
+import { Button } from '@/components/ui/button'
+import { Badge } from '@/components/ui/badge'
+import { Textarea } from '@/components/ui/textarea'
+import { Progress } from '@/components/ui/progress'
+import {
+  Trace,
+  TraceLine,
+  TraceIcon,
+  TraceTitle,
+  TraceDescription,
+  TraceCollapsible,
+  TraceCollapsibleTrigger,
+  TraceCollapsibleContent,
+} from '@/components/ui/trace'
+import { MessageResponse } from '@/components/ai-elements/message'
+import { GoalDrafts } from './GoalDrafts'
+import type { GoalDraft } from '../../shared/goalDrafts'
+import { GoalComposer } from './GoalComposer'
+import { RepairDetails } from './RepairContext'
+import { ThreadContext } from './ThreadContext'
+import type { Goal } from '../../shared/loops'
+import { currentSource } from './teamBrief'
+import type { TeamPost } from '../../shared/contracts'
+import type { useGoals } from './useGoals'
+import type { Task } from '../tasks/types'
+import type { Connection } from '../../shared/contracts'
+import './goals.css'
+
+type GoalEditor =
+  | { phase: 'idle' | 'browsing' }
+  | { phase: 'locating'; requestId: string }
+  | { phase: 'editing'; draft?: GoalDraft; kit?: (typeof kits)[number]; team?: string }
+
+export function Goals({
+  agents,
+  teams,
+  initialTeam,
+  initialGoal,
+  initialRepair,
+  launchEnabled,
+  posts,
+  openSource,
+  repo,
+  control,
+  tasks,
+  show,
+  connection,
+}: {
+  teams: Pipeline[]
+  initialTeam?: string
+  initialGoal?: string
+  initialRepair?: string
+  launchEnabled: boolean
+  posts: TeamPost[]
+  openSource: (g: Goal) => void
+  agents: import('../workspace/library').RecordItem[]
+  repo: string
+  control: ReturnType<typeof useGoals>
+  tasks: Task[]
+  show: (t: Task, tab?: string) => void
+  connection?: Connection
+}) {
+  const { goals, busy, load, error } = control
+  const list = goals.filter((g) => repo === 'All projects' || g.repo === repo)
+  const [id, pick] = useState(initialGoal ?? '')
+  const [editor, setEditor] = useState<GoalEditor>(() =>
+    initialRepair
+      ? { phase: 'locating', requestId: initialRepair }
+      : initialTeam
+        ? { phase: 'editing', team: initialTeam }
+        : { phase: 'idle' },
+  )
+  useEffect(() => {
+    if (editor.phase !== 'locating' || !connection) return
+    let active = true
+    const { requestId } = editor
+    async function locate(project: string) {
+      const rows = await goalDrafts({ action: 'list' })
+      if (!active) return
+      const draft = rows.find((d) => d.id === requestId && d.input.repo === project)
+      if (draft) return setEditor({ phase: 'editing', draft })
+      const goals = await request<Goal[]>('goals', { action: 'list' })
+      if (!active) return
+      const goal = goals.find((g) => g.requestId === requestId && g.repo === project)
+      if (!goal) throw Error('The linked fix is no longer in this checkout.')
+      pick(goal.id)
+      setEditor({ phase: 'idle' })
+    }
+    void locate(connection.project).catch((e) => {
+      if (!active) return
+      toast.error(e.message)
+      setEditor({ phase: 'idle' })
+    })
+    return () => {
+      active = false
+    }
+  }, [editor, connection?.project])
+  const [guidance, guide] = useState('')
+  const goal = list.find((g) => g.id === id) || list[0]
+  const final = goal?.steps.at(-1)
+  const delivery =
+    goal?.status === 'review' && final
+      ? tasks.find((t) => t.id === final.id && t.job === final.job)
+      : undefined
+  const progress = goal && goalProgress(goal)
+  const phase = goal && goalPhase(goal)
+  const stall = phase === 'paused' ? goal.stall : undefined
+  const decision = delivery?.decision || (delivery?.stage === 'Done' ? 'Archived' : undefined)
+  const active = goal?.status === 'running'
+  const canResume = goal && (!!goalTransition(goal, 'resume') || phase === 'recovering')
+  function form(seed?: (typeof kits)[number]) {
+    setEditor({ phase: 'editing', kit: seed })
+  }
+  const templates = (
+    <div className="flex flex-wrap gap-2">
+      {kits.map((k) => (
+        <Button variant="outline" key={k.title} disabled={!connection} onClick={() => form(k)}>
+          <Plus />
+          {k.title}
+        </Button>
+      ))}
+    </div>
+  )
+  return (
+    <WorkspacePage flush={!!goal} className="ops goals">
+      <WorkspaceToolbar>
+        <h2>Delivery goals</h2>
+        {connection && (
+          <GoalDrafts
+            key={connection.project}
+            view={editor.phase === 'locating' ? 'idle' : editor.phase}
+            onOpenChange={(open) => setEditor({ phase: open ? 'browsing' : 'idle' })}
+            project={connection.project}
+            edit={(draft) => setEditor({ phase: 'editing', draft })}
+          />
+        )}
+        <Button disabled={!connection} onClick={() => form()}>
+          <Plus />
+          New goal
+        </Button>
+      </WorkspaceToolbar>
+      {error && <p role="alert">{error}</p>}
+      {!goal ? (
+        <section className="loop-empty">
+          <Target />
+          <h2>Run an improvement loop</h2>
+          <p>
+            Define a result and the checks it must pass. Factory assigns each step to a separate
+            Codex session.
+          </p>
+          <ol>
+            {[
+              ['Lead', 'Scope the work'],
+              ['Builder', 'Implement or propose'],
+              ['Tester', 'Run independent checks'],
+              ['Reviewer', 'Accept or return findings'],
+            ].map(([role, action], i) => (
+              <li key={role}>
+                <Portrait name={role} />
+                <small>0{i + 1}</small>
+                <strong>{role}</strong>
+                <p>{action}</p>
+              </li>
+            ))}
+          </ol>
+          {templates}
+          <p>
+            <RotateCcw /> Failed checks return to the builder with evidence. Set a limit of one to
+            five cycles.
+          </p>
+        </section>
+      ) : (
+        <div className="goal-layout">
+          <EditorSplit name="goals">
+            <aside>
+              {list.map((g) => (
+                <Button
+                  key={g.id}
+                  variant={goal === g ? 'secondary' : 'ghost'}
+                  onClick={() => {
+                    pick(g.id)
+                    guide('')
+                  }}
+                >
+                  <Target />
+                  <span className="truncate">{g.title}</span>
+                  {goalPhase(g) === 'approval' && (
+                    <ClipboardCheck className="ml-auto text-amber-300" aria-hidden />
+                  )}
+                </Button>
+              ))}
+              <h3>Templates</h3>
+              {templates}
+            </aside>
+            <article>
+              <header>
+                <Badge variant="outline">
+                  {decision ||
+                    (stall
+                      ? 'Stalled'
+                      : phase === 'approval'
+                        ? 'Paused'
+                        : goal.status === 'review'
+                          ? 'Awaiting review'
+                          : phase)}
+                </Badge>
+                <small>
+                  {goal.pipeline && goal.pipeline.name + ' · '}
+                  {goal.repo} · {goal.write ? 'Builder can edit' : 'Read only'}
+                  {goal.reviewBuilders && ' · Review each Builder turn'}
+                </small>
+              </header>
+              <h2>{goal.title}</h2>
+              {goal.repair && <RepairDetails repair={goal.repair} />}
+              {goal.repair?.origin && goal.repair.origin.id === goal.requestId && (
+                <RepairReturn key={goal.id} origin={goal.repair.origin} />
+              )}
+              {goal.source && (
+                <>
+                  <ThreadContext source={goal.source} />
+                  {currentSource(goal, posts) ? (
+                    <Button size="sm" variant="outline" onClick={() => openSource(goal)}>
+                      Open source thread
+                    </Button>
+                  ) : (
+                    <small>
+                      The original Team thread changed or is unavailable. Showing the saved
+                      messages.
+                    </small>
+                  )}
+                </>
+              )}
+              {phase === 'approval' && <BuilderReview goal={goal} control={control} />}
+              {(phase !== 'approval' || goal.proposal?.from != null) && <p>{goal.instructions}</p>}
+              <div className="flex flex-wrap gap-2">
+                <Button
+                  variant="outline"
+                  size="sm"
+                  disabled={!connection}
+                  onClick={() => form(goal)}
+                >
+                  <RotateCcw />
+                  Reuse goal
+                </Button>
+                {goal.steps.map((step) => (
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    key={step.job}
+                    className="max-w-full"
+                    title={(step.agent || step.role) + ' · Cycle ' + step.cycle}
+                    disabled={!tasks.some((t) => t.id === step.id && t.job === step.job)}
+                    onClick={() => show(tasks.find((t) => t.id === step.id && t.job === step.job)!)}
+                  >
+                    <Portrait name={step.role} />
+                    <span className="truncate">
+                      {step.agent || step.role} · {step.cycle}
+                    </span>
+                  </Button>
+                ))}
+              </div>
+              <div className="cycle">
+                <strong>
+                  Cycle {goal.cycle} of {goal.budget}
+                </strong>
+                <span>
+                  {progress.completed} {progress.completed === 1 ? 'turn' : 'turns'} complete ·{' '}
+                  {progress.checked}/{progress.testers} Tester checks
+                </span>
+              </div>
+              <Progress
+                value={
+                  goal.status === 'review'
+                    ? 100
+                    : Math.min(100, (progress.completed * 100) / turns(goal.budget, goal.pipeline))
+                }
+              />
+              {phase !== 'approval' && (
+                <>
+                  <p>{decision ? 'Operator decision · ' + decision : goal.note}</p>
+                  <BuilderReview goal={goal} control={control} />
+                </>
+              )}
+              {stall && (
+                <figure className="goal-stall">
+                  <figcaption>
+                    <CircleAlert aria-hidden className="size-3.5" />
+                    Repeated check failure
+                  </figcaption>
+                  <pre aria-label="Repeated check failure" tabIndex={0}>
+                    {stall.evidence}
+                  </pre>
+                </figure>
+              )}
+              {delivery && (
+                <Button
+                  className="justify-self-start"
+                  variant={decision ? 'outline' : 'default'}
+                  onClick={() => show(delivery, 'Review')}
+                >
+                  <ClipboardCheck />
+                  {decision ? 'View delivery record' : 'Review delivery'}
+                </Button>
+              )}
+              <h3>Acceptance criteria</h3>
+              {goal.checks.map((c, i) => (
+                <p key={i}>
+                  {i + 1}. {c}
+                </p>
+              ))}
+              {canResume && (
+                <Textarea
+                  aria-label="Additional guidance"
+                  value={guidance}
+                  onChange={(e) => guide(e.target.value)}
+                  placeholder={
+                    stall
+                      ? 'Suggest a different fix or a focused check…'
+                      : 'Steer the next attempt…'
+                  }
+                  maxLength={4000}
+                />
+              )}
+              <div className="flex flex-wrap gap-1.5">
+                {active && (
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    disabled={busy}
+                    onClick={() => load({ action: 'pause', id: goal.id })}
+                  >
+                    <Pause />
+                    Pause after turn
+                  </Button>
+                )}
+                {canResume && (
+                  <Button
+                    size="sm"
+                    disabled={busy}
+                    onClick={async () => {
+                      if (await load({ action: 'resume', id: goal.id, job: stall?.job, guidance }))
+                        guide('')
+                    }}
+                  >
+                    <Play />
+                    {stall ? 'Resume with cycle ' + (goal.cycle + 1) : 'Resume goal'}
+                  </Button>
+                )}
+                {phase !== 'approval' && goalTransition(goal, 'stop') && (
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    disabled={busy}
+                    onClick={() => load({ action: 'stop', id: goal.id })}
+                  >
+                    <Square />
+                    Stop goal
+                  </Button>
+                )}
+              </div>
+              <h3>Handoffs</h3>
+              <Trace>
+                {goal.steps.toReversed().map((s, i) => {
+                  const task = tasks.find((t) => t.id === s.id && t.job === s.job)
+                  const issue = s.verification && s.verification.state !== 'checked'
+                  const running = !s.outcome && task?.following
+                  const unsuccessful =
+                    issue || s.failed > 0 || (s.outcome && s.outcome !== 'completed')
+                  return (
+                    <TraceCollapsible key={s.job} defaultOpen={!i}>
+                      <TraceCollapsibleTrigger>
+                        <TraceLine
+                          status={unsuccessful ? 'error' : running ? 'running' : undefined}
+                        >
+                          <TraceIcon>
+                            <Terminal />
+                          </TraceIcon>
+                          <TraceTitle>
+                            {s.agent && s.agent !== s.role ? s.agent + ' · ' : ''}
+                            {s.role} · Cycle {s.cycle}
+                          </TraceTitle>
+                          <TraceDescription>
+                            {running
+                              ? task.stage
+                              : s.outcome && s.outcome !== 'completed'
+                                ? s.outcome
+                                : s.verification?.state || s.commands.length + ' commands'}
+                          </TraceDescription>
+                        </TraceLine>
+                      </TraceCollapsibleTrigger>
+                      <TraceCollapsibleContent>
+                        {s.verification && (
+                          <p className={issue ? 'text-amber-300' : 'text-muted-foreground'}>
+                            {s.verification.reason}
+                          </p>
+                        )}
+                        <MessageResponse mode="static" components={{ img: () => null }}>
+                          {s.summary ||
+                            task?.entries.findLast((e) => e.kind === 'assistant')?.text ||
+                            'Awaiting a report…'}
+                        </MessageResponse>
+                        {!!s.evidence?.length && (
+                          <TraceCollapsible>
+                            <TraceCollapsibleTrigger>
+                              Command evidence · {s.evidence.length}
+                            </TraceCollapsibleTrigger>
+                            <TraceCollapsibleContent>
+                              <pre>{s.evidence.join('\n\n')}</pre>
+                            </TraceCollapsibleContent>
+                          </TraceCollapsible>
+                        )}
+                        {task && (
+                          <Button size="sm" variant="link" onClick={() => show(task)}>
+                            Inspect {sessionCode(task.id)}
+                            <ArrowUpRight />
+                          </Button>
+                        )}
+                      </TraceCollapsibleContent>
+                    </TraceCollapsible>
+                  )
+                })}
+              </Trace>
+            </article>
+          </EditorSplit>
+        </div>
+      )}
+      {editor.phase === 'editing' && connection && (
+        <GoalComposer
+          draft={editor.draft}
+          launchEnabled={launchEnabled}
+          initialTeam={editor.team}
+          agents={agents}
+          teams={teams}
+          seed={editor.kit}
+          control={control}
+          connection={connection}
+          close={() => setEditor({ phase: 'idle' })}
+          cancel={() => setEditor({ phase: editor.draft ? 'browsing' : 'idle' })}
+          started={(g) => {
+            pick(g.id)
+            setEditor({ phase: 'idle' })
+          }}
+        />
+      )}
+    </WorkspacePage>
+  )
+}

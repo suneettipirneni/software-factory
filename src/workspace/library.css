@@ -1,0 +1,297 @@
+.resource-page {
+  container: resources / inline-size;
+  --resource-color: #b5c9ff;
+  --card-edge: 16px;
+}
+.resource-page[data-collection='Knowledge'] {
+  --resource-color: #92dfc5;
+}
+.resource-page[data-collection='Automations'] {
+  --resource-color: #edc27d;
+}
+.resource-page[data-collection='Playbooks'] {
+  --resource-color: #c9b6fc;
+}
+.resource-page .toolbar {
+  gap: 10px;
+}
+.resource-page .library-context {
+  min-width: min(100%, 280px);
+}
+.resource-page .library [data-slot='card'] {
+  min-width: 0;
+  transition: border-color 0.16s ease;
+}
+.resource-page .library [data-slot='card']:hover {
+  border-color: #494b56;
+}
+.resource-page .library [data-slot='card-title'] > svg {
+  color: var(--resource-color);
+  background: color-mix(in srgb, var(--resource-color) 10%, transparent);
+  flex-shrink: 0;
+}
+.resource-page .library [data-slot='card-content'] strong {
+  font-weight: 500;
+  color: var(--foreground);
+}
+.resource-page .library [data-slot='card-footer'] {
+  gap: 5px;
+}
+.resource-stats {
+  margin-inline: var(--card-edge);
+  padding-top: 6px;
+  border-top: 1px solid #ffffff0e;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  justify-content: space-between;
+  letter-spacing: 0.01em;
+  font-size: 11.5px;
+  min-height: 33px;
+  color: var(--muted-foreground);
+}
+.resource-stats > :first-child {
+  white-space: nowrap;
+}
+.resource-stats button {
+  min-width: 0;
+  color: var(--resource-color);
+}
+.resource-stats > span + span {
+  text-overflow: ellipsis;
+  overflow: hidden;
+  white-space: nowrap;
+}
+@container resources (max-width: 950px) {
+  .resource-page .library-context {
+    flex-basis: 100%;
+    margin-bottom: 6px;
+  }
+}
+@container resources (max-width: 580px) {
+  .resource-page .toolbar input[type='search'] {
+    min-width: 0;
+    max-width: none;
+    flex: 1;
+    width: 0;
+  }
+  .resource-page .toolbar > .w-36 {
+    width: 116px;
+  }
+  .resource-page .toolbar {
+    gap: 7px;
+  }
+  .resource-page .toolbar > button:first-of-type {
+    margin-left: auto;
+  }
+}
+@container resources (max-width: 330px) {
+  .resource-page .library [data-slot='card-footer'] {
+    padding-inline: 9px;
+    gap: 2px;
+  }
+  .resource-page .library [data-slot='card-footer'] button {
+    padding-inline: 7px;
+  }
+  .resource-page .toolbar > button {
+    padding-inline: 8px;
+    font-size: 12px;
+  }
+}
+[data-slot='dialog-content']:has(.resource-preview, .library-editor, .resource-sources) {
+  max-width: min(540px, 100% - 24px);
+  grid-template-columns: minmax(0, 1fr);
+  overflow-wrap: anywhere;
+}
+.resource-preview [data-slot='tabs-list'] {
+  width: 100%;
+}
+.resource-preview [data-slot='tabs-trigger'] {
+  min-width: 0;
+}
+.resource-preview [data-slot='tabs-content'] {
+  padding-top: 7px;
+}
+.resource-preview pre {
+  background: #0c0d10;
+  border: 1px solid var(--border);
+  padding: 12px;
+  border-radius: 10px;
+}
+.resource-prompt {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 167px), 1fr));
+  gap: 12px;
+}
+.resource-prompt [data-slot='field'],
+.library-editor [data-slot='field'] {
+  min-width: 0;
+}
+.resource-references,
+.resource-sources {
+  overflow: auto;
+  min-width: 0;
+  scrollbar-width: thin;
+}
+.resource-references {
+  max-height: 130px;
+  padding-inline: 4px;
+}
+.resource-references legend {
+  margin-bottom: 6px;
+  color: var(--muted-foreground);
+  font-size: 12px;
+}
+.resource-references label {
+  align-items: center;
+  display: flex;
+  gap: 8px;
+  padding-block: 4px;
+  cursor: pointer;
+}
+.resource-sources {
+  display: flex;
+  flex-direction: column;
+  max-height: 48dvh;
+  gap: 4px;
+}
+.resource-sources button {
+  flex-direction: column;
+  align-items: start;
+  height: auto;
+  gap: 2px;
+  padding: 9px;
+}
+.resource-sources button span,
+.resource-sources button small {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.resource-sources small {
+  font-weight: 400;
+  color: var(--muted-foreground);
+}
+.resource-calendar {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  border: 1px solid var(--border);
+  background: #ffffff03;
+  border-radius: 10px;
+  padding: 12px;
+}
+.resource-calendar :is(time, strong) {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+}
+.resource-calendar time {
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+.resource-calendar svg {
+  width: 14px;
+  height: 14px;
+  color: var(--muted-foreground);
+}
+.resource-calendar strong {
+  font-size: 13px;
+  font-weight: 500;
+  margin-bottom: 3px;
+}
+.resource-calendar small {
+  color: var(--muted-foreground);
+}
+
+/* Four default profiles share a single scan line at desktop widths. A pair
+   of rows is easier to compare than a lone fourth profile on smaller screens. */
+.resource-page[data-collection='Agents'] .library {
+  grid-template-columns: repeat(auto-fill, minmax(min(286px, 100%), 1fr));
+}
+@container resources (min-width:580px) and (max-width:1167px) {
+  .resource-page[data-collection='Agents'] .library:has(> :nth-child(4):last-child) {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+.resource-page .library [data-slot='card-header'] {
+  row-gap: 4px;
+  min-width: 0;
+}
+.resource-page .library [data-slot='card-title'] {
+  font-size: 16px;
+  line-height: 1.35;
+  font-weight: 560;
+  letter-spacing: -0.02em;
+}
+.resource-page .library [data-slot='card-title'] button {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.resource-page .library [data-slot='card-description'] {
+  font-size: 12px;
+  line-height: 18px;
+  color: var(--muted-foreground);
+}
+.resource-page .library [data-slot='card-content'] {
+  font-size: 13px;
+  line-height: 1.5;
+  color: #c4c5d0;
+}
+.resource-page .resource-stats button[data-variant] {
+  margin-right: -7px;
+}
+.factory[data-compact='true']
+  .resource-page
+  .library
+  [data-slot='card-footer']
+  button[data-variant] {
+  height: 28px;
+  font-size: 12px;
+  line-height: 1;
+  border-radius: var(--work-radius);
+  gap: 5px;
+  padding-inline: 8px;
+}
+.factory[data-compact='true']
+  .resource-page
+  .library
+  [data-slot='card-footer']
+  button[data-size^='icon'] {
+  width: 28px;
+  padding: 0;
+}
+.resource-page .library [data-slot='card-footer'] button[data-variant] svg {
+  width: 14px;
+  height: 14px;
+}
+.factory[data-compact='true'] .agent-studio .agent-face {
+  width: 104px;
+  height: 104px;
+}
+.factory[data-compact='true'] .agent-work {
+  margin: 20px 0 8px;
+}
+.factory[data-compact='true'] .agent-work header {
+  padding-bottom: 8px;
+}
+.factory[data-compact='true'] .agent-work header [role='combobox'] {
+  height: var(--work-control);
+  border-radius: var(--work-radius);
+  font-size: var(--work-control-text);
+}
+.factory[data-compact='true'] .agent-work > button[data-slot] {
+  height: 50px;
+  gap: 10px;
+  padding-inline: var(--card-edge);
+}
+.factory[data-compact='true'] .agent-work button > span:first-of-type {
+  gap: 1px;
+}
+.agent-work .status[data-slot] {
+  font-size: 12px;
+  width: 112px;
+  gap: 7px;
+  padding-inline: 10px;
+  justify-content: flex-start;
+}

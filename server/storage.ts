@@ -1,0 +1,321 @@
+import { readRepairRows } from './db/repairReader.ts'
+import { assertReferenceSelection } from './db/referenceGate.ts'
+import { admittedOwner, assertResume, guardAssociations, reservedOwner } from './db/jobOwnership.ts'
+import type { JobOwner } from '../shared/approval.ts'
+import { assertDelegation } from '../shared/delegation.ts'
+import { bindCheckout } from './db/ownership.ts'
+import { consumeGoalDraft, draftStore } from './db/goalDrafts.ts'
+import { deliveryStore } from './db/deliveries.ts'
+import { repairStore } from './db/repairs.ts'
+import {
+  admissionRow,
+  includeAdmissions,
+  reconcileAdmissions,
+  type Admission,
+} from './db/admissions.ts'
+import { revisionsOf, revisionOf } from './revisions.ts'
+import { validateDeliveries, assertReady } from '../shared/deliveries.ts'
+import { schedulePageSize, type LocalState } from '../shared/contracts.ts'
+import { DatabaseSync } from 'node:sqlite'
+import { mkdirSync } from 'node:fs'
+import { homedir } from 'node:os'
+import { dirname, join } from 'node:path'
+import { createHash } from 'node:crypto'
+import { drizzle } from 'drizzle-orm/node-sqlite'
+import { migrate } from 'drizzle-orm/node-sqlite/migrator'
+import { eq, desc, gt, inArray, sql } from 'drizzle-orm'
+import { events, jobs, workspace, queue, goals, notices, admissions } from './db/schema.ts'
+import { tick } from './db/scheduler.ts'
+import type { StateChange } from '../shared/contracts.ts'
+import type { Goal } from '../shared/loops.ts'
+import type { Access } from './harness.ts'
+
+// Keep ownership on a separate SQLite connection so a second app cannot
+// mark live jobs interrupted. SQLite releases the lock on process exit.
+function acquireOwner(file: string) {
+  if (file === ':memory:') return
+  const owner = new DatabaseSync(file + '.owner')
+  try {
+    owner.exec('BEGIN EXCLUSIVE')
+    return owner
+  } catch (error) {
+    owner.close()
+    if (error instanceof Error && error.message.includes('locked'))
+      throw Error('This workspace is open in another Factory service. Close it before switching.')
+    throw error
+  }
+}
+
+export function openStore(
+  cwd: string,
+  file = process.env.FACTORY_DB ||
+    join(
+      homedir(),
+      '.software-factory',
+      createHash('sha256').update(cwd).digest('hex').slice(0, 20) + '.sqlite',
+    ),
+  migrationsFolder = join(process.cwd(), 'server/db/migrations'),
+  checkoutKey?: string,
+) {
+  if (file !== ':memory:') mkdirSync(dirname(file), { recursive: true, mode: 0o700 })
+  const client = new DatabaseSync(file)
+  const db = drizzle({ client })
+  let owner: DatabaseSync | undefined
+  try {
+    owner = acquireOwner(file)
+    client.exec('PRAGMA journal_mode=WAL;PRAGMA busy_timeout=5000')
+    migrate(db, { migrationsFolder })
+    if (checkoutKey) bindCheckout(db, cwd, checkoutKey)
+  } catch (error) {
+    client.close()
+    owner?.close()
+    throw error
+  }
+  function receipts() {
+    return db
+      .select()
+      .from(admissions)
+      .all()
+      .map((row) => row.body)
+  }
+  function readWorkspace() {
+    const data: Partial<LocalState> = Object.fromEntries(
+      db
+        .select()
+        .from(workspace)
+        .all()
+        .map((row) => [row.name, row.body]),
+    )
+    // Revisions cover the underlying collections. The temporary launch rows
+    // have independent ownership until the matching task save acknowledges them.
+    const revisions = revisionsOf(data)
+    const pending = receipts()
+    if (pending.length) data.tasks = includeAdmissions(data.tasks ?? [], pending)
+    return { data, revisions }
+  }
+  function savedDigest(job: string, session: number) {
+    const binding = find(job)?.owner
+    return binding?.id === session && binding.kind !== 'goal' ? binding.launchDigest : undefined
+  }
+  function save({ key: name, value: body }: StateChange, acknowledged?: string[]) {
+    if (name === 'tasks') {
+      validateDeliveries(body)
+      const previous = collection('tasks') as LocalState['tasks'] | undefined
+      guardAssociations(previous ?? [], body, (id) => find(id)?.owner)
+      if (
+        !acknowledged &&
+        reconcileAdmissions(previous ?? [], body, receipts(), savedDigest).phase === 'conflict'
+      )
+        throw Error('Launch evidence changed. Reload the original session.')
+    }
+    db.transaction((tx) => {
+      tx.insert(workspace)
+        .values({ name, body })
+        .onConflictDoUpdate({ target: workspace.name, set: { body } })
+        .run()
+      if (acknowledged?.length)
+        tx.delete(admissions).where(inArray(admissions.job, acknowledged)).run()
+    })
+  }
+  function collection(name: StateChange['key']) {
+    return db.select().from(workspace).where(eq(workspace.name, name)).get()?.body
+  }
+  // The owner lock excludes other Factory services. No asynchronous boundary
+  // between comparing the current collection and writing the replacement.
+  function compareAndSave(change: StateChange, expected: string) {
+    const current = collection(change.key)
+    const revision = revisionOf(current)
+    const next = revisionOf(change.value)
+    // A lost acknowledgement may be retried after the write already committed.
+    const pending = change.key === 'tasks' ? receipts() : []
+    const conflict = () => ({
+      phase: 'conflict' as const,
+      revision,
+      current: pending.length
+        ? includeAdmissions((current ?? []) as LocalState['tasks'], pending)
+        : current,
+    })
+    if (revision === next) return { phase: 'saved', revision } as const
+    if (revision !== expected) return conflict()
+    let acknowledged: string[] = []
+    if (change.key === 'tasks') {
+      const result = reconcileAdmissions(
+        (current ?? []) as LocalState['tasks'],
+        change.value,
+        pending,
+        savedDigest,
+      )
+      if (result.phase === 'conflict') return conflict()
+      acknowledged = result.accepted
+    }
+    save(change, acknowledged)
+    return { phase: 'saved', revision: next } as const
+  }
+  function tickets(after?: number) {
+    return db
+      .select()
+      .from(queue)
+      .where(gt(queue.id, after ?? 0))
+      .orderBy(queue.id)
+      .limit(after === undefined ? -1 : schedulePageSize)
+      .all()
+      .map((row) => ({ id: -row.id, ...row.body }))
+  }
+  function find(id: string) {
+    return db.select().from(jobs).where(eq(jobs.id, id)).get()
+  }
+  function start(id: string, access: Access, input?: Admission) {
+    const started = Date.now()
+    db.transaction((tx) => {
+      if (input)
+        assertReferenceSelection(
+          input,
+          () => (collection('library') as LocalState['library'] | undefined) ?? [],
+        )
+      let binding: JobOwner | null = null
+      if (input?.origin) {
+        const source = input.origin.source
+        if (tx.select().from(admissions).where(eq(admissions.source, source)).get())
+          throw Error('This session is already starting. Reload to follow the pending run.')
+        const current = collection('tasks') as LocalState['tasks'] | undefined
+        const body = admissionRow(input, current ?? [], id, started)
+        // Snapshot the source in the same transaction as the first job. A
+        // follow-up continues that job's history even if the thread has changed.
+        if (!input.id && body.delegation) assertDelegation(body.delegation, body.repo, goalPosts())
+        if (input.id) {
+          const prior = current?.find((row) => row.id === source)
+          const previous = assertResume(prior, find(input.id)?.owner ?? null)
+          tx.update(jobs)
+            .set({ owner: { ...previous, supersededBy: id } })
+            .where(eq(jobs.id, input.id))
+            .run()
+        }
+        binding = admittedOwner(body, input)
+        tx.insert(admissions).values({ source, job: id, body }).run()
+      } else if (!input) {
+        binding = reservedOwner(
+          id,
+          db
+            .select()
+            .from(goals)
+            .all()
+            .map((g) => g.body),
+        )
+      } else if (input.id && find(input.id)?.owner) {
+        throw Error('Resume this job from its original session.')
+      }
+      tx.insert(jobs).values({ id, access, started, outcome: 'running', owner: binding }).run()
+    })
+  }
+  function append(
+    id: string,
+    seq: number,
+    line: string,
+    thread: string | undefined,
+    outcome: string,
+  ) {
+    db.transaction((tx) => {
+      tx.insert(events).values({ job: id, seq, body: line }).run()
+      if (outcome !== 'running' || seq === 0)
+        tx.update(jobs).set({ thread, outcome }).where(eq(jobs.id, id)).run()
+    })
+  }
+  function recover() {
+    db.update(jobs).set({ outcome: 'interrupted' }).where(eq(jobs.outcome, 'running')).run()
+    return db.select().from(jobs).orderBy(desc(jobs.started)).limit(80).all()
+  }
+  function replay(id: string) {
+    return db
+      .select()
+      .from(events)
+      .where(eq(events.job, id))
+      .orderBy(events.seq)
+      .all()
+      .map((e) => e.body)
+  }
+  const goalPosts = () => (collection('team') as LocalState['team'] | undefined) ?? []
+  function saveGoal(body: Goal) {
+    // The durable launch receipt replaces the draft in the same commit.
+    // A failed checkpoint leaves the previous state intact for recovery.
+    db.transaction(
+      (tx) => {
+        const requestId = sql<string | null>`json_extract(${goals.body}, '$.requestId')`
+        const saved = tx.select({ requestId }).from(goals).where(eq(goals.id, body.id)).get()
+        if (saved) {
+          // Checkpoints cannot attach, remove or transfer a receipt. This
+          // includes goals created before request IDs were introduced.
+          if ((saved.requestId ?? undefined) !== body.requestId)
+            throw Error('Cannot change the request ID of a saved goal.')
+          tx.update(goals).set({ body }).where(eq(goals.id, body.id)).run()
+          return
+        }
+        // Two loop catalogs can be stale even under one checkout owner.
+        // Reserve the writer before checking ownership, without a unique
+        // migration that would make a legacy journal with duplicates unreadable.
+        if (
+          body.requestId !== undefined &&
+          tx.select({ id: goals.id }).from(goals).where(eq(requestId, body.requestId)).get()
+        )
+          throw Error('This request ID already belongs to a saved goal. Refresh goals.')
+        tx.insert(goals).values({ id: body.id, body }).run()
+        consumeGoalDraft(tx, body)
+      },
+      { behavior: 'immediate' },
+    )
+  }
+  return {
+    file,
+    readWorkspace,
+    snapshot: () => readWorkspace().data,
+    save,
+    compareAndSave,
+    revision: (key: StateChange['key']) => revisionOf(collection(key)),
+    goalPosts,
+    ...draftStore(db, goalPosts),
+    ...repairStore(db),
+    ...deliveryStore(db),
+    repairJournal: (id: string) => readRepairRows(db, id),
+    saveGoal,
+    fileNotice(body: import('../shared/friction.ts').Notice) {
+      return db.insert(notices).values({ job: body.job, body }).returning({ id: notices.id }).get()
+        .id
+    },
+    notices(after: number) {
+      return db
+        .select({ id: notices.id, body: notices.body })
+        .from(notices)
+        .where(gt(notices.id, after))
+        .orderBy(notices.id)
+        .limit(100)
+        .all()
+    },
+    goals: () =>
+      db
+        .select()
+        .from(goals)
+        .all()
+        .map((g) => g.body),
+    find,
+    start,
+    append,
+    recover,
+    events: replay,
+    tick: (now = Date.now()) => tick(db, now),
+    tickets,
+    checkQueue(id: number, requestId?: string, project?: string) {
+      const state = db.select().from(workspace).where(eq(workspace.name, 'tasks')).get()
+      const rows = (state?.body || []) as LocalState['tasks']
+      assertReady(rows, id)
+      const saved = rows.find((t) => t.id === id)!
+      if (project && project !== saved.repo)
+        throw Error('Open the matching checkout to run this delivery.')
+      if (saved.dispatchId && saved.dispatchId !== requestId)
+        throw Error('Refresh this queue before launching the delivery.')
+      return { saved, rows }
+    },
+    close() {
+      client.close()
+      owner?.close()
+    },
+  }
+}

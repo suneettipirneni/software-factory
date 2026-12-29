@@ -1,0 +1,139 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { stateChange, type TeamDraft } from '../shared/contracts.ts'
+import {
+  possiblePost,
+  delivery,
+  draftId,
+  draftParent,
+  loadDrafts,
+  updateDrafts,
+} from '../src/team/drafts.ts'
+import { planMerge } from '../src/workspace/mergeRecords.ts'
+import { writeQueue } from '../src/workspace/writeQueue.ts'
+
+const channel = { repo: 'a/b', channel: 'engineering' }
+const thread = { ...channel, parent: 'parent/1' }
+function edit(
+  rows: TeamDraft[],
+  target: typeof channel & { parent?: string },
+  body: string,
+  locations?: string[],
+) {
+  const result = updateDrafts(rows, { type: 'edit', target, body, locations }, 100)
+  assert.ok(result.phase === 'changed')
+  return result.rows
+}
+test('scope and attachment identity survive transport, whitespace and removed locations never occupy storage', () => {
+  assert.notEqual(
+    draftId(thread),
+    draftId({ repo: 'a', channel: 'b', parent: 'engineering/parent/1' }),
+  )
+  const draft = edit([], channel, 'Review "src/a.ts#L4" and "src/b.ts"', [
+    'src/a.ts#L4',
+    'src/b.ts',
+  ])
+  const both = edit(draft, thread, 'unfinished reply')
+  const project = edit(both, { ...channel, repo: 'other' }, 'unrelated')
+  const raw = stateChange.parse({ key: 'teamDrafts', value: project })
+  assert.ok(raw.key === 'teamDrafts')
+  const rows = loadDrafts(raw.value)
+  assert.equal(rows.length, 3)
+  const changed = edit(rows, channel, 'Keep "src/a.ts#L4"')
+  assert.deepEqual(changed[0].locations, ['src/a.ts#L4'])
+  assert.equal(changed[1].repo, 'other')
+  assert.equal(changed[2].body, 'unfinished reply')
+  assert.equal(changed[0].updated, 101)
+  assert.equal(edit(changed, channel, '  \n ').length, 2)
+  assert.deepEqual(loadDrafts([{ ...draft[0], body: 'plain' }])[0].locations, undefined)
+})
+test('orphan replies can move explicitly, never across projects or over channel edits', () => {
+  const rows = edit([], thread, 'reply')
+  const draft = rows[0]
+  const post = { ...channel, id: thread.parent, author: 'You', created: 1, body: 'question' }
+  assert.equal(draftParent(thread, [{ ...post, repo: 'other' }]), undefined)
+  assert.equal(draftParent(thread, [post]), post)
+  const move = { type: 'move', draft } as const
+  assert.equal(updateDrafts(edit(rows, channel, 'keep'), move, 101).phase, 'rejected')
+  const moved = updateDrafts(rows, move, 101)
+  assert.ok(moved.phase === 'changed')
+  assert.equal(moved.rows[0].id, draftId(channel))
+  assert.equal(moved.rows[0].body, 'reply')
+  assert.equal(moved.rows[0].parent, undefined)
+})
+test('reject overflow without evicting other projects, permit existing edits at capacity', () => {
+  const full = Array.from(
+    { length: 200 },
+    (_, i) => edit([], { ...channel, repo: String(i) }, 'private')[0],
+  )
+  assert.equal(
+    updateDrafts(full, { type: 'edit', target: channel, body: 'extra' }, 1).phase,
+    'rejected',
+  )
+  assert.equal(edit(full, full[10], 'replacement').length, 200)
+  assert.equal(
+    updateDrafts([], { type: 'edit', target: channel, body: 'a'.repeat(9001) }, 2).phase,
+    'rejected',
+  )
+})
+test('newer edits survive late acknowledgements and stale discard actions', () => {
+  const original = edit([], thread, 'v1')
+  const revised = edit(original, thread, 'v2')
+  for (const type of ['posted', 'discard'] as const)
+    assert.equal(updateDrafts(revised, { type, draft: original[0] }, 1).phase, 'rejected')
+  assert.deepEqual(updateDrafts(revised, { type: 'posted', draft: revised[0] }, 2), {
+    phase: 'changed',
+    rows: [],
+  })
+  const draft = original[0]
+  const posting = delivery(undefined, { type: 'post', draft })!
+  assert.equal(delivery(posting, { type: 'post', draft }), posting)
+  assert.equal(delivery(posting, { type: 'saved', draft: revised[0] }), posting)
+  const retry = delivery(posting, { type: 'failed', draft })!
+  assert.equal(retry.phase, 'retry')
+  assert.equal(delivery(retry, { type: 'saved', draft }), retry)
+  assert.equal(
+    delivery(delivery(retry, { type: 'retry', draft }), { type: 'saved', draft }),
+    undefined,
+  )
+})
+test('two-window merge combines distinct scopes and escalates competing text', () => {
+  const a = edit([], channel, 'mine')
+  assert.equal(planMerge('teamDrafts', [], a, edit([], thread, 'independent')).phase, 'mergeable')
+  assert.equal(planMerge('teamDrafts', [], a, edit([], channel, 'theirs')).phase, 'manual')
+})
+test('failed post writes cannot be acknowledged until the journal is flushed', async () => {
+  let reject = true
+  const writes: string[] = []
+  const queue = writeQueue(
+    async ({ key }) => {
+      if (reject && key === 'team') throw Error('unavailable')
+      writes.push(key)
+    },
+    () => {},
+  )
+  queue.enqueue({ key: 'teamDrafts', value: edit([], thread, 'keep') })
+  queue.enqueue({ key: 'team', value: [] })
+  await assert.rejects(queue.flush())
+  assert.deepEqual(writes, ['teamDrafts'])
+  reject = false
+  await queue.flush()
+  queue.enqueue({ key: 'teamDrafts', value: [] })
+  await queue.flush()
+  assert.deepEqual(writes, ['teamDrafts', 'team', 'teamDrafts'])
+})
+
+test('a matching persisted message warns only for the same destination and current draft', () => {
+  const draft = edit([], thread, 'possible duplicate')[0]
+  const post = { ...thread, id: 'post', body: draft.body, author: 'You', created: draft.updated }
+  assert.equal(possiblePost(draft, [post]), true)
+  for (const patch of [
+    { created: 1 },
+    { author: 'Quinn' },
+    { parent: undefined },
+    { repo: 'other' },
+    { channel: 'other' },
+  ]) {
+    assert.equal(possiblePost(draft, [{ ...post, ...patch }]), false)
+  }
+})

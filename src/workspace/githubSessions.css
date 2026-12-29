@@ -1,0 +1,98 @@
+.gh-related {
+  container: related / inline-size;
+  min-width: 0;
+  padding-block: 6px;
+  border-block: 1px solid var(--border);
+}
+.gh-related > header {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--muted-foreground);
+  font-size: 12px;
+  margin: 0 6px 4px;
+}
+.gh-related > div {
+  max-height: min(168px, 32dvh);
+  overflow: auto;
+  scrollbar-width: thin;
+}
+.gh-related button {
+  width: 100%;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto auto;
+  text-align: left;
+  gap: 6px;
+  padding-inline: 6px;
+  border-radius: var(--work-radius);
+}
+.gh-session-name {
+  display: flex;
+  align-items: baseline;
+  min-width: 0;
+  gap: 8px;
+}
+.gh-session-name small {
+  flex: none;
+  max-width: 40%;
+  font-size: 11px;
+  font-weight: 400;
+}
+.gh-draft-confirm[data-slot] {
+  width: min(448px, 100vw - 24px);
+  max-width: none;
+  max-height: calc(100dvh - 24px);
+  overflow: auto;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 12px;
+}
+.gh-draft-confirm [data-slot='alert-dialog-header'] {
+  text-align: left;
+  justify-items: start;
+}
+.gh-draft-confirm [data-slot='alert-dialog-footer'] {
+  flex-direction: row;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  padding-block: 12px;
+}
+@container related (max-width: 470px) {
+  .gh-related button {
+    height: auto;
+    min-height: 42px;
+    padding-block: 4px;
+    row-gap: 0;
+    line-height: 16px;
+    grid-template-areas:
+      'title title status arrow'
+      'ref repo status arrow';
+  }
+  .gh-session-name {
+    display: contents;
+  }
+  .gh-session-name > span {
+    grid-area: title;
+  }
+  .gh-related code {
+    grid-area: ref;
+  }
+  .gh-session-name small {
+    grid-area: repo;
+    max-width: 100%;
+  }
+  .gh-related button [data-slot='badge'] {
+    grid-area: status;
+  }
+  .gh-related button > svg {
+    grid-area: arrow;
+  }
+}
+@media (max-height: 390px) {
+  .gh-draft-confirm .gh-related > div {
+    max-height: 84px;
+  }
+}
+.gh-related code {
+  font-size: 11px;
+  color: var(--muted-foreground);
+}

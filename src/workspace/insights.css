@@ -1,0 +1,61 @@
+.insights {
+  container-type: inline-size;
+}
+.insights .recharts-cartesian-axis-tick text {
+  fill: var(--muted-foreground);
+}
+.factory .view .insights .impact > div {
+  padding: 12px;
+  gap: 2px;
+  font-variant-numeric: tabular-nums;
+}
+.factory .view .insights [data-slot='card'] {
+  border-radius: calc(var(--work-radius) + 2px);
+  --card-spacing: 12px;
+}
+.factory .view .insights :is(.metric-filters button, [aria-label='Chart metric'] button) {
+  height: var(--work-control);
+  border-radius: var(--work-radius);
+  font-size: var(--work-control-text);
+}
+.insights [aria-label='Chart metric'] button[data-state='on'] {
+  background: color-mix(in srgb, var(--primary) 13%, transparent);
+  border-color: color-mix(in srgb, var(--primary) 40%, transparent);
+  color: var(--primary);
+}
+@container (max-width:635px) {
+  .insights .impact {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .insights .impact > div:nth-child(even) {
+    border-right: none;
+  }
+  .insights .impact > div:nth-child(-n + 2) {
+    border-bottom: 1px solid #ffffff0c;
+  }
+}
+@container (max-width:510px) {
+  .insights .metric-filters {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .insights .metric-filters > div {
+    width: 100%;
+  }
+  .insights .metric-filters > button:first-of-type {
+    justify-self: start;
+  }
+  .insights [aria-label='Chart metric'] {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    width: 100%;
+    gap: 5px;
+  }
+  .insights [aria-label='Chart metric'] button {
+    width: 100%;
+    min-width: 0;
+    padding-inline: 4px;
+    white-space: normal;
+    line-height: 1.25;
+  }
+}

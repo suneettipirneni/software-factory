@@ -1,0 +1,437 @@
+.floor {
+  position: relative;
+  flex: 1;
+  isolation: isolate;
+  overflow: hidden;
+  background: #090a0c;
+  container-type: inline-size;
+}
+.floor.fullscreen {
+  position: fixed;
+  inset: 0;
+  z-index: 35;
+}
+.floor canvas {
+  cursor: grab;
+  touch-action: none;
+}
+.floor canvas:active {
+  cursor: grabbing;
+}
+.floor-heading {
+  position: absolute;
+  left: clamp(16px, 2.45cqw, 30px);
+  top: clamp(15px, 2.3vh, 29px);
+  z-index: 8;
+  pointer-events: none;
+}
+.floor-heading h1 {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  line-height: 1.24;
+  font-size: clamp(21px, 2.67cqw, 30px);
+}
+.live {
+  font-size: 14px;
+  letter-spacing: 0;
+  font-weight: 450;
+  gap: 8px;
+}
+.floor-heading p {
+  margin-top: 8px;
+  font-size: clamp(12px, 1.45cqw, 15px);
+  color: #d1d1d4;
+}
+.floor-heading b {
+  font-weight: 400;
+  color: #66676c;
+  margin-inline: 8px;
+}
+.skin[data-slot] {
+  position: absolute;
+  z-index: 9;
+  top: clamp(14px, 3vh, 30px);
+  right: 2.6cqw;
+  border: 1px solid #353639;
+  background: #101115;
+  padding: 3px;
+  gap: 3px;
+  border-radius: 10px;
+}
+.skin button[data-slot] {
+  width: clamp(34px, 4.7cqw, 50px);
+  height: clamp(29px, 3.8vh, 38px);
+  border-radius: 6px;
+  border: none;
+  background: none;
+}
+.skin button[data-state='on'] {
+  background: #333438;
+}
+.skin button svg {
+  width: 19px;
+  height: 19px;
+}
+.marker-label[data-slot] {
+  position: relative;
+  overflow: visible;
+  height: clamp(24px, 3.4vh, 35px);
+  padding: 0 clamp(7px, 0.88vw, 14px);
+  font-size: clamp(11px, 0.92vw, 15px);
+  font-weight: 500;
+  gap: 8px;
+  border-radius: 7px;
+  background: #0b0c0eee;
+  border-color: color-mix(in srgb, var(--led) 48%, #131418);
+  box-shadow: 0 3px 10px #0004;
+}
+.marker-label[data-slot] svg {
+  color: var(--led);
+  width: 1.13em;
+  height: 1.13em;
+}
+.marker-label[data-focused='true'] {
+  border-color: var(--led);
+  box-shadow: 0 0 16px color-mix(in srgb, var(--led) 45%, transparent);
+}
+.marker-label:before,
+.marker-label:after {
+  content: '';
+  position: absolute;
+  left: 50%;
+  transform: translateX(-50%);
+  background: var(--led);
+  pointer-events: none;
+}
+.marker-label:before {
+  width: 1px;
+  top: 100%;
+  height: clamp(14px, 3.9cqw, 54px);
+}
+.marker-label:after {
+  top: calc(100% + clamp(14px, 3.9cqw, 54px) - 3px);
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  box-shadow: 0 0 0 3px #0005;
+}
+.marker-label[data-zone='Friction']:before {
+  top: auto;
+  bottom: 100%;
+}
+.marker-label[data-zone='Friction']:after {
+  top: auto;
+  bottom: calc(100% + clamp(14px, 3.9cqw, 54px) - 3px);
+}
+.camera {
+  display: flex;
+  gap: 2px;
+  align-items: center;
+  position: absolute;
+  left: 2.6cqw;
+  bottom: 3%;
+  background: #101115e8;
+  border: 1px solid #393a3d;
+  z-index: 9;
+  padding: 3px;
+  border-radius: 9px;
+}
+.camera span {
+  font-size: 12px;
+}
+.camera button[data-slot] {
+  width: 33px;
+}
+.no-gl {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  height: 100%;
+}
+.no-gl button:after,
+.no-gl button:before {
+  display: none;
+}
+@container (max-width:650px) {
+  .floor-heading .live,
+  .marker-label[data-slot] svg {
+    display: none;
+  }
+  .floor-heading p {
+    font-size: 11px;
+    margin-top: 3px;
+  }
+  .floor-heading b {
+    margin: 0 2px;
+  }
+  .floor-heading h1 {
+    font-size: 18px;
+  }
+  .skin button[data-slot] {
+    width: 28px;
+    min-width: 0;
+    height: 25px;
+  }
+  .skin button svg {
+    width: 15px;
+  }
+  .marker-label[data-slot] {
+    font-size: 10px;
+    padding: 0 5px;
+    height: 21px;
+    border-radius: 4px;
+  }
+  .camera {
+    bottom: 6px;
+  }
+  .camera button[data-slot] {
+    width: 26px;
+    height: 25px;
+  }
+}
+.floor-heading h1 {
+  font-size: clamp(18px, 2.65cqw, 24px);
+  gap: 12px;
+  letter-spacing: -0.035em;
+}
+.floor-heading .live {
+  font-size: 11px;
+  line-height: 20px;
+  gap: 6px;
+  color: #8bddbd;
+  padding-inline: 8px;
+  border: 1px solid #305148;
+  border-radius: 999px;
+  background: #13241f;
+}
+.live[data-sample='true'] {
+  color: #c0afff;
+  background: #211d32;
+  border-color: #3b3451;
+}
+.live[data-sample='true'] i {
+  background: #b29cff;
+  box-shadow: none;
+}
+.floor-heading p {
+  display: flex;
+  gap: 16px;
+  color: #aaacbb;
+  font-size: 12px;
+}
+.floor-heading p span {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.floor-heading p i {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: #77dbaf;
+}
+.floor-heading p span:nth-child(2) i {
+  background: #eaba67;
+}
+.floor-heading p span:nth-child(3) i {
+  background: #858697;
+}
+.skin[data-slot],
+.camera {
+  background: #18191fdf;
+  box-shadow:
+    0 4px 18px #0003,
+    inset 0 1px #ffffff08;
+  border-color: #34343d;
+  color: #bebfcd;
+}
+.skin button[data-slot] {
+  width: 34px;
+  height: 29px;
+}
+.skin button[data-slot] svg {
+  width: 16px;
+  height: 16px;
+}
+.skin button[data-state='on'] {
+  background: #39364e;
+  color: #d6ccff;
+}
+.camera {
+  gap: 0;
+  left: 50%;
+  transform: translateX(-50%);
+}
+.camera button[data-slot] {
+  height: 30px;
+}
+.camera span {
+  font-family: var(--font-mono);
+  font-size: 11px;
+}
+.marker-label[data-slot] {
+  background: #12131afa;
+  gap: 6px;
+  border-radius: 8px;
+  padding: 0 6px 0 9px;
+  height: 29px;
+  font-size: 12px;
+  letter-spacing: -0.01em;
+  box-shadow:
+    0 3px 12px #0006,
+    inset 0 1px #ffffff0e;
+}
+.marker-label span {
+  font-size: 11px;
+  font-weight: 550;
+  font-variant-numeric: tabular-nums;
+  min-width: 17px;
+  border-radius: 4px;
+  background: color-mix(in srgb, var(--led) 16%, transparent);
+  color: var(--led);
+}
+.marker-label[data-empty='true'] {
+  border-color: #393944;
+}
+.marker-label:hover {
+  border-color: var(--led);
+  background: #232532;
+}
+@container (max-width:650px) {
+  .skin button[data-slot] {
+    width: 26px;
+    height: 24px;
+  }
+  .marker-label[data-slot] {
+    font-size: 10px;
+    height: 22px;
+    gap: 4px;
+    padding: 0 4px 0 6px;
+  }
+  .marker-label span {
+    font-size: 10px;
+    min-width: 13px;
+  }
+  .floor-heading p {
+    font-size: 10px;
+    gap: 8px;
+  }
+}
+@container (max-width:480px) {
+  .floor-heading p {
+    gap: 5px;
+  }
+  .floor-heading p i {
+    display: none;
+  }
+  .skin[data-slot] {
+    top: 14px;
+  }
+  .floor-heading {
+    top: 12px;
+  }
+}
+.floor-labels {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 2;
+}
+.floor-labels .marker-label {
+  position: absolute;
+  left: 0;
+  top: 0;
+  pointer-events: auto;
+  transition-property: color, background-color, border-color, box-shadow;
+}
+.floor .camera {
+  gap: 2px;
+}
+.floor .camera-divider {
+  height: 16px;
+  width: 1px;
+  background: #ffffff26;
+  margin-inline: 3px;
+}
+.floor .camera > span {
+  min-width: 4ch;
+  text-align: center;
+}
+.floor .camera button[aria-pressed='true']:enabled {
+  background: #ac98ff1c;
+  color: #d2c8ff;
+}
+.floor .camera button[aria-pressed='true']:hover {
+  background: #ac98ff33;
+}
+@container (max-width:480px) {
+  .floor-heading p {
+    gap: 9px;
+  }
+  .floor-heading p span {
+    gap: 4px;
+  }
+  .floor-heading p i {
+    display: inline-block;
+    width: 4px;
+    height: 4px;
+  }
+  .floor-heading h1 {
+    gap: 7px;
+  }
+  .floor-heading .live {
+    font-size: 10px;
+    padding-inline: 6px;
+  }
+  .floor .camera {
+    gap: 1px;
+  }
+  .floor .camera button[data-slot] {
+    width: 30px;
+  }
+}
+@container (min-width: 373px) and (max-width: 650px) {
+  .floor-heading .live {
+    display: inline-flex;
+    align-items: center;
+  }
+}
+/* The docked phone preview is too short for projected labels and live speech. */
+@media (max-width: 760px) {
+  .desk.inspecting .floor:not(.fullscreen) {
+    & .floor-heading p {
+      display: none;
+    }
+    & .camera {
+      bottom: 5px;
+      padding-block: 2px;
+    }
+    & .floor-labels:not([hidden]) {
+      inset: auto 0 46px;
+      display: flex;
+      justify-content: center;
+      gap: 4px;
+    }
+    & .floor-labels .marker-label[data-slot] {
+      position: static;
+      transform: none !important;
+      padding: 0 4px;
+      height: 28px;
+      font-size: 0;
+      gap: 3px;
+      border-radius: 5px;
+    }
+    & .floor-labels .marker-label svg {
+      display: block;
+      width: 14px;
+      height: 14px;
+    }
+    & .floor-labels .marker-label::before,
+    & .floor-labels .marker-label::after {
+      display: none;
+    }
+  }
+}

@@ -1,0 +1,40 @@
+.team-builder {
+  padding: 8px 12px;
+  border-bottom: 1px solid var(--border);
+  font-size: 12px;
+  color: var(--muted-foreground);
+  overflow-wrap: anywhere;
+}
+.team-builder-line {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.team-builder-line > svg {
+  width: 15px;
+  height: 15px;
+  flex-shrink: 0;
+}
+.team-builder-line > div {
+  flex-basis: min(100%, 150px);
+}
+.team-builder-line strong {
+  color: var(--foreground);
+  font-weight: 500;
+}
+.team-builder-line time {
+  font-variant-numeric: tabular-nums;
+  font-size: 11px;
+}
+.team-builder[data-builder='approval'] {
+  background: color-mix(in srgb, var(--primary) 5%, transparent);
+  box-shadow: inset 2px 0 var(--primary);
+}
+.team-builder[data-builder='approval'] > .team-builder-line > svg {
+  color: var(--primary);
+}
+.team-builder > .team-builder-line + * {
+  margin-top: 8px;
+  color: var(--foreground);
+}

@@ -1,0 +1,720 @@
+import { useRepairChanges } from './useRepairChanges'
+import { scheduleAction, type ScheduleAction } from '../workspace/runHistory'
+import { sessionCode } from '../../shared/sessionCode.ts'
+import { taskName } from '../tasks/identity.ts'
+import { DependencyLinks } from '../workspace/Dependencies'
+import { CiInvestigationCard } from '../tasks/CiInvestigationCard'
+import { SessionReferences } from '../workspace/SessionReferences'
+import { canRetry } from '../tasks/retryDelivery'
+import { Dialog } from '../ui'
+import { blockers } from '../../shared/deliveries'
+import { motion } from 'motion/react'
+import { useMemo, useEffect, useCallback, lazy, Suspense, useState } from 'react'
+import {
+  CornerUpRight,
+  ClipboardList,
+  Layers,
+  Archive,
+  MessagesSquare,
+  Maximize2,
+  Minimize2,
+  BookOpen,
+  Copy,
+  Download,
+  Ellipsis,
+  GitBranch,
+  Paperclip,
+  Pause,
+  Play,
+  Search,
+  Square,
+  X,
+} from 'lucide-react'
+import { toast } from 'sonner'
+import {
+  PromptInput,
+  PromptInputBody,
+  PromptInputFooter,
+  PromptInputSubmit,
+  PromptInputTextarea,
+  PromptInputTools,
+} from '@/components/ai-elements/prompt-input'
+import {
+  InputGroup,
+  InputGroupInput,
+  InputGroupAddon,
+  InputGroupButton,
+} from '@/components/ui/input-group'
+import { Button } from '@/components/ui/button'
+import { Badge } from '@/components/ui/badge'
+import { Tabs, TabsList, TabsTrigger, TabsContent } from '@/components/ui/tabs'
+import { DropdownMenuItem } from '@/components/ui/dropdown-menu'
+import { Commands } from './Commands'
+import { copy } from './copy'
+import { Menu } from '../ui'
+import type { Task } from '../tasks/types'
+import type { ReviewCursor } from './patchIndex'
+import { deliveryState, nextReview } from './delivery'
+import { SideChat } from './SideChat'
+import { useSteering } from './useSteering'
+import { connected } from '../workspace/storage'
+import { stop } from '../tasks/codex'
+import { Status } from '../tasks/Status'
+import { Log } from './Log'
+import './review.css'
+import { reviewDraft } from './reviewNotes'
+import { Review } from './Review'
+
+const Changes = lazy(() => import('./Changes'))
+const drafts = new Map<number, string>()
+export function Inspector({
+  openLatestRun,
+  checkoutProject,
+  checkoutDirectory,
+  followOnFloor,
+  discussTask,
+  openSourceMessage,
+  goals,
+  queue,
+  openGoals,
+  create,
+  references,
+  tasks: inbox,
+  task,
+  close,
+  change,
+  scheduleChange,
+  approve,
+  finish,
+  send,
+  retry,
+  duplicate,
+  saveBook,
+  initialTab,
+  friction,
+  wide,
+  setWide,
+  openTask,
+}: {
+  openLatestRun?: () => void
+  checkoutProject?: string
+  checkoutDirectory?: string
+  followOnFloor?: () => void
+  discussTask: (task: Task) => void
+  openSourceMessage?: () => void
+  goals: import('../../shared/loops').Goal[]
+  queue: number[] | undefined
+  openGoals: () => void
+  create: ReturnType<typeof import('../tasks/useTasks').useTasks>['create']
+  references: import('../workspace/library').RecordItem[]
+  tasks: Task[]
+  task: Task
+  openTask: (id: number) => void
+  wide: boolean
+  setWide: (v: boolean) => void
+  close: () => void
+  change: (p: Partial<Task>) => void
+  scheduleChange: (task: Task, action: ScheduleAction) => void
+  approve: (proof?: Task['repairProof']) => Promise<void>
+  finish: (next?: Task, approved?: boolean) => void
+  send: (task: Task, text: string) => Promise<void>
+  retry: () => void
+  duplicate: () => void
+  saveBook: () => void
+  initialTab: string
+  friction: () => void
+}) {
+  const [tab, setTab] = useState(initialTab)
+  const [cursor, navigatePatch] = useState<ReviewCursor>({
+    phase: 'browse',
+    filter: 'All revisions',
+  })
+  const [search, setSearch] = useState(false)
+  const [query, setQuery] = useState('')
+
+  const [text, write] = useState(() => drafts.get(task.id) || '')
+  const setText = useCallback(
+    (value: string) => {
+      write(value)
+      if (value) drafts.set(task.id, value)
+      else drafts.delete(task.id)
+    },
+    [task.id],
+  )
+  const quote = useCallback(
+    (value: string) => {
+      setText(
+        (drafts.get(task.id)?.trimEnd() ? drafts.get(task.id)?.trimEnd() + '\n\n' : '') +
+          value
+            .split('\n')
+            .map((line) => '> ' + line)
+            .join('\n') +
+          '\n\n',
+      )
+      document.querySelector<HTMLTextAreaElement>('.inspector textarea[name=message]')?.focus()
+    },
+    [setText, task.id],
+  )
+  useEffect(() => {
+    function shortcut(e: KeyboardEvent) {
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'l' && tab === 'Transcript') {
+        const selection = window.getSelection()
+        const log = document.querySelector('.inspector .log')
+        if (
+          selection?.toString().trim() &&
+          log?.contains(selection.anchorNode) &&
+          log.contains(selection.focusNode) &&
+          document.querySelector('.inspector textarea[name=message]')
+        ) {
+          e.preventDefault()
+          quote(selection.toString().trim())
+          selection.removeAllRanges()
+        }
+      }
+      if ((e.metaKey || e.ctrlKey) && e.key === 'f') {
+        e.preventDefault()
+        setSearch(true)
+        setTab('Transcript')
+      }
+      if (e.key === 'Escape' && search) {
+        e.preventDefault()
+        setSearch(false)
+        setQuery('')
+      }
+    }
+    document.addEventListener('keydown', shortcut)
+    return () => document.removeEventListener('keydown', shortcut)
+  }, [search, tab, quote])
+  const [file, setFile] = useState<{ name: string; content: string }>()
+  const [busy, setBusy] = useState(false)
+  // A filtered review queue may span labels. Related work always stays in the session's project.
+  const tasks = useMemo(() => inbox.filter((t) => t.repo === task.repo), [inbox, task.repo])
+  const delivery = useMemo(() => deliveryState(task, tasks, goals), [task, tasks, goals])
+  const repair = useRepairChanges(delivery.task, goals, checkoutDirectory, (file) => {
+    navigatePatch({ phase: 'browse', filter: 'Latest only', file })
+    setTab('Changes')
+  })
+  const { view: reviewTask, status: repairStatus } = repair
+  const diffs = useMemo(
+    () => reviewTask.entries.filter((e) => e.kind === 'diff'),
+    [reviewTask.entries],
+  )
+  const notes = reviewDraft(delivery.task)
+  const [confirmRetry, confirm] = useState(false)
+  const replacement = tasks.find((t) => t.replaces === task.id)
+  const retryable = canRetry(task) && !replacement
+  const waiting = blockers(task, tasks)
+  const blocked = waiting.length > 0
+  const action = scheduleAction(task)
+  const done = task.stage === 'Done',
+    codex = task.source === 'Codex',
+    live = codex && task.following
+  const steerable = live && task.job && task.steerableJob === task.job && !file
+  const clearDraft = useCallback(
+    (sent: string) => {
+      if (drafts.get(task.id) === sent) setText('')
+    },
+    [task.id, setText],
+  )
+  const deliver = useSteering(task, clearDraft)
+  async function steer() {
+    if (!steerable || blocked || busy) return
+    setBusy(true)
+    try {
+      if (await deliver(text)) {
+        setSearch(false)
+        setQuery('')
+        setTab('Transcript')
+      }
+    } finally {
+      setBusy(false)
+    }
+  }
+  const log = () =>
+    task.entries
+      .map((e) =>
+        [e.kind === 'assistant' ? task.agent : e.kind, e.text, e.detail].filter(Boolean).join('\n'),
+      )
+      .join('\n\n')
+  function download() {
+    const url = URL.createObjectURL(new Blob([log()], { type: 'text/plain' }))
+    const link = document.createElement('a')
+    link.href = url
+    link.download = sessionCode(task.id) + '.txt'
+    link.click()
+    setTimeout(() => URL.revokeObjectURL(url), 500)
+  }
+  async function submit() {
+    if (busy || live || blocked || (!text.trim() && !file)) return
+    setBusy(true)
+    try {
+      await send(
+        task,
+        [text.trim(), file && file.name + '\n' + file.content].filter(Boolean).join('\n\n'),
+      )
+      setSearch(false)
+      setQuery('')
+      setTab('Transcript')
+      setText('')
+      setFile(undefined)
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : 'Unable to send')
+    } finally {
+      setBusy(false)
+    }
+  }
+  return (
+    <aside className={'inspector' + (wide ? ' wide' : '')} aria-label="Session details">
+      <header data-slot="sheet-header" className="flex flex-col">
+        <div className="flex items-center gap-2">
+          <span>{sessionCode(task.id)}</span>
+          <Status task={task} />
+          <div className="flex-1" />
+          {live ? (
+            <Button
+              variant="outline"
+              onClick={() => stop(task.job!).catch(() => toast.error('Could not stop Codex'))}
+            >
+              <Square data-icon="inline-start" />
+              Stop
+            </Button>
+          ) : (
+            !done &&
+            !codex &&
+            task.stage !== 'Queued' &&
+            (task.stage !== 'Review' || task.following) &&
+            (task.source !== 'Transcript' || task.following) && (
+              <Button
+                variant="outline"
+                size="icon"
+                title={task.paused ? 'Resume' : 'Pause'}
+                onClick={() => change({ paused: !task.paused })}
+              >
+                {task.paused ? <Play /> : <Pause />}
+              </Button>
+            )
+          )}
+          {connected && !task.side && task.repo === checkoutProject && (
+            <SideChat task={task} tasks={tasks} send={send} create={create} openTask={openTask} />
+          )}
+          <Button
+            className="expand-chat"
+            title={wide ? 'Dock session' : 'Expand session'}
+            variant="ghost"
+            size="icon"
+            onClick={() => setWide(!wide)}
+          >
+            {wide ? <Minimize2 /> : <Maximize2 />}
+          </Button>
+          <Menu label="Session actions" icon trigger={<Ellipsis />}>
+            {followOnFloor && task.stage !== 'Done' && (
+              <DropdownMenuItem onSelect={followOnFloor}>
+                <Layers />
+                Follow on factory floor
+              </DropdownMenuItem>
+            )}
+            {!task.side && task.source !== 'Transcript' && (
+              <DropdownMenuItem onSelect={() => discussTask(task)}>
+                <MessagesSquare />
+                Open team thread
+              </DropdownMenuItem>
+            )}
+            <DropdownMenuItem
+              onSelect={() => {
+                setSearch(true)
+                setTab('Transcript')
+              }}
+            >
+              <Search />
+              Find in transcript
+            </DropdownMenuItem>
+            <DropdownMenuItem onSelect={() => copy(log())}>
+              <Copy />
+              Copy transcript
+            </DropdownMenuItem>
+            <DropdownMenuItem onSelect={download}>
+              <Download />
+              Download transcript
+            </DropdownMenuItem>
+            <DropdownMenuItem onSelect={friction}>Log friction</DropdownMenuItem>
+            <DropdownMenuItem onSelect={saveBook}>
+              <BookOpen />
+              Save as playbook
+            </DropdownMenuItem>
+            {retryable && (
+              <DropdownMenuItem onSelect={() => confirm(true)}>Queue replacement</DropdownMenuItem>
+            )}
+            <DropdownMenuItem disabled={task.stage === 'Queued' && blocked} onSelect={duplicate}>
+              <Copy />
+              Duplicate as draft
+            </DropdownMenuItem>
+            {action && (
+              <DropdownMenuItem onSelect={() => scheduleChange(task, action)}>
+                <Archive />
+                {action === 'skip' ? 'Skip this run' : 'Restore to queue'}
+              </DropdownMenuItem>
+            )}
+            {!action && !done && !live && !(task.report && task.stage === 'Queued') && (
+              <DropdownMenuItem onSelect={() => finish()}>
+                <Archive />
+                Mark complete
+              </DropdownMenuItem>
+            )}
+          </Menu>
+
+          <Button onClick={close} title="Close session" variant="ghost" size="icon">
+            <X />
+          </Button>
+        </div>
+        <h2 data-slot="sheet-title">{task.title}</h2>
+        <div data-slot="sheet-description" className="flex items-center gap-2">
+          <GitBranch />
+          <span className="truncate">{task.branch}</span> ·{' '}
+          <span className="truncate">
+            {codex
+              ? [task.access, task.model || 'Codex default', task.effort]
+                  .filter(Boolean)
+                  .join(' · ')
+              : task.source === 'Transcript'
+                ? 'Read-only'
+                : task.source === 'Demo'
+                  ? 'Demo'
+                  : action === 'restore'
+                    ? 'Skipped'
+                    : task.stage === 'Queued'
+                      ? 'Queued'
+                      : 'Simulation'}
+          </span>
+          <SessionReferences task={task} notes={references} />
+        </div>
+        {task.replaces && (
+          <Button size="xs" variant="ghost" onClick={() => openTask(task.replaces!)}>
+            Previous attempt · {sessionCode(task.replaces)}
+          </Button>
+        )}
+        {replacement && (
+          <Button size="xs" variant="ghost" onClick={() => openTask(replacement.id)}>
+            Replacement · {sessionCode(replacement.id)}
+          </Button>
+        )}
+        {confirmRetry && retryable && (
+          <Dialog title="Queue a replacement?" close={() => confirm(false)}>
+            <p>
+              Keep {sessionCode(task.id)} in History and move its queued dependents to a new
+              attempt. Checks will need fresh evidence. This will not start Codex.
+            </p>
+            <div className="flex gap-2 justify-end">
+              <Button variant="ghost" onClick={() => confirm(false)}>
+                Cancel
+              </Button>
+              <Button onClick={retry}>Queue replacement</Button>
+            </div>
+          </Dialog>
+        )}
+        {!task.delegation &&
+          task.parent &&
+          tasks.some((t) => t.id === task.parent && t.repo === task.repo) && (
+            <Button variant="link" size="xs" onClick={() => openTask(task.parent!)}>
+              {task.side ? 'Side chat of' : 'Branched from'} {sessionCode(task.parent)}
+            </Button>
+          )}
+        <DependencyLinks task={task} tasks={tasks} open={openTask} />
+      </header>
+      <Tabs className="min-h-0 flex-1" value={tab} onValueChange={setTab}>
+        <TabsList variant="line" className="session-tabs">
+          {['Transcript', 'Commands', 'Changes', 'Review'].map((name) => (
+            <TabsTrigger value={name} key={name}>
+              {name}
+              {name === tab && (
+                <motion.span
+                  layoutId="session-tab"
+                  className="tab-indicator"
+                  transition={{ type: 'spring', stiffness: 520, damping: 42 }}
+                />
+              )}
+              {name === 'Changes' && (
+                <Badge variant="secondary">{new Set(diffs.map((e) => e.text)).size}</Badge>
+              )}
+            </TabsTrigger>
+          ))}
+        </TabsList>
+        <TabsContent value="Transcript" className="flex min-h-0 flex-col">
+          {search && (
+            <InputGroup className="mx-4 w-auto">
+              <InputGroupInput
+                type="search"
+                aria-label="Find in transcript"
+                placeholder="Find in transcript…"
+                value={query}
+                autoFocus
+                onChange={(e) => setQuery(e.target.value)}
+              />
+              <InputGroupAddon align="inline-end">
+                <InputGroupButton
+                  title="Close search"
+                  onClick={() => {
+                    setQuery('')
+                    setSearch(false)
+                  }}
+                >
+                  <X />
+                </InputGroupButton>
+              </InputGroupAddon>
+            </InputGroup>
+          )}
+          {task.investigation && (task.source === 'Codex' || task.stage === 'Queued') && (
+            <div className="mx-3 max-h-[34dvh] shrink-0 overflow-y-auto">
+              <CiInvestigationCard
+                pin={task.investigation}
+                phase={task.source === 'Codex' ? 'launched' : 'queued'}
+              />
+              {openLatestRun && (
+                <Button type="button" size="xs" variant="link" onClick={openLatestRun}>
+                  View latest run
+                </Button>
+              )}
+            </div>
+          )}
+          <Log
+            openSourceMessage={openSourceMessage}
+            openTask={openTask}
+            discussTask={!task.side && task.source !== 'Transcript' ? discussTask : undefined}
+            quote={
+              !done &&
+              task.source !== 'Transcript' &&
+              task.stage !== 'Queued' &&
+              (!codex || live || task.resumable)
+                ? quote
+                : undefined
+            }
+            task={task}
+            key={query}
+            query={query}
+          />
+        </TabsContent>
+        <TabsContent value="Commands" className="overflow-auto p-4">
+          <Commands entries={task.entries} />
+        </TabsContent>
+        <TabsContent value="Changes" className="changes">
+          {repairStatus}
+          <Suspense fallback={<p className="p-4">Loading changes…</p>}>
+            <Changes
+              entries={diffs}
+              task={reviewTask}
+              change={change}
+              cursor={cursor}
+              navigate={navigatePatch}
+            />
+          </Suspense>
+        </TabsContent>
+        <TabsContent value="Review" className="overflow-auto">
+          <Review
+            repairStatus={repairStatus}
+            locate={(note) => {
+              navigatePatch({ phase: 'thread', note })
+              setTab('Changes')
+            }}
+            tasks={tasks}
+            goalBlock={delivery.blocked}
+            openGoals={openGoals}
+            next={nextReview(task, inbox, goals, queue)}
+            waiting={waiting}
+            go={setTab}
+            task={reviewTask}
+            change={change}
+            repairBlock={repair.block}
+            approve={async () => {
+              try {
+                await approve(repair.proof)
+              } catch (error) {
+                repair.reject?.(error instanceof Error ? error.message : 'Approval was not saved.')
+                throw error
+              }
+            }}
+            finish={(next) => finish(next, true)}
+          />
+        </TabsContent>
+      </Tabs>
+      {(tab === 'Transcript' || done) && (
+        <footer>
+          {done ? (
+            <Button
+              variant="outline"
+              disabled={!!replacement}
+              onClick={() =>
+                action === 'restore'
+                  ? scheduleChange(task, action)
+                  : change({ stage: 'Review', decision: undefined, repairProof: undefined })
+              }
+            >
+              {action === 'restore' ? 'Restore to queue' : 'Reopen for review'}
+            </Button>
+          ) : task.stage === 'Queued' ? (
+            <Button onClick={duplicate} disabled={blocked}>
+              {blocked ? 'Waiting for approval' : 'Review and launch'}
+            </Button>
+          ) : task.source === 'Transcript' ? (
+            <span>{task.following ? 'Following local file' : 'Imported snapshot'} · Read-only</span>
+          ) : codex && !live && !task.resumable ? (
+            retryable ? (
+              <Button onClick={() => confirm(true)}>Queue replacement</Button>
+            ) : task.recoveredJob && task.recoveredJob === task.job ? (
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="min-w-36 flex-1 text-xs text-muted-foreground">
+                  Recovered transcript. The original Codex thread may have moved on.
+                </span>
+                <Button size="sm" onClick={duplicate}>
+                  Open as new draft
+                </Button>
+              </div>
+            ) : (
+              <Button onClick={duplicate}>Retry as new session</Button>
+            )
+          ) : (
+            <PromptInput
+              onSubmit={submit}
+              accept="text/*"
+              maxFiles={0}
+              onError={() => toast.error('Use the paperclip to attach a text file.')}
+            >
+              <PromptInputBody>
+                <PromptInputTextarea
+                  value={text}
+                  onChange={(e) => setText(e.target.value)}
+                  aria-label="Message"
+                  placeholder={
+                    steerable
+                      ? 'Guide this turn, or draft a follow-up…'
+                      : live
+                        ? 'Draft a follow-up while Codex works…'
+                        : codex
+                          ? 'Follow up with Codex…'
+                          : 'Message simulation…'
+                  }
+                />
+              </PromptInputBody>
+              <PromptInputFooter>
+                <PromptInputTools>
+                  <Button asChild variant="ghost" size="icon">
+                    <label className="relative">
+                      <Paperclip />
+                      <input
+                        type="file"
+                        className="absolute inset-0 w-full opacity-0"
+                        aria-label="Attach text file"
+                        onChange={async (e) => {
+                          const f = e.target.files?.[0]
+                          if (!f) return
+                          if (f.size > 32000) {
+                            toast.error('Choose a text file under 32 KB.')
+                            return
+                          }
+                          const content = await f.text()
+                          if (content.includes('\0')) {
+                            toast.error('Choose a text file.')
+                            return
+                          }
+                          setFile({ name: f.name, content })
+                        }}
+                      />
+                    </label>
+                  </Button>
+                  {!!references.length && (
+                    <Menu icon label="Insert knowledge" trigger={<BookOpen />}>
+                      {references.map((ref) => (
+                        <DropdownMenuItem
+                          key={ref.id}
+                          onSelect={() => {
+                            const value = [
+                              text.trimEnd(),
+                              'Reference · ' +
+                                ref.name +
+                                ' (v' +
+                                ((ref.history?.length || 0) + 1) +
+                                ')\n' +
+                                ref.body,
+                            ]
+                              .filter(Boolean)
+                              .join('\n\n')
+                            if (value.length > 30000) {
+                              toast.error('Reference is too long for this reply.')
+                              return
+                            }
+                            setText(value)
+                            requestAnimationFrame(() =>
+                              document
+                                .querySelector<HTMLTextAreaElement>(
+                                  '.inspector textarea[name=message]',
+                                )
+                                ?.focus(),
+                            )
+                          }}
+                        >
+                          {ref.name}
+                        </DropdownMenuItem>
+                      ))}
+                    </Menu>
+                  )}
+                  {file ? (
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      className="min-w-0 shrink"
+                      aria-label={'Remove attachment ' + file.name}
+                      title={'Remove attachment ' + file.name}
+                      onClick={() => setFile(undefined)}
+                    >
+                      <span className="max-w-32 truncate">{file.name}</span>
+                      <X data-icon="inline-end" />
+                    </Button>
+                  ) : (
+                    <span
+                      className="composer-profile truncate"
+                      title={(codex ? 'Codex' : 'Simulation') + ' · ' + taskName(task)}
+                    >
+                      {codex ? <span>Codex · </span> : 'Simulation · '}
+                      {taskName(task)}
+                    </span>
+                  )}
+                  {notes && (
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      className="composer-notes"
+                      aria-label="Use notes"
+                      disabled={text.includes(notes)}
+                      title="Insert open review notes"
+                      onClick={() => setText([text.trim(), notes].filter(Boolean).join('\n\n'))}
+                    >
+                      <ClipboardList aria-hidden />
+                      <span>Use notes</span>
+                    </Button>
+                  )}
+                </PromptInputTools>
+                {steerable ? (
+                  <Button
+                    type="button"
+                    size="sm"
+                    disabled={busy || blocked || !text.trim()}
+                    onClick={steer}
+                    title="Send instructions to the current turn without starting a new one"
+                  >
+                    <CornerUpRight />
+                    {busy ? 'Sending…' : 'Steer'}
+                  </Button>
+                ) : (
+                  <PromptInputSubmit
+                    disabled={blocked || !!live || busy || (!text.trim() && !file)}
+                    aria-label={codex ? 'Send to Codex' : 'Send to simulation'}
+                  />
+                )}
+              </PromptInputFooter>
+            </PromptInput>
+          )}
+        </footer>
+      )}
+    </aside>
+  )
+}

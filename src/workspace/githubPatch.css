@@ -1,0 +1,81 @@
+.gh-patch > header,
+.gh-file-filter,
+.gh-file-list > div {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.gh-patch > header,
+.gh-patch .change-toolbar,
+.gh-file-filter {
+  flex-wrap: wrap;
+  font-size: 12px;
+  padding: 5px 0;
+}
+.gh-patch > header strong {
+  margin-right: auto;
+}
+.gh-patch small,
+.gh-patch code {
+  color: var(--muted-foreground);
+  font-size: 11px;
+}
+.gh-patch > small {
+  display: block;
+  padding: 2px 0;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+.gh-patch > .gh-patch-warning {
+  color: #e6bc74;
+}
+.gh-patch .change-reader header > .truncate {
+  direction: rtl;
+  text-align: left;
+}
+.gh-patch .change-reader header > .truncate > span[aria-hidden] {
+  direction: ltr;
+  unicode-bidi: isolate;
+}
+.gh-patch .change-reader > small {
+  overflow-wrap: anywhere;
+}
+.gh-file-filter input {
+  min-width: 110px;
+  flex: 1;
+}
+.gh-patch .gh-file-list {
+  overflow: auto;
+  padding: 3px;
+  gap: 1px;
+}
+.gh-file-list > div {
+  padding: 3px 6px;
+  border-radius: var(--work-radius);
+}
+.gh-file-list > div[data-active='true'] {
+  background: var(--accent);
+}
+.gh-file-list button[aria-pressed] {
+  text-align: left;
+  flex: 1;
+  min-width: 0;
+  font-size: 12px;
+}
+.gh-file-list button[aria-pressed] > span {
+  font-family: var(--font-mono);
+  display: block;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  text-align: left;
+}
+.gh-file-list > div:has(:focus-visible) {
+  outline: 1px solid var(--ring);
+}
+.gh-file-list > div[data-active='true'] button[aria-pressed] > span {
+  color: var(--primary);
+}
+.gh-patch .gh-diff {
+  height: clamp(400px, 60vh, 820px);
+}

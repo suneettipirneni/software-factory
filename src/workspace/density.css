@@ -1,0 +1,475 @@
+/* Editor density. Retain comfortable touch targets on phones. */
+.factory[data-compact='true'] {
+  --edge: var(--work-inset);
+  --pad: 14px;
+  & .view .page {
+    max-width: none;
+    width: 100%;
+    margin: 0;
+  }
+  & .view .page .toolbar {
+    margin-bottom: 0;
+    gap: 8px;
+  }
+  & .view .tasks .sessionbar h2 {
+    font-size: 17px;
+    letter-spacing: -0.025em;
+    line-height: 1.28;
+  }
+  & .view .page .library-context p {
+    font-size: 12px;
+    margin-top: 2px;
+  }
+  & .view .sessionbar :is(button, input, [role='combobox']) {
+    height: 28px;
+    font-size: 12px;
+    border-radius: 5px;
+  }
+  & .view .resource-page .toolbar {
+    margin-bottom: var(--work-gap);
+  }
+  & .view .resource-page {
+    --card-edge: 12px;
+  }
+  & .view .library {
+    gap: 8px;
+  }
+  & .library [data-slot='card'] {
+    border-radius: 7px;
+    gap: 9px;
+  }
+  & .library [data-slot='card-header'],
+  & .library [data-slot='card-content'],
+  & .library [data-slot='card-footer'] {
+    padding-inline: var(--card-edge,12px);
+  }
+  & .library [data-slot='card-footer'] {
+    padding-block: 7px;
+  }
+  & .agent-studio {
+    height: 104px;
+  }
+  & .view .tasks {
+    padding: 0;
+  }
+  & .view .tasks .sessionbar {
+    padding: 6px var(--edge);
+    height: auto;
+    gap: 7px;
+  }
+  & .tasks .list-context {
+    padding: 5px var(--edge);
+    gap: 6px;
+  }
+  & .tasks .session-pulse {
+    margin: 0;
+    gap: 0;
+    border-bottom: 1px solid var(--border);
+  }
+  & .tasks .session-pulse button[data-slot] {
+    height: 34px;
+    padding: 0 11px;
+    gap: 7px;
+    border-radius: 0;
+    border: none;
+    border-right: 1px solid var(--border);
+    font-size: 12px;
+  }
+  & .session-pulse strong {
+    font: 500 12px var(--font-mono);
+  }
+  & .tasks .next-decision {
+    margin: 0;
+    border: 0;
+    border-bottom: 1px solid var(--border);
+    padding: 8px 12px;
+    border-radius: 0;
+  }
+  & .sessions th {
+    height: 27px;
+    font-size: 11px;
+  }
+  & .sessions td {
+    height: 42px;
+    font-size: 12px;
+  }
+  & .sessions .session-name[data-slot] {
+    gap: 0;
+    height: auto;
+  }
+  & .sessions .agent-face {
+    height: 23px;
+    width: 23px;
+  }
+  & .codebase .toolbar > div {
+    display: flex;
+    gap: 10px;
+    align-items: center;
+    flex-wrap: wrap;
+    min-width: 0;
+  }
+  & .codebase .toolbar p {
+    min-width: auto;
+    overflow-wrap: anywhere;
+  }
+  & .codebase .source-grid :is(aside, section, article),
+  & .tree-body,
+  & .goal-layout article {
+    border: none;
+    border-radius: 0;
+  }
+  & .source-grid header {
+    height: 36px;
+    padding: 4px 9px;
+  }
+  & .source-grid .brief,
+  & .tree-actions,
+  & .tree-filter,
+  & .tree-caption,
+  & .source-grid .change-tree {
+    padding: 7px;
+    gap: 6px;
+  }
+  & .source-grid footer {
+    padding: 5px 10px;
+  }
+  & .source-grid .brief strong {
+    padding-top: 3px;
+  }
+  & .source-grid .brief textarea {
+    min-height: 88px;
+  }
+  & .goal-layout article,
+  & .view .loop-empty,
+  & .view .ops .issue,
+  & .view .preset-schedules,
+  & .view .empty-issues {
+    padding: 13px;
+    gap: 9px;
+  }
+  & .view .ops .github-intro {
+    padding: 20px;
+  }
+  & .github:has(.gh-grid) > :is([data-slot='tabs'], p) {
+    margin: 5px 10px;
+    font-size: 12px;
+  }
+  & .view .ops .feed-controls {
+    padding: 4px;
+    gap: 4px;
+  }
+  & .view .ops [data-slot='accordion-item']:has(.event-line) [data-slot='accordion-trigger'] {
+    padding: 6px;
+  }
+  & .view .ops .event-preview {
+    margin-top: 0;
+    font-size: 12px;
+  }
+  & .view .ops .event-meta {
+    font-size: 11px;
+  }
+  & .view .ops .impact > div {
+    padding: 9px 12px;
+    gap: 1px;
+  }
+  & .impact strong {
+    font-size: 18px;
+  }
+  & .topology header {
+    padding: 7px 10px;
+  }
+  & .topology .lanes {
+    gap: 9px;
+    padding: 9px;
+  }
+  &
+    .view
+    .page
+    :is(
+      .issue,
+      .topology,
+      .map-node,
+      .impact,
+      .feed-controls,
+      .report-editor,
+      .loop-empty,
+      .preset-schedules,
+      .empty-issues
+    ) {
+    border-radius: 7px;
+  }
+  & .overview .focus-card {
+    margin: 0;
+    border: 0;
+    border-radius: 0;
+    border-bottom: 1px solid #634c33;
+  }
+  & .overview .panel-title {
+    height: 33px;
+    padding-inline: 10px;
+    font-size: 12px;
+    gap: 6px;
+  }
+  & .overview .panel-title h2 {
+    font-size: 12px;
+  }
+  & .focus-card :is(.focus-content, .clear) {
+    padding: 8px 10px 10px;
+  }
+  & .focus-card .focus-content > h2 {
+    font-size: 15px;
+    margin: 3px 0;
+  }
+  & .focus-card .evidence-shortcuts {
+    margin-block: 2px 6px;
+  }
+  & .overview :is(.shortcuts, .session-panel) {
+    padding-bottom: 4px;
+  }
+  & .overview :is(.session-row[data-slot], .shortcuts > button[data-slot]) {
+    margin: 0;
+    width: 100%;
+    padding-inline: 10px;
+    gap: 8px;
+    border-radius: 0;
+  }
+  & .overview .session-row .tile {
+    height: 25px;
+    width: 25px;
+    border-radius: 6px;
+  }
+  & .overview .shortcuts > button[data-slot] {
+    height: 32px;
+    min-height: 32px;
+  }
+  & .overview .shortcuts .agent-face {
+    width: 24px;
+    height: 24px;
+  }
+  & .inspector {
+    --inspector-inset: 12px;
+    --tab-pad: 7px;
+  }
+  & .inspector [data-slot='sheet-header'] {
+    padding-block: 6px;
+    gap: 3px;
+  }
+  & .inspector [data-slot='sheet-title'] {
+    font-size: 16px;
+  }
+  & .inspector .session-tabs[data-slot] {
+    height: 32px;
+    gap: 3px;
+  }
+  & .inspector .session-tabs [data-slot='tabs-trigger'] {
+    font-size: 12px;
+  }
+  & .inspector .log > div:first-child > div {
+    padding-block: 11px;
+    gap: 8px;
+  }
+  & .inspector .is-user > div:first-child {
+    padding: 7px 11px;
+    border-radius: 10px;
+    font-size: 13px;
+  }
+  & .inspector .prose-text {
+    font-size: 13.5px;
+  }
+  & .inspector .prose-text :is(p, li) {
+    line-height: 1.48;
+  }
+  & .inspector footer {
+    padding-block: 6px 10px;
+  }
+  & .inspector footer [data-slot='input-group'] {
+    border-radius: 10px;
+    padding: 2px 4px;
+  }
+  & .inspector footer textarea {
+    min-height: 37px;
+    font-size: 13px;
+    padding: 7px;
+  }
+  & .inspector .decision {
+    padding-block: 8px 10px;
+  }
+  & .inspector .delivery section {
+    padding: 10px 0;
+    gap: 6px;
+  }
+  & .inspector .change-toolbar,
+  & .inspector .change-reader header {
+    padding: 4px 8px;
+  }
+  & .team-page .team-conversation > header {
+    padding: 5px 10px;
+  }
+  & .team-page .team-message {
+    padding: 6px 12px;
+  }
+  & .team-page .team-composer {
+    margin: 7px;
+    padding: 5px 8px;
+    border-radius: 9px;
+  }
+  @media (min-width: 761px) {
+    --bar-height: 41px;
+    & .topbar {
+      padding-inline: 10px;
+      gap: 7px;
+    }
+
+    & .rail {
+      padding: 0 8px;
+    }
+    & .rail.named button[data-slot] {
+      padding-inline: 8px;
+    }
+    & .rail button[data-slot] {
+      height: 28px;
+      gap: 8px;
+      border-radius: 5px;
+      font-size: 12.5px;
+    }
+    & .rail .logo[data-slot] {
+      height: var(--bar-height);
+      font-size: 16px;
+    }
+    & .rail.named .logo[data-slot] {
+      padding-left: 4px;
+      gap: 4px;
+    }
+    & .rail .logo img {
+      width: 24px;
+      height: 24px;
+    }
+    & .rail .nav-group button small {
+      min-width: 20px;
+      line-height: 16px;
+    }
+    & .rail .local-info[data-slot] {
+      height: 48px;
+      margin-top: 4px;
+    }
+    & .rail .nav-group h3 {
+      margin: 4px 0 0;
+      padding-left: 8px;
+      line-height: 24px;
+      font-size: 10px;
+    }
+    & .rail .nav-group {
+      padding-bottom: 3px;
+    }
+    & .floor-heading {
+      top: 12px;
+      left: 14px;
+    }
+    & .floor-heading h1 {
+      font-size: 21px;
+      gap: 10px;
+    }
+    & .floor-heading p {
+      margin-top: 4px;
+    }
+    & .floor .skin[data-slot] {
+      top: 11px;
+      right: 12px;
+    }
+    & .floor .camera {
+      bottom: 12px;
+    }
+    & .view .crew-bar {
+      padding: 0;
+    }
+    & .crew-bar .crew-line {
+      margin: 0;
+      padding: 4px 10px;
+      font-size: 11px;
+    }
+    & .crew-bar .crew-grid {
+      gap: 0;
+      grid-auto-columns: 33.33%;
+    }
+    & .crew-grid > div > button[data-slot] {
+      height: 47px;
+      gap: 7px;
+      border-radius: 0;
+      border: 0;
+      border-top: 1px solid var(--border);
+      border-right: 1px solid var(--border);
+    }
+    & .crew-grid img {
+      height: 34px;
+      width: 34px;
+    }
+    & .crew-grid button > span {
+      gap: 0;
+    }
+  }
+  @container (min-width:781px) {
+    & .team-page .team-channels {
+      padding: 9px 6px;
+    }
+    & .team-page .channel-label {
+      margin: 10px 7px 4px;
+    }
+    & .team-page .team-channels h3 {
+      margin: 0 6px 8px;
+    }
+  }
+  @media (max-width: 760px) {
+    --edge: 8px;
+    & .view .sessionbar :is(button, input, [role='combobox']) {
+      height: 33px;
+    }
+    & .view .tasks .sessionbar h2 {
+      font-size: 16px;
+    }
+    & .overview .session-row[data-slot] {
+      height: 48px;
+    }
+    & .view .page .toolbar > h2 {
+      font-size: 18px;
+    }
+  }
+}
+@media (max-width: 760px) {
+  .factory[data-compact='true'] .view .codebase .toolbar > div {
+    gap: 1px;
+    display: grid;
+    flex: 1;
+  }
+  .factory[data-compact='true'] .view .codebase .toolbar p {
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+}
+@media (min-width: 761px) {
+  .factory .workspace-pane {
+    container: workbench / inline-size;
+  }
+}
+@container workbench (max-width:990px) {
+  .factory .desk-option {
+    display: none;
+  }
+  .factory .topbar .quick-search[data-slot] {
+    width: 30px;
+    justify-content: center;
+  }
+  .factory .quick-search span,
+  .factory .quick-search kbd {
+    display: none;
+  }
+  .factory .topbar button[title='Repository'] {
+    max-width: 23cqw;
+  }
+}
+@container workbench (max-width:680px) {
+  .factory .topbar h2,
+  .factory .topbar .path-arrow {
+    display: none;
+  }
+}

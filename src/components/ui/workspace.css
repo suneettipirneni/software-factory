@@ -1,0 +1,98 @@
+/* Shared defaults for all workspaces. Set density once on the app root. */
+.factory {
+  --work-inset: clamp(16px, 2vw, 32px);
+  --work-gap: 16px;
+  --work-heading: 22px;
+  --work-control: 32px;
+  --work-radius: 8px;
+  --work-control-text: 13px;
+  --work-icon: 16px;
+}
+.factory[data-compact='true'] {
+  --work-inset: 10px;
+  --work-gap: 10px;
+  --work-heading: 17px;
+  --work-control: 28px;
+  --work-radius: 5px;
+  --work-control-text: 12px;
+  --work-icon: 14px;
+}
+.factory [data-slot='workspace-page'] {
+  padding: var(--work-inset);
+  gap: var(--work-gap);
+  min-width: 0;
+  min-height: 0;
+  overflow: auto;
+}
+.factory [data-slot='workspace-page'][data-flush='true'] {
+  padding: 0;
+  gap: 0;
+}
+.factory [data-flush='true'] > [data-slot='workspace-toolbar'] {
+  padding: 6px var(--work-inset);
+  border-bottom: 1px solid var(--border);
+}
+.factory [data-slot='workspace-toolbar'] {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: min(10px, var(--work-gap));
+  margin: 0;
+  flex: none;
+}
+.factory .view [data-slot='workspace-page'] > [data-slot='workspace-toolbar'] > h2 {
+  margin-inline-end: auto;
+}
+.factory .view .page [data-slot='workspace-toolbar'] h2 {
+  font-size: var(--work-heading);
+  line-height: 1.28;
+  letter-spacing: -0.025em;
+}
+.factory
+  .view
+  [data-slot='workspace-toolbar']
+  :is(button[data-variant], [data-slot='input'], [data-slot='select-trigger']) {
+  height: var(--work-control);
+  font-size: var(--work-control-text);
+  border-radius: var(--work-radius);
+}
+@media (max-width: 760px) {
+  .factory[data-compact='true'] {
+    --work-inset: 8px;
+    --work-control: 33px;
+    --work-heading: 18px;
+  }
+}
+
+/* Radix triggers replace data-slot on the button. Keep the same metrics in
+   menus, direct actions and selects, even when a panel is undocked. */
+.factory .view [data-slot='workspace-toolbar'] button[data-size^='icon'] {
+  width: var(--work-control);
+  padding: 0;
+}
+.factory .view [data-slot='workspace-toolbar'] button[data-variant] > svg:not([class*='size-']) {
+  height: var(--work-icon);
+  width: var(--work-icon);
+}
+.factory .view [data-slot='workspace-toolbar'] button[data-variant]:not([data-size^='icon']) {
+  gap: 6px;
+  padding-inline: 9px;
+}
+.factory .view [data-slot='workspace-toolbar'] h2 > [data-slot='badge'] {
+  font: 500 11px/1 var(--font-mono);
+  letter-spacing: normal;
+  font-variant-numeric: tabular-nums;
+  height: 18px;
+  border-radius: 5px;
+  padding-inline: 5px;
+}
+@media (min-width: 761px) {
+  .factory[data-compact='true'] .topbar button[data-variant] {
+    font-size: var(--work-control-text);
+    height: var(--work-control);
+    border-radius: var(--work-radius);
+  }
+  .factory[data-compact='true'] .topbar .new[data-variant] {
+    gap: 6px;
+  }
+}

@@ -1,0 +1,1109 @@
+import { delegate } from './delegate'
+import { toast } from 'sonner'
+import { CiSource } from './CiSource'
+import { GitHubSource } from './GitHubSource'
+import { BranchSource } from './BranchSource'
+import { ThreadReadMarker } from './ThreadReadMarker'
+import { GoalComposer } from '../goals/GoalComposer'
+import { currentSource, threadSelection, type ThreadSelection } from '../goals/teamBrief'
+import { DeliveryReply } from './DeliveryReply'
+import { sessionCode } from '../../shared/sessionCode.ts'
+import { Following } from './FollowedThreads'
+import { threadKey } from './following'
+import { Drafts } from './DraftList'
+import { draftId, possiblePost } from './drafts'
+import { linkedTask } from '../workspace/frictionState'
+import { TeamSteer } from './TeamSteer'
+import { steerTargets } from './sessionReplies'
+import { GoalDirection } from './GoalDirection'
+import { activeReview, goalThread } from './builderMessages'
+import { BuilderReview } from '../goals/BuilderReview'
+import type { Inbox } from './Inbox'
+import type { Update } from './feed'
+import type { useGoals } from '../goals/useGoals'
+import { agentRole, belongsTo, taskRole } from '../tasks/identity'
+import { EditorSplit } from '../workspace/EditorSplit'
+import type { Draft } from '../workspace/library'
+import { TeamKnowledge } from './TeamKnowledge'
+import { canReference, referenceDraft, type ReferenceDraft } from './knowledgeDraft'
+import { Decision } from './Decision'
+import { Portrait } from '../workspace/Crew'
+import { useLayoutEffect, useRef, useState } from 'react'
+import { createPortal } from 'react-dom'
+import {
+  BookPlus,
+  GitBranch,
+  Target,
+  Bell,
+  BellRing,
+  Hash,
+  FileCode2,
+  UserRound,
+  ClipboardCheck,
+  ShieldCheck,
+  Bug,
+  Route,
+  ArrowUpRight,
+  MessageCircle,
+  Pin,
+  Plus,
+  Send,
+  Square,
+  Search,
+  X,
+  CornerDownRight,
+  MessagesSquare,
+  ArrowLeft,
+  ThumbsUp,
+} from 'lucide-react'
+import { Button } from '@/components/ui/button'
+import { Badge } from '@/components/ui/badge'
+import { Input } from '@/components/ui/input'
+import { Textarea } from '@/components/ui/textarea'
+import {
+  Conversation,
+  ConversationContent,
+  ConversationScrollButton,
+} from '@/components/ai-elements/conversation'
+import { MessageResponse } from '@/components/ai-elements/message'
+import { Dialog } from '../ui'
+import { DiscussionSetup } from './DiscussionSetup'
+import { existingThread, speaker, type Plan } from './discussion'
+import type { TeamPost, Connection } from '../../shared/contracts'
+import type { Task } from '../tasks/types'
+import type { TeamState } from './useTeam'
+import type { Library } from '../workspace/library'
+import { currentWork } from '../tasks/activity'
+import './team.css'
+import './builderMessages.css'
+
+const starters = [
+  {
+    Icon: ShieldCheck,
+    title: 'Release readiness',
+    body: 'What should we verify before the next release? Prioritize one risk and agree on a test.',
+  },
+  {
+    Icon: Bug,
+    title: 'Bug triage',
+    body: 'Identify the most likely cause of this regression and agree on a minimal reproduction. Symptoms: ',
+  },
+  {
+    Icon: Route,
+    title: 'Design review',
+    body: 'Compare two approaches, identify the trade-offs and agree on a verification plan for this change: ',
+  },
+]
+const components = { img: () => null }
+type Props = {
+  viewFixes?: () => void
+  openGoal: (id: string) => void
+  start: (d: Draft) => void
+  update: (id: number, patch: Partial<Task>) => void
+  triage: (id: string) => void
+  inspectGitHub: (topic: NonNullable<TeamPost['github'] | TeamPost['ci']>) => void
+  inspectBranch?: (topic: NonNullable<TeamPost['branch']>) => void
+  openSource?: (ref: string) => void
+  inbox: Inbox
+  control: ReturnType<typeof useGoals>
+  team: TeamState
+  library: Library
+  repo: string
+  tasks: Task[]
+  show: (t: Task, tab?: string) => void
+  connection?: Connection
+}
+export function Team({
+  viewFixes,
+  inspectGitHub,
+  inspectBranch,
+  openSource,
+  openGoal,
+  triage,
+  inbox,
+  control,
+  start,
+  update,
+  team,
+  library,
+  repo,
+  tasks,
+  show,
+  connection,
+}: Props) {
+  const live = team.live?.root.repo === repo ? team.live : undefined
+  const current = live ? team.current : undefined
+  const checkout = connection?.project === repo ? connection.cwd : undefined
+  const unavailable =
+    team.live && !live
+      ? 'A discussion is running in another project.'
+      : connection && !checkout
+        ? 'Select the connected project to run a discussion.'
+        : undefined
+  const posts = inbox.rows
+  const channel = inbox.location?.channel ?? live?.root.channel ?? 'general'
+  const parent = inbox.location?.parent
+  const [reference, curate] = useState<ReferenceDraft>()
+  const [delivery, propose] = useState<ThreadSelection>()
+  const [decision, review] = useState<TeamPost>()
+  const eligible = tasks.filter(
+    (t) =>
+      t.repo === repo && t.stage !== 'Done' && t.stage !== 'Queued' && t.source !== 'Transcript',
+  )
+  const composer = useRef<HTMLTextAreaElement>(null)
+  const destination = { repo, channel, parent }
+  const key = draftId(destination)
+  const rowDraft = team.drafts.find((d) => d.id === key)
+  const pending = team.pending.get(key)
+  const possibleDuplicate = rowDraft && !pending && possiblePost(rowDraft, posts)
+  const draft = rowDraft?.body ?? ''
+  function set(message: string) {
+    team.editDraft(destination, message)
+  }
+  const channelsRef = useRef<HTMLElement>(null)
+  // The sidebar becomes a horizontal strip when the editor narrows.
+  useLayoutEffect(() => {
+    const channels = channelsRef.current
+    if (!channels) return
+    const reveal = () => {
+      channels.querySelector('[aria-current="page"]')?.scrollIntoView({
+        block: 'nearest',
+        inline: 'nearest',
+      })
+    }
+    reveal()
+    const observer = new ResizeObserver(reveal)
+    observer.observe(channels)
+    return () => observer.disconnect()
+  }, [channel])
+  const [search, find] = useState('')
+  const [headerJump, setHeaderJump] = useState<HTMLSpanElement | null>(null)
+  const [pinned, toggle] = useState(false)
+  const target = useRef<HTMLElement>(null)
+  useLayoutEffect(() => {
+    find('')
+    toggle(false)
+    if (!inbox.location?.focus) return
+    const frame = requestAnimationFrame(() => {
+      target.current?.scrollIntoView({ block: 'center' })
+      if (target.current?.hasAttribute('tabindex')) target.current.focus({ preventScroll: true })
+    })
+    return () => cancelAnimationFrame(frame)
+  }, [inbox.location])
+  const [adding, add] = useState(false)
+  const [setup, plan] = useState<
+    { phase: 'closed' | 'compose' } | NonNullable<ReturnType<typeof existingThread>>
+  >({ phase: 'closed' })
+  const agents = library.list('Agents')
+  const [lead, assign] = useState<string>()
+  const scope = posts.filter((p) => p.channel === channel)
+  const savedRoots = new Set(
+    team.posts
+      .filter((p) => p.repo === repo && p.channel === channel && !p.parent && !p.assignment)
+      .map((p) => p.id),
+  )
+  const channels = [
+    ...new Set(['general', 'engineering', 'review', ...posts.map((p) => p.channel)]),
+  ]
+  const open = scope.find((p) => p.id === parent)
+  const threadGoal = control.goals.find(
+    (g) => g.repo === repo && g.id === (open?.work?.goal ?? open?.builder?.goal),
+  )
+  const origin = threadGoal && currentSource(threadGoal, team.posts)
+  const orphan = !!parent && !open
+  const direct = checkout ? steerTargets(open, scope) : []
+  const visible = scope.filter(
+    (p) =>
+      (!open || p.id === parent || p.parent === parent) &&
+      (!pinned || p.pinned) &&
+      [
+        p.body,
+        p.author,
+        p.ci?.name,
+        p.ci?.repo,
+        p.github?.title,
+        p.github?.repo,
+        p.finding?.priority,
+        p.finding?.owner,
+        p.finding?.resolution,
+      ]
+        .join(' ')
+        .toLowerCase()
+        .includes(search.toLowerCase()),
+  )
+  const active = live?.root.channel === channel
+  const inDiscussion = active && (!open || open.id === live.root.id)
+  const guiding = inDiscussion && !live.canceled && live.turns + 1 < live.limit
+  const filtered = !!search || pinned
+  function navigate(name: string, id?: string) {
+    inbox.visit({ channel: name, parent: id })
+    find('')
+    toggle(false)
+  }
+  function send(run?: Plan) {
+    if (
+      !rowDraft ||
+      orphan ||
+      !draft.trim() ||
+      (run && (team.live || !checkout)) ||
+      !team.posting(rowDraft)
+    )
+      return
+    const root = team.post({
+      author: 'You',
+      channel,
+      repo,
+      body: draft.trim(),
+      locations: rowDraft.locations,
+      parent: run ? undefined : parent || (active ? live.root.id : undefined),
+    })
+    if (run) {
+      team.discuss(root, run)
+      plan({ phase: 'closed' })
+      navigate(channel, root.id)
+    }
+    void team.acknowledge(rowDraft)
+  }
+  function row(p: Update) {
+    const task = p.issue
+      ? linkedTask(tasks, repo, p.task)
+      : tasks.find((t) => t.id === p.task && t.repo === repo)
+    const saved = p.discussion
+    const paused = saved?.status.phase === 'paused' || saved?.status.phase === 'uncertain'
+    const finding = p.finding
+    const fix = finding?.fix
+    const automated = !!p.work || !!p.issue || !!p.reply
+    const thread = inbox.following.get(threadKey(channel, p.id))
+    const focused = p.id === inbox.location?.focus
+    if (p.delivery) {
+      const update = p.delivery
+      const goal = control.goals.find((g) => g.id === update.goal && g.repo === repo)
+      const root = goal && goalThread(goal)
+      return (
+        <article
+          ref={focused ? target : undefined}
+          data-jump={focused || undefined}
+          key={p.id}
+          tabIndex={-1}
+          aria-label={'Delivery · ' + update.title}
+          className="team-message reply"
+        >
+          <DeliveryReply
+            update={update}
+            show={show}
+            open={() => openGoal(update.goal)}
+            thread={
+              root &&
+              posts.some((post) => post.id === root && post.channel === 'goals' && !post.parent)
+                ? () => navigate('goals', root)
+                : undefined
+            }
+          />
+        </article>
+      )
+    }
+    if (p.builder) {
+      const request = p.builder.phase === 'approval'
+      const root = p.parent ?? p.id
+      const review = open?.id === root && !filtered ? activeReview(p, threadGoal) : undefined
+      const date = new Date(p.created)
+      return (
+        <article
+          className="team-builder"
+          data-builder={p.builder.phase}
+          key={p.id}
+          ref={focused ? target : undefined}
+          data-jump={focused || undefined}
+        >
+          <div className="team-builder-line">
+            <Route aria-hidden="true" />
+            <div className="min-w-0 flex-1">
+              <strong>{p.body.split('\n')[0]}</strong>
+              {!review && p.builder.phase !== 'thread' && (
+                <div>
+                  {p.builder.handoff} · {p.builder.access} · Cycle {p.builder.cycle}
+                </div>
+              )}
+            </div>
+            <time title={date.toLocaleString()}>
+              {date.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}
+            </time>
+            {!p.parent && (
+              <Button
+                size="icon-xs"
+                variant="ghost"
+                aria-pressed={!!thread}
+                title={thread ? 'Unfollow thread' : 'Follow thread'}
+                onClick={() => inbox.follow(p, !thread)}
+              >
+                {thread ? <BellRing /> : <Bell />}
+              </Button>
+            )}
+            {!open && (
+              <Button
+                size="xs"
+                variant={request ? 'secondary' : 'ghost'}
+                onClick={() => inbox.visit({ channel, parent: root, focus: p.id })}
+              >
+                {request ? 'Review handoff' : 'Open thread'}
+              </Button>
+            )}
+          </div>
+          {review && <BuilderReview key={review.proposal?.id} goal={review} control={control} />}
+        </article>
+      )
+    }
+    const replies = scope.filter(
+      (x) => x.parent === p.id && (x.author !== 'Factory' || x.reply || x.builder || x.delivery),
+    )
+    const root = p.parent && !open ? scope.find((item) => item.id === p.parent) : undefined
+    if (p.author === 'Factory' && !automated)
+      return (
+        <p className="team-note" key={p.id}>
+          {p.body}
+        </p>
+      )
+    return (
+      <article
+        key={p.id}
+        ref={focused ? target : undefined}
+        data-jump={focused || undefined}
+        tabIndex={focused ? -1 : undefined}
+        className={'team-message ' + (p.parent && !open ? 'reply' : '')}
+      >
+        <div className="portrait" data-person={p.author}>
+          {p.author === 'You' && p.reply?.type !== 'note' ? (
+            <UserRound aria-hidden size={16} />
+          ) : (
+            <Portrait name={task ? taskRole(task) : p.author} />
+          )}
+        </div>
+        <div className="min-w-0 flex-1">
+          <header>
+            <strong>{p.author}</strong>
+            {p.reply ? (
+              <Badge
+                variant="secondary"
+                data-note={p.reply.type === 'note' ? p.reply.update.kind : 'steering'}
+              >
+                {p.reply.type === 'steering'
+                  ? 'Guidance sent' + (task ? ' → ' + sessionCode(task.id) : '')
+                  : p.reply.update.kind}
+              </Badge>
+            ) : finding ? (
+              <Badge variant={finding.priority === 'Urgent' ? 'destructive' : 'secondary'}>
+                {finding.priority}
+              </Badge>
+            ) : (
+              p.task && <Badge variant="secondary">{task?.source || 'Session'}</Badge>
+            )}
+            {p.phase && <span data-work={p.phase}>{p.phase}</span>}
+            <time>
+              {new Date(p.created).toLocaleString([], {
+                month: 'short',
+                day: 'numeric',
+                hour: 'numeric',
+                minute: '2-digit',
+              })}
+            </time>
+            {!automated && (
+              <Button
+                title={p.pinned ? 'Unpin message' : 'Pin message'}
+                variant="ghost"
+                size="icon-xs"
+                aria-pressed={!!p.pinned}
+                onClick={() => team.change(p.id, { pinned: !p.pinned })}
+              >
+                <Pin />
+              </Button>
+            )}
+          </header>
+          {root && (
+            <Button
+              size="xs"
+              variant="ghost"
+              className="thread-context"
+              onClick={() => navigate(channel, root.id)}
+            >
+              <CornerDownRight />
+              <span className="truncate">
+                {root.author} · {root.body}
+              </span>
+            </Button>
+          )}
+          {p.work?.following && (
+            <p className="truncate text-xs text-muted-foreground">{currentWork(p.work).label}</p>
+          )}
+          {p.ci ? (
+            <CiSource topic={p.ci} body={p.body} inspect={inspectGitHub} />
+          ) : p.branch ? (
+            <BranchSource
+              topic={p.branch}
+              repair={
+                inspectBranch && open?.id === p.id && savedRoots.has(p.id)
+                  ? { post: p, posts: team.posts, fix: inbox.location?.fix }
+                  : undefined
+              }
+              body={p.body}
+              inspect={p.repo === repo ? inspectBranch : undefined}
+            />
+          ) : p.github ? (
+            <GitHubSource topic={p.github} body={p.body} inspect={inspectGitHub} />
+          ) : (
+            <MessageResponse
+              components={components}
+              mode={p.work?.following ? 'streaming' : 'static'}
+              isAnimating={!!p.work?.following}
+              animated
+            >
+              {p.body}
+            </MessageResponse>
+          )}
+          {p.repo === repo && openSource && !!p.locations?.length && (
+            <div className="flex flex-wrap gap-1 py-1">
+              {p.locations.map((ref) => (
+                <Button
+                  variant="outline"
+                  size="xs"
+                  key={ref}
+                  className="max-w-full"
+                  title={'Open ' + ref + ' in Codebase'}
+                  onClick={() => openSource(ref)}
+                >
+                  <FileCode2 />
+                  <bdi className="truncate font-mono">{ref}</bdi>
+                </Button>
+              ))}
+            </div>
+          )}
+          {paused && (
+            <div className="my-2 flex flex-wrap items-center gap-2 rounded-md border px-2 py-1.5 text-xs">
+              <span className="min-w-0 flex-1 basis-44 break-words">
+                {saved.status.phase === 'uncertain'
+                  ? 'Launch unconfirmed. Check Sessions before retrying. '
+                  : 'Discussion paused. '}
+                {saved.speakers[saved.turns % saved.speakers.length].agent.name} · Turn{' '}
+                {saved.turns + 1} of {saved.limit} · Read-only
+              </span>
+              <Button
+                size="xs"
+                variant="outline"
+                disabled={!checkout || !!team.live}
+                onClick={() => {
+                  team.resume(p, repo)
+                  navigate(p.channel, p.id)
+                }}
+              >
+                {saved.status.phase === 'uncertain' ? 'Retry discussion' : 'Resume discussion'}
+              </Button>
+              <Button size="xs" variant="ghost" onClick={() => team.dismiss(p)}>
+                Dismiss
+              </Button>
+            </div>
+          )}
+          {finding?.resolution && (
+            <div className="my-1 border-l-2 pl-2 text-sm whitespace-pre-wrap break-words">
+              <strong>
+                {finding.status === 'Resolved' ? 'Resolution' : 'Resolution notes'} ·{' '}
+              </strong>
+              {finding.resolution}
+            </div>
+          )}
+          <div className="team-tools">
+            {finding?.owner && (
+              <span className="truncate text-xs text-muted-foreground">{finding.owner}</span>
+            )}
+            {fix && (
+              <Button size="xs" variant="ghost" onClick={() => show(fix)}>
+                Follow-up {sessionCode(fix.id)} · {finding.progress}
+              </Button>
+            )}
+            {finding?.progress === 'unavailable' && (
+              <span className="text-xs text-muted-foreground">Follow-up unavailable</span>
+            )}
+            {task && (
+              <Button size="xs" variant="ghost" onClick={() => show(task, 'Transcript')}>
+                {p.reply ? 'Transcript' : 'Open'} {sessionCode(task.id)}
+              </Button>
+            )}
+            {p.issue && (
+              <Button size="xs" variant="secondary" onClick={() => triage(p.issue!)}>
+                View friction
+              </Button>
+            )}
+            {!p.issue && task && (p.phase === 'Review' || p.phase === 'Blocked') && (
+              <Button
+                variant="secondary"
+                size="xs"
+                onClick={() => show(task, p.phase === 'Review' ? 'Review' : 'Commands')}
+              >
+                {p.phase === 'Review' ? 'Review delivery' : 'Investigate'}
+              </Button>
+            )}
+            {!automated && (
+              <Button
+                size="xs"
+                variant="ghost"
+                title="Acknowledge"
+                aria-pressed={!!p.reaction}
+                onClick={() => team.change(p.id, { reaction: !p.reaction })}
+              >
+                <ThumbsUp />
+                {p.reaction ? '1' : ''}
+              </Button>
+            )}
+            {!automated && !!eligible.length && (
+              <Button
+                size="xs"
+                variant="ghost"
+                title="Create acceptance check"
+                onClick={() => review(p)}
+              >
+                <ClipboardCheck />
+                Check
+              </Button>
+            )}
+            <Button
+              size="xs"
+              variant="ghost"
+              title="Delegate with thread context"
+              onClick={() => {
+                try {
+                  start(delegate(p, posts, team.posts))
+                } catch {
+                  toast.error('Reopen the original Team message before delegating.')
+                }
+              }}
+            >
+              <ArrowUpRight />
+              Delegate
+            </Button>
+            {checkout &&
+              !automated &&
+              !p.parent &&
+              !saved &&
+              p.author === 'You' &&
+              savedRoots.has(p.id) && (
+                <Button
+                  size="xs"
+                  variant="ghost"
+                  disabled={!!team.live}
+                  onClick={() => {
+                    const thread = existingThread(p, team.posts, repo, channel)
+                    if (thread) plan(thread)
+                  }}
+                >
+                  <MessagesSquare />
+                  Discuss thread
+                </Button>
+              )}
+            {checkout && !automated && savedRoots.has(p.parent ?? p.id) && (
+              <Button
+                size="xs"
+                variant="ghost"
+                title="Create delivery goal from thread"
+                onClick={() => propose(threadSelection(p, team.posts))}
+              >
+                <Target data-icon="inline-start" />
+                Plan goal
+              </Button>
+            )}
+            {canReference(p) && (
+              <Button
+                variant="ghost"
+                size="icon-xs"
+                title="Save to Knowledge"
+                aria-label="Save to Knowledge"
+                onClick={() => curate(referenceDraft(p, visible, crypto.randomUUID()))}
+              >
+                <BookPlus />
+              </Button>
+            )}
+            {!p.parent && (
+              <Button
+                size="xs"
+                variant="ghost"
+                aria-pressed={!!thread}
+                title={thread ? 'Unfollow thread' : 'Follow thread'}
+                onClick={() => inbox.follow(p, !thread)}
+              >
+                {thread ? <BellRing /> : <Bell />}
+                {thread ? 'Following' : 'Follow'}
+              </Button>
+            )}
+            {!!thread?.unread.length && (
+              <Button
+                size="xs"
+                variant="secondary"
+                onClick={() => inbox.visit({ channel, parent: p.id, focus: thread.unread[0].id })}
+              >
+                {thread.unread.length} unread
+              </Button>
+            )}
+            {!open && (
+              <Button size="xs" variant="ghost" onClick={() => navigate(channel, p.parent || p.id)}>
+                <MessageCircle />
+                {replies.length
+                  ? replies.length + (replies.length === 1 ? ' reply' : ' replies')
+                  : 'Reply'}
+              </Button>
+            )}
+          </div>
+        </div>
+      </article>
+    )
+  }
+  return (
+    <div className="team-page">
+      <EditorSplit name="team">
+        <aside ref={channelsRef} className="team-channels">
+          <h3>
+            <MessagesSquare />
+            Team
+          </h3>
+          <Following inbox={inbox} />
+          {viewFixes && (
+            <Button size="sm" variant="ghost" onClick={viewFixes}>
+              <GitBranch />
+              Project fixes
+            </Button>
+          )}
+          <Drafts
+            team={team}
+            repo={repo}
+            posts={posts}
+            jump={(channel, parent) => {
+              navigate(channel, parent)
+              requestAnimationFrame(() => composer.current?.focus())
+            }}
+          />
+          <div className="channel-label">
+            Channels
+            <Button size="icon-xs" variant="ghost" title="New channel" onClick={() => add(true)}>
+              <Plus />
+            </Button>
+          </div>
+          {channels.map((name) => (
+            <Button
+              key={name}
+              aria-current={name === channel ? 'page' : undefined}
+              variant={name === channel ? 'secondary' : 'ghost'}
+              onClick={() => navigate(name)}
+            >
+              <Hash />
+              <span className="truncate">{name}</span>
+              <ChannelUnread inbox={inbox} channel={name} />
+              {live?.root.channel === name ? (
+                <i />
+              ) : team.drafts.some((d) => d.repo === repo && d.channel === name) ? (
+                <small>Draft</small>
+              ) : null}
+            </Button>
+          ))}
+          <div className="channel-label">Codex profiles</div>
+          {agents.map((a) => (
+            <Button
+              key={a.id}
+              variant="ghost"
+              title={'Mention ' + a.name + ' and select as first speaker'}
+              onClick={() => {
+                assign(a.name)
+                set([draft.trimEnd(), '@' + a.name + ' '].filter(Boolean).join(' ').slice(0, 9000))
+                composer.current?.focus()
+              }}
+            >
+              <Portrait name={agentRole(a)} />
+              <span className="truncate">{a.name}</span>
+              {current && belongsTo(current, a) && <i />}
+            </Button>
+          ))}
+        </aside>
+        <section className="team-conversation">
+          <header>
+            {open && (
+              <Button
+                variant="ghost"
+                size="icon-sm"
+                title="Back to channel"
+                onClick={() => navigate(channel)}
+              >
+                <ArrowLeft />
+              </Button>
+            )}
+            <div className="team-location">
+              <h3 title={'#' + channel}>
+                {open ? 'Thread · #' : '#'}
+                {channel}
+              </h3>
+              <small title={repo}>{repo}</small>
+            </div>
+            <span ref={setHeaderJump} className="contents" />
+            <Button
+              size="icon-sm"
+              variant={pinned ? 'secondary' : 'ghost'}
+              title="View pinned messages"
+              aria-pressed={pinned}
+              onClick={() => toggle(!pinned)}
+            >
+              <Pin />
+            </Button>
+            <label className="team-search">
+              <Search />
+              <Input
+                type="search"
+                aria-label="Search messages"
+                placeholder="Search messages…"
+                value={search}
+                onChange={(e) => find(e.target.value)}
+              />
+            </label>
+          </header>
+          {origin && threadGoal && (
+            <div className="team-banner">
+              <Button
+                size="xs"
+                variant="ghost"
+                onClick={() =>
+                  inbox.visit({
+                    channel: origin.channel,
+                    parent: origin.root,
+                    focus: 'delivery-' + threadGoal.id,
+                  })
+                }
+              >
+                <ArrowLeft data-icon="inline-start" />
+                Return to source thread
+              </Button>
+              <span className="truncate">#{origin.channel}</span>
+            </div>
+          )}
+          {filtered && (
+            <div className="team-filters">
+              <span role="status">
+                {visible.length} {pinned ? 'pinned ' : ''}
+                {visible.length === 1 ? 'message' : 'messages'}
+              </span>
+              <Button size="xs" variant="ghost" onClick={() => navigate(channel, parent)}>
+                <X />
+                Clear filters
+              </Button>
+            </div>
+          )}
+          <Conversation
+            key={JSON.stringify([channel, parent, search, pinned, inbox.location?.focus])}
+            initial={inbox.location?.focus ? false : 'instant'}
+            className="min-h-0"
+          >
+            <ConversationContent className="gap-0 p-0">
+              {!visible.length && (
+                <div className="welcome">
+                  {pinned || search ? (
+                    'No matching messages'
+                  ) : (
+                    <>
+                      <div className="team-crew">
+                        {agents.slice(0, 4).map((a) => (
+                          <Portrait key={a.id} name={agentRole(a)} />
+                        ))}
+                      </div>
+                      <h2>Start a conversation in #{channel}</h2>
+                      <p>
+                        Post an update to {repo} or start a read-only discussion with a pair or a
+                        saved team.
+                      </p>
+                      <div className="team-prompts">
+                        {starters.map(({ title, body, Icon }) => (
+                          <Button
+                            key={title}
+                            variant="outline"
+                            onClick={() => {
+                              set([draft, body].filter(Boolean).join('\n').slice(0, 9000))
+                              composer.current?.focus()
+                            }}
+                          >
+                            <Icon />
+                            <span>{title}</span>
+                            <ArrowUpRight />
+                          </Button>
+                        ))}
+                      </div>
+                    </>
+                  )}
+                </div>
+              )}
+              {visible.map(row)}
+              {inDiscussion && !filtered && (
+                <article className="team-message">
+                  <div className="portrait">
+                    <Portrait name={agentRole(speaker(live).agent)} />
+                  </div>
+                  <div className="min-w-0 flex-1">
+                    <header>
+                      <strong>{speaker(live).agent.name}</strong>Turn {live.turns + 1} of{' '}
+                      {live.limit}
+                    </header>
+                    {team.stream && (
+                      <MessageResponse
+                        components={components}
+                        mode="streaming"
+                        isAnimating
+                        animated
+                      >
+                        {team.stream}
+                      </MessageResponse>
+                    )}
+                    {current ? (
+                      <Button size="sm" variant="ghost" onClick={() => show(current)}>
+                        <span className="truncate">
+                          {currentWork(current).label} · {sessionCode(current.id)}
+                        </span>
+                      </Button>
+                    ) : (
+                      <span>Connecting to Codex…</span>
+                    )}
+                  </div>
+                </article>
+              )}
+            </ConversationContent>
+            {open && !filtered && <ThreadReadMarker inbox={inbox} root={open} />}
+            {/* Keep the jump control clear of approval and reply actions, even on a phone. */}
+            {headerJump &&
+              createPortal(
+                <ConversationScrollButton
+                  aria-label="Latest message"
+                  title="Latest message"
+                  size="icon-sm"
+                  variant="ghost"
+                  className="static translate-x-0"
+                />,
+                headerJump,
+              )}
+          </Conversation>
+          <div className="team-composer">
+            {live && (
+              <div className="team-banner">
+                <Button
+                  size="xs"
+                  variant="ghost"
+                  className="min-w-0"
+                  onClick={() => navigate(live.root.channel, live.root.id)}
+                >
+                  <span className="truncate">
+                    {live.team || live.speakers.map((m) => m.agent.name).join(' ↔ ')}
+                  </span>{' '}
+                  {live.turns + 1}/{live.limit}
+                </Button>
+                <Button
+                  size="xs"
+                  variant="ghost"
+                  disabled={live.canceled && !team.retryStop}
+                  onClick={team.cancel}
+                >
+                  <Square />
+                  {team.retryStop ? 'Retry stop' : live.canceled ? 'Stopping…' : 'Stop discussion'}
+                </Button>
+              </div>
+            )}
+            {checkout && open && (
+              <TeamSteer
+                key={key}
+                tasks={direct}
+                draft={pending ? '' : draft}
+                sent={(text) => {
+                  // The receipt itself is a journal reply. Only clear the exact
+                  // matching draft while the same thread and job are active.
+                  if (rowDraft && rowDraft.body.trim() === text.trim() && team.posting(rowDraft))
+                    void team.acknowledge(rowDraft)
+                }}
+              />
+            )}
+            {open && threadGoal && !direct.length && !threadGoal.proposal && (
+              <GoalDirection
+                key={open.id}
+                control={control}
+                id={threadGoal.id}
+                draft={pending ? '' : draft}
+                sent={(text) => {
+                  team.post({
+                    repo,
+                    channel,
+                    locations: rowDraft?.locations,
+                    parent: open.id,
+                    author: 'You',
+                    body: 'Guidance for the next turn\n\n' + text,
+                  })
+                  if (rowDraft && rowDraft.body.trim() === text && team.posting(rowDraft))
+                    void team.acknowledge(rowDraft)
+                }}
+              />
+            )}
+            <Textarea
+              ref={composer}
+              aria-label="Team message"
+              readOnly={!!pending}
+              aria-busy={pending?.phase === 'posting'}
+              value={draft}
+              onChange={(e) => set(e.target.value)}
+              maxLength={9000}
+              placeholder={
+                guiding ? 'Guide the next turn…' : open ? 'Reply to thread…' : 'Message #' + channel
+              }
+              onKeyDown={(e) => {
+                if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
+                  e.preventDefault()
+                  send()
+                }
+              }}
+            />
+            {possibleDuplicate && (
+              <p role="status" className="px-3 text-xs text-muted-foreground">
+                A matching post already exists. Check the thread before posting again or discard
+                this copy in Drafts.
+              </p>
+            )}
+            {orphan && (
+              <p role="status" className="px-3 text-xs">
+                Thread unavailable. Open Drafts to move your reply.
+              </p>
+            )}
+            {pending?.phase === 'retry' && (
+              <div role="alert" className="flex items-center gap-1 px-3 text-xs">
+                Post not confirmed. Draft retained.
+                <Button size="xs" variant="ghost" onClick={() => team.retryDraft(pending.draft)}>
+                  Retry save
+                </Button>
+              </div>
+            )}
+            {unavailable && <p className="px-3 text-xs text-muted-foreground">{unavailable}</p>}
+            <div className="team-tools">
+              <Button
+                size="sm"
+                variant="ghost"
+                disabled={!!team.live || !checkout || orphan || !!pending}
+                onClick={() => {
+                  const first = agents.find((a) => draft.startsWith('@' + a.name + ' '))
+                  if (first) assign(first.name)
+                  plan({ phase: 'compose' })
+                }}
+              >
+                <MessagesSquare />
+                Start discussion
+              </Button>
+              <Button
+                size="sm"
+                title={guiding ? 'Guide the next turn' : 'Post a message locally'}
+                disabled={!draft.trim() || orphan || !!pending}
+                onClick={() => send()}
+              >
+                <Send />
+                Post
+              </Button>
+            </div>
+          </div>
+        </section>
+      </EditorSplit>
+      {reference &&
+        reference.repo === repo &&
+        library.repo === repo &&
+        reference.channel === channel && (
+          <TeamKnowledge
+            initial={reference}
+            library={library}
+            visible={visible}
+            close={() => curate(undefined)}
+          />
+        )}
+      {delivery && connection && checkout && (
+        <GoalComposer
+          connection={connection}
+          teams={library.pipelines}
+          agents={agents}
+          control={control}
+          thread={delivery}
+          close={() => propose(undefined)}
+          started={(goal) => {
+            propose(undefined)
+            find('')
+            toggle(false)
+            inbox.visit({
+              channel: delivery.channel,
+              parent: delivery.root,
+              focus: 'delivery-' + goal.id,
+            })
+          }}
+        />
+      )}
+      {decision && (
+        <Decision
+          post={decision}
+          tasks={eligible}
+          close={() => review(undefined)}
+          apply={(t, text) => {
+            update(t.id, {
+              acceptance: [...(t.acceptance || []), { text, done: false, post: decision.id }],
+            })
+            review(undefined)
+            show(t, 'Review')
+          }}
+        />
+      )}
+      {adding && (
+        <Dialog title="New channel" close={() => add(false)}>
+          <form
+            className="stack"
+            onSubmit={(e) => {
+              e.preventDefault()
+              const name = String(new FormData(e.currentTarget).get('channel'))
+              if (!channels.includes(name))
+                team.post({ repo, channel: name, author: 'Factory', body: 'Channel created' })
+              navigate(name)
+              add(false)
+            }}
+          >
+            <Input
+              name="channel"
+              required
+              pattern="[a-z0-9_-]{1,32}"
+              aria-label="Channel name"
+              placeholder="release-planning"
+            />
+            <Button>Create channel</Button>
+          </form>
+        </Dialog>
+      )}
+      {setup.phase !== 'closed' && (
+        <DiscussionSetup
+          agents={agents}
+          pipelines={library.pipelines}
+          first={setup.phase === 'thread' ? undefined : lead}
+          channel={channel}
+          checkout={checkout}
+          topic={setup.phase === 'thread' ? setup.root.body : draft}
+          replies={setup.phase === 'thread' ? setup.context : undefined}
+          setTopic={set}
+          close={() => plan({ phase: 'closed' })}
+          run={(proposal) => {
+            if (setup.phase !== 'thread') return send(proposal)
+            if (
+              setup.root.repo === repo &&
+              setup.root.channel === channel &&
+              checkout &&
+              team.discuss(setup.root, proposal, setup.context)
+            )
+              navigate(channel, setup.root.id)
+            plan({ phase: 'closed' })
+          }}
+        />
+      )}
+    </div>
+  )
+}
+
+function ChannelUnread({ inbox, channel }: { inbox: Inbox; channel: string }) {
+  const count = inbox.unread.filter((p) => p.channel === channel).length
+  return count ? (
+    <small className="unread-count" aria-label={count + ' unread'}>
+      {count}
+    </small>
+  ) : null
+}

@@ -1,0 +1,47 @@
+.diff-thread-marker[data-slot='button'] {
+  display: flex;
+  container: thread-marker / inline-size;
+  overflow: hidden;
+  width: 100%;
+  min-width: 0;
+  justify-content: flex-start;
+  gap: 6px;
+  padding-inline: 8px;
+  border-radius: 0;
+  font: 12px/1.3 var(--font-sans);
+  background: color-mix(in srgb, var(--primary) 9%, var(--background));
+  color: var(--foreground);
+  text-align: left;
+}
+.diff-thread-marker[data-slot='button']:is(:hover, :focus-visible) {
+  background: color-mix(in srgb, var(--primary) 18%, var(--background));
+}
+.diff-thread-marker :is(svg, span:first-of-type) {
+  color: var(--primary);
+}
+.diff-thread-marker span:first-of-type,
+.diff-thread-marker small {
+  flex-shrink: 0;
+  font: 11px var(--font-mono);
+}
+.diff-thread-marker[data-resolved='true'] {
+  background: var(--muted);
+  color: var(--muted-foreground);
+}
+.diff-thread-marker[data-resolved='true'] svg {
+  color: #84c6a0;
+}
+.diff-thread-marker small {
+  color: var(--muted-foreground);
+  margin-inline-start: auto;
+}
+@container thread-marker (max-width: 148px) {
+  .diff-thread-marker small {
+    display: none;
+  }
+  .diff-thread-marker span:first-of-type {
+    max-width: 65%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+}

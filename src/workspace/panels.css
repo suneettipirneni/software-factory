@@ -1,0 +1,159 @@
+/* Keep each editor mounted as it crosses a breakpoint so text and selection survive. */
+:is(.tree-body, .gh-grid, .goal-layout, .source-grid):has(> .inner-group) {
+  display: flex;
+  gap: 0;
+}
+.goal-layout:has(> .inner-group) {
+  flex: 1;
+  min-height: 0;
+}
+.editor-pane
+  > :is(
+    .team-channels,
+    .team-conversation,
+    .tree-paths,
+    .tree-patch,
+    .gh-list,
+    .change-tree,
+    .change-reader
+  ),
+.editor-pane > article,
+.editor-pane > aside,
+.editor-pane > section {
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+  border-right: none;
+}
+.goal-layout .editor-pane > article {
+  height: auto;
+  align-content: start;
+}
+.goal-layout aside {
+  padding: 6px;
+}
+.goal-layout aside h3 {
+  font-size: 12px;
+  color: var(--muted-foreground);
+  margin: 10px 6px;
+}
+.goal-layout aside button {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.gh-grid .editor-pane > article {
+  padding: 10px;
+}
+.gh-grid .editor-pane > .gh-list {
+  padding: 8px;
+}
+@media (prefers-reduced-motion: reduce) {
+  .workspace-split[data-moving='true'] > [data-panel] {
+    transition: none;
+  }
+}
+@container (max-width:780px) {
+  .inner-group[data-space='team'],
+  .inner-group[data-space='team'] > [data-panel],
+  .inner-group[data-space='team'] > [data-panel] > div {
+    display: contents !important;
+  }
+  .inner-group[data-space='team'] > .editor-grip {
+    display: none;
+  }
+}
+@container (max-width:980px) {
+  .inner-group[data-space='source'],
+  .inner-group[data-space='source'] > [data-panel],
+  .inner-group[data-space='source'] > [data-panel] > div {
+    display: contents !important;
+  }
+  .inner-group[data-space='source'] > .editor-grip {
+    display: none;
+  }
+  .source-grid:has(> .inner-group) {
+    display: grid;
+    gap: 1px;
+  }
+}
+@container (max-width:760px) {
+  .inner-group[data-space='changes'],
+  .inner-group[data-space='changes'] > [data-panel],
+  .inner-group[data-space='changes'] > [data-panel] > div {
+    display: contents !important;
+  }
+  .inner-group[data-space='changes'] > .editor-grip {
+    display: none;
+  }
+  .change-layout .change-tree {
+    height: 35%;
+    max-height: 220px;
+  }
+}
+@container (max-width:760px) {
+  .inner-group[data-space='git'],
+  .inner-group[data-space='git'] > [data-panel],
+  .inner-group[data-space='git'] > [data-panel] > div {
+    display: contents !important;
+  }
+  .inner-group[data-space='git'] > .editor-grip {
+    display: none;
+  }
+  .tree-body:has(> .inner-group) {
+    display: grid;
+  }
+}
+@container (max-width:740px) {
+  .inner-group[data-space='goals'],
+  .inner-group[data-space='goals'] > [data-panel],
+  .inner-group[data-space='goals'] > [data-panel] > div {
+    display: contents !important;
+  }
+  .inner-group[data-space='goals'] > .editor-grip {
+    display: none;
+  }
+  .goal-layout:has(> .inner-group) {
+    display: block;
+    flex: none;
+  }
+  .goal-layout aside h3 {
+    display: none;
+  }
+  .goal-layout aside > div {
+    flex-wrap: nowrap;
+  }
+}
+@container (max-width:700px) {
+  .inner-group[data-space='github'],
+  .inner-group[data-space='github'] > [data-panel],
+  .inner-group[data-space='github'] > [data-panel] > div {
+    display: contents !important;
+  }
+  .inner-group[data-space='github'] > .editor-grip {
+    display: none;
+  }
+  .gh-grid:has(> .inner-group) {
+    display: block;
+  }
+  .gh-grid .gh-list {
+    height: auto;
+  }
+}
+@container (max-width:780px) {
+  .team-page .editor-pane > .team-conversation {
+    height: auto;
+  }
+  .team-page .editor-pane > .team-channels {
+    height: 46px;
+  }
+}
+@container (max-width:740px) {
+  .goal-layout .editor-pane > aside {
+    height: auto;
+  }
+}
+@container (max-width:700px) {
+  .gh-grid .editor-pane > article {
+    height: auto;
+  }
+}

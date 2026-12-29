@@ -1,0 +1,124 @@
+.checkout-panel {
+  display: grid;
+  gap: 12px;
+  min-width: 0;
+  font-size: 13px;
+}
+.checkout-panel > div,
+.checkout-panel > form {
+  min-width: 0;
+}
+.checkout-panel p {
+  font-size: 12px;
+  line-height: 1.5;
+}
+.checkout-panel p:not([role]) {
+  color: var(--muted-foreground);
+}
+.checkout-list {
+  max-height: min(42vh, 376px);
+  overflow: auto;
+  display: grid;
+  gap: 3px;
+  grid-template-columns: minmax(0, 1fr);
+}
+.checkout-row {
+  display: flex;
+  gap: 3px;
+  align-items: center;
+  min-width: 0;
+}
+.checkout-row button[aria-expanded] {
+  color: var(--muted-foreground);
+}
+.checkout-row button[aria-expanded='true'] {
+  color: var(--lilac);
+  background: #a994fd14;
+}
+.checkout-preview {
+  padding: 6px 10px 9px;
+  margin: 3px 0 5px;
+  font-size: 12px;
+  border-block: 1px solid var(--border);
+  background: #a994fd0a;
+  overflow-wrap: anywhere;
+}
+.checkout-row button[data-current] {
+  min-width: 0;
+  flex: 1;
+  display: flex;
+  height: auto;
+  padding: 10px;
+  gap: 10px;
+  text-align: left;
+  justify-content: flex-start;
+  border: 1px solid transparent;
+}
+.checkout-list button[data-current='true'] {
+  background: #a994fd10;
+  border-color: #b098ff50;
+}
+.checkout-list button[data-current='true'] > svg,
+.branch-detail {
+  color: var(--lilac);
+}
+.checkout-list strong {
+  font-size: 13px;
+  font-weight: 520;
+}
+.checkout-list strong small {
+  color: #8bdab8;
+}
+.checkout-list .checkout-path {
+  display: block;
+  font-size: 11px;
+  color: var(--muted-foreground);
+  margin-top: 2px;
+  text-align: left;
+}
+.checkout-path[data-distinct='false'] {
+  direction: rtl;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.checkout-path[data-distinct='true'] {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.branch-detail {
+  display: flex;
+  gap: 4px;
+  align-items: center;
+  font-size: 12px;
+  margin-top: 4px;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.branch-detail svg {
+  align-self: flex-start;
+  margin-top: 2px;
+  width: 13px;
+  height: 13px;
+}
+.topbar button.checkout-selector[data-slot] {
+  font-size: 12px;
+  max-width: min(18vw, 190px);
+  gap: 5px;
+  height: 27px;
+  color: #c8c5da;
+  padding-inline: 6px;
+}
+.topbar .checkout-selector > svg {
+  color: var(--lilac);
+  width: 14px;
+}
+@media (max-width: 1100px) {
+  .topbar .checkout-selector span {
+    display: none;
+  }
+}
+@media (max-width: 760px) {
+  .topbar .checkout-selector[data-slot] {
+    display: none;
+  }
+}

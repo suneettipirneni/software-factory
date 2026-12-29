@@ -1,0 +1,362 @@
+import { steering } from './codex/steering.ts'
+import { publisher } from './codex/team.ts'
+import { teamUpdateTool } from '../shared/teamUpdate.ts'
+import { frictionTool } from '../shared/friction.ts'
+import { browserTool, operation } from '../shared/browser.ts'
+import { spawn } from 'node:child_process'
+import { randomUUID } from 'node:crypto'
+import { EventEmitter } from 'node:events'
+import { sessionParams, convertItem, type Request, type Access } from './codex/protocol.ts'
+import { readLines } from './codex/lines.ts'
+export {
+  sessionParams,
+  convertItem,
+  type Access,
+  type Request,
+  type Effort,
+} from './codex/protocol.ts'
+
+export type Job = {
+  id: string
+  access: Access
+  events: string[]
+  thread?: string
+  done: boolean
+  updates: EventEmitter
+  outcome: string
+  journal?: 'failure-pending' | 'failure-recorded' | 'commit-verified'
+  steer?: ReturnType<typeof steering>['submit']
+  stop: () => void
+}
+export function journalFailure(seq: number) {
+  return JSON.stringify({
+    seq,
+    timestamp: new Date().toISOString(),
+    type: 'error',
+    message: 'Local event storage failed. Check disk space and workspace changes before retrying.',
+  })
+}
+type Limits = { startup: number; idle: number; total: number; bytes: number }
+const defaults: Limits = { startup: 90000, idle: 600000, total: 3600000, bytes: 12000000 }
+type Options = {
+  interactive?: boolean
+  report?: ReturnType<typeof import('./codex/friction.ts').noticeReporter>
+  browser?: ReturnType<import('./browser.ts').PreviewService['claim']>
+  limits?: Partial<Limits>
+  id?: string
+  record?: (job: Job, line: string) => void
+}
+export function launch(
+  cwd: string,
+  request: Request,
+  binary = 'codex',
+  options: Options = {},
+): Job {
+  const params = sessionParams(cwd, request)
+  const team =
+    request.origin && !request.side && options.record && options.id
+      ? publisher(request.origin, options.id, (update) => {
+          emit({ type: 'team.update', update })
+          return !job.done
+        })
+      : undefined
+  const dynamicTools = [
+    ...(options.browser ? [browserTool] : []),
+    ...(options.report ? [frictionTool] : []),
+    ...(team ? [teamUpdateTool] : []),
+  ]
+  const limits = { ...defaults, ...options.limits }
+  const child = spawn(binary, ['app-server', '--listen', 'stdio://'], {
+    cwd,
+    stdio: 'pipe',
+    detached: process.platform !== 'win32',
+  })
+  const job: Job = {
+    id: options.id || randomUUID(),
+    access: request.access,
+    events: [],
+    thread: request.thread,
+    done: false,
+    updates: new EventEmitter(),
+    outcome: 'running',
+    stop: () => finish('stopped', 'Codex run stopped.'),
+  }
+  let inbox: ReturnType<typeof steering> | undefined
+  let phase: 'initialize' | 'thread' | 'starting' | 'running' = 'initialize'
+  let size = 0,
+    turnId: string | undefined,
+    exited = false
+  let timer = setTimeout(
+    () => finish('failed', 'Codex timed out during ' + phase + '.'),
+    limits.startup,
+  )
+  const deadline = setTimeout(() => finish('failed', 'Turn reached its time budget.'), limits.total)
+  function heartbeat() {
+    if (job.done || phase !== 'running') return
+    clearTimeout(timer)
+    timer = setTimeout(
+      () =>
+        finish('failed', 'Codex stopped responding. No new events within the inactivity limit.'),
+      limits.idle,
+    )
+  }
+  function terminate(signal: NodeJS.Signals) {
+    if (exited) return
+    try {
+      if (process.platform !== 'win32' && child.pid) process.kill(-child.pid, signal)
+      else child.kill(signal)
+    } catch {
+      /* already exited */
+    }
+  }
+  function send(data: object) {
+    if (child.stdin.writable) child.stdin.write(JSON.stringify(data) + '\n')
+  }
+  function shutdown() {
+    inbox?.close()
+    clearTimeout(timer)
+    clearTimeout(deadline)
+    if (job.outcome !== 'completed' && turnId)
+      send({ id: 4, method: 'turn/interrupt', params: { threadId: job.thread, turnId } })
+    child.stdin.end()
+    if (job.outcome !== 'completed') terminate('SIGTERM')
+    setTimeout(() => terminate('SIGKILL'), 1800).unref()
+  }
+  function emit(data: object) {
+    let line = JSON.stringify({
+      ...data,
+      seq: job.events.length,
+      timestamp: new Date().toISOString(),
+    })
+    size += Buffer.byteLength(line)
+    if (!job.done && (size > limits.bytes || job.events.length >= 100000)) {
+      finish('failed', 'Run exceeded the event limit.')
+      return
+    }
+    // Commit before announcing a sequence number. Never continue tools after journal failure.
+    try {
+      options.record?.(job, line)
+    } catch {
+      job.done = true
+      job.outcome = 'failed'
+      job.journal = 'failure-pending'
+      line = journalFailure(job.events.length)
+    }
+    if (job.done) shutdown()
+    job.events.push(line)
+    job.updates.emit('update')
+  }
+  function finish(outcome: string, message?: string) {
+    if (job.done) return
+    job.done = true
+    job.outcome = outcome
+    emit(message ? { type: 'error', message } : { type: 'turn.completed' })
+  }
+  child.on('error', () => finish('failed', 'Could not launch the local Codex process.'))
+  child.on('close', (code, signal) => {
+    exited = true
+    finish('failed', 'Codex disconnected before completing the turn (' + (signal ?? code) + ').')
+  })
+  child.stdin.on('error', () => finish('failed', 'Lost the connection to Codex.'))
+  child.stderr.on('error', () => {})
+  child.stderr.resume()
+  const output = new Map<string, string>()
+  const started = new Set<string>()
+  const completed = new Set<string>()
+  const invalid = () => finish('failed', 'Invalid Codex event during ' + phase + '.')
+  readLines(
+    child.stdout,
+    limits.bytes,
+    (line) => {
+      if (job.done) return
+      try {
+        const { method, params: p, id, result, error } = JSON.parse(line)
+        if (
+          method === 'item/tool/call' &&
+          id != null &&
+          ((options.browser && p?.tool === 'factory_browser') ||
+            (team && p?.tool === teamUpdateTool.name && !!turnId) ||
+            (options.report && p?.tool === frictionTool.name)) &&
+          typeof p.callId === 'string' &&
+          p.callId.length > 0 &&
+          phase === 'running' &&
+          p.threadId === job.thread &&
+          (!turnId || turnId === p.turnId)
+        ) {
+          if (p.tool === teamUpdateTool.name && team) {
+            heartbeat()
+            const { success, text } = team(p.callId, p.arguments)
+            if (!job.done)
+              send({ id, result: { success, contentItems: [{ type: 'inputText', text }] } })
+            return
+          }
+          const filing = p.tool === frictionTool.name
+          const action = operation.safeParse(p.arguments).data?.action || 'invalid'
+          const item = {
+            id: p.callId,
+            type: 'mcp_tool_call',
+            tool: filing ? 'Report friction' : 'Browser · ' + action,
+          }
+          emit({ type: 'item.started', item })
+          if (job.done) return
+          heartbeat()
+          const respond = (
+            success: boolean,
+            contentItems: { type: string; text?: string; imageUrl?: string }[],
+          ) => {
+            if (job.done) return
+            emit({
+              type: 'item.completed',
+              item: {
+                ...item,
+                result: filing ? contentItems[0]?.text : success ? 'Completed' : 'Unavailable',
+                status: success ? 'completed' : 'failed',
+              },
+            })
+            if (!job.done) send({ id, result: { success, contentItems } })
+          }
+          if (filing) {
+            const result = options.report!(p.arguments)
+            respond(result.success, [{ type: 'inputText', text: result.text }])
+            return
+          }
+          void options.browser!.call(p.arguments).then(
+            (items) => respond(true, items),
+            () =>
+              respond(false, [
+                {
+                  type: 'inputText',
+                  text: 'Preview action unavailable. Check the viewport and whether the operator has taken control.',
+                },
+              ]),
+          )
+          return
+        }
+        if (method && id != null) {
+          send({ id, error: { code: -32601, message: 'Interactive requests disabled in Factory' } })
+          return
+        }
+        if (typeof id === 'string' && id.startsWith('steer:')) {
+          inbox?.reply(id, result?.turnId, error)
+          return
+        }
+        if (error) {
+          finish('failed', String(error.message || 'Codex protocol error').slice(0, 2000))
+          return
+        }
+        if (id === 1 && phase === 'initialize') {
+          phase = 'thread'
+          send({ method: 'initialized' })
+          send({
+            id: 2,
+            method: request.thread ? 'thread/resume' : 'thread/start',
+            params: dynamicTools.length && !request.thread ? { ...params, dynamicTools } : params,
+          })
+          return
+        }
+        if (id === 2 && phase === 'thread') {
+          const thread = result.thread.id
+          if (
+            typeof thread !== 'string' ||
+            !/^[a-f0-9-]{36}$/i.test(thread) ||
+            (request.thread && request.thread !== thread)
+          )
+            return invalid()
+          phase = 'starting'
+          job.thread = thread
+          emit({ type: 'thread.started', thread_id: thread })
+          if (!job.done)
+            send({
+              id: 3,
+              method: 'turn/start',
+              params: {
+                threadId: thread,
+                input: [{ type: 'text', text: request.prompt }],
+                effort: request.effort,
+                model: request.model,
+              },
+            })
+          return
+        }
+        if (!method || (p?.threadId && p.threadId !== job.thread)) return
+        if (method === 'turn/started' && phase === 'starting') {
+          phase = 'running'
+          turnId = p.turn?.id
+          heartbeat()
+          if (options.interactive && job.thread && typeof turnId === 'string' && turnId) {
+            inbox = steering(job.thread, turnId, send, (event) => {
+              emit(event)
+              return !job.done
+            })
+            job.steer = inbox.submit
+          }
+          emit({ type: 'turn.started', steerable: !!inbox })
+          return
+        }
+        if (phase !== 'running' || (turnId && p?.turnId && p.turnId !== turnId)) return
+        if (method === 'turn/completed') {
+          if (turnId && p.turn.id && p.turn.id !== turnId) return
+          if (p.turn.status === 'completed') finish('completed')
+          else finish('failed', p.turn.error?.message || 'Codex turn ' + p.turn.status)
+          return
+        }
+        if (method === 'error' && !p.willRetry) {
+          finish('failed', p.error?.message || 'Codex turn failed.')
+          return
+        }
+        if (method === 'turn/plan/updated') {
+          if (!Array.isArray(p.plan)) return invalid()
+          emit({
+            type: 'plan',
+            steps: p.plan.slice(0, 50).map((s: { step: string; status: string }) => ({
+              step: String(s.step).slice(0, 1000),
+              status: s.status,
+            })),
+          })
+        } else if (
+          method === 'item/agentMessage/delta' ||
+          method === 'item/commandExecution/outputDelta'
+        ) {
+          if (typeof p.itemId !== 'string' || typeof p.delta !== 'string') return invalid()
+          if (completed.has(p.itemId)) return
+          const command = method.includes('commandExecution')
+          if (command) {
+            output.set(p.itemId, ((output.get(p.itemId) || '') + p.delta).slice(-50000))
+            if (!started.has(p.itemId)) return
+          }
+          emit({
+            type: command ? 'command.delta' : 'agent_message.delta',
+            item_id: p.itemId,
+            delta: p.delta,
+          })
+        } else if (method === 'item/started' || method === 'item/completed') {
+          const item = convertItem(p.item)
+          if (!item || (item.type === 'file_change' && method === 'item/started')) return
+          if (!item.id || typeof item.id !== 'string') return invalid()
+          if (completed.has(item.id)) return
+          if (method === 'item/started') {
+            if (started.has(item.id)) return
+            started.add(item.id)
+          } else completed.add(item.id)
+          if (item.type === 'command_execution' && !item.aggregated_output)
+            item.aggregated_output = output.get(item.id)
+          if (method === 'item/completed') output.delete(item.id)
+          emit({ type: method.replace('/', '.'), item })
+        } else return
+        heartbeat()
+      } catch {
+        invalid()
+      }
+    },
+    (message) => finish('failed', message),
+  )
+  send({
+    method: 'initialize',
+    id: 1,
+    params: {
+      ...(dynamicTools.length ? { capabilities: { experimentalApi: true } } : {}),
+      clientInfo: { name: 'software_factory', title: 'Factory', version: '1.0.0' },
+    },
+  })
+  return job
+}
