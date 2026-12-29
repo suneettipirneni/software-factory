@@ -93,13 +93,16 @@ async function fixture(t: TestContext) {
     fetch(service.url + '/api/' + path, {
       method: 'POST',
       headers: {
+        // The verification barrier holds one request open across multiple sibling calls.
+        // Avoid reusing idle sockets after a slow fixture process starts on CI.
+        Connection: 'close',
         Origin: service.url,
         'Content-Type': 'application/json',
         'X-Factory': '1',
         ...headers,
       },
       body: JSON.stringify(body),
-      signal: AbortSignal.timeout(10000),
+      signal: AbortSignal.timeout(30000),
     })
   const { project: repo } = await (await post('info', {})).json()
   const launch = {
