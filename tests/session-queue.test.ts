@@ -1,3 +1,4 @@
+import { compare, comparePaths } from '../src/tasks/sessionComparison.ts'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import {
@@ -96,4 +97,31 @@ test('bulk snooze rejects mixed, live and already deferred selections', () => {
   ])
     assert.ok(!canSnooze([review, row]))
   assert.ok(!canSnooze([]))
+})
+
+test('comparison rejects stale events after close and resets filters on tab changes', () => {
+  const closed = compare({ tab: 'Results' }, { type: 'close' })
+  assert.equal(compare(closed, { type: 'tab', value: 'Files' }), closed)
+  const results = compare(closed, { type: 'open' })
+  assert.equal(compare(results, { type: 'focus' }), results)
+  const files = compare(results, { type: 'tab', value: 'Files' })
+  assert.deepEqual(compare(files, { type: 'focus' }), { tab: 'Files', query: '', focused: true })
+  const search = compare(files, { type: 'search', query: 'abc' })
+  assert.deepEqual(compare(search, { type: 'tab', value: 'Steps' }), {
+    tab: 'Steps',
+    query: '',
+    focused: false,
+  })
+  assert.equal(compare(search, { type: 'tab', value: 'invalid' }), search)
+})
+
+test('align unique shared paths only within one project', () => {
+  const paths = (...names: string[]) => names.map((text) => ({ kind: 'diff' as const, text }))
+  const a = { ...task, entries: paths('a', 'z', 'y', 'y') }
+  const b = { ...task, id: 2, entries: paths('y', 'b', 'z') }
+  assert.deepEqual(comparePaths([a, b]).files, [
+    ['z', 'y', 'a'],
+    ['z', 'y', 'b'],
+  ])
+  assert.equal(comparePaths([a, { ...b, repo: 'other' }]).shared.size, 0)
 })

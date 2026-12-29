@@ -613,7 +613,7 @@ export function TaskList({
                 <Fragment key={key}>
                   {grouped && (
                     <TableRow className="queue-section">
-                      <TableCell colSpan={6}>
+                      <TableCell>
                         <div className="session-identity">
                           <Checkbox
                             aria-label={'Select group ' + name}
@@ -632,6 +632,10 @@ export function TaskList({
                           <span>{rows.length}</span>
                         </div>
                       </TableCell>
+                      {/* Mirror responsive columns. A fixed colspan leaves phantom columns when hidden. */}
+                      {['Agent', 'Status', 'Changes', 'Duration', 'Actions'].map((column) => (
+                        <TableCell key={column} aria-hidden="true" />
+                      ))}
                     </TableRow>
                   )}
                   {rows.map((t) => (
