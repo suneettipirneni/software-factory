@@ -15,6 +15,7 @@ type Attempt = {
   phase: 'sending' | 'uncertain'
   owner: Owner
   text: string
+  blockerId?: string
   requestId: string
   accepted: (sent: string) => void
 }
@@ -44,18 +45,28 @@ export function steeringDelivery() {
     else pending.delete(job)
     listeners.forEach((listener) => listener())
   }
-  function begin(job: string, owner: Owner, text: string, accepted: Attempt['accepted']) {
+  function begin(
+    job: string,
+    owner: Owner,
+    text: string,
+    accepted: Attempt['accepted'],
+    blockerId?: string,
+  ) {
     if (!text.trim() || text.trim().length > 16000) return
     const prior = pending.get(job)
     if (
       prior &&
-      (prior.phase === 'sending' || prior.owner !== owner || prior.text.trim() !== text.trim())
+      (prior.phase === 'sending' ||
+        prior.owner !== owner ||
+        prior.blockerId !== blockerId ||
+        prior.text.trim() !== text.trim())
     )
       return
     const attempt: Attempt = {
       phase: 'sending',
       owner,
       text,
+      blockerId,
       requestId: prior?.requestId ?? crypto.randomUUID(),
       accepted,
     }
@@ -68,7 +79,14 @@ export function steeringDelivery() {
     if (event.type === 'observe') {
       const task = event.task
       if (task.job !== job) return 'stale'
-      if (!task.entries.some((e) => e.kind === 'user' && e.steeringId === attempt.requestId)) {
+      if (
+        !task.entries.some(
+          (e) =>
+            e.kind === 'user' &&
+            e.steeringId === attempt.requestId &&
+            e.blockerId === attempt.blockerId,
+        )
+      ) {
         if (task.following) return 'waiting'
         publish(job)
         return 'closed'

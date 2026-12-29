@@ -91,6 +91,29 @@ export function projectChat(repo: string, posts: Update[], open?: Update) {
         threadNotes.add(post)
     }
   }
+  for (const post of posts) {
+    if (
+      post.repo !== repo ||
+      post.reply?.type !== 'steering' ||
+      !post.reply.blockerId ||
+      !post.parent
+    )
+      continue
+    const question = notes.get(post.reply.blockerId)
+    if (
+      question?.reply?.type !== 'note' ||
+      question.reply.answeredBy !== post.id ||
+      question.task !== post.task ||
+      question.channel !== post.channel ||
+      question.parent !== post.parent ||
+      roots.get(post.parent)?.channel !== post.channel
+    )
+      continue
+    quotes.set(post, question)
+    const rows = answers.get(question) ?? []
+    rows.push(post)
+    answers.set(question, rows)
+  }
   const sessions = live.filter((p) => roots.get(p.parent ?? p.id)?.channel === p.channel)
   const activeTasks = new Set(deliveries.filter((d) => d.phase === 'working').map((d) => d.task))
   return {

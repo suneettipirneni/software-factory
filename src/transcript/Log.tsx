@@ -9,6 +9,7 @@ import {
   ArrowRight,
   ArrowRightLeft,
   CircleDashed,
+  CircleCheck,
   CornerDownRight,
   CornerUpRight,
   Quote,
@@ -67,7 +68,12 @@ function TeamNote({
   task: Task
   discussTask?: (task: Task) => void
 }) {
-  const { label, icon: Icon } = noteKinds[update.kind]
+  const answered =
+    update.kind === 'blocker' &&
+    task.entries.some((e) => e.kind === 'user' && e.steeringId && e.blockerId === update.id)
+  const { label, icon: Icon } = answered
+    ? { label: 'Blocker answered', icon: CircleCheck }
+    : noteKinds[update.kind]
   const time = new Date(update.created)
   const inScope =
     task.source === 'Codex' && task.job && update.repo === task.repo && update.source === task.id
@@ -75,6 +81,7 @@ function TeamNote({
     <article
       className="transcript-note"
       data-kind={update.kind}
+      data-answered={answered || undefined}
       aria-label={'Team ' + label.toLowerCase() + ' from ' + update.author}
     >
       <div className="transcript-note-by">
@@ -172,7 +179,7 @@ const Turn = memo(function Turn({
           {entry.steeringId && (
             <div className="flex items-center gap-1 text-xs font-medium text-primary">
               <CornerUpRight aria-hidden className="size-3.5" />
-              Steered by you
+              {entry.blockerId ? 'Blocker answered by you' : 'Steered by you'}
             </div>
           )}
           <Collapsible open={expanded} onOpenChange={expand}>

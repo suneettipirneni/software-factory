@@ -7,7 +7,7 @@ import {
   DropdownMenuRadioItem,
 } from '@/components/ui/dropdown-menu'
 import { recipientTransition, type Recipient } from './sessionReplies'
-import { ChevronDown, Signpost } from 'lucide-react'
+import { ChevronDown, Signpost, MessageCircleWarning, Reply, X } from 'lucide-react'
 import { Collapsible, CollapsibleTrigger, CollapsibleContent } from '@/components/ui/collapsible'
 import { Button } from '@/components/ui/button'
 import { Spinner } from '@/components/ui/spinner'
@@ -16,7 +16,10 @@ import { canGuide } from '../transcript/steeringDelivery'
 import { useLiveSteering, usePendingRecipient } from '../transcript/useSteering'
 import type { Task } from '../tasks/types'
 
-type Props = { draft: string; sent: (text: string) => void }
+import { answerTransition, pendingBlocker, type Answer } from './blockerAnswer'
+import type { Update } from './feed'
+
+type Props = { rows: Update[]; draft: string; sent: (text: string) => void }
 
 function label(t: Task) {
   return (t.profile || 'Codex') + ' · ' + sessionCode(t.id)
@@ -105,7 +108,7 @@ export function TeamSteer({ tasks, ...props }: Props & { tasks: Task[] }) {
   )
 }
 
-function Send({ task, draft, sent, showName }: Props & { task: Task; showName: boolean }) {
+function Send({ task, rows, draft, sent, showName }: Props & { task: Task; showName: boolean }) {
   const { deliver, pending } = useLiveSteering(
     task,
     (text) => {
@@ -114,6 +117,19 @@ function Send({ task, draft, sent, showName }: Props & { task: Task; showName: b
     'team',
     draft,
   )
+  const question = pendingBlocker(task, rows)
+  const [last, select] = useState<Answer>({ phase: 'idle' })
+  const answered =
+    last.phase === 'answering' &&
+    rows.some(
+      (p) =>
+        p.reply?.type === 'note' &&
+        p.reply.update.job === task.job &&
+        p.reply.update.id === last.id &&
+        p.reply.answeredBy,
+    )
+  const mode = answerTransition(last, { type: 'observe', id: question?.id, answered })
+  if (mode !== last) select(mode)
   if (!canGuide(task)) return null
   const author = task.profile || 'Codex'
   const target = author + ' · ' + sessionCode(task.id)
@@ -121,13 +137,61 @@ function Send({ task, draft, sent, showName }: Props & { task: Task; showName: b
   const phase = pending?.phase ?? 'ready'
   const retry = pending?.phase === 'uncertain' && !other
   const waiting = phase === 'sending'
+  const answering = mode.phase === 'answering'
+  const stale = mode.phase === 'changed'
+  async function submit() {
+    const id = retry ? pending?.blockerId : mode.phase === 'answering' ? mode.id : undefined
+    if (await deliver(retry ? pending!.text : draft, id)) select({ phase: 'idle' })
+  }
   const status = {
-    ready: 'Post stays local.',
+    ready: answering ? 'Enter posts locally.' : 'Post stays local.',
     sending: other ? 'Inspector is sending…' : 'Awaiting confirmation…',
     uncertain: other ? 'Retry in the inspector.' : 'Delivery unconfirmed.',
   }
   return (
     <>
+      {!pending && (question || stale) && (
+        <div className="team-blocker">
+          <MessageCircleWarning aria-hidden className="size-4 shrink-0" />
+          <span role="status" className="min-w-0 flex-1">
+            <strong>
+              {stale
+                ? 'Blocker changed · Draft kept'
+                : answering
+                  ? 'Answering ' + author
+                  : author + ' needs input'}
+            </strong>
+            {question && (
+              <span title={question.body} className="line-clamp-2 wrap-anywhere text-foreground">
+                {question.body}
+              </span>
+            )}
+          </span>
+          {!answering && question && (
+            <Button
+              size="xs"
+              type="button"
+              variant="outline"
+              onClick={() => select(answerTransition(mode, { type: 'choose', id: question.id }))}
+            >
+              <Reply />
+              Reply to blocker
+            </Button>
+          )}
+          {(answering || stale) && (
+            <Button
+              variant="ghost"
+              type="button"
+              title="Cancel blocker reply"
+              aria-label="Cancel blocker reply"
+              size="icon-xs"
+              onClick={() => select(answerTransition(mode, { type: 'cancel' }))}
+            >
+              <X />
+            </Button>
+          )}
+        </div>
+      )}
       <span role="status" className="min-w-24 flex-1 leading-snug">
         {showName && (
           <span className="flex items-baseline gap-1" title={target}>
@@ -141,14 +205,22 @@ function Send({ task, draft, sent, showName }: Props & { task: Task; showName: b
       </span>
       <Button
         type="button"
-        variant="secondary"
+        variant={answering ? 'default' : 'secondary'}
         size="xs"
         title={retry ? pending.text : other ? status[phase] : 'Send this draft to ' + target}
-        disabled={other || waiting || (!retry && !draft.trim())}
-        onClick={() => void deliver(retry ? pending.text : draft)}
+        disabled={other || waiting || (!retry && (stale || !draft.trim()))}
+        onClick={() => void submit()}
       >
         {waiting ? <Spinner aria-hidden /> : <Signpost />}
-        {waiting && !other ? 'Sending…' : retry ? 'Retry guidance' : 'Steer session'}
+        {waiting && !other
+          ? 'Sending…'
+          : retry
+            ? pending.blockerId
+              ? 'Retry answer'
+              : 'Retry guidance'
+            : answering
+              ? 'Answer blocker'
+              : 'Steer session'}
       </Button>
       {retry && (
         <Collapsible className="min-w-0 basis-full">

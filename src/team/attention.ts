@@ -1,3 +1,4 @@
+import { canGuide } from '../transcript/steeringDelivery.ts'
 import { activeReview } from './builderMessages.ts'
 import { sessionCode } from '../../shared/sessionCode.ts'
 import { reviewHint } from '../transcript/delivery.ts'
@@ -165,7 +166,7 @@ export function attentionQueue(
       }
     } else if (post.reply?.type === 'note') {
       const { update, state } = post.reply
-      if (state !== 'current' || update.kind !== 'blocker') continue
+      if (state !== 'current' || post.reply.answeredBy || update.kind !== 'blocker') continue
       const task = current.get(update.source)
       if (
         !task ||
@@ -186,7 +187,10 @@ export function attentionQueue(
       reason = {
         kind: 'Blocker',
         priority: 'High',
-        reason: 'Agent needs input · Open the transcript',
+        reason:
+          canGuide(task) && !task.paused
+            ? 'Agent needs input · Reply to blocker'
+            : 'Agent needs input · Open the transcript',
       }
     } else if (post.finding) reason = friction(post.finding)
     else if (t) {

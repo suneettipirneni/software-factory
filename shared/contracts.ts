@@ -76,6 +76,7 @@ const launchContext = z
   .strict()
 export const steerRequest = z
   .object({
+    blockerId: z.uuid().optional(),
     id: z.uuid(),
     requestId: z.uuid(),
     text: z.string().trim().min(1).max(16000),
@@ -210,6 +211,7 @@ export const task = z
         .object({
           kind: z.enum(['user', 'assistant', 'tool', 'diff', 'status']),
           teamUpdate: teamUpdate.optional(),
+          blockerId: z.uuid().optional(),
           text: z.string(),
           detail: z.string().optional(),
         })

@@ -60,6 +60,7 @@ export function launch(
           options.id,
           (update) => {
             emit({ type: 'team.update', update })
+            if (!job.done) inbox?.observeNote(update)
             return !job.done
           },
           request.teamParents,

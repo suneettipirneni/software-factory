@@ -5,6 +5,7 @@ import type { TeamUpdate } from '../shared/teamUpdate.ts'
 import type { Goal } from '../shared/loops.ts'
 import { buildFeed, noticeKey, notices, threadOf, type Update } from '../src/team/feed.ts'
 import { attentionQueue } from '../src/team/attention.ts'
+import { pendingBlocker, answerTransition } from '../src/team/blockerAnswer.ts'
 import { steerTarget } from '../src/team/sessionReplies.ts'
 import { steeringDelivery } from '../src/transcript/steeringDelivery.ts'
 import { updateDrafts } from '../src/team/drafts.ts'
@@ -236,4 +237,87 @@ test('clock updates reuse the journal index while routing still checks project a
       .length,
     2,
   )
+})
+
+test('only a confirmed answer to the actual blocker retires its inbox action', () => {
+  const answer: Entry = {
+    kind: 'user',
+    steeringId: 'request',
+    blockerId: 'a',
+    text: 'Use the test logs.',
+  }
+  for (const [entry, waiting] of [
+    [answer, false],
+    [{ ...answer, blockerId: undefined }, true],
+    [{ ...answer, blockerId: 'other' }, true],
+  ] as const) {
+    const t = { ...task, entries: [note(), entry] }
+    const rows = buildFeed(repo, [], [t], [])
+    assert.equal(attentionQueue(repo, rows, [t], []).length, Number(waiting))
+    const question = rows.find((r) => r.reply?.type === 'note')!.reply
+    assert.ok(question?.type === 'note')
+    assert.equal(question.answeredBy, waiting ? undefined : 'steering-request')
+  }
+  const t = { ...task, entries: [note(), note({ id: 'b' }), answer] }
+  const rows = buildFeed(repo, [], [t], [])
+  assert.equal(attentionQueue(repo, rows, [t], [])[0].post.id, 'team-update-b')
+})
+
+test('uncertain answer cannot be retried as an unrelated steer or acknowledged by a mismatched event', () => {
+  const delivery = steeringDelivery()
+  let cleared = false
+  const first = delivery.begin(
+    'second',
+    'team',
+    'Yes',
+    () => {
+      cleared = true
+    },
+    'a',
+  )!
+  delivery.transition('second', { type: 'uncertain', attempt: first })
+  for (const id of ['b', undefined])
+    assert.equal(
+      delivery.begin('second', 'team', 'Yes', () => {}, id),
+      undefined,
+    )
+  const entry: Entry = { kind: 'user', steeringId: first.requestId, text: 'Yes' }
+  assert.equal(
+    delivery.transition('second', { type: 'observe', task: { ...task, entries: [entry] } }),
+    'waiting',
+  )
+  assert.equal(cleared, false)
+  assert.equal(
+    delivery.transition('second', {
+      type: 'observe',
+      task: { ...task, entries: [{ ...entry, blockerId: 'a' }] },
+    }),
+    'accepted',
+  )
+  assert.equal(cleared, true)
+})
+
+test('a Team answer stays pinned to one question and one selected session', () => {
+  const rows = buildFeed(repo, [], [active], [])
+  const question = pendingBlocker(active, rows)!
+  assert.equal(question.id, 'a')
+  for (const other of [
+    { ...active, id: 1000 },
+    { ...active, repo: 'foreign' },
+    { ...active, job: 'new' },
+  ]) {
+    assert.equal(pendingBlocker(other, rows), undefined)
+  }
+  assert.equal(pendingBlocker(active, [...rows, ...rows]), undefined)
+  const selected = answerTransition({ phase: 'idle' }, { type: 'choose', id: question.id })
+  assert.equal(answerTransition(selected, { type: 'observe', id: 'a' }), selected)
+  const changed = answerTransition(selected, { type: 'observe', id: 'b' })
+  assert.equal(changed.phase, 'changed')
+  assert.equal(answerTransition(changed, { type: 'observe', id: 'a' }), changed)
+  assert.deepEqual(answerTransition(changed, { type: 'choose', id: 'b' }), {
+    phase: 'answering',
+    id: 'b',
+  })
+  assert.equal(answerTransition(changed, { type: 'cancel' }).phase, 'idle')
+  assert.equal(answerTransition(selected, { type: 'observe', answered: true }).phase, 'idle')
 })

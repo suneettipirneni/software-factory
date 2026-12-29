@@ -505,7 +505,7 @@ export async function startFactory(
         const input = steerRequest.parse(body)
         if (!job.steer || job.done) throw Error('This turn is no longer accepting instructions.')
         try {
-          await job.steer(input.requestId, input.text)
+          await job.steer(input.requestId, input.text, input.blockerId)
           res.end(JSON.stringify({ status: 'accepted', requestId: input.requestId }))
         } catch (error) {
           if (!(error instanceof UnconfirmedSteer)) throw error

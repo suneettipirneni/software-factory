@@ -138,6 +138,7 @@ export function parseTranscript(input: string, patches = patchJournal()) {
         text: str(event.text).slice(0, 16000),
         time,
         steeringId: str(event.requestId),
+        blockerId: teamUpdate.shape.id.safeParse(event.blockerId).data,
       })
     } else if (type === 'result') {
       agent = 'Claude'

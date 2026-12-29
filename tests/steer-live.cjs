@@ -22,7 +22,8 @@ mkdirSync(repo)
 const source = 'export const netCents = (price, discount) => price - discount\n'
 writeFileSync(join(repo, 'ledger.mjs'), source)
 const dbPath = join(root, 'qa.sqlite')
-const fromTeam = process.env.FACTORY_STEER_FROM_TEAM === '1'
+const blocker = process.argv.includes('--browser-blocker')
+const fromTeam = blocker || process.env.FACTORY_STEER_FROM_TEAM === '1'
 const start = Date.now()
 const log = (message) => {
   const line = Math.round((Date.now() - start) / 100) / 10 + 's · ' + message
@@ -39,14 +40,37 @@ async function capture(name, reason) {
 async function main() {
   console.log('Evidence', out)
   writeFileSync(join(out, 'JOURNAL.md'), '# Live steering · ' + new Date().toISOString() + '\n\n')
-  app = await _electron.launch({
-    executablePath: resolve(
-      process.argv[2] || 'release/mac-arm64/Factory.app/Contents/MacOS/Factory',
-    ),
-    args: ['--user-data-dir=' + join(root, 'profile')],
-    env: { ...process.env, FACTORY_WORKSPACE: repo, FACTORY_PROJECTS: '', FACTORY_DB: dbPath },
-  })
-  p = await app.firstWindow()
+  if (blocker) {
+    process.env.FACTORY_DB = dbPath
+    process.env.FACTORY_PROJECTS = ''
+    const server = await require('../server/service.ts').startFactory(
+      repo,
+      0,
+      resolve('dist'),
+      'codex',
+    )
+    app = { close: () => server.close() }
+    const browser = await require('@playwright/test').chromium.launch({
+      args: ['--enable-unsafe-swiftshader'],
+    })
+    app = {
+      close: async () => {
+        await browser.close()
+        server.close()
+      },
+    }
+    p = await browser.newPage({ viewport: { width: 1280, height: 840 }, reducedMotion: 'reduce' })
+    await p.goto(server.url)
+  } else {
+    app = await _electron.launch({
+      executablePath: resolve(
+        process.argv[2] || 'release/mac-arm64/Factory.app/Contents/MacOS/Factory',
+      ),
+      args: ['--user-data-dir=' + join(root, 'profile')],
+      env: { ...process.env, FACTORY_WORKSPACE: repo, FACTORY_PROJECTS: '', FACTORY_DB: dbPath },
+    })
+    p = await app.firstWindow()
+  }
   p.setDefaultTimeout(20000)
   const errors = []
   let launches = 0
@@ -58,26 +82,34 @@ async function main() {
   await label('New session').first().click()
   await label('Session title').fill('Review checkout discounts')
   await label('Instructions').fill(
-    'Read only. Send a short progress message. Run exactly one shell command: sleep 7 && cat ledger.mjs . Then briefly explain what happens when the discount exceeds the price. Do not edit, delegate, use the network or run other commands.',
+    blocker
+      ? 'Read only. Business rules for excess discounts are missing. Start by calling factory_team_update once with kind blocker to ask whether to clamp the total at zero. While I answer, run exactly one command: sleep 10 && cat ledger.mjs . Then briefly explain the current behavior and use my answer to state the desired behavior. Do not edit, delegate, use the network or run other commands.'
+      : 'Read only. Send a short progress message. Run exactly one shell command: sleep 7 && cat ledger.mjs . Then briefly explain what happens when the discount exceeds the price. Do not edit, delegate, use the network or run other commands.',
   )
   await expect(label('Access')).toContainText('Read only')
   await button('Run with Codex').click()
   const marker = 'CHECK-' + randomUUID().slice(0, 6)
   await button('Steer').waitFor({ timeout: 40000 })
   const instruction =
-    'Also calculate netCents(80, 120). Include the number and end with ' + marker + '.'
+    (blocker
+      ? 'Yes, clamp the final total to zero. Give the current result before the desired one. '
+      : '') +
+    'Also calculate netCents(80, 120). Include the number and end with ' +
+    marker +
+    '.'
   if (!fromTeam) await label('Message').fill(instruction)
   await p.locator('.log .tool').first().waitFor({ timeout: 40000 })
   await capture('01-in-flight', 'Read-only checkout review in progress')
   if (fromTeam) {
     await p.getByTitle('Session actions').click()
     await p.getByText('Open team thread', { exact: true }).click()
+    if (blocker) await button('Reply to blocker').click()
     await label('Team message').fill(instruction)
-    await expect(button('Steer session')).toBeEnabled()
+    await expect(button(blocker ? 'Answer blocker' : 'Steer session')).toBeEnabled()
     await capture('01-team', 'Thread for the running job with a pending instruction')
   }
   const result = p.waitForResponse((r) => r.url().endsWith('/api/steer'))
-  await button(fromTeam ? 'Steer session' : 'Steer').click()
+  await button(blocker ? 'Answer blocker' : fromTeam ? 'Steer session' : 'Steer').click()
   const response = await result
   assert.equal(response.status(), 200, await response.text())
   if (fromTeam) {
@@ -85,10 +117,16 @@ async function main() {
     await expect(receipt).toHaveCount(1)
     await expect(receipt.locator('[data-note="steering"]')).toBeVisible()
     await expect(label('Team message')).toHaveText('')
+    if (blocker) {
+      await expect(receipt.locator('.quoted-note')).toBeVisible()
+      await expect(p.locator('.team-blocker')).toHaveCount(0)
+    }
     await capture('02-team', 'One confirmed Team receipt, with the draft cleared')
     await receipt.getByRole('button', { name: /Transcript SF-/ }).click()
   }
-  await expect(p.locator('.log').getByText('Steered by you')).toHaveCount(1)
+  await expect(
+    p.locator('.log').getByText(blocker ? 'Blocker answered by you' : 'Steered by you'),
+  ).toHaveCount(1)
   await capture('02-accepted', 'Instruction accepted during the same command')
   await expect(label('Send to Codex')).toBeVisible({ timeout: 100000 })
   await expect(p.locator('.log .turn-assistant').last()).toContainText(marker)
@@ -119,6 +157,11 @@ async function main() {
   const finish =
     command && events.find((e) => e.type === 'item.completed' && e.item.id === command.item.id)
   const receipt = events.find((e) => e.type === 'turn.steered')
+  if (blocker) {
+    const question = events.find((e) => e.type === 'team.update' && e.update.kind === 'blocker')
+    assert.ok(question && question.seq < receipt.seq && question.update.id === receipt.blockerId)
+    log('The answer references the exact blocker issued by the running agent.')
+  }
   assert.ok(
     command && finish && command.seq < receipt.seq && receipt.seq < finish.seq,
     'Receipt was outside the running command',

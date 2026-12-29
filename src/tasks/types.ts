@@ -5,6 +5,7 @@ export type Agent = 'Claude' | 'Codex'
 export type Entry = {
   teamUpdate?: import('../../shared/teamUpdate').TeamUpdate
   steeringId?: string
+  blockerId?: string
   kind: 'user' | 'assistant' | 'tool' | 'diff' | 'status'
   text: string
   reconnecting?: boolean

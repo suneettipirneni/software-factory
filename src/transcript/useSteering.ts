@@ -43,20 +43,33 @@ export function useLiveSteering(
       active.current = undefined
     }
   }, [job, draft])
-  async function deliver(text: string) {
+  async function deliver(text: string, blockerId?: string) {
     if (!job || !canGuide(task) || !text.trim() || active.current?.job !== job) return false
     if (text.trim().length > 16000) {
       toast.error('Steering messages can contain up to 16,000 characters.', { id: notice })
       return false
     }
-    const attempt = delivery.begin(job, owner, text, (sent) => {
-      // Keep the callback that captured the original draft revision. A newer
-      // edit, even one changed back to identical text, owns its own revision.
-      // Team.posting also checks the exact immutable draft object, so it
-      // remains safe to acknowledge a Team draft once its button disappears.
-      if ((owner === 'team' && !active.current) || ownsDraft(active.current, job, owner, sent))
-        clearDraft(sent)
-    })
+    const prior = delivery.read(job)
+    const retry = owner === 'team' && prior?.owner === 'team' && prior.phase === 'uncertain'
+    const attempt = delivery.begin(
+      job,
+      owner,
+      text,
+      retry
+        ? prior.accepted
+        : (sent) => {
+            // Keep the callback that captured the original draft revision. A newer
+            // edit, even one changed back to identical text, owns its own revision.
+            // Team.posting also checks the exact immutable draft object, so it
+            // remains safe to acknowledge a Team draft once its button disappears.
+            if (
+              (owner === 'team' && !active.current) ||
+              ownsDraft(active.current, job, owner, sent)
+            )
+              clearDraft(sent)
+          },
+      blockerId,
+    )
     if (!attempt) {
       const prior = delivery.read(job)
       const source = prior?.owner === 'team' ? 'Team' : 'the inspector'
@@ -73,6 +86,7 @@ export function useLiveSteering(
       const receipt = await request<Receipt>('steer', {
         id: job,
         requestId: attempt.requestId,
+        blockerId: attempt.blockerId,
         text,
       })
       if (receipt.status === 'accepted' && receipt.requestId === attempt.requestId) {

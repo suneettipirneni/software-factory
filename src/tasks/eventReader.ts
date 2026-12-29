@@ -61,6 +61,8 @@ function accept(line: string, cursor: Cursor, receiver: Receiver): End | 'duplic
       break
     case 'turn.steered':
       if (
+        (event.blockerId !== undefined &&
+          !teamUpdate.shape.id.safeParse(event.blockerId).success) ||
         typeof event.requestId !== 'string' ||
         typeof event.text !== 'string' ||
         !event.text.trim()

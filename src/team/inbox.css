@@ -322,3 +322,26 @@
 .team-inbox [data-note='handoff'] {
   color: #9cc3ff;
 }
+.team-page .team-blocker {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  flex: 1 0 100%;
+  min-width: 0;
+  padding: 6px 8px;
+  background: color-mix(in srgb, #ffad97 6%, transparent);
+  color: #ffb49b;
+  border-left: 2px solid currentColor;
+  border-radius: 3px 7px 7px 3px;
+}
+.team-page .team-blocker [role='status'] {
+  flex: 1 1 140px;
+  line-height: 1.4;
+}
+.team-page .team-blocker strong {
+  font-weight: 550;
+}
+.team-page .team-blocker button[data-slot] {
+  margin: 0;
+}

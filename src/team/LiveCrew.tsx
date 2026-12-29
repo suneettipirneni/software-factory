@@ -72,7 +72,9 @@ export function NoteReplies({ replies, open }: Props & { replies?: Update[] }) {
         onClick={() => open(first)}
       >
         <CornerDownRight />
-        <span className="truncate">Reply from {first.author}</span>
+        <span className="truncate">
+          {first.reply?.type === 'steering' ? 'Your answer' : 'Reply from ' + first.author}
+        </span>
         <ArrowUpRight />
       </Button>
     )

@@ -4,8 +4,13 @@ import type { Entry, Task } from '../tasks/types.ts'
 import type { Update } from './feed.ts'
 
 export type SessionReply =
-  | { type: 'steering'; requestId: string }
-  | { type: 'note'; update: TeamUpdate; state: 'history' | 'current' | 'superseded' }
+  | { type: 'steering'; requestId: string; blockerId?: string }
+  | {
+      type: 'note'
+      update: TeamUpdate
+      answeredBy?: string
+      state: 'history' | 'current' | 'superseded'
+    }
 
 // The inbox also renders on clock and selection changes. Index immutable
 // transcript snapshots once, but recheck job and project scope on every read.
@@ -45,6 +50,7 @@ export function sessionReplies(
   const replies: Update[] = []
   if (task.source !== 'Codex' || task.side || !task.job) return replies
   const source = { repo: task.repo, channel, parent, task: task.id }
+  const blockers = new Map<string, Extract<SessionReply, { type: 'note' }>>()
   let latest: Extract<SessionReply, { type: 'note' }> | undefined
   for (const { index, entry } of candidates(task.entries, saved)) {
     if (entry.kind === 'user' && entry.steeringId && entry.text.trim()) {
@@ -52,13 +58,23 @@ export function sessionReplies(
       if (seen.has(id)) continue
       seen.add(id)
       const time = Date.parse(entry.time ?? '')
+      const question = entry.blockerId ? blockers.get(entry.blockerId) : undefined
+      const receipt: SessionReply = { type: 'steering', requestId: entry.steeringId }
+      if (
+        question &&
+        !question.answeredBy &&
+        (question.state === 'history') === index < (task.base ?? 0)
+      ) {
+        question.answeredBy = id
+        receipt.blockerId = question.update.id
+      }
       replies.push({
         ...source,
         id,
         author: 'You',
         body: entry.text,
         created: Number.isFinite(time) ? time : (task.createdAt ?? 0),
-        reply: { type: 'steering', requestId: entry.steeringId },
+        reply: receipt,
       })
       continue
     }
@@ -76,6 +92,7 @@ export function sessionReplies(
       update: note,
       state: history ? 'history' : 'current',
     }
+    if (note.kind === 'blocker') blockers.set(note.id, reply)
     if (!history) {
       // A partial replay may be followed by older goal checkpoint notes.
       if (latest && latest.update.created > note.created) reply.state = 'superseded'

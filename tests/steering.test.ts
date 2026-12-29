@@ -96,3 +96,48 @@ test('late rejection replaces the pending receipt without a second write', async
   assert.equal(agent.calls.length, 1)
   assert.equal(agent.events.length, 0)
 })
+
+test('a blocker answer is single-use and retries cannot change or drop its question', async () => {
+  const agent = inbox()
+  const id = randomUUID(),
+    next = randomUUID()
+  assert.throws(() => agent.submit('a', 'Yes', id), /no longer/)
+  agent.observeNote({ id, kind: 'blocker' })
+  const accepted = agent.submit('a', 'Yes', id)
+  assert.equal(agent.submit('a', 'Yes', id), accepted)
+  assert.throws(() => agent.submit('a', 'Yes'), /already used/)
+  assert.throws(() => agent.submit('a', 'Yes', next), /already used/)
+  agent.observeNote({ id: next, kind: 'blocker' })
+  agent.reply('steer:a', 'current', null)
+  await accepted
+  await agent.submit('a', 'Yes', id)
+  assert.equal(agent.calls.length, 1)
+  assert.deepEqual(agent.events, [
+    { type: 'turn.steered', requestId: 'a', text: 'Yes', blockerId: id },
+  ])
+  assert.throws(() => agent.submit('b', 'Yes', id), /no longer/)
+  const second = agent.submit('b', 'No', next)
+  agent.reply('steer:b', 'current', null)
+  await second
+  assert.throws(() => agent.submit('c', 'No', next), /no longer/)
+  assert.equal(agent.calls.length, 2)
+})
+
+test('stale, rejected and late blocker answers cannot acknowledge a replacement', async () => {
+  const agent = inbox(10)
+  const id = randomUUID()
+  agent.observeNote({ id, kind: 'blocker' })
+  const attempt = agent.submit('a', 'test', id)
+  agent.reply('steer:a', null, 'failed')
+  await assert.rejects(attempt, /rejected/)
+  await assert.rejects(agent.submit('b', 'test', id), /unconfirmed/)
+  agent.reply('steer:b', 'current', null)
+  await agent.submit('b', 'test', id)
+  assert.throws(() => agent.submit('b', 'test'), /already used/)
+  assert.equal(agent.events.length, 1)
+  const newer = randomUUID()
+  agent.observeNote({ id: newer, kind: 'blocker' })
+  agent.observeNote({ id: randomUUID(), kind: 'progress' })
+  assert.throws(() => agent.submit('c', 'test', newer), /no longer/)
+  assert.equal(agent.calls.length, 2)
+})

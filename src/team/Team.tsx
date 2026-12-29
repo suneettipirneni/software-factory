@@ -532,8 +532,11 @@ export function Team({
                   data-note={p.reply.type === 'note' ? p.reply.update.kind : 'steering'}
                 >
                   {p.reply.type === 'steering'
-                    ? 'Guidance sent' + (task ? ' → ' + sessionCode(task.id) : '')
-                    : p.reply.update.kind}
+                    ? (p.reply.blockerId ? 'Blocker answered' : 'Guidance sent') +
+                      (task ? ' → ' + sessionCode(task.id) : '')
+                    : p.reply.answeredBy
+                      ? 'Answered'
+                      : p.reply.update.kind}
                 </Badge>
               ) : finding ? (
                 <Badge variant={finding.priority === 'Urgent' ? 'destructive' : 'secondary'}>
@@ -1262,6 +1265,7 @@ export function Team({
               <TeamSteer
                 key={'steer:' + key}
                 tasks={direct}
+                rows={scope}
                 draft={pending ? '' : draft}
                 sent={(text) => {
                   // The receipt itself is a journal reply. Only clear the exact

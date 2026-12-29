@@ -29,7 +29,7 @@ createInterface({input:process.stdin}).on('line',line=>{
  }
  if(method==='turn/steer'){
   const text=params.input?.[0]?.text
-  if(!active||params.threadId!==active||params.expectedTurnId!=='fixture-live'||text==='Rejected')
+  if(!active||params.threadId!==active||params.expectedTurnId!=='fixture-live'||text==='Rejected'||text==='Answer to your latest Team blocker:\nRejected')
     return emit({id,error:{message:'Rejected steer'}})
   emit({id,result:{turnId:'fixture-live'}})
   if(text==='Complete now'){
@@ -43,7 +43,7 @@ createInterface({input:process.stdin}).on('line',line=>{
  if(prompt.includes('Test Team publisher')){
   active=params.threadId
   emit({method:'turn/started',params:{threadId:active,turn:{id:'fixture-live'}}})
-  const call={threadId:active,turnId:'fixture-live',callId:'note',tool:'factory_team_update',arguments:{kind:'finding',body:'Refund exceeds the original payment.'}}
+  const call={threadId:active,turnId:'fixture-live',callId:'note',tool:'factory_team_update',arguments:prompt.includes('blocked refund')?{kind:'blocker',body:'Should I clamp the refund to the payment?'}:{kind:'finding',body:'Refund exceeds the original payment.'}}
   const sendNote=(id,patch)=>emit({method:'item/tool/call',id,params:{...call,...patch}})
   sendNote(71,{turnId:'foreign'})
   sendNote(72,{threadId:crypto.randomUUID()})

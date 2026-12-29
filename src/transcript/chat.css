@@ -167,7 +167,7 @@
 .log .transcript-note[data-kind='handoff'] {
   --note-color: #95caff;
 }
-.log .transcript-note[data-kind='blocker'] {
+.log .transcript-note[data-kind='blocker']:not([data-answered]) {
   --note-color: #ffb47a;
   border-color: color-mix(in srgb, var(--note-color) 36%, transparent);
 }
