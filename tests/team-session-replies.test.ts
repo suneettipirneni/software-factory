@@ -5,7 +5,7 @@ import type { TeamUpdate } from '../shared/teamUpdate.ts'
 import type { Goal } from '../shared/loops.ts'
 import { buildFeed, noticeKey, notices, threadOf, type Update } from '../src/team/feed.ts'
 import { attentionQueue } from '../src/team/attention.ts'
-import { pendingBlocker, answerTransition } from '../src/team/blockerAnswer.ts'
+import { pendingBlocker, answerTransition, threadQuestions } from '../src/team/blockerAnswer.ts'
 import { steerTarget } from '../src/team/sessionReplies.ts'
 import { steeringDelivery } from '../src/transcript/steeringDelivery.ts'
 import { updateDrafts } from '../src/team/drafts.ts'
@@ -320,4 +320,24 @@ test('a Team answer stays pinned to one question and one selected session', () =
   })
   assert.equal(answerTransition(changed, { type: 'cancel' }).phase, 'idle')
   assert.equal(answerTransition(selected, { type: 'observe', answered: true }).phase, 'idle')
+})
+
+test('inline answer actions belong only to unique current questions under the visible root', () => {
+  const rows = buildFeed(repo, [topic, assignment], [active], [])
+  const question = replies(rows)[0]
+  const targets = (...posts: Update[]) => threadQuestions(topic, [active], posts)
+  assert.equal(targets(question).get(question), active)
+  for (const other of [
+    { ...question, parent: 'other' },
+    { ...question, channel: 'other' },
+    { ...question, repo: 'other' },
+    { ...question, task: 4 },
+  ])
+    assert.equal(targets(other).size, 0)
+  assert.equal(targets(question, question).size, 0)
+  assert.equal(threadQuestions(question, [active], rows).size, 0)
+  assert.equal(threadQuestions(undefined, [active], rows).size, 0)
+  if (question.reply?.type !== 'note') throw Error('missing question')
+  assert.equal(targets({ ...question, reply: { ...question.reply, answeredBy: 'done' } }).size, 0)
+  assert.equal(targets({ ...question, reply: { ...question.reply, state: 'superseded' } }).size, 0)
 })

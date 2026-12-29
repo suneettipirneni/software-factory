@@ -26,7 +26,7 @@ import { threadKey } from './following'
 import { Drafts } from './DraftList'
 import { draftId, possiblePost } from './drafts'
 import { linkedTask } from '../workspace/frictionState'
-import { TeamSteer } from './TeamSteer'
+import { TeamSteer, useThreadSteering } from './TeamSteer'
 import { steerTargets } from './sessionReplies'
 import { DeliveryDirection, GoalDirection } from './GoalDirection'
 import { activeReview, goalThread } from './builderMessages'
@@ -283,6 +283,7 @@ export function Team({
       ? channelAsk(repo, channel, draft, agents, !!checkout, !!team.live)
       : undefined
   const direct = checkout ? steerTargets(open, scope) : []
+  const steering = useThreadSteering(key, open, direct, scope, draft)
   const chat = projectChat(repo, posts, open)
   const relays = discussionQuotes(repo, posts, tasks)
   const timeline =
@@ -364,6 +365,7 @@ export function Team({
       ? linkedTask(tasks, repo, p.task)
       : tasks.find((t) => t.id === p.task && t.repo === repo)
     const brief = p.guidance?.brief
+    const questionFor = steering.questions.get(p)
     const saved = p.discussion
     const paused = saved?.status.phase === 'paused' || saved?.status.phase === 'uncertain'
     const finding = p.finding
@@ -794,7 +796,9 @@ export function Team({
             </Button>
           )}
           {p.work?.following && (
-            <p className="truncate text-xs text-muted-foreground">{currentWork(p.work).label}</p>
+            <p className="truncate text-xs text-muted-foreground">
+              {steering.byAgent.has(p.work) ? 'Needs input' : currentWork(p.work).label}
+            </p>
           )}
           {p.guidance && (
             <div className="text-xs text-muted-foreground wrap-anywhere">{p.guidance.label}</div>
@@ -819,7 +823,7 @@ export function Team({
               components={components}
               mode={p.work?.following ? 'streaming' : 'static'}
               isAnimating={!!p.work?.following}
-              animated
+              animated={!reducedMotion && !!p.work?.following}
             >
               {p.guidance?.text ?? p.body}
             </MessageResponse>
@@ -887,9 +891,37 @@ export function Team({
             {finding?.progress === 'unavailable' && (
               <span className="text-xs text-muted-foreground">Follow-up unavailable</span>
             )}
+            {questionFor?.job && (
+              <Button
+                type="button"
+                size="xs"
+                variant="ghost"
+                className="note-jump"
+                aria-pressed={
+                  steering.mode.phase === 'answering' &&
+                  p.reply?.type === 'note' &&
+                  steering.mode.id === p.reply.update.id
+                }
+                aria-label={'Answer ' + sessionCode(questionFor.id) + ' · ' + p.author}
+                disabled={!!pending || !!steering.pending}
+                onClick={() => {
+                  steering.choose(questionFor.job!, p)
+                  composer.current?.focus({ preventScroll: true })
+                }}
+              >
+                <CornerDownRight />
+                <span className="truncate">Answer</span>
+                <span className="font-mono text-[11px]">{sessionCode(questionFor.id)}</span>
+              </Button>
+            )}
             {task && !mirror && !discussion && (
               <Button size="xs" variant="ghost" onClick={() => show(task, 'Transcript')}>
-                {p.reply ? 'Transcript' : 'Open'} {sessionCode(task.id)}
+                {p.reply ? 'Transcript' : 'Open'}{' '}
+                {questionFor ? (
+                  <span className="sr-only">{sessionCode(task.id)}</span>
+                ) : (
+                  sessionCode(task.id)
+                )}
               </Button>
             )}
             {p.issue && (
@@ -1187,7 +1219,7 @@ export function Team({
                         components={components}
                         mode="streaming"
                         isAnimating
-                        animated
+                        animated={!reducedMotion}
                       >
                         {team.stream}
                       </MessageResponse>
@@ -1276,8 +1308,7 @@ export function Team({
             {checkout && open && (
               <TeamSteer
                 key={'steer:' + key}
-                tasks={direct}
-                rows={scope}
+                control={steering}
                 draft={pending ? '' : draft}
                 sent={(text) => {
                   // The receipt itself is a journal reply. Only clear the exact

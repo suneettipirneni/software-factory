@@ -103,7 +103,12 @@ async function main() {
   if (fromTeam) {
     await p.getByTitle('Session actions').click()
     await p.getByText('Open team thread', { exact: true }).click()
-    if (blocker) await button('Reply to blocker').click()
+    if (blocker) {
+      const answer = p.getByRole('button', { name: /^Answer SF-/ })
+      await answer.click()
+      await expect(answer).toHaveAttribute('aria-pressed', 'true')
+      await expect(label('Team message')).toBeFocused()
+    }
     await label('Team message').fill(instruction)
     await expect(button(blocker ? 'Answer blocker' : 'Steer session')).toBeEnabled()
     await capture('01-team', 'Thread for the running job with a pending instruction')

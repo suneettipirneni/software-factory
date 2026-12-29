@@ -40,3 +40,26 @@ export function answerTransition(value: Answer, event: Event): Answer {
       return value.phase === 'answering' && value.id !== event.id ? { phase: 'changed' } : value
   }
 }
+
+// Only bind a visible question to the original live work in this thread.
+// Mirrored messages in #general and old turns are navigation, not send targets.
+export function threadQuestions(root: Update | undefined, tasks: Task[], rows: Update[]) {
+  const questions = new Map<Update, Task>()
+  if (!root || root.parent !== undefined || !tasks.length) return questions
+  const replies = rows.filter(
+    (p) =>
+      p.parent === root.id &&
+      p.channel === root.channel &&
+      p.repo === root.repo &&
+      p.reply?.type === 'note',
+  )
+  for (const task of tasks) {
+    const question = pendingBlocker(task, replies)
+    if (!question) continue
+    const matches = replies.filter(
+      (p) => p.reply?.type === 'note' && p.reply.update.id === question.id,
+    )
+    if (matches.length === 1) questions.set(matches[0], task)
+  }
+  return questions
+}

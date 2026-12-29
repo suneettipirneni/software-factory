@@ -16,10 +16,10 @@ import { canGuide } from '../transcript/steeringDelivery'
 import { useLiveSteering, usePendingRecipient } from '../transcript/useSteering'
 import type { Task } from '../tasks/types'
 
-import { answerTransition, pendingBlocker, type Answer } from './blockerAnswer'
+import { answerTransition, threadQuestions, type Answer } from './blockerAnswer'
 import type { Update } from './feed'
 
-type Props = { rows: Update[]; draft: string; sent: (text: string) => void }
+type Props = { draft: string; sent: (text: string) => void }
 
 function label(t: Task) {
   return (t.profile || 'Codex') + ' · ' + sessionCode(t.id)
@@ -37,18 +37,70 @@ function RecipientName({ task }: { task: Task }) {
   )
 }
 
-export function TeamSteer({ tasks, ...props }: Props & { tasks: Task[] }) {
+type Steering = { scope: string; recipient: Recipient; answer: Answer }
+
+export function useThreadSteering(
+  scope: string,
+  root: Update | undefined,
+  tasks: Task[],
+  rows: Update[],
+  draft: string,
+) {
   const jobs = tasks.map((t) => t.job!)
   const pending = usePendingRecipient(jobs)
-  // A restored draft can belong to a turn that ended while away.
-  const [prior, setRecipient] = useState<Recipient>({ phase: props.draft ? 'choose' : 'initial' })
+  const initial = (): Steering => ({
+    scope,
+    recipient: { phase: draft ? 'choose' : 'initial' },
+    answer: { phase: 'idle' },
+  })
+  const [prior, set] = useState(initial)
+  const current = prior.scope === scope ? prior : initial()
   const state = recipientTransition(
-    prior,
+    current.recipient,
     pending ? { type: 'select', jobs, job: pending } : { type: 'observe', jobs },
   )
-  if (state !== prior) setRecipient(state)
-  if (!tasks.length) return null
   const task = state.phase === 'selected' ? tasks.find((t) => t.job === state.job) : undefined
+  const questions = threadQuestions(root, tasks, rows)
+  const byAgent = new Map([...questions].map(([post, owner]) => [owner, post.reply]))
+  const selected = task && byAgent.get(task)
+  const question = selected?.type === 'note' ? selected.update : undefined
+  const last: Answer = state === current.recipient ? current.answer : { phase: 'idle' }
+  const answered =
+    task &&
+    last.phase === 'answering' &&
+    rows.some(
+      (p) =>
+        p.reply?.type === 'note' &&
+        p.reply.update.job === task.job &&
+        p.reply.update.id === last.id &&
+        p.reply.answeredBy,
+    )
+  const mode = answerTransition(last, { type: 'observe', id: question?.id, answered })
+  if (current !== prior || state !== current.recipient || mode !== current.answer)
+    set({ scope, recipient: state, answer: mode })
+
+  function select(answer: Answer) {
+    set((s) => (s === prior ? { ...s, answer } : s))
+  }
+  function choose(job: string, post?: Update) {
+    if (pending) return
+    const recipient = recipientTransition(state, { type: 'select', job, jobs })
+    if (recipient.phase !== 'selected' || recipient.job !== job) return
+    let answer: Answer = recipient === state ? mode : { phase: 'idle' }
+    if (post) {
+      if (questions.get(post)?.job !== job || post.reply?.type !== 'note') return
+      answer = answerTransition(answer, { type: 'choose', id: post.reply.update.id })
+    }
+    set((s) => (s === prior ? { scope, recipient, answer } : s))
+  }
+  return { state, task, tasks, pending, choose, questions, byAgent, question, mode, select }
+}
+
+type SteeringControl = ReturnType<typeof useThreadSteering>
+
+export function TeamSteer({ control, ...props }: Props & { control: SteeringControl }) {
+  const { tasks, task, state, pending, choose, byAgent } = control
+  if (!tasks.length) return null
   const picker = tasks.length > 1 || !task
   return (
     <div className="team-direction flex-wrap">
@@ -69,12 +121,7 @@ export function TeamSteer({ tasks, ...props }: Props & { tasks: Task[] }) {
             </Button>
           </DropdownMenuTrigger>
           <DropdownMenuContent align="start" side="top" className="w-[min(22rem,90vw)]">
-            <DropdownMenuRadioGroup
-              value={task?.job ?? ''}
-              onValueChange={(job) =>
-                setRecipient((s) => recipientTransition(s, { type: 'select', jobs, job }))
-              }
-            >
+            <DropdownMenuRadioGroup value={task?.job ?? ''} onValueChange={(job) => choose(job)}>
               {tasks.map((t) => (
                 <DropdownMenuRadioItem
                   key={t.job}
@@ -84,6 +131,12 @@ export function TeamSteer({ tasks, ...props }: Props & { tasks: Task[] }) {
                   <span className="grid min-w-0 flex-1 text-xs">
                     <span className="flex items-baseline gap-1 font-medium">
                       <RecipientName task={t} />
+                      {byAgent.has(t) && (
+                        <MessageCircleWarning
+                          aria-label="Needs input"
+                          className="size-3 shrink-0 text-amber-300"
+                        />
+                      )}
                     </span>
                     <bdi className="line-clamp-2 wrap-anywhere text-muted-foreground">
                       {t.title}
@@ -96,7 +149,7 @@ export function TeamSteer({ tasks, ...props }: Props & { tasks: Task[] }) {
         </DropdownMenu>
       )}
       {task ? (
-        <Send key={task.job} task={task} showName={!picker} {...props} />
+        <Send control={control} key={task.job} task={task} showName={!picker} {...props} />
       ) : (
         <span role="status" className="min-w-28 flex-1 leading-snug">
           {state.phase === 'lost'
@@ -108,7 +161,14 @@ export function TeamSteer({ tasks, ...props }: Props & { tasks: Task[] }) {
   )
 }
 
-function Send({ task, rows, draft, sent, showName }: Props & { task: Task; showName: boolean }) {
+function Send({
+  task,
+  control,
+  draft,
+  sent,
+  showName,
+}: Props & { task: Task; control: SteeringControl; showName: boolean }) {
+  const { question, mode, select } = control
   const { deliver, pending } = useLiveSteering(
     task,
     (text) => {
@@ -117,19 +177,6 @@ function Send({ task, rows, draft, sent, showName }: Props & { task: Task; showN
     'team',
     draft,
   )
-  const question = pendingBlocker(task, rows)
-  const [last, select] = useState<Answer>({ phase: 'idle' })
-  const answered =
-    last.phase === 'answering' &&
-    rows.some(
-      (p) =>
-        p.reply?.type === 'note' &&
-        p.reply.update.job === task.job &&
-        p.reply.update.id === last.id &&
-        p.reply.answeredBy,
-    )
-  const mode = answerTransition(last, { type: 'observe', id: question?.id, answered })
-  if (mode !== last) select(mode)
   if (!canGuide(task)) return null
   const author = task.profile || 'Codex'
   const target = author + ' · ' + sessionCode(task.id)
