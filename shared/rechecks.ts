@@ -2,29 +2,51 @@ import { sessionCode } from './sessionCode.ts'
 import type { Goal } from './loops.ts'
 
 export type Criterion = { state: 'missing' } | { state: 'pass' | 'fail'; evidence: string }
-export type SuiteResult = { command: string; state: 'failed' | 'passed' }
+export type SuiteResult = { command: string; state: 'failed' | 'passed'; excerpt?: string }
+
+type Attempt = { cycle: number; job: string; agent: string; id: number }
+type Retry = { excerpt?: string; command: string; slot: number; failure: Attempt } & (
+  { phase: 'required' } | { phase: 'cleared'; pass: Attempt }
+)
 
 // A different Tester in the same pipeline cannot clear another slot's failure.
 // Ignore interrupted attempts even if their partial journal includes a pass.
-export function pendingSuites(g: Goal) {
-  const pending = new Map<string, { command: string; slot: number; cycle: number }>()
+export function suiteRetries(g: Goal) {
+  const retries = new Map<string, Retry>()
   for (const step of g.steps) {
     if (step.role !== 'Tester' || step.outcome !== 'completed') continue
     const slot = g.pipeline ? step.slot : 0
     if (slot === undefined) continue
-    for (const { command, state } of step.suites ?? []) {
+    const attempt = {
+      cycle: step.cycle,
+      job: step.job,
+      agent: step.agent || step.role,
+      id: step.id,
+    }
+    for (const { command, state, excerpt } of step.suites ?? []) {
       const key = slot + ':' + command
-      if (state === 'failed') pending.set(key, { command, slot, cycle: step.cycle })
+      const prior = retries.get(key)
+      if (state === 'failed')
+        retries.set(key, { phase: 'required', command, slot, failure: attempt, excerpt })
       else if (
         state === 'passed' &&
-        !step.failed &&
+        prior?.phase === 'required' &&
+        step.cycle >= prior.failure.cycle &&
+        step.job !== prior.failure.job &&
+        step.failed === 0 &&
         step.verification?.state === 'checked' &&
         step.summary?.trim()
       )
-        pending.delete(key)
+        retries.set(key, { ...prior, phase: 'cleared', pass: attempt })
     }
   }
-  return [...pending.values()]
+  return [...retries.values()]
+}
+
+export function pendingSuites(g: Goal) {
+  return suiteRetries(g).flatMap((r) =>
+    r.phase === 'required' ? [{ command: r.command, slot: r.slot, cycle: r.failure.cycle }] : [],
+  )
 }
 
 export function latestReview(g: Goal) {

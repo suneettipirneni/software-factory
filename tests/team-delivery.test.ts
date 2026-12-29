@@ -215,6 +215,11 @@ test('source handoffs show only the latest note from the exact agent assignment'
     return buildFeed('store', posts, [task], [running]).find((row) => row.delivery)!.delivery!
       .handoffs
   }
+  for (const duplicate of [task, { ...task, id: 987 }, { ...task, job: 'duplicate' }]) {
+    const row = buildFeed('store', posts, [duplicate, task], [running]).find((row) => row.delivery)!
+    assert.equal(row.delivery!.handoffs[1].task, undefined)
+    assert.equal(row.delivery!.handoffs[1].note, undefined)
+  }
   const [lead, builder] = handoffs(task)
   assert.equal(lead.from, 'You')
   assert.equal(builder.from, 'Maya')
@@ -270,4 +275,66 @@ test('revision feedback in Team links gaps and reruns without exposing command o
   assert.deepEqual(delivery.criteria, { cycle: 1, total: 2, gaps: [2] })
   assert.equal(delivery.reruns, 1)
   assert.doesNotMatch(JSON.stringify(delivery), /private|internal details/)
+})
+
+test('Team follows reruns by job across restarts and hides command, excerpt and review details', () => {
+  const failed: Goal['steps'][number] = {
+    role: 'Tester',
+    agent: 'Taylor',
+    cycle: 1,
+    id: 11,
+    job: 'one',
+    outcome: 'completed',
+    started: 1,
+    files: [],
+    commands: [],
+    prompt: '',
+    failed: 1,
+    summary: 'Checked',
+    suites: [{ command: 'pnpm test -- private', state: 'failed', excerpt: 'private assertion' }],
+  }
+  const note = 'Revising. Tester 1 · pnpm test -- private'
+  const reviewer: Goal['steps'][number] = {
+    ...failed,
+    role: 'Reviewer',
+    id: 12,
+    job: 'review',
+    suites: [],
+    verification: { state: 'failed', reason: note },
+  }
+  const pass: Goal['steps'][number] = {
+    ...failed,
+    id: 13,
+    job: 'two',
+    cycle: 2,
+    failed: 0,
+    suites: [{ command: 'pnpm test -- private', state: 'passed' }],
+    verification: { state: 'checked', reason: 'ok' },
+  }
+  function read(...attempts: Goal['steps']) {
+    const copy = JSON.parse(
+      JSON.stringify({ ...goal, cycle: 2, note, steps: [failed, reviewer, ...attempts] }),
+    )
+    const row = buildFeed('store', posts, [], [copy]).find((row) => row.delivery)!
+    assert.doesNotMatch(JSON.stringify(row), /private/)
+    return row.delivery!
+  }
+  for (const attempt of [
+    { ...pass, job: 'one' },
+    { ...pass, outcome: 'stopped' as const },
+    { ...pass, failed: 1 },
+    { ...pass, summary: '' },
+  ]) {
+    assert.equal(read(attempt).reruns, 1)
+  }
+  assert.equal(read(pass).reruns, 0)
+  assert.deepEqual(read(pass).retries, [
+    {
+      phase: 'cleared',
+      count: 1,
+      failure: { agent: 'Taylor', cycle: 1, id: 11, job: 'one' },
+      pass: { agent: 'Taylor', cycle: 2, id: 13, job: 'two' },
+    },
+  ])
+  assert.equal(read(pass, { ...failed, job: 'three', id: 14, cycle: 3 }).reruns, 1)
 })

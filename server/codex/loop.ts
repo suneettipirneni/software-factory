@@ -255,7 +255,19 @@ export function results(job: Pick<Job, 'outcome' | 'events'>, step: Step, repo?:
       if (step.role === 'Tester' && command && checkCommand(command)) {
         const failed = failedTool(item) || failedSuite(output)
         if (failed ? suiteCommand(command) || failedSuite(output) : !emptySuite(output))
-          (step.suites ??= []).push({ command, state: failed ? 'failed' : 'passed' })
+          (step.suites ??= []).push(
+            failed
+              ? {
+                  command,
+                  state: 'failed',
+                  // Preserve the assertion after later diagnostics evict the rolling evidence.
+                  excerpt:
+                    excerpt.length > 600
+                      ? excerpt.slice(0, 400) + '\n…\n' + excerpt.slice(-190)
+                      : excerpt,
+                }
+              : { command, state: 'passed' },
+          )
       }
       if (!command) fail('Missing command')
       else if (failedTool(item)) {

@@ -1,3 +1,4 @@
+import { retryTrace, teamGoalNote } from './retryTrace.ts'
 import {
   waitingQuestion,
   questionStatus,
@@ -9,7 +10,7 @@ import {
 import type { TeamUpdate } from '../../shared/teamUpdate.ts'
 import type { Task } from '../tasks/types.ts'
 import { turns } from '../../shared/pipelines.ts'
-import { acceptanceChecks, latestReview, pendingSuites } from '../../shared/rechecks.ts'
+import { acceptanceChecks, latestReview } from '../../shared/rechecks.ts'
 
 const labels: Record<GoalPhase, string> = {
   ready: 'Preparing',
@@ -25,16 +26,23 @@ const labels: Record<GoalPhase, string> = {
 }
 
 export function deliveryUpdate(goal: Goal, tasks: Task[], notes: Map<string, TeamUpdate>) {
-  const turnsByJob = new Map(
-    tasks
-      .filter((t) => !t.side && t.repo === goal.repo && t.goal === goal.id && t.job)
-      .map((t) => [t.job, t]),
-  )
+  const turnsByJob = new Map<string, Task | undefined>()
+  const ids = new Set<number>()
+  const duplicates = new Set<number>()
+  for (const task of tasks) {
+    if (task.side || task.repo !== goal.repo || task.goal !== goal.id || !task.job) continue
+    if (ids.has(task.id)) duplicates.add(task.id)
+    ids.add(task.id)
+    turnsByJob.set(task.job, turnsByJob.has(task.job) ? undefined : task)
+  }
   const handoffs = goal.steps.map((step, index) => {
     const previous = goal.steps[index - 1]
     const message = notes.get(step.job)
     const matched = turnsByJob.get(step.job)
-    const current = matched?.id === step.id && matched.source === 'Codex' ? matched : undefined
+    const current =
+      matched?.id === step.id && !duplicates.has(step.id) && matched.source === 'Codex'
+        ? matched
+        : undefined
     const author = step.agent || step.role
     return {
       job: step.job,
@@ -75,6 +83,7 @@ export function deliveryUpdate(goal: Goal, tasks: Task[], notes: Map<string, Tea
           gaps: review.criteria.flatMap((result, i) => (result.state === 'pass' ? [] : [i + 1])),
         }
       : undefined
+  const retries = retryTrace(goal)
   const total = turns(goal.budget, goal.pipeline)
   const agent = goal.proposal?.agent ?? last?.agent ?? last?.role ?? goal.next
   const label = waitingQuestion(goal)
@@ -90,7 +99,7 @@ export function deliveryUpdate(goal: Goal, tasks: Task[], notes: Map<string, Tea
           : ' will have read-only access')
       : decision
         ? 'Operator decision · ' + decision
-        : goal.note
+        : teamGoalNote(goal)
   return {
     goal: goal.id,
     handoffs,
@@ -104,7 +113,9 @@ export function deliveryUpdate(goal: Goal, tasks: Task[], notes: Map<string, Tea
     checked,
     testers,
     criteria,
-    reruns: pendingSuites(goal).length,
+    retries,
+    cleared: retries.reduce((sum, row) => (row.phase === 'cleared' ? sum + row.count : sum), 0),
+    reruns: retries.reduce((sum, row) => (row.phase === 'required' ? sum + row.count : sum), 0),
     cycle: goal.cycle,
   }
 }

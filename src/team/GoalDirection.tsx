@@ -1,3 +1,4 @@
+import { teamGoalNote } from './retryTrace.ts'
 import { BlockerAnswer } from '../goals/BlockerAnswer'
 import { sessionCode } from '../../shared/sessionCode'
 import { goalTransition, waitingQuestion } from '../../shared/loops'
@@ -45,7 +46,7 @@ export function GoalDirection({ control, id, draft, sent, from, locations }: Pro
       />
     )
   if (!goalTransition(goal, 'guide') && !question)
-    return <div className="team-direction">{goal.note} · Replies stay in Team.</div>
+    return <div className="team-direction">{teamGoalNote(goal)} · Replies stay in Team.</div>
   const recipient = question?.author ?? nextRecipient(goal, goal.steps.length - 1)
   if (bound !== step.job)
     return (

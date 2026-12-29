@@ -59,9 +59,9 @@ export function DeliveryReply({ update, open, thread, show, expandedNotes }: Pro
           <ListChecks aria-hidden />
           {update.criteria && (
             <span>
-              {update.criteria.cycle === cycle ? 'Review' : 'Previous review'} ·{' '}
-              {update.criteria.total - update.criteria.gaps.length}/{update.criteria.total} criteria
-              passed
+              {update.criteria.cycle === cycle ? 'Reviewer report' : 'Previous reviewer report'} ·{' '}
+              {update.criteria.total - update.criteria.gaps.length}/{update.criteria.total}{' '}
+              {update.criteria.total === 1 ? 'criterion' : 'criteria'} met
               {!!update.criteria.gaps.length && (
                 <span className="text-amber-300">
                   {' '}
@@ -77,6 +77,49 @@ export function DeliveryReply({ update, open, thread, show, expandedNotes }: Pro
           )}
           <ArrowUpRight aria-hidden />
         </Button>
+      )}
+      {!!update.retries.length && (
+        <Trace>
+          <TraceCollapsible defaultOpen={update.reruns > 0}>
+            <TraceCollapsibleTrigger>
+              Test reruns ·{' '}
+              {update.reruns ? update.reruns + ' pending' : update.cleared + ' cleared'}
+            </TraceCollapsibleTrigger>
+            <TraceCollapsibleContent>
+              <ol aria-label="Test rerun history" className="grid min-w-0 gap-2">
+                {update.retries.map((row) => {
+                  const cleared = row.phase === 'cleared'
+                  const last = cleared ? row.pass : row.failure
+                  const matches = update.handoffs.filter((h) => h.job === last.job)
+                  const session = matches.length === 1 ? matches[0].task : undefined
+                  return (
+                    <li
+                      key={JSON.stringify([row.failure.job, last.job])}
+                      className="flex min-w-0 flex-wrap items-center gap-1.5 text-xs wrap-anywhere"
+                    >
+                      <Badge
+                        variant="outline"
+                        className={cleared ? 'text-emerald-400' : 'text-amber-300'}
+                      >
+                        {row.count} {cleared ? 'passed' : 'pending'}
+                      </Badge>
+                      <span>
+                        {row.failure.agent} · Cycle {row.failure.cycle}
+                        {cleared && ' → ' + row.pass.agent + ' · Cycle ' + row.pass.cycle}
+                      </span>
+                      {session && session.id === last.id && (
+                        <Button size="xs" variant="ghost" onClick={() => show(session, 'Commands')}>
+                          {cleared ? 'View rerun' : 'View failure'}
+                          <ArrowUpRight aria-hidden />
+                        </Button>
+                      )}
+                    </li>
+                  )
+                })}
+              </ol>
+            </TraceCollapsibleContent>
+          </TraceCollapsible>
+        </Trace>
       )}
       {latest?.note &&
         !Array.from(expandedNotes).some(

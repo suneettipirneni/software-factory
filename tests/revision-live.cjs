@@ -133,6 +133,13 @@ test('excess discount',()=>assert.equal(net(500,600),0))
     assert.ok(steps[2].failed)
     assert.equal(steps[3].criteria[1].state, 'fail')
     assert.match(steps[4].prompt, /Criterion 2 ·/)
+    const failure = steps[2].suites.find((suite) => suite.state === 'failed')
+    assert.ok(failure?.excerpt)
+    for (const step of [steps[4], steps[5]]) {
+      assert.ok(step.prompt.includes('Failure output · SF-' + steps[2].id))
+      assert.ok(step.prompt.includes(JSON.stringify(failure.excerpt)))
+    }
+    log('Builder and Tester received the original failed assertion and source session.')
     assert.ok(
       steps[5].suites.some(
         (s) =>

@@ -314,3 +314,26 @@ test('missing, contradictory and failing acceptance reports cannot be signed off
   }
   assert.equal(verdict(all).status, 'review')
 })
+
+test('late diagnostics preserve bounded failure context for the correct Tester and Builder', () => {
+  const failure = completed(1, [
+    {
+      ...cmd(
+        'pnpm test -- limits',
+        'negative total: -10 !== 0\n' + 'z'.repeat(3000) + '\n1 failed',
+      ),
+      exit_code: 1,
+    },
+    ...Array.from({ length: 6 }, () => cmd('git diff --check')),
+  ])
+  failure.agent = 'Taylor'
+  const goal = review([first, failure], 3)
+  assert.doesNotMatch(JSON.stringify(failure.evidence), /negative total/)
+  const recheck = (slot: number) => briefing({ ...goal, next: 'Tester', slot })
+  for (const text of [recheck(1), briefing({ ...goal, next: 'Builder' })]) {
+    assert.match(text, /Failure output · SF-2 · Cycle 1 · "Taylor"/)
+    assert.match(text, /negative total: -10 !== 0/)
+    assert.doesNotMatch(text, /z{601}/)
+  }
+  assert.doesNotMatch(recheck(0), /Failure output · SF-2/)
+})

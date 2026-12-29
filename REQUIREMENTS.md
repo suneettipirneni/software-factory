@@ -133,6 +133,7 @@ Implement each group, test it against these criteria, correct failures and recor
 - [x] R106. Preserve operator decisions across delivery cycles and show the exact briefs containing each decision in Team and Goals.
 - [x] R107. Keep existing local production tabs navigable during a renderer rebuild, including previously unopened pages and unsent Team drafts.
 - [x] R108. Keep session controls interactive while software WebGL draws the factory.
+- [x] R109. Preserve failure evidence through a retry and show the responsible Tester and confirmed rerun in Team.
 
 See [release evidence and limits](docs/VERIFICATION.md) for the scope of testing.
 
@@ -686,6 +687,12 @@ Open the source thread, select the exact delivery and choose **Require check**. 
 
 1. With software WebGL, open New session and type while the scene loads. Preserve the loading surface until the first frame can be presented.
 2. Switch skins before that frame arrives. Discard stale callbacks and release the old fence. Fall back to browser presentation if synchronization fails or times out.
+
+### F111 · Follow a failing suite through repair · R109
+
+1. After a failed suite, run more than four diagnostics. The next Builder and the assigned Tester receive the original invocation, source session and bounded failure excerpt. A different Tester slot cannot clear the failure.
+2. Open the Team delivery. Separate the reviewer’s claims from required test reruns. Show the failing assignment without copying raw reports or shell commands into the channel summary. Repeated failures pause for guidance.
+3. After a verified rerun, reload Team and follow the result to the exact Commands tab. Hide the link if the session or job mapping is ambiguous. A subsequent failure reopens that suite.
 
 ## Deliberate exclusions
 

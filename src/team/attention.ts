@@ -1,3 +1,4 @@
+import { teamGoalNote } from './retryTrace.ts'
 import { canGuide } from '../transcript/steeringDelivery.ts'
 import { activeReview } from './builderMessages.ts'
 import { sessionCode } from '../../shared/sessionCode.ts'
@@ -96,7 +97,7 @@ function delivery(task: Task, tasks: Task[], goal?: Goal): Reason | undefined {
         return {
           kind: 'Blocker',
           priority: 'High',
-          reason: 'Unblock the goal' + (goal.note ? ' · ' + goal.note : ''),
+          reason: 'Unblock the goal' + (teamGoalNote(goal) ? ' · ' + teamGoalNote(goal) : ''),
         }
       case 'exhausted':
         return {
