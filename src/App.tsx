@@ -4,7 +4,7 @@ import type { BranchTopic } from '../shared/branchTopic'
 import { StorageWarning } from './workspace/WorkspaceStorage'
 import { useHealthChecks } from './workspace/useWorkspaceHealth'
 import { sessionCode } from '../shared/sessionCode.ts'
-import { RunnerNotice } from './workspace/RunnerNotice'
+import { Settings as WorkspaceSettings } from './workspace/Settings'
 import { SaveRecoveryDialog } from './workspace/SaveRecoveryDialog'
 import { TeamInbox, useInbox } from './team/Inbox'
 import { buildFeed, threadOf } from './team/feed'
@@ -20,7 +20,7 @@ import {
 } from './workspace/storage'
 import { GitBranch } from 'lucide-react'
 import { WorkspaceInfo } from './workspace/WorkspaceInfo'
-import { useLayout, DeskControls, RunnerStatus } from './workspace/DeskControls'
+import { useLayout, DeskControls } from './workspace/DeskControls'
 import './workspace/control.css'
 import './workspace/density.css'
 import { Crew } from './workspace/Crew'
@@ -30,8 +30,6 @@ import { Plus, Search, Bell, ChevronRight } from 'lucide-react'
 import { motion, MotionConfig } from 'motion/react'
 import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
-import { Field, FieldGroup, FieldLabel } from '@/components/ui/field'
-import { Switch } from '@/components/ui/switch'
 import { PaneBoundary } from './workspace/PaneBoundary'
 import {
   CommandDialog,
@@ -51,7 +49,6 @@ import type { Zone } from './floor/Floor'
 import { stored, persist } from './workspace/storage'
 import { Projects } from './tasks/Projects'
 import { Floor } from './floor/Floor'
-import { Dialog, Choice } from './ui'
 import { NewTask } from './tasks/NewTask'
 import { useTasks } from './tasks/useTasks'
 import { useConnection } from './tasks/codex'
@@ -836,48 +833,22 @@ export default function App() {
           />
         )}
         {modal === 'Settings' && (
-          <Dialog title={modal} close={close}>
-            <FieldGroup>
-              <RunnerStatus tasks={store.tasks} online={available} />
-              <RunnerNotice runner={runner} />
-              <DeskControls {...desk} />
-              <Field>
-                <FieldLabel>3D environment</FieldLabel>
-                <Choice
-                  label="3D environment"
-                  options={['Factory', 'Kitchen', 'Studio', 'Office']}
-                  value={skin}
-                  onChange={(v) => changeSkin(v as Skin)}
-                />
-              </Field>
-              <Field orientation="horizontal">
-                <Switch id="motion" checked={moving} onCheckedChange={setMoving} />
-                <FieldLabel htmlFor="motion">Animate factory floor</FieldLabel>
-              </Field>
-              <Field orientation="horizontal">
-                <Switch
-                  id="samples"
-                  checked={store.tasks.some((t) => t.source === 'Demo')}
-                  onCheckedChange={(on) => {
-                    store.samples(on)
-                    setRepo('All projects')
-                    setId(undefined)
-                  }}
-                />
-                <FieldLabel htmlFor="samples">Sample sessions</FieldLabel>
-              </Field>
-              <p>Turning samples off removes only the editable demo sessions.</p>
-              <p>
-                {connection
-                  ? connection.version + ' · ' + connection.cwd
-                  : 'Run pnpm run factory to connect the local Codex CLI.'}
-              </p>
-              <p>
-                Drag to rotate the floor. Select a station for its sessions. Press ⌘K or Ctrl K to
-                search.
-              </p>
-            </FieldGroup>
-          </Dialog>
+          <WorkspaceSettings
+            close={close}
+            desk={desk}
+            tasks={store.tasks}
+            runner={runner}
+            available={available}
+            skin={skin}
+            changeSkin={changeSkin}
+            moving={moving}
+            setMoving={setMoving}
+            samples={(on) => {
+              store.samples(on)
+              setRepo('All projects')
+              setId(undefined)
+            }}
+          />
         )}
         <CommandDialog
           open={modal === 'Search'}

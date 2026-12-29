@@ -1,0 +1,77 @@
+.settings-body {
+  min-height: 0;
+  overflow: auto;
+  scrollbar-width: thin;
+  padding: 1px 3px 4px;
+}
+.settings-body .runner-strip {
+  padding: 10px 12px;
+  gap: 8px;
+}
+.settings-runtime,
+.settings-body .preference {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 14px 3px;
+  font-size: 13px;
+  justify-content: space-between;
+}
+.settings-runtime {
+  gap: 6px;
+  font-size: 12px;
+  color: var(--muted-foreground);
+  margin-bottom: 4px;
+}
+.settings-runtime strong {
+  color: var(--foreground);
+}
+.settings-runtime code {
+  display: block;
+  font-size: 11px;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  user-select: text;
+}
+.settings-body .preference + .preference {
+  border-top: 1px solid var(--border);
+}
+.settings-body .preference small {
+  display: block;
+  color: var(--muted-foreground);
+  font-size: 12px;
+  line-height: 1.5;
+  margin-top: 2px;
+}
+.settings-body label.preference {
+  cursor: pointer;
+}
+.settings-body .preference strong {
+  font-weight: 550;
+}
+.settings-body .preference [role='combobox'] {
+  width: 130px;
+}
+.settings-body [role='tabpanel'] {
+  min-height: min(172px, 28dvh);
+}
+[data-slot='dialog-content'] .settings-body [data-slot='tabs'] {
+  gap: 2px;
+}
+@media (max-width: 520px) {
+  .settings-body .preference:has(button:not([role='switch'])) {
+    flex-wrap: wrap;
+    gap: 7px;
+  }
+  .settings-body .preference [role='combobox'] {
+    width: 100%;
+  }
+  .settings-body [role='tab'] svg {
+    display: none;
+  }
+}
+/* The enclosing label already extends the switch hit area across the row. */
+.settings-body [data-slot='switch']::after {
+  inset-inline: -5px;
+}

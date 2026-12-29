@@ -398,3 +398,78 @@ test('inspect workload, silence the floor and keep session display preferences a
   await go(page, 'List display')
   await expect(page.getByRole('menuitemcheckbox', { name: 'Compact rows' })).toBeChecked()
 })
+
+test('a cold Sessions split keeps the workspace gutter and checkbox gap', async ({ page }) => {
+  await expect(page.locator('.factory')).toHaveCSS('--work-inset', '10px')
+  await go(page, 'Sessions')
+  await page.getByTitle('Fix navbar overflow', { exact: true }).first().click()
+  await expect(page.locator('.inspector')).toBeVisible()
+  for (const width of [1440, 1220]) {
+    await page.setViewportSize({ width, height: 900 })
+    await page.evaluate(() => document.fonts.ready)
+    const tasks = page.locator('.tasks')
+    const x = async (selector: string) => (await tasks.locator(selector).first().boundingBox())!.x
+    const edge = (await tasks.boundingBox())!.x
+    for (const item of [
+      '.sessionbar h2',
+      '.list-context button',
+      'th [role=checkbox]',
+      'td [role=checkbox]',
+    ]) {
+      await expect.poll(async () => Math.round((await x(item)) - edge)).toBe(10)
+    }
+    const box = (await tasks.locator('td [role=checkbox]').first().boundingBox())!
+    expect((await x('.session-name strong')) - box.x - box.width).toBeGreaterThanOrEqual(8)
+    if (process.env.FACTORY_EVIDENCE)
+      await tasks.screenshot({
+        path: process.env.FACTORY_EVIDENCE + '/sessions-split-' + width + '.png',
+      })
+  }
+})
+
+test('expanding a dialog preserves edits and keyboard dismissal', async ({ page }) => {
+  await button(page, 'New session').click()
+  const modal = page.getByRole('dialog')
+  const field = modal.getByLabel('Instructions', { exact: true })
+  await field.fill('Keep the draft while resizing')
+  for (const width of [1440, 320]) {
+    await page.setViewportSize({ width, height: 800 })
+    const before = (await modal.boundingBox())!.width
+    await button(page, 'Expand dialog').click()
+    await expect.poll(async () => (await modal.boundingBox())!.width).toBeGreaterThan(before)
+    await expect(field).toHaveValue('Keep the draft while resizing')
+    await button(page, 'Restore dialog size').click()
+    await expect.poll(async () => (await modal.boundingBox())!.width).toBe(before)
+    expect(await modal.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1)
+    if (process.env.FACTORY_EVIDENCE)
+      await page.screenshot({ path: process.env.FACTORY_EVIDENCE + '/dialog-' + width + '.png' })
+  }
+  await page.keyboard.press('Escape')
+  await expect(modal).not.toBeVisible()
+})
+
+test('settings retain nested workspace edits and restore focus', async ({ page }) => {
+  await go(page, 'Settings')
+  const settings = page.getByRole('dialog', { name: 'Settings', exact: true })
+  await expect(settings.getByText(/codex-cli test-fixture/)).toBeVisible()
+  await settings.getByRole('tab', { name: 'Layout' }).click()
+  await settings.getByRole('switch', { name: 'Show agent desk' }).click()
+  const customize = settings.getByRole('button', { name: 'Customize workspace' })
+  await customize.click()
+  const dialog = page.getByRole('dialog', { name: 'Customize workspace' })
+  await expect(dialog.getByRole('switch', { name: 'Show agent desk' })).not.toBeChecked()
+  await dialog.getByRole('button', { name: 'Done' }).click()
+  await expect(settings).toBeVisible()
+  for (const width of [1440, 320]) {
+    await page.setViewportSize({ width, height: 800 })
+    expect(
+      await settings.locator('.settings-body').evaluate((el) => el.scrollWidth - el.clientWidth),
+    ).toBeLessThanOrEqual(1)
+    if (process.env.FACTORY_EVIDENCE)
+      await page.screenshot({ path: process.env.FACTORY_EVIDENCE + '/settings-' + width + '.png' })
+  }
+  await settings.getByRole('tab', { name: 'Samples' }).click()
+  await expect(settings.getByRole('switch', { name: 'Sample sessions' })).toBeChecked()
+  await page.keyboard.press('Escape')
+  await expect(settings).not.toBeVisible()
+})

@@ -1,10 +1,11 @@
 import { cn } from 'cn'
-import { type ReactNode } from 'react'
-import { ChevronDown, CodeXml, FileText } from 'lucide-react'
+import { type ReactNode, useState } from 'react'
+import { ChevronDown, CodeXml, FileText, Maximize2, Minimize2, X } from 'lucide-react'
 import type { Agent } from './tasks/types'
 import {
   Dialog as Root,
   DialogContent,
+  DialogClose,
   DialogHeader,
   DialogTitle,
   DialogDescription,
@@ -24,6 +25,7 @@ import {
   SelectValue,
 } from '@/components/ui/select'
 import { Button } from '@/components/ui/button'
+import './components/ui/workspaceDialog.css'
 export function Mark({ agent }: { agent: Agent }) {
   return agent === 'Codex' ? <CodeXml /> : <FileText />
 }
@@ -40,6 +42,9 @@ export function Dialog({
   close: () => void
   children: ReactNode
 }) {
+  const [size, resize] = useState<'default' | 'expanded'>('default')
+  const expanded = size === 'expanded'
+  const label = expanded ? 'Restore dialog size' : 'Expand dialog'
   return (
     <Root
       open
@@ -48,17 +53,37 @@ export function Dialog({
       }}
     >
       <DialogContent
+        showCloseButton={false}
+        data-workspace-dialog={size}
+        {...(description ? {} : { 'aria-describedby': undefined })}
         className={cn(
           'max-h-[92dvh] grid-cols-1 overflow-auto',
           wide && 'grid-rows-[auto_minmax(0,1fr)] overflow-hidden sm:max-w-2xl',
         )}
-        aria-describedby={undefined}
       >
         <DialogHeader>
           <DialogTitle>{title}</DialogTitle>
           {description && <DialogDescription>{description}</DialogDescription>}
         </DialogHeader>
         {children}
+        {/* Keep the first field ahead of the window controls in the focus order. */}
+        <div className="dialog-window-actions">
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon-sm"
+            title={label}
+            aria-label={label}
+            onClick={() => resize(expanded ? 'default' : 'expanded')}
+          >
+            {expanded ? <Minimize2 /> : <Maximize2 />}
+          </Button>
+          <DialogClose asChild>
+            <Button type="button" variant="ghost" size="icon-sm" title="Close" aria-label="Close">
+              <X />
+            </Button>
+          </DialogClose>
+        </div>
       </DialogContent>
     </Root>
   )

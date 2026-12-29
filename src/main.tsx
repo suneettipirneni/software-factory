@@ -5,6 +5,7 @@ import { Empty, EmptyHeader, EmptyTitle, EmptyDescription, EmptyMedia } from '@/
 import { TooltipProvider } from '@/components/ui/tooltip'
 import { Toaster } from '@/components/ui/sonner'
 import './style.css'
+import '@/components/ui/workspace.css'
 import App from './App'
 import { connected, flushWrites, hydrate, workspaceId } from './workspace/storage'
 
