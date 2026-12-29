@@ -1,0 +1,156 @@
+.team-page .on-shift {
+  display: flex;
+  overflow-x: auto;
+  scrollbar-width: thin;
+  flex: none;
+  gap: 4px;
+  padding: 5px 10px;
+  border-bottom: 1px solid var(--border);
+  background: linear-gradient(105deg, #8674ee12, transparent 75%);
+}
+.team-page .on-shift button[data-slot] {
+  height: 43px;
+  flex: 0 0 min(268px, 96%);
+  min-width: 0;
+  justify-content: start;
+  font-size: 12px;
+  font-weight: 400;
+  gap: 10px;
+  padding: 4px 8px;
+}
+.on-shift .shift-avatar {
+  position: relative;
+  flex: none;
+  width: 28px;
+}
+.on-shift .shift-avatar i {
+  position: absolute;
+  bottom: 0;
+  right: -1px;
+  box-shadow: 0 0 0 2px #171720;
+}
+.on-shift button > svg {
+  color: var(--lilac);
+  width: 14px;
+}
+.team-page .team-conversation article.team-message[data-chat] {
+  padding-block: 9px;
+  gap: 11px;
+}
+.team-page [data-chat] .portrait {
+  width: 34px;
+  height: 34px;
+  border-radius: 10px;
+  background: #ffffff08;
+}
+.team-page [data-chat] .team-byline strong {
+  font-size: 14px;
+  color: #f3f2fc;
+}
+.team-page [data-chat] [data-note] {
+  font-size: 11px;
+  font-weight: 500;
+  background: transparent;
+  padding: 0 3px;
+  color: #bdb4f3;
+}
+.team-page [data-chat] [data-note='blocker'] {
+  color: #ffad97;
+}
+.team-page [data-chat] [data-note='finding'] {
+  color: #87d6d0;
+}
+.team-page [data-chat] .quoted-note {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 100%;
+  margin: 3px 0;
+  color: #abaaba;
+  font-size: 12px;
+  cursor: pointer;
+  text-align: left;
+}
+.team-page .quoted-note strong {
+  flex: none;
+  max-width: 32%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: #c8bafb;
+}
+.quoted-note svg {
+  flex: none;
+}
+.team-page .quoted-note:hover {
+  color: var(--foreground);
+}
+.team-page .chat-link[data-slot] {
+  color: #bfb3fc;
+  font-size: 12px;
+  height: 23px;
+  max-width: 100%;
+  margin-top: 3px;
+  padding: 0 5px;
+  gap: 5px;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .on-shift i {
+    animation: shift-pulse 2s ease-in-out infinite;
+  }
+  .team-page article[data-chat] {
+    animation: chat-arrive 0.19s ease-out;
+  }
+  @keyframes shift-pulse {
+    50% {
+      box-shadow: 0 0 0 4px #6cdca122;
+    }
+  }
+  @keyframes chat-arrive {
+    from {
+      opacity: 0.35;
+      transform: translateY(3px);
+    }
+  }
+}
+
+.team-page .team-conversation .chat-link[data-slot] {
+  display: flex;
+  align-self: stretch;
+  justify-content: start;
+  gap: 7px;
+  height: 34px;
+  margin: 8px 12px 2px;
+  padding: 0 10px;
+  background: linear-gradient(100deg, #a993fc18, #8a79c006);
+  border: 1px solid #aa95ff24;
+  color: #edeaff;
+  font-size: 13px;
+}
+.team-page .chat-link svg,
+.team-page .chat-link span:last-of-type {
+  color: #bfb3fc;
+  font-size: 12px;
+}
+.team-page .chat-link span:last-of-type {
+  margin-left: auto;
+}
+.team-page .team-conversation .chat-link[data-slot]:hover {
+  border-color: #bfb3fc75;
+}
+.team-page .chat-role {
+  font-size: 11px;
+  color: #bfb2ff;
+}
+.team-page .chat-role[data-role='Lead'] {
+  color: #94baff;
+}
+.team-page .chat-role[data-role='Tester'] {
+  color: #86dcd3;
+}
+.team-page .chat-role[data-role='Reviewer'] {
+  color: #edbd83;
+}
+.team-page [data-chat] [data-streamdown='paragraph'] {
+  max-width: 76ch;
+}

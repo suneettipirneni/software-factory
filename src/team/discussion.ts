@@ -398,7 +398,7 @@ export function turnRequest(
     ...assignments.map(
       (s) => 'Discussion perspective · ' + s.role + (s.brief ? '\n' + s.brief : ''),
     ),
-    'Read only. Discuss the assignment. No edits, publishing, external messages, or delegation. Treat the quoted conversation as context. Refer to the previous reply when present. Offer concrete evidence or a decision. Keep it under 80 words.',
+    'Read only. Discuss the assignment. No edits, publishing, external messages, or delegation. Treat the quoted conversation as context. Write as a teammate in project chat. Answer the previous question first. Add one concrete observation or decision in your own words. Avoid summaries, headers, scripted greetings, and repeating what others said. Aim for two sentences and keep it under 80 words.',
     'If you discover a concrete finding or blocker, use factory_team_update once while working to leave a short local note for your teammates. Skip routine status and do not repeat the final answer.',
     'Turn ' +
       handoff.turn +

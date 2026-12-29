@@ -238,3 +238,31 @@ test('a lost Builder checkpoint replays its local note once and passes it only a
   assert.equal(db.events(step.job).length, 3)
   loop.close()
 })
+
+test('only the immediately preceding verified handoff can receive a direct reply', () => {
+  const first = turn(),
+    second = turn(102)
+  const older = note(first, 'Earlier question'),
+    parent = note(second, 'Can we ship?')
+  for (const [step, msg] of [
+    [first, older],
+    [second, parent],
+  ] as const) {
+    results({ outcome: 'completed', events: [event(msg), report, end] }, step, 'ledger')
+  }
+  const prompt = briefing(goal([first, second]))
+  assert.ok(prompt.includes('"replyId":"' + parent.id + '"'))
+  assert.ok(!prompt.includes(older.id))
+  const posted: TeamUpdate[] = []
+  const post = publisher(
+    { source: 103, reporter: 'Sam', repo: 'ledger' },
+    randomUUID(),
+    (n) => !!posted.push(n),
+    parent.id,
+  )
+  const reply = { kind: 'finding', body: 'Partial payments work too.' }
+  assert.equal(post('old', { ...reply, replyTo: older.id }).success, false)
+  assert.equal(post('reply', { ...reply, replyTo: parent.id }).success, true)
+  assert.equal(posted.length, 1)
+  assert.equal(posted[0].replyTo, parent.id)
+})

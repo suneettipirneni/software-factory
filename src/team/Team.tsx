@@ -1,3 +1,5 @@
+import { projectChat } from './projectChat'
+import { OnShift, QuotedNote } from './LiveCrew'
 import { MessageActions, useCompactActions } from './MessageActions'
 import type { StickToBottomContext } from 'use-stick-to-bottom'
 import { useReducedMotion } from 'motion/react'
@@ -32,7 +34,7 @@ import { TeamKnowledge } from './TeamKnowledge'
 import { canReference, referenceDraft, type ReferenceDraft } from './knowledgeDraft'
 import { Decision } from './Decision'
 import { Portrait } from '../workspace/Crew'
-import { useLayoutEffect, useRef, useState } from 'react'
+import { Fragment, useLayoutEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import {
   BookPlus,
@@ -261,7 +263,17 @@ export function Team({
   const origin = threadGoal && currentSource(threadGoal, team.posts)
   const orphan = !!parent && !open
   const direct = checkout ? steerTargets(open, scope) : []
-  const visible = scope.filter(
+  const chat = projectChat(repo, posts)
+  const timeline =
+    channel === 'general' && !parent && !pinned
+      ? [...scope, ...chat.mirrors].sort((a, b) => a.created - b.created)
+      : scope
+  function jump(post: Update) {
+    find('')
+    toggle(false)
+    inbox.visit({ channel: post.channel, parent: post.parent ?? post.id, focus: post.id })
+  }
+  const visible = timeline.filter(
     (p) =>
       (!open || p.id === parent || p.parent === parent) &&
       (!pinned || p.pinned) &&
@@ -313,7 +325,7 @@ export function Team({
     }
     void team.acknowledge(rowDraft)
   }
-  function row(p: Update) {
+  function row(p: Update, index: number) {
     const task = p.issue
       ? linkedTask(tasks, repo, p.task)
       : tasks.find((t) => t.id === p.task && t.repo === repo)
@@ -322,7 +334,7 @@ export function Team({
     const finding = p.finding
     const fix = finding?.fix
     const automated = !!p.work || !!p.issue || !!p.reply
-    const thread = inbox.following.get(threadKey(channel, p.id))
+    const thread = inbox.following.get(threadKey(p.channel, p.id))
     const focused = p.id === inbox.location?.focus
     if (p.delivery) {
       const update = p.delivery
@@ -402,6 +414,8 @@ export function Team({
         </article>
       )
     }
+    const mirror = p.channel !== channel
+    const quote = chat.quotes.get(p)
     const timestamp = new Date(p.created)
     const replies = scope.filter(
       (x) => x.parent === p.id && (x.author !== 'Factory' || x.reply || x.builder || x.delivery),
@@ -413,13 +427,20 @@ export function Team({
           {p.body}
         </p>
       )
-    return (
+    const prior = visible[index - 1]
+    const heading =
+      mirror &&
+      (prior?.channel !== p.channel ||
+        prior.parent !== p.parent ||
+        new Date(prior.created).toDateString() !== timestamp.toDateString())
+    const message = (
       <article
         key={p.id}
         ref={focused ? target : undefined}
         data-jump={focused || undefined}
         tabIndex={focused ? -1 : undefined}
-        className={'team-message ' + (p.parent && !open ? 'reply' : '')}
+        data-chat={p.reply?.type === 'note' || undefined}
+        className={'team-message ' + (p.parent && !open && !mirror ? 'reply' : '')}
       >
         <div className="portrait" data-person={p.author}>
           {p.author === 'You' && p.reply?.type !== 'note' ? (
@@ -432,7 +453,11 @@ export function Team({
           <header className="team-message-heading">
             <div className="team-byline">
               <strong>{p.author}</strong>
-              {p.reply ? (
+              {mirror && task && p.reply?.type === 'note' && p.reply.update.kind === 'handoff' ? (
+                <span className="chat-role" data-role={taskRole(task)}>
+                  {taskRole(task)}
+                </span>
+              ) : p.reply ? (
                 <Badge
                   variant="secondary"
                   data-note={p.reply.type === 'note' ? p.reply.update.kind : 'steering'}
@@ -470,6 +495,17 @@ export function Team({
             </div>
             <div className="team-row-actions" data-compact={compact || undefined}>
               <MessageActions compact={compact}>
+                {mirror && task && (
+                  <Button
+                    variant="ghost"
+                    size="icon-xs"
+                    title="Open transcript"
+                    onClick={() => show(task, 'Transcript')}
+                  >
+                    <FileCode2 />
+                    <span className="team-action-label">Transcript {sessionCode(task.id)}</span>
+                  </Button>
+                )}
                 {!automated && (
                   <Button
                     title={p.pinned ? 'Unpin message' : 'Pin message'}
@@ -588,7 +624,19 @@ export function Team({
                   {thread.unread.length} unread
                 </Button>
               )}
-              {!open && (
+              {mirror && (
+                <Button
+                  size="xs"
+                  variant="ghost"
+                  data-reply=""
+                  title="Open delivery thread"
+                  onClick={() => jump(p)}
+                >
+                  <MessageCircle />
+                  <span className="team-reply-label">Thread</span>
+                </Button>
+              )}
+              {!open && !mirror && (
                 <Button
                   size="xs"
                   variant="ghost"
@@ -606,7 +654,8 @@ export function Team({
               )}
             </div>
           </header>
-          {root && (
+          {quote && <QuotedNote note={quote} open={jump} />}
+          {!quote && !mirror && root && (
             <Button
               size="xs"
               variant="ghost"
@@ -709,7 +758,7 @@ export function Team({
             {finding?.progress === 'unavailable' && (
               <span className="text-xs text-muted-foreground">Follow-up unavailable</span>
             )}
-            {task && (
+            {task && !mirror && (
               <Button size="xs" variant="ghost" onClick={() => show(task, 'Transcript')}>
                 {p.reply ? 'Transcript' : 'Open'} {sessionCode(task.id)}
               </Button>
@@ -731,6 +780,19 @@ export function Team({
           </div>
         </div>
       </article>
+    )
+    return (
+      <Fragment key={p.id}>
+        {heading && (
+          <Button variant="ghost" size="xs" className="chat-link" onClick={() => jump(p)}>
+            <Target />
+            <span className="truncate">{task?.handoff?.topic || task?.title || 'Open thread'}</span>
+            <span>#{p.channel}</span>
+            <ArrowUpRight />
+          </Button>
+        )}
+        {message}
+      </Fragment>
     )
   }
   return (
@@ -877,6 +939,7 @@ export function Team({
               />
             </label>
           </header>
+          {!filtered && !parent && <OnShift rows={chat.live} open={jump} />}
           {origin && threadGoal && (
             <div className="team-banner">
               <Button

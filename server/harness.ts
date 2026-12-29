@@ -55,10 +55,15 @@ export function launch(
   const params = sessionParams(cwd, request)
   const team =
     request.origin && !request.side && options.record && options.id
-      ? publisher(request.origin, options.id, (update) => {
-          emit({ type: 'team.update', update })
-          return !job.done
-        })
+      ? publisher(
+          request.origin,
+          options.id,
+          (update) => {
+            emit({ type: 'team.update', update })
+            return !job.done
+          },
+          request.teamParent,
+        )
       : undefined
   const dynamicTools = [
     ...(options.browser ? [browserTool] : []),

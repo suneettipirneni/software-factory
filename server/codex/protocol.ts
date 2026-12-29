@@ -2,6 +2,7 @@ import { reasoning, modelId, type Runtime } from '../../shared/models.ts'
 export type Access = 'read-only' | 'workspace-write'
 export type Effort = Runtime['effort']
 export type Request = {
+  teamParent?: string
   origin?: import('../../shared/friction.ts').NoticeOrigin
   prompt: string
   browser?: import('../../shared/contracts.ts').PreviewGrant
