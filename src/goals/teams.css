@@ -87,14 +87,14 @@
   min-width: 0;
 }
 .flow-evidence strong,
-.flow-evidence summary {
+.flow-evidence .flow-disclosure button {
   color: var(--foreground);
 }
-.flow-evidence details {
+.flow-evidence .flow-disclosure {
   border-top: 1px solid var(--border);
   padding: 4px 0;
 }
-.flow-evidence summary {
+.flow-evidence .flow-disclosure button {
   cursor: pointer;
 }
 .flow-evidence pre {
@@ -247,8 +247,10 @@
 .flow-inspector .metric-fields {
   grid-template-columns: repeat(2, minmax(0, 1fr));
 }
-.flow-inspector summary {
-  cursor: pointer;
+@media (prefers-reduced-motion: reduce) {
+  .flow-disclosure [data-slot='collapsible-content'] {
+    animation: none;
+  }
 }
 .stage-access {
   font-size: 12px;

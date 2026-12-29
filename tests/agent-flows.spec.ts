@@ -24,6 +24,18 @@ test('compose, validate and reuse agent flows in Goals', async ({ page }) => {
   await expect(dialog.getByRole('alert')).toContainText('separate profiles')
   await dialog.getByLabel('Agent 2').click()
   await page.getByRole('option', { name: 'Builder', exact: true }).click()
+  const profile = dialog.getByRole('button', { name: 'Profile instructions' })
+  await profile.press('Enter')
+  await expect(profile).toHaveAttribute('aria-expanded', 'true')
+  await expect(dialog.locator('[data-slot="collapsible-content"]')).toBeVisible()
+  const content = dialog.locator('[data-slot="collapsible-content"]')
+  await expect(content).toHaveCSS('animation-name', 'none')
+  await page.emulateMedia({ reducedMotion: 'no-preference' })
+  await expect(content).toHaveCSS('animation-name', 'unfold')
+  await profile.press('Space')
+  await expect(content).toBeHidden()
+  await page.emulateMedia({ reducedMotion: 'reduce' })
+  await expect(profile).toHaveAttribute('aria-expanded', 'false')
   await dialog.getByLabel('Stage name').fill('Tune response time')
   await dialog.getByLabel('Reasoning effort').click()
   await page.getByRole('option', { name: 'high', exact: true }).click()
@@ -57,6 +69,11 @@ test('compose, validate and reuse agent flows in Goals', async ({ page }) => {
   await expect(page.getByLabel('Flow evidence')).toContainText('Missing FACTORY_METRIC', {
     timeout: 15000,
   })
+  const evidence = page.getByLabel('Flow evidence').getByRole('button', { name: /Baseline/ })
+  await evidence.press('Space')
+  await expect(evidence).toHaveAttribute('aria-expanded', 'true')
+  await evidence.press('Enter')
+  await expect(evidence).toHaveAttribute('aria-expanded', 'false')
 })
 
 test('stage changes preserve selection and runtime through preview and undo', async ({ page }) => {

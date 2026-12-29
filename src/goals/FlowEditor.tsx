@@ -32,7 +32,7 @@ import { Portrait } from '../workspace/Crew'
 import { reasoning, modelId } from '../../shared/models'
 import { builtins, roles, freezeTeam, turns, type Pipeline } from '../../shared/pipelines'
 import type { RecordItem } from '../../shared/contracts'
-import { FlowSettings, FlowSummary, stageHelp } from './Flow'
+import { FlowDisclosure, FlowSettings, FlowSummary, stageHelp } from './Flow'
 
 type Step = Pipeline['steps'][number]
 type Panel = { view: 'stage' | 'rules' | 'preview'; index: number }
@@ -356,12 +356,11 @@ export function FlowEditor({ draft, agents, repo, title, error, edit, close, sav
                   ? 'Edits require permission in Goals'
                   : 'Read only'} · {resolved.model ?? 'Codex default'} · {resolved.effort}
               </p>
-              <details>
-                <summary>Profile instructions</summary>
+              <FlowDisclosure title="Profile instructions">
                 <p className="whitespace-pre-wrap">
                   {resolved.body || 'No additional profile instructions.'}
                 </p>
-              </details>
+              </FlowDisclosure>
               {(!flow || (!selected.stage && selected.role === 'Tester')) && (
                 <Button
                   type="button"

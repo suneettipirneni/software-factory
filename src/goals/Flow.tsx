@@ -1,9 +1,34 @@
+import type { ReactNode } from 'react'
+import { ChevronRight } from 'lucide-react'
+import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible'
+import { Button } from '@/components/ui/button'
 import { Switch } from '@/components/ui/switch'
 import { FieldGroup, Field, FieldLabel } from '@/components/ui/field'
 import { Input } from '@/components/ui/input'
 import { Choice } from '../ui'
 import type { Goal } from '../../shared/loops'
 import { type Flow } from '../../shared/pipelines'
+
+export function FlowDisclosure({ title, children }: { title: ReactNode; children: ReactNode }) {
+  return (
+    <Collapsible className="flow-disclosure">
+      <CollapsibleTrigger asChild>
+        <Button
+          type="button"
+          variant="ghost"
+          size="sm"
+          className="group h-auto w-full min-w-0 justify-start py-2 text-left whitespace-normal"
+        >
+          <ChevronRight className="shrink-0 group-aria-expanded:rotate-90 motion-safe:transition-transform" />
+          <span className="min-w-0 wrap-anywhere">{title}</span>
+        </Button>
+      </CollapsibleTrigger>
+      <CollapsibleContent className="overflow-hidden">
+        <div className="grid min-w-0 gap-2 px-3 pb-2 wrap-anywhere">{children}</div>
+      </CollapsibleContent>
+    </Collapsible>
+  )
+}
 
 export const stageHelp = {
   Red: 'Write the regression and show one failing suite.',
@@ -231,10 +256,14 @@ export function FlowProgress({ goal }: { goal: Goal }) {
                 ? gate.reason
                 : (step.verification?.state ?? step.outcome ?? 'In progress'))
         return (
-          <details key={step.job}>
-            <summary>
-              {step.cycle} · {stage} · {outcome}
-            </summary>
+          <FlowDisclosure
+            key={step.job}
+            title={
+              <>
+                {step.cycle} · {stage} · {outcome}
+              </>
+            }
+          >
             <p>
               {step.agent ?? step.role} ·{' '}
               {step.trial?.reason ??
@@ -252,7 +281,7 @@ export function FlowProgress({ goal }: { goal: Goal }) {
             {step.evidence?.map((text, i) => (
               <pre key={i}>{text}</pre>
             ))}
-          </details>
+          </FlowDisclosure>
         )
       })}
     </section>
