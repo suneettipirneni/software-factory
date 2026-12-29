@@ -1,6 +1,7 @@
 @import 'tailwindcss';
 @import 'tw-animate-css';
 @import 'shadcn/tailwind.css';
+@import './components/ui/scroll-fades.css';
 @import '@fontsource-variable/geist';
 @import '@fontsource-variable/jetbrains-mono';
 
@@ -535,7 +536,8 @@ table.sessions {
   *,
   *::before,
   *::after {
-    animation-duration: 0s !important;
+    /* auto is zero on the clock timeline and follows scroll position on scroll timelines. */
+    animation-duration: auto !important;
     transition-duration: 0s !important;
     scroll-behavior: auto !important;
   }

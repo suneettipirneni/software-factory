@@ -1,0 +1,187 @@
+/* shadcn owns the masks and scroll timelines. Keep them on the viewport,
+   never the moving content, scrollbar, or the surrounding panel chrome. */
+/* A partial timeline with forwards fill can retain its last mask in Chromium
+   when resizing removes overflow. Keep the full range and ease at its ends. */
+@utility fade-edges {
+  animation-range: 0% 100%;
+  animation-fill-mode: none;
+  animation-timing-function: linear(0, 1 3.125%, 1), linear(0, 0 96.875%, 1);
+}
+
+/* Also apply the resize fix to explicit shadcn viewport classes. */
+.scroll-fade-y,
+.scroll-fade-x {
+  @apply fade-edges;
+}
+
+@layer components {
+  :root {
+    --scroll-fade-size: 12px;
+  }
+
+  /* Do not dim both ends permanently in engines without scroll timelines. */
+  @supports not (animation-timeline: scroll()) {
+    :root {
+      --scroll-fade-size: 0px;
+    }
+  }
+
+  @supports (animation-timeline: scroll()) {
+    /* Shared overflow utilities cover new views and portal content. Floating
+       shells and expandable panels own their enter/exit animation separately. */
+    :where(.overflow-auto, .overflow-y-auto):not(
+      :where(
+        textarea,
+        input,
+        [contenteditable],
+        [role='dialog'],
+        [role='alertdialog'],
+        [role='menu'],
+        [data-slot='popover-content'],
+        [data-slot='select-content'],
+        [data-slot='collapsible-content'],
+        [data-slot='trace-collapsible-content'],
+        [class*='scroll-fade-']
+      )
+    ),
+    :where(
+      .rail-links,
+      .page,
+      .overview,
+      .inner-group .editor-pane,
+      .floor .no-gl,
+      .session-setup > [data-slot='tabs-content'],
+      .session-fields,
+      .list-context,
+      .settings-body,
+      .doclist,
+      .batch > div,
+      .crew-grid,
+      .flow-scroll,
+      .team-channels,
+      .inbox-items,
+      .followed-threads,
+      .team-suggestions,
+      .team-more-actions,
+      .delegation blockquote,
+      .delegation-list,
+      .gh-team-message,
+      .ci-source-note,
+      .repair-paths,
+      .repair-replies,
+      .project-fixes-body,
+      .project-fixes-error,
+      .project-fixes-results,
+      .tree-list,
+      .tree-private,
+      .source-scroll,
+      .brief,
+      .checkout-list,
+      .branch-nav,
+      .branch-nav-list,
+      .branch-nav-empty,
+      .gh-file-list,
+      .reference-list,
+      .reference-missing,
+      .reference-review ul,
+      .reference-text,
+      .resource-references,
+      .resource-sources,
+      .save-conflict ul,
+      .gh-list,
+      .gh-grid article,
+      .gh-item-meta,
+      .gh-history-list,
+      .gh-panels > [role='tabpanel'],
+      .gh-share-scroll,
+      .gh-share-preview blockquote,
+      .gh-related > div,
+      .ci-pin-jobs,
+      .ci-compare [role='status'],
+      .ci-work-list ul,
+      .change-reader,
+      .delivery-scroll,
+      .evidence-list,
+      .delivery .decision,
+      .delivery-history ol,
+      .delivery-history [data-slot='alert'],
+      .dependency-links,
+      .repair-scope-list,
+      .repair-delivery-scope ul,
+      .builder-history ol,
+      .ops pre,
+      .command-log pre,
+      .package pre,
+      [role='dialog'] pre,
+      .goal-layout pre,
+      .flow-evidence pre,
+      .builder-prompt pre,
+      .result-line pre,
+      .tool pre,
+      .diff pre,
+      .changes pre
+    ) {
+      @apply scroll-fade-y;
+      @apply fade-edges;
+    }
+
+    :where(
+      .overflow-x-auto,
+      .session-pulse,
+      .board,
+      .lanes,
+      .on-shift,
+      .reports > [data-slot='tabs'],
+      .builder-markdown table,
+      .branch-path bdi,
+      .tree-private code
+    ):not([class*='scroll-fade-']) {
+      @apply scroll-fade-x;
+      @apply fade-edges;
+    }
+
+    /* Sticky headers or footers must remain opaque at every position. */
+    .tasks [data-slot='table-container'],
+    .ci-checks,
+    .search-results,
+    .gh-grid article:has(.gh-feedback, .gh-queue, .gh-jobs),
+    .gh-panels > [role='tabpanel']:has(.gh-feedback, .gh-queue, .gh-jobs) {
+      @apply scroll-fade-b;
+      animation-range: 0% 100%;
+      animation-fill-mode: none;
+      animation-timing-function: linear(0, 0 96.875%, 1);
+    }
+    .package-editor,
+    .launch-queue {
+      @apply scroll-fade-t;
+      animation-range: 0% 100%;
+      animation-fill-mode: none;
+      animation-timing-function: linear(0, 1 3.125%, 1);
+    }
+
+    @container (max-width: 780px) {
+      .team-page .team-channels {
+        @apply scroll-fade-x;
+        @apply fade-edges;
+      }
+    }
+    @container (max-width: 740px) {
+      .goal-layout aside {
+        @apply scroll-fade-x;
+        @apply fade-edges;
+      }
+    }
+    @container (max-width: 700px) {
+      .gh-grid {
+        @apply scroll-fade-y;
+        @apply fade-edges;
+      }
+    }
+    @container (max-width: 640px) {
+      .combine-deliveries .delivery-sources {
+        @apply scroll-fade-y;
+        @apply fade-edges;
+      }
+    }
+  }
+}
