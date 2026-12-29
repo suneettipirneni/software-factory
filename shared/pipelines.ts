@@ -1,17 +1,73 @@
 import { z } from 'zod'
-import { runtime } from './models.ts'
+import { runtime, modelId, reasoning } from './models.ts'
 import type { RecordItem } from './contracts.ts'
 
 export const roles = ['Lead', 'Builder', 'Tester', 'Reviewer'] as const
 export const agentInstructionLimit = 16_000
 export const builtins = { Lead: 'lead', Builder: 'build', Tester: 'test', Reviewer: 'review' }
+export const stageRoles = {
+  Red: 'Builder',
+  Green: 'Builder',
+  Refactor: 'Builder',
+  Baseline: 'Lead',
+  Candidate: 'Builder',
+  Measure: 'Tester',
+} as const
+const flow = z.discriminatedUnion('kind', [
+  z.strictObject({
+    kind: z.literal('tdd'),
+    testName: z.string().trim().max(120).optional(),
+    rerun: z.boolean().optional(),
+  }),
+  z.strictObject({
+    kind: z.literal('climb'),
+    objective: z.string().trim().min(1).max(160),
+    metric: z.string().regex(/^[a-zA-Z][a-zA-Z0-9_.-]{0,39}$/),
+    direction: z.enum(['higher', 'lower']),
+    threshold: z.number().nonnegative(),
+    relative: z.boolean().optional(),
+    target: z.number().optional(),
+    samples: z.union([z.literal(1), z.literal(3), z.literal(5)]).optional(),
+    plateau: z.number().int().min(1).max(5),
+  }),
+])
+export type Flow = z.infer<typeof flow>
 const assignment = z.object({
+  label: z.string().trim().max(48).optional(),
+  modelOverride: modelId.optional(),
+  effortOverride: reasoning.optional(),
+  stage: z.enum(['Red', 'Green', 'Refactor', 'Baseline', 'Candidate', 'Measure']).optional(),
   role: z.enum(roles),
   agent: z.string().min(1),
   brief: z.string().max(1200),
 })
 const name = z.string().trim().min(1).max(62)
-export function orderError(steps: { role: string }[]) {
+export function orderError(
+  steps: { role: string; agent?: string; stage?: keyof typeof stageRoles }[],
+  config?: Flow,
+) {
+  if (!config && steps.some((s) => s.stage)) return 'Choose a flow for these stages.'
+  if (config) {
+    const expected =
+      config.kind === 'tdd' ? ['Red', 'Green', 'Refactor'] : ['Baseline', 'Candidate', 'Measure']
+    if (
+      steps.some((s) => s.stage && stageRoles[s.stage] !== s.role) ||
+      steps.flatMap((s) => (s.stage ? [s.stage] : [])).join() !== expected.join() ||
+      expected.some((stage, i) => steps[i]?.stage !== stage)
+    )
+      return 'Start with ' + expected.join(' → ') + ' in this order.'
+    if (steps.slice(3).some((s) => s.role === 'Builder'))
+      return 'Only independent checks and review can follow these stages.'
+    const builders = new Set(steps.filter((s) => s.role === 'Builder').map((s) => s.agent))
+    const reviewer = steps.at(-1)?.agent
+    if (
+      builders.has(reviewer) ||
+      steps.some((s) => s.role === 'Tester' && (builders.has(s.agent) || s.agent === reviewer))
+    )
+      return 'Use separate profiles for building, testing and review.'
+    if (!flow.safeParse(config).success)
+      return 'Enter an objective, a metric key starting with a letter (letters, digits, dots, dashes or underscores), and a non-negative threshold.'
+  }
   const firstTest = steps.findIndex((s) => s.role === 'Tester')
   if (steps.at(-1)?.role !== 'Reviewer' || steps.slice(0, -1).some((s) => s.role === 'Reviewer'))
     return 'Finish with one Reviewer.'
@@ -21,12 +77,14 @@ export function orderError(steps: { role: string }[]) {
   if (steps.slice(1).some((s) => s.role === 'Lead')) return 'The optional Lead goes first.'
 }
 const team = z.object({
+  cycles: z.number().int().min(1).max(5).optional(),
+  flow: flow.optional(),
   id: z.string(),
   name,
   repo: z.string().min(1).optional(),
   steps: z.array(assignment).min(2).max(10),
 })
-export const pipeline = team.refine((t) => !orderError(t.steps))
+export const pipeline = team.refine((t) => !orderError(t.steps, t.flow))
 export const snapshot = team
   .extend({
     steps: z
@@ -36,7 +94,7 @@ export const snapshot = team
       .min(2)
       .max(10),
   })
-  .refine((t) => !orderError(t.steps))
+  .refine((t) => !orderError(t.steps, t.flow))
 export type Pipeline = z.infer<typeof pipeline>
 export type Snapshot = z.infer<typeof snapshot>
 export const standard: Pipeline = {
@@ -44,6 +102,31 @@ export const standard: Pipeline = {
   name: 'Standard delivery',
   steps: roles.map((role) => ({ role, agent: builtins[role], brief: '' })),
 }
+function stage(stage: keyof typeof stageRoles) {
+  const role = stageRoles[stage]
+  return { stage, role, agent: builtins[role], brief: '' }
+}
+export const flowTemplates: Pipeline[] = [
+  {
+    id: 'tdd',
+    name: 'Test-driven development',
+    flow: { kind: 'tdd' },
+    steps: [stage('Red'), stage('Green'), stage('Refactor'), ...standard.steps.slice(2)],
+  },
+  {
+    id: 'climb',
+    name: 'Hill climbing',
+    flow: {
+      kind: 'climb',
+      objective: 'Reduce median response time in milliseconds',
+      metric: 'latency_ms',
+      direction: 'lower',
+      threshold: 0,
+      plateau: 1,
+    },
+    steps: [stage('Baseline'), stage('Candidate'), stage('Measure'), standard.steps[3]],
+  },
+]
 // Older teams have no project label and remain available as shared teams.
 export function projectPipelines(all: Pipeline[], repo: string) {
   return all.filter((team) => team.repo === undefined || team.repo === repo)
@@ -108,6 +191,7 @@ export function freezeTeam(team: Pipeline, profiles: RecordItem[]): Snapshot {
   const agents = pipelineAgents(team, profiles)
   return {
     ...team,
+    ...(team.flow ? { flow: { ...team.flow } } : {}),
     steps: team.steps.map((s) => {
       const a =
         agents.find((a) => a.id === s.agent) ||
@@ -116,13 +200,16 @@ export function freezeTeam(team: Pipeline, profiles: RecordItem[]): Snapshot {
         ...s,
         name: a?.name || s.role,
         body: a?.body || '',
-        model: a?.model,
-        effort: a?.effort || (s.role === 'Reviewer' ? 'high' : 'medium'),
+        model: s.modelOverride ?? a?.model,
+        effort: s.effortOverride || a?.effort || (s.role === 'Reviewer' ? 'high' : 'medium'),
       }
     }),
   }
 }
 export function turns(budget: number, team?: Snapshot) {
   const steps = team?.steps || standard.steps
-  return steps.length * budget - (steps[0].role === 'Lead' ? budget - 1 : 0)
+  return (
+    steps.length * budget -
+    (steps[0]?.role === 'Lead' || team?.flow?.kind === 'tdd' ? budget - 1 : 0)
+  )
 }

@@ -1,3 +1,4 @@
+import { FlowSummary } from './Flow'
 import { useRef, useState } from 'react'
 import { useGoalLaunch } from './useGoalLaunch'
 import { draftPipeline } from './draftPipeline'
@@ -99,7 +100,7 @@ export function GoalComposer({
   const [reviewChoice, setReviewChoice] = useState<boolean | undefined>(original?.reviewBuilders)
   const gated = !!original?.repair && write
   const reviewBuilders = hasBuilder && (gated || (reviewChoice ?? write))
-  const [budget, limit] = useState(String(original?.budget ?? 2))
+  const [budget, limit] = useState(String(original?.budget ?? pipeline?.cycles ?? 2))
   const current = control.goals.find((g) => g.status === 'running')
   const uncertain = launch.phase === 'uncertain'
   const frozen = busy || uncertain
@@ -214,6 +215,7 @@ export function GoalComposer({
                   value={needsChoice ? '' : team?.id}
                   onValueChange={(id) => {
                     chooseTeam(id)
+                    limit(String(options.find((t) => t.id === id)?.cycles ?? 2))
                     allow(false)
                     setReviewChoice(undefined)
                   }}
@@ -233,9 +235,11 @@ export function GoalComposer({
                 </Select>
               </Field>
               <Field className="min-w-0 flex-[1_1_120px] gap-1">
-                <FieldLabel>Maximum cycles</FieldLabel>
+                <FieldLabel>
+                  {pipeline?.flow?.kind === 'climb' ? 'Maximum trials' : 'Maximum cycles'}
+                </FieldLabel>
                 <Choice
-                  label="Maximum cycles"
+                  label={pipeline?.flow?.kind === 'climb' ? 'Maximum trials' : 'Maximum cycles'}
                   value={budget}
                   options={['1', '2', '3', '4', '5']}
                   onChange={limit}
@@ -259,9 +263,16 @@ export function GoalComposer({
                 ? 'Saved team · ' + original.pipeline.name + ' · '
                 : ''}
               {(needsChoice ? original?.pipeline : pipeline)?.steps
-                .map((s) => (s.name === s.role ? s.role : s.name + ' (' + s.role + ')'))
+                .map((s) =>
+                  s.stage
+                    ? s.stage + ' (' + s.name + ')'
+                    : s.name === s.role
+                      ? s.role
+                      : s.name + ' (' + s.role + ')',
+                )
                 .join(' → ')}
             </p>
+            {!needsChoice && pipeline?.flow && <FlowSummary flow={pipeline.flow} />}
             {hasBuilder && (
               <div className="builder-settings">
                 <label>

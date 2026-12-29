@@ -1,3 +1,12 @@
+import { FlowPreview, FlowSettings, FlowSummary, stageHelp } from './Flow'
+import {
+  Select,
+  SelectContent,
+  SelectGroup,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@/components/ui/select'
 import { useState } from 'react'
 import {
   ArrowDown,
@@ -6,7 +15,8 @@ import {
   Trash2,
   Play,
   Copy,
-  GitBranch,
+  FlaskConical,
+  TrendingUp,
   Users,
   ChevronRight,
 } from 'lucide-react'
@@ -22,7 +32,7 @@ import {
   agentInstructionLimit,
   standard,
   orderError,
-  turns,
+  flowTemplates,
   freezeTeam,
   builtins,
   type Pipeline,
@@ -72,7 +82,7 @@ function ProjectTeams({ library, launch }: Props) {
         (invalidStep + 1) +
         ' needs an available agent with at most 16,000 characters of instructions.'
       : '') ||
-    orderError(steps) ||
+    orderError(steps, draft?.flow) ||
     (all.some(
       (t) => t.id !== draft?.id && t.name.toLowerCase() === draft?.name.trim().toLowerCase(),
     )
@@ -104,6 +114,22 @@ function ProjectTeams({ library, launch }: Props) {
         </Button>
       </WorkspaceToolbar>
       <p>Set the order of work and who owns each handoff. Run a pipeline from Goals.</p>
+      <div className="flow-templates">
+        {flowTemplates.map((t) => (
+          <Button key={t.id} variant="outline" onClick={() => copy(t, t.name)}>
+            {t.flow?.kind === 'tdd' ? <FlaskConical /> : <TrendingUp />}
+            <span>
+              {t.name}
+              <small>
+                {t.flow?.kind === 'tdd'
+                  ? 'Red → Green → Refactor'
+                  : 'Baseline → Candidate → Measure'}
+              </small>
+            </span>
+            <Plus className="ml-auto" />
+          </Button>
+        ))}
+      </div>
       {all.map((t) => {
         const plan = freezeTeam(t, profiles)
         const available = pipelineAgents(t, profiles)
@@ -148,6 +174,7 @@ function ProjectTeams({ library, launch }: Props) {
                 </Button>
               )}
             </header>
+            {t.flow && <FlowSummary flow={t.flow} />}
             <ol>
               {plan.steps.map((s, i) => (
                 <li key={i}>
@@ -155,7 +182,7 @@ function ProjectTeams({ library, launch }: Props) {
                   <Portrait name={s.role} />
                   <div>
                     <small>
-                      {String(i + 1).padStart(2, '0')} · {s.role}
+                      {String(i + 1).padStart(2, '0')} · {s.stage ?? s.role}
                     </small>
                     <strong>{s.name}</strong>
                     <small>
@@ -188,11 +215,12 @@ function ProjectTeams({ library, launch }: Props) {
       )}
       {draft && (
         <Dialog
+          wide
           title={pipelines.some((t) => t.id === draft.id) ? 'Edit pipeline' : 'New team'}
           close={close}
         >
           <form
-            className="grid gap-3"
+            className="flow-editor"
             onSubmit={(e) => {
               e.preventDefault()
               if (error || !draft.name.trim()) return
@@ -202,122 +230,151 @@ function ProjectTeams({ library, launch }: Props) {
               ])
             }}
           >
-            <Input
-              placeholder="Team name"
-              aria-label="Team name"
-              required
-              maxLength={62}
-              value={draft.name}
-              onChange={(e) => edit({ ...draft, name: e.target.value })}
-            />
-            <label className="grid gap-1 text-xs">
-              Visibility
-              <Choice
-                label="Team visibility"
-                options={['This project', 'All projects']}
-                value={draft.repo === undefined ? 'All projects' : 'This project'}
-                onChange={(scope) =>
-                  edit({ ...draft, repo: scope === 'All projects' ? undefined : repo })
+            <div className="flow-scroll">
+              <div className="flow-name">
+                <Input
+                  placeholder="Team name"
+                  aria-label="Team name"
+                  required
+                  maxLength={62}
+                  value={draft.name}
+                  onChange={(e) => edit({ ...draft, name: e.target.value })}
+                />
+                <label className="grid gap-1 text-xs">
+                  <Choice
+                    label="Team visibility"
+                    options={['This project', 'All projects']}
+                    value={draft.repo === undefined ? 'All projects' : 'This project'}
+                    onChange={(scope) =>
+                      edit({ ...draft, repo: scope === 'All projects' ? undefined : repo })
+                    }
+                  />
+                </label>
+              </div>
+              <p className="break-words text-xs text-muted-foreground">
+                {draft.repo === undefined
+                  ? 'Shared teams and their briefs are visible in every project. Only shared profiles are available.'
+                  : 'Only visible in ' + repo + '.'}
+              </p>
+              {draft.flow && (
+                <FlowSettings flow={draft.flow} change={(flow) => edit({ ...draft, flow })} />
+              )}
+              <FlowPreview plan={freezeTeam(draft, agents)} />
+              {steps.map((s, i) => {
+                function change(part: Partial<typeof s>) {
+                  update(steps.map((a, n) => (n === i ? { ...a, ...part } : a)))
                 }
-              />
-            </label>
-            <p className="break-words text-xs text-muted-foreground">
-              {draft.repo === undefined
-                ? 'Shared teams and their briefs are visible in every project. Only shared profiles are available.'
-                : 'Only visible in ' + repo + '.'}
-            </p>
-            <div className="flex items-center gap-2 text-xs">
-              <GitBranch className="size-4" />
-              Pipeline · {steps.length} steps{' '}
-              <span className="ml-auto">
-                {turns(2, freezeTeam(draft, agents))} turns for two cycles
-              </span>
-            </div>
-            {steps.map((s, i) => {
-              function change(part: Partial<typeof s>) {
-                update(steps.map((a, n) => (n === i ? { ...a, ...part } : a)))
-              }
-              return (
-                <div className="team-step" key={i}>
-                  <span>{i + 1}</span>
-                  <Choice
-                    label={'Role ' + (i + 1)}
-                    options={[...roles]}
-                    value={s.role}
-                    onChange={(name) => {
-                      const role = roles.find((r) => r === name)!
-                      const useDefault =
-                        s.agent === builtins[s.role] && agents.some((a) => a.id === builtins[role])
-                      change({ role, agent: useDefault ? builtins[role] : s.agent })
-                    }}
-                  />
-                  <Choice
-                    label={'Agent ' + (i + 1)}
-                    value={agents.find((a) => a.id === s.agent)?.name || ''}
-                    options={agents.map((a) => a.name)}
-                    onChange={(name) => change({ agent: agents.find((a) => a.name === name)!.id })}
-                  />
-                  <div>
-                    {[-1, 1].map((by) => (
+                return (
+                  <div className="team-step" key={i}>
+                    <span>{i + 1}</span>
+                    {draft.flow ? (
+                      <strong>{s.stage ?? s.role}</strong>
+                    ) : (
+                      <Choice
+                        label={'Role ' + (i + 1)}
+                        options={[...roles]}
+                        value={s.role}
+                        onChange={(name) => {
+                          const role = roles.find((r) => r === name)!
+                          const useDefault =
+                            s.agent === builtins[s.role] &&
+                            agents.some((a) => a.id === builtins[role])
+                          change({ role, agent: useDefault ? builtins[role] : s.agent })
+                        }}
+                      />
+                    )}
+                    <Select
+                      value={agents.some((a) => a.id === s.agent) ? s.agent : ''}
+                      onValueChange={(agent) => change({ agent })}
+                    >
+                      <SelectTrigger aria-label={'Agent ' + (i + 1)} className="w-full">
+                        <SelectValue placeholder="Assign agent" />
+                      </SelectTrigger>
+                      <SelectContent>
+                        <SelectGroup>
+                          {agents.map((a) => (
+                            <SelectItem key={a.id} value={a.id}>
+                              {a.name}
+                            </SelectItem>
+                          ))}
+                        </SelectGroup>
+                      </SelectContent>
+                    </Select>
+                    <div>
+                      {[-1, 1].map((by) => (
+                        <Button
+                          type="button"
+                          key={String(by)}
+                          size="icon-xs"
+                          variant="ghost"
+                          aria-label={'Move step ' + (i + 1) + (by === 1 ? ' down' : ' up')}
+                          disabled={i + by < 0 || i + by >= steps.length}
+                          onClick={() => move(i, by)}
+                        >
+                          {by === 1 ? <ArrowDown /> : <ArrowUp />}
+                        </Button>
+                      ))}
                       <Button
                         type="button"
-                        key={String(by)}
-                        size="icon-xs"
                         variant="ghost"
-                        aria-label={'Move step ' + (i + 1) + (by === 1 ? ' down' : ' up')}
-                        disabled={i + by < 0 || i + by >= steps.length}
-                        onClick={() => move(i, by)}
+                        size="icon-xs"
+                        disabled={
+                          steps.length <= 2 ||
+                          (!!draft.flow &&
+                            (!!s.stage ||
+                              s.role === 'Reviewer' ||
+                              steps.filter((x) => x.role === 'Tester').length === 1))
+                        }
+                        aria-label={'Remove step ' + (i + 1)}
+                        onClick={() => update(steps.filter((_, n) => n !== i))}
                       >
-                        {by === 1 ? <ArrowDown /> : <ArrowUp />}
+                        <Trash2 />
                       </Button>
-                    ))}
-                    <Button
-                      type="button"
-                      variant="ghost"
-                      size="icon-xs"
-                      disabled={steps.length <= 2}
-                      aria-label={'Remove step ' + (i + 1)}
-                      onClick={() => update(steps.filter((_, n) => n !== i))}
-                    >
-                      <Trash2 />
-                    </Button>
+                    </div>
+                    {draft.flow && (
+                      <small>
+                        {stageHelp[s.stage ?? s.role]} · {s.role}
+                      </small>
+                    )}
+                    <Input
+                      aria-label={'Brief ' + (i + 1)}
+                      maxLength={1200}
+                      value={s.brief}
+                      placeholder="Step-specific instructions…"
+                      onChange={(e) => change({ brief: e.target.value })}
+                    />
                   </div>
-                  <Input
-                    aria-label={'Brief ' + (i + 1)}
-                    maxLength={1200}
-                    value={s.brief}
-                    placeholder="Step-specific instructions…"
-                    onChange={(e) => change({ brief: e.target.value })}
-                  />
-                </div>
-              )
-            })}
-            <Button
-              type="button"
-              variant="outline"
-              disabled={steps.length >= 10 || !agents.length}
-              onClick={() =>
-                update([
-                  ...steps.slice(0, -1),
-                  {
-                    agent: agents.find((a) => a.id === builtins.Tester)?.id || agents[0].id,
-                    role: 'Tester',
-                    brief: '',
-                  },
-                  steps.at(-1)!,
-                ])
-              }
-            >
-              <Plus />
-              Add step
-            </Button>
-            <p className="text-xs text-muted-foreground">
-              The optional Lead runs once. Builders can edit only when allowed in the goal. Every
-              tester must pass before the final review.
-            </p>
-            {error && <p role="alert">{error}</p>}
-            {editor.mode === 'edit' && editor.error && <p role="alert">{editor.error}</p>}
-            <Button disabled={!!error || !draft.name.trim()}>Save team</Button>
+                )
+              })}
+              <Button
+                type="button"
+                variant="outline"
+                disabled={steps.length >= 10 || !agents.length}
+                onClick={() =>
+                  update([
+                    ...steps.slice(0, -1),
+                    {
+                      agent: agents.find((a) => a.id === builtins.Tester)?.id || agents[0].id,
+                      role: 'Tester',
+                      brief: '',
+                    },
+                    steps.at(-1)!,
+                  ])
+                }
+              >
+                <Plus />
+                {draft.flow ? 'Add independent check' : 'Add step'}
+              </Button>
+              <p className="text-xs text-muted-foreground">
+                Builders can edit only when allowed in the goal. Every tester must pass before the
+                final review.
+              </p>
+            </div>
+            <footer aria-live="polite">
+              {error && <p role="alert">{error}</p>}
+              {editor.mode === 'edit' && editor.error && <p role="alert">{editor.error}</p>}
+              <Button disabled={!!error || !draft.name.trim()}>Save team</Button>
+            </footer>
           </form>
         </Dialog>
       )}

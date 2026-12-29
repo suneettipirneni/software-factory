@@ -71,3 +71,153 @@
     grid-column: 2/-1;
   }
 }
+.flow-templates,
+.flow-name,
+.metric-fields {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+.flow-templates {
+  margin-top: 14px;
+}
+.flow-templates button {
+  height: auto;
+  justify-content: flex-start;
+  text-align: left;
+  padding: 12px;
+  white-space: normal;
+}
+.flow-templates button svg:first-child {
+  color: var(--lilac);
+}
+.flow-templates small,
+.flow-hint,
+.flow-preview,
+.team-step small,
+.flow-evidence {
+  display: block;
+  font-size: 12px;
+  font-weight: 400;
+  color: var(--muted-foreground);
+  overflow-wrap: anywhere;
+}
+.flow-templates small {
+  margin-top: 3px;
+}
+.flow-editor {
+  display: grid;
+  grid-template-rows: minmax(0, 1fr) auto;
+  min-height: 0;
+  min-width: 0;
+}
+.flow-scroll {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  overflow: auto;
+  overscroll-behavior: contain;
+  padding: 4px 8px 12px 4px;
+}
+.flow-scroll > * {
+  flex-shrink: 0;
+}
+.flow-name {
+  grid-template-columns: minmax(0, 1fr) auto;
+}
+.flow-editor footer,
+.flow-preview {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  border-top: 1px solid var(--border);
+  padding-top: 12px;
+}
+.flow-preview button {
+  width: 64px;
+}
+.flow-editor footer button {
+  margin-left: auto;
+}
+.flow-editor [role='alert'] {
+  color: var(--destructive);
+  font-size: 12px;
+  flex: 1 1 220px;
+}
+.flow-editor .flow-settings {
+  gap: 10px;
+}
+.metric-fields {
+  grid-template-columns: 1.25fr 1fr 1fr 1fr;
+}
+.metric-fields > * {
+  min-width: 0;
+}
+.team-step {
+  border-left: 2px solid var(--border);
+  padding-left: 8px;
+  font-size: 13px;
+}
+.team-step:focus-within {
+  border-color: var(--lilac);
+}
+.team-step small {
+  grid-column: 2/-1;
+}
+.team-step > span {
+  color: var(--muted-foreground);
+  font-variant-numeric: tabular-nums;
+}
+.team-plan > .flow-hint {
+  padding: 10px 12px 0;
+}
+.flow-evidence {
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+}
+.flow-evidence strong,
+.flow-evidence summary {
+  color: var(--foreground);
+}
+.flow-evidence details {
+  border-top: 1px solid var(--border);
+  padding: 4px 0;
+}
+.flow-evidence summary {
+  cursor: pointer;
+}
+.flow-evidence pre {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  max-height: 160px;
+  overflow: auto;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .team-step {
+    transition: border-color 140ms;
+  }
+  .flow-templates button svg:last-child {
+    transition: transform 140ms;
+  }
+  .flow-templates button:hover svg:last-child {
+    transform: rotate(90deg);
+  }
+}
+@media (max-width: 640px) {
+  .flow-templates,
+  .flow-name {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .metric-fields {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .flow-scroll {
+    padding-right: 4px;
+  }
+  .team-plan h3 {
+    overflow-wrap: anywhere;
+    min-width: 0;
+  }
+}

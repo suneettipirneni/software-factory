@@ -67,6 +67,19 @@ createInterface({input:process.stdin}).on('line',line=>{
  emit({method:'item/tool/call',id:40,params:{threadId:params.threadId,callId:'verify',tool:'factory_browser',arguments:{action:'click',x:50,y:50}}})
  return
  }
+ if(prompt.startsWith('Local Factory delivery loop.') && prompt.includes('Objective: Exercise agent flow fixture')){
+  emit({method:'turn/started',params:{}})
+  const red=prompt.includes('Write only a regression test.')
+  const role=prompt.split('.')[1]
+  const output=red?'✖ clamps negative inputs (1ms)\nAssertionError [ERR_ASSERTION]\nℹ tests 1\nℹ pass 0\nℹ fail 1':'✔ clamps negative inputs (1ms)\nℹ tests 1\nℹ pass 1\nℹ fail 0'
+  const command=(id,command,aggregatedOutput,exitCode)=>emit({method:'item/completed',params:{item:{id,type:'commandExecution',command,aggregatedOutput,exitCode}}})
+  command('test','node --test cart.test.mjs',output,red?1:0)
+  if(prompt.includes('Optimization objective:') && /Lead|Tester/.test(role))
+    command('bench','node bench.mjs','FACTORY_METRIC latency_ms '+(role.includes('Lead')?'12':'9'),0)
+  emit({method:'item/completed',params:{item:{type:'agentMessage',id:'report',text:role.includes('Reviewer')?'Checked.\nVERDICT: PASS':'Evidence captured.'}}})
+  emit({method:'turn/completed',params:{turn:{status:'completed'}}})
+  return
+ }
  const item={type:'commandExecution',id:'01',command:'pnpm test'}
  emit({method:'turn/started',params:{}})
  emit({method:'item/started',params:{item}})

@@ -385,3 +385,53 @@ test('Team launch verifies source before dispatch and carries only reviewed mess
   await w.refused({ ...start, requestId: crypto.randomUUID() })
   assert.equal(w.jobs().length, 1)
 })
+
+for (const kind of ['tdd', 'climb'] as const) {
+  test('agent flow through the service with Builder approval and restart · ' + kind, async (t) => {
+    const { flowTemplates, freezeTeam } = await import('../shared/pipelines.ts')
+    const w = await workspace(t)
+    const pipeline = freezeTeam(
+      flowTemplates.find((t) => t.flow?.kind === kind)!,
+      [],
+    )
+    await w.start({
+      title: 'Exercise agent flow fixture',
+      write: true,
+      reviewBuilders: true,
+      pipeline,
+    })
+    for (const stage of pipeline.steps.filter((s) => s.role === 'Builder')) {
+      const proposal = await w.wait('approval')
+      assert.equal(pipeline.steps[proposal.slot!].stage, stage.stage)
+      const saved = await w.restart()
+      assert.deepEqual(saved.proposal, proposal.proposal)
+      const id = saved.proposal!.id
+      await w.request({
+        action: 'approve-builder',
+        id: saved.id,
+        proposal: id,
+        checkout: await w.revision(id),
+      })
+    }
+    const goal = await w.wait('review')
+    assert.deepEqual(
+      goal.steps.map((s) => s.role),
+      pipeline.steps.map((s) => s.role),
+    )
+    assert.deepEqual(
+      w.turns().map((t) => t.access),
+      pipeline.steps.map((s) => (s.role === 'Builder' ? 'workspace-write' : 'read-only')),
+    )
+    if (kind === 'tdd') {
+      assert.deepEqual(
+        goal.steps.slice(0, 3).map((s) => s.gate?.state),
+        ['met', 'met', 'met'],
+      )
+    } else {
+      assert.equal(goal.best?.value, 9)
+      assert.equal(goal.steps.at(-1)?.trial?.state, 'retained')
+    }
+    assert.deepEqual((await w.restart()).steps, goal.steps)
+    assert.equal(w.jobs().length, pipeline.steps.length)
+  })
+}
