@@ -293,15 +293,7 @@ export function Team({
             (a, b) => a.created - b.created,
           )
         : scope
-  function recordGuidance(text: string, label: string) {
-    team.post({
-      repo,
-      channel,
-      locations: rowDraft?.locations,
-      parent,
-      author: 'You',
-      body: label + '\n\n' + text,
-    })
+  function recordGuidance(text: string) {
     if (rowDraft && rowDraft.body.trim() === text && team.posting(rowDraft))
       void team.acknowledge(rowDraft)
   }
@@ -371,11 +363,12 @@ export function Team({
     const task = p.issue
       ? linkedTask(tasks, repo, p.task)
       : tasks.find((t) => t.id === p.task && t.repo === repo)
+    const brief = p.guidance?.brief
     const saved = p.discussion
     const paused = saved?.status.phase === 'paused' || saved?.status.phase === 'uncertain'
     const finding = p.finding
     const fix = finding?.fix
-    const automated = !!p.work || !!p.issue || !!p.reply
+    const automated = !!p.guidance || !!p.work || !!p.issue || !!p.reply
     const thread = inbox.following.get(threadKey(p.channel, p.id))
     const focused = p.id === inbox.location?.focus
     if (p.delivery) {
@@ -523,9 +516,11 @@ export function Team({
             <div className="team-byline">
               <strong>{p.author}</strong>
               {mirror && task && p.reply?.type === 'note' && p.reply.update.kind === 'handoff' ? (
-                <span className="chat-role" data-role={taskRole(task)}>
-                  {taskRole(task)}
-                </span>
+                p.author !== taskRole(task) && (
+                  <span className="chat-role" data-role={taskRole(task)}>
+                    {taskRole(task)}
+                  </span>
+                )
               ) : p.reply ? (
                 <Badge
                   variant="secondary"
@@ -545,6 +540,20 @@ export function Team({
               ) : (
                 !discussion &&
                 p.task && <Badge variant="secondary">{task?.source || 'Session'}</Badge>
+              )}
+              {brief ? (
+                <Button
+                  size="xs"
+                  variant="ghost"
+                  className="chat-session"
+                  title={'Open ' + brief.title + ' transcript'}
+                  onClick={() => show(brief, 'Transcript')}
+                >
+                  <FileCode2 />
+                  {p.guidance?.status}
+                </Button>
+              ) : (
+                p.guidance && <Badge variant="outline">{p.guidance.status}</Badge>
               )}
               {p.guideRecipient && (
                 <Badge variant="outline" className="max-w-full truncate">
@@ -787,6 +796,9 @@ export function Team({
           {p.work?.following && (
             <p className="truncate text-xs text-muted-foreground">{currentWork(p.work).label}</p>
           )}
+          {p.guidance && (
+            <div className="text-xs text-muted-foreground wrap-anywhere">{p.guidance.label}</div>
+          )}
           {p.ci ? (
             <CiSource topic={p.ci} body={p.body} inspect={inspectGitHub} />
           ) : p.branch ? (
@@ -809,7 +821,7 @@ export function Team({
               isAnimating={!!p.work?.following}
               animated
             >
-              {p.body}
+              {p.guidance?.text ?? p.body}
             </MessageResponse>
           )}
           <NoteReplies replies={chat.answers.get(p)} open={jump} />
@@ -1282,6 +1294,7 @@ export function Team({
                 from={{ repo, channel, root: open.id }}
                 ids={chat.deliveries.map((d) => d.goal)}
                 draft={pending ? '' : draft}
+                locations={rowDraft?.locations}
                 sent={recordGuidance}
               />
             )}
@@ -1291,6 +1304,7 @@ export function Team({
                 control={control}
                 id={threadGoal.id}
                 draft={pending ? '' : draft}
+                locations={rowDraft?.locations}
                 sent={recordGuidance}
               />
             )}

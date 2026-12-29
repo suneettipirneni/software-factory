@@ -1,3 +1,5 @@
+import { sessionCode } from '../shared/sessionCode.ts'
+import { buildFeed } from '../src/team/feed.ts'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { mkdtempSync, rmSync } from 'node:fs'
@@ -425,12 +427,24 @@ test(
     session.close()
     session = workspace(file)
     const [restored] = session.handle({ action: 'list' })
+    const receipts = () => buildFeed(restored.repo, [], [], [restored]).filter((p) => p.guidance)
+    assert.equal(receipts().length, 4)
+    assert.ok(
+      receipts().every(
+        (p) =>
+          p.guidance?.status === 'On hold' && p.channel === 'goals' && p.parent === builder.job,
+      ),
+    )
     assert.deepEqual(restored.feedback, ['Check offline edits.', ...replies])
     assert.equal(restored.status, 'paused')
     assert.deepEqual(session.calls, [])
     session.handle({ action: 'resume', id: goal.id, guidance: 'Cover reconnect too.' })
     const unit = restored.steps[1]
     assert.equal(unit.agent, 'Unit')
+    assert.deepEqual(unit.guidanceRange, [0, 5])
+    assert.ok(
+      receipts().every((p) => p.guidance?.status === 'In ' + sessionCode(unit.id) + ' brief'),
+    )
     assert.match(unit.prompt, /Operator guidance: Check offline edits\./)
     for (const reply of replies) assert.ok(unit.prompt.includes('Operator guidance: ' + reply))
     assert.match(unit.prompt, /Operator guidance: Cover reconnect too\./)

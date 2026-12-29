@@ -78,7 +78,14 @@ test('project chat follows live work and opens quoted handoffs in the right thre
     started: created,
     title: 'Gift card checkout',
     checks: [],
-    feedback: [],
+    feedback: [] as string[],
+    guides: [] as {
+      receipt: string
+      job: string
+      created: number
+      index: number
+      thread: string
+    }[],
   }
   await page.route('**/api/info', async (route) => {
     const response = await route.fetch()
@@ -95,7 +102,18 @@ test('project chat follows live work and opens quoted handoffs in the right thre
   const guides: unknown[] = []
   await page.route('**/api/goals', (route) => {
     const action = route.request().postDataJSON()
-    if (action.action === 'guide') guides.push(action)
+    if (action.action === 'guide') {
+      guides.push(action)
+      row.guides.push({
+        receipt: guides.length === 1 ? action.receipt : randomUUID(),
+        job: action.job,
+        created: Date.now(),
+        index: row.feedback.length,
+        thread: 'source',
+      })
+      row.feedback.push(action.guidance)
+      return route.abort('failed')
+    }
     return route.fulfill({ json: [row] })
   })
   await page.route('**/api/events', () => {})
@@ -142,13 +160,18 @@ test('project chat follows live work and opens quoted handoffs in the right thre
   expect(guides).toEqual([
     {
       action: 'guide',
+      receipt: expect.stringMatching(/^[a-f0-9-]{36}$/),
       id: goal,
       job: tasks[2].job,
       from: { repo, channel: 'general', root: message.id },
       guidance,
     },
   ])
-  await expect(page.getByText(/Guidance after SF-102 → Reviewer/)).toBeVisible()
+  const receipt = page
+    .locator('.team-message')
+    .filter({ hasText: /Guidance after SF-102 → Reviewer/ })
+  await expect(receipt).toHaveCount(1)
+  await expect(receipt).toContainText('Queued')
   await field.fill('Retain draft on turn change')
   row.steps[2] = { ...row.steps[2], agent: 'Alex', job: randomUUID(), id: 103 }
   await expect(page.getByText('Turn changed')).toBeVisible()
@@ -160,6 +183,12 @@ test('project chat follows live work and opens quoted handoffs in the right thre
   await page.getByRole('option', { name: /Alex/ }).click()
   await expect(page.getByRole('button', { name: 'Guide next turn' })).toBeEnabled()
   expect(guides).toHaveLength(1)
+  // A different operator sent the same text on the same turn. Their receipt
+  // cannot acknowledge our draft when the HTTP response goes missing.
+  await page.getByRole('button', { name: 'Guide next turn' }).click()
+  await expect(page.getByText(/Guidance unconfirmed/)).toBeVisible()
+  await expect(field).toContainText('Retain draft')
+  expect(guides).toHaveLength(2)
   await quote.click()
   await expect(page.getByTitle('Back to channel')).toBeVisible()
   await expect(page.locator('[data-jump=true]')).toContainText('leftover balance')

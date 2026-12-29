@@ -205,3 +205,35 @@ test('acknowledging the latest version allows reopened and reverted notices to b
     assert.deepEqual(seen, [other, noticeKey(current)])
   }
 })
+
+test('guidance opens only a unique receiving brief that includes its feedback index', () => {
+  const goal = {
+    repo: 'a',
+    id: 'g',
+    status: 'review',
+    feedback: ['Check the discount'],
+    guides: [{ job: 'first', index: 0, thread: 'goal', created: 2, receipt: 'one' }],
+    steps: [
+      { id: 1, job: 'first', role: 'Lead', slot: 0 },
+      { id: 2, job: 'turn', role: 'Builder', slot: 1, guidanceRange: [0, 1] },
+    ],
+  } as Goal
+  const receiver = { ...task, goal: 'g' }
+  const display = (tasks: Task[]) =>
+    buildFeed('a', [], tasks, [goal]).find((p) => p.guidance)?.guidance
+  assert.equal(display([receiver])?.brief, receiver)
+  for (const mismatch of [
+    { repo: 'other' },
+    { goal: 'h' },
+    { id: 3 },
+    { job: 'different' },
+    { side: true },
+  ]) {
+    const conflict = { ...receiver, ...mismatch }
+    assert.equal(display([conflict])?.brief, undefined)
+    assert.equal(display([conflict, receiver])?.brief, undefined)
+  }
+  goal.steps[1].guidanceRange = [1, 2]
+  assert.equal(display([receiver])?.status, 'Not included')
+  assert.equal(display([receiver])?.brief, undefined)
+})

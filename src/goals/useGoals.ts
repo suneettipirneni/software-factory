@@ -27,7 +27,8 @@ export function useGoals(setTasks: React.Dispatch<React.SetStateAction<Task[]>>)
     const n = ++revision.current
     try {
       if (action.action === 'start' && action.input.source) await flushWrites()
-      const rows = await request<Goal[]>('goals', action)
+      const rows =
+        action.action === 'guide' ? await sendGuide(action) : await request<Goal[]>('goals', action)
       if (n !== revision.current) return false
       set(rows)
       rejectDecision((old) =>
@@ -124,4 +125,43 @@ export function useGoals(setTasks: React.Dispatch<React.SetStateAction<Task[]>>)
     }
   }, [busy, cadence])
   return { goals, busy, error, decisionError, load }
+}
+
+// A dropped HTTP response must never cause a second instruction. Only clear
+// the editor if the journal identifies this exact submission, even after the
+// next agent has started or another window has sent identical text.
+async function sendGuide(action: Extract<z.infer<typeof loopRequest>, { action: 'guide' }>) {
+  const receipt = crypto.randomUUID()
+  let rows: Goal[]
+  try {
+    rows = await request<Goal[]>('goals', { ...action, receipt })
+  } catch (error) {
+    rows = await request<Goal[]>('goals', { action: 'list' }).catch(() => {
+      throw error
+    })
+    if (!confirmed(rows)) throw error
+    return rows
+  }
+  if (!confirmed(rows)) throw Error('Missing guidance receipt. Check Team before retrying.')
+  return rows
+
+  function confirmed(rows: Goal[]) {
+    const goal = rows.find((g) => g.id === action.id)
+    const from = action.from
+    if (
+      !goal ||
+      (from &&
+        (goal.repo !== from.repo ||
+          goal.source?.root !== from.root ||
+          goal.source.channel !== from.channel))
+    )
+      return false
+    return goal.guides?.some(
+      (g) =>
+        g.receipt === receipt &&
+        g.job === action.job &&
+        g.thread === (from ? 'source' : 'goal') &&
+        goal.feedback[g.index] === action.guidance,
+    )
+  }
 }

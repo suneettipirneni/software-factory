@@ -1,3 +1,4 @@
+import { buildFeed } from '../src/team/feed.ts'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { EventEmitter } from 'node:events'
@@ -231,5 +232,44 @@ test('guidance from Team requires the original saved thread and the current assi
   w.handle(action)
   assert.deepEqual(w.db.goals()[0].feedback, [action.guidance])
   assert.throws(() => w.handle(action), /already sent/)
+  assert.equal(w.jobs.length, 1)
+})
+
+test('Team guidance and its receipt survive a lost acknowledgement without a separate Team write', (t) => {
+  const w = fixture(t)
+  const [goal] = w.start()
+  const from = { repo: 'local', channel: 'engineering', root: 'root' }
+  const action = {
+    action: 'guide',
+    id: goal.id,
+    job: goal.steps[0].job,
+    from,
+    guidance: 'Check "cart.ts:8"',
+    locations: ['cart.ts:8', 'unrelated.ts:6'],
+  }
+  const receipts = () => buildFeed('local', w.posts, [], w.db.goals()).filter((p) => p.guidance)
+  w.fault.write = 'before'
+  assert.throws(() => w.handle(action), /write failed/)
+  assert.deepEqual(receipts(), [])
+  assert.deepEqual(goal.feedback, [])
+  w.fault.write = 'after'
+  w.handle(action)
+  w.fault.write = 'normal'
+  assert.equal(receipts().length, 1)
+  const [receipt] = receipts()
+  assert.equal(receipt.guidance?.status, 'Queued')
+  assert.equal(receipt.parent, 'root')
+  assert.equal(receipt.channel, 'engineering')
+  assert.deepEqual(receipt.locations, ['cart.ts:8'])
+  assert.equal(w.posts.length, 1)
+  assert.throws(() => w.handle(action), /already sent/)
+  assert.deepEqual(buildFeed('other', w.posts, [], w.db.goals()), [])
+  w.posts[0].body = 'Different thread'
+  assert.deepEqual(receipts(), [])
+  w.posts[0].body = 'Ship this'
+  w.handle({ action: 'stop', id: goal.id })
+  w.restart()
+  assert.equal(receipts()[0].id, receipt.id)
+  assert.equal(receipts()[0].guidance?.status, 'No next turn')
   assert.equal(w.jobs.length, 1)
 })

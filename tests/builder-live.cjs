@@ -21,6 +21,7 @@ const signed = process.argv.includes('--signed-in')
 const fromTeam = process.argv.includes('--from-team')
 const resumeDraft = process.argv.includes('--resume-draft')
 const threadGuidance = 'Mention the excess discount result in your handoff to the Tester.'
+const guideReceipt = () => page.locator('.team-message').filter({ hasText: /Guidance after SF-/ })
 const observation = 'A 500 cent discount on a 200 cent basket shows a negative total.'
 const excluded = 'Unrelated marketing discussion to leave out of the delivery.'
 const receipt = () =>
@@ -283,6 +284,11 @@ async function main() {
       await shot('01-direction', 'Guide the next turn from the original conversation')
     }
     await expect(receipt()).toContainText('Builder approval needed', { timeout: 120000 })
+    if (signed) {
+      await expect(guideReceipt()).toHaveCount(1)
+      await expect(guideReceipt()).toContainText('Awaiting approval')
+      await expect(guideReceipt()).toContainText(threadGuidance)
+    }
     await shot('01-receipt', 'Original Team thread received the pending Builder decision')
     await receipt().getByRole('button', { name: 'Review handoff' }).click()
   }
@@ -425,8 +431,21 @@ async function main() {
     await button('Open source thread').click()
     await expect(receipt()).toHaveCount(1)
     await expect(receipt()).toContainText(signed ? 'Ready for review' : 'Stopped')
+    if (signed) {
+      await expect(guideReceipt()).toHaveCount(1)
+      await expect(guideReceipt()).toContainText('In SF-' + goal.steps[1].id + ' brief')
+      await expect(guideReceipt()).toContainText(threadGuidance)
+      log('One guidance receipt survived reload and identified the exact Builder brief.')
+    }
     await shot('09-source', 'Return to the original thread and verify one durable status reply')
     if (signed) {
+      const code = 'SF-' + goal.steps[1].id
+      await guideReceipt()
+        .getByRole('button', { name: 'In ' + code + ' brief' })
+        .click()
+      await expect(page.locator('.inspector')).toContainText(code)
+      await shot('09-brief', 'Open the exact Builder transcript from the guidance receipt')
+      await page.getByTitle('Close session', { exact: true }).click()
       await receipt().getByRole('button', { name: 'Review delivery' }).click()
       await expect(page.locator('.delivery')).toBeVisible()
       await shot('10-review', 'Review the delivered change from the original conversation')

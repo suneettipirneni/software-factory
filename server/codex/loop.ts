@@ -693,6 +693,10 @@ export function createLoops(
       files: [],
       prompt: approved?.prompt ?? prompt,
     }
+    if (candidate.guides?.length && step.prompt === prompt) {
+      const end = candidate.feedback.length
+      step.guidanceRange = [end - recentGuidance(candidate.feedback).length, end]
+    }
     // Reserve the exact supervisor job ID before Codex can touch the workspace.
     const note = 'Running ' + (step.agent || step.role) + ' · Cycle ' + candidate.cycle + '.'
     const reservation = { ...candidate, status, steps: [...candidate.steps, step], note }
@@ -845,6 +849,8 @@ export function createLoops(
       }
       if (!goalTransition(g, 'guide'))
         throw Error('The final review is running. There is no subsequent turn to guide.')
+      if (request.receipt && g.guides?.some((guide) => guide.receipt === request.receipt))
+        throw Error('Guidance receipt already used.')
       if (g.feedback.includes(request.guidance)) throw Error('This guidance was already sent.')
       const size =
         (queuedGuidance.get(step) ?? 0) + guidancePrefix.length + request.guidance.length + 2
@@ -856,8 +862,36 @@ export function createLoops(
       // Steering is an optional input. A rejected write must leave the active
       // turn and its scheduled transition untouched and report failure to Team.
       const feedback = [...g.feedback, request.guidance]
-      save({ ...g, feedback })
-      g.feedback = feedback
+      // The receipt belongs to the same checkpoint as its instruction. A
+      // disconnected renderer can recover it without posting a second message.
+      const guide: NonNullable<Goal['guides']>[number] = {
+        receipt: request.receipt ?? randomUUID(),
+        index: g.feedback.length,
+        created: Date.now(),
+        job: step.job,
+        thread: request.from ? 'source' : 'goal',
+        locations: request.locations?.filter((ref) =>
+          request.guidance.includes(JSON.stringify(ref)),
+        ),
+      }
+      const guides = [...(g.guides ?? []), guide]
+      try {
+        save({ ...g, feedback, guides })
+      } catch (error) {
+        const saved = db.goals().find((row) => row.id === g.id)
+        const receipt = saved?.guides?.at(-1)
+        if (
+          !receipt ||
+          receipt.receipt !== guide.receipt ||
+          receipt.job !== guide.job ||
+          receipt.index !== guide.index ||
+          receipt.thread !== guide.thread ||
+          receipt.created !== guide.created ||
+          saved?.feedback[guide.index] !== request.guidance
+        )
+          throw error
+      }
+      Object.assign(g, { feedback, guides })
       queuedGuidance.set(step, size)
     } else if (request.action === 'pause') {
       const status = goalTransition(g, 'pause')

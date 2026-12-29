@@ -346,6 +346,8 @@ Factory applies [Devin's plan review](https://docs.devin.ai/desktop/devin-local/
 | TD10 | Finish verification and select Review delivery in the source thread. | Open the matching Reviewer session and its review pane. The goal reaching review never counts as operator approval. |
 | TD11 | Reopen a goal after the source disappears. | Display the saved context. Suppress the return link and omit the live reply from any changed thread. |
 | TD12 | Use a 320px viewport and repeat on a desktop. | The launch button, edit policy and turn limit stay visible as the form scrolls. The reply fits the pane with its handoffs expanded. |
+| TD13 | Guide a running delivery from its source thread and disconnect after the write. | Save feedback and a single receipt in one goal checkpoint. Reconcile by submission ID, goal, turn, source and exact text. Another submission with identical text must leave the draft intact. |
+| TD14 | Pause, resume, revise a Builder proposal, approve, then reload Team. | Keep a stable receipt. Link only to the exact next session whose brief includes the instruction. Show a hold, missing context or terminal outcome without claiming the agent acted on it. Hide the source receipt if the selected thread changes. |
 
 ## Saved delivery briefs and launch recovery
 

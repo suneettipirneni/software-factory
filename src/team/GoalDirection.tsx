@@ -1,6 +1,6 @@
-import { goalTransition } from '../../shared/loops'
 import { sessionCode } from '../../shared/sessionCode'
-import { standard } from '../../shared/pipelines'
+import { goalTransition } from '../../shared/loops'
+import { nextRecipient } from './goalGuides'
 import { useReducer, useState } from 'react'
 import { Signpost } from 'lucide-react'
 import { Button } from '@/components/ui/button'
@@ -20,9 +20,10 @@ type Props = {
   id: string
   from?: { repo: string; channel: string; root: string }
   draft: string
-  sent: (text: string, label: string) => void
+  locations?: string[]
+  sent: (text: string) => void
 }
-export function GoalDirection({ control, id, draft, sent, from }: Props) {
+export function GoalDirection({ control, id, draft, sent, from, locations }: Props) {
   const [status, dispatch] = useReducer(steer, { state: 'idle' })
   const goal = control.goals.find((g) => g.id === id)
   const step = goal?.steps.at(-1)
@@ -31,12 +32,7 @@ export function GoalDirection({ control, id, draft, sent, from }: Props) {
   if (!goal || !step) return null
   if (!goalTransition(goal, 'guide'))
     return <div className="team-direction">{goal.note} · Replies stay in Team.</div>
-  const pipeline = goal.pipeline ?? standard
-  const index = step.slot ?? goal.slot ?? pipeline.steps.findIndex((s) => s.role === step.role)
-  const next = pipeline.steps[index + 1]
-  const recipient = next
-    ? goal.pipeline?.steps[index + 1]?.name || next.role
-    : 'next cycle if needed'
+  const recipient = nextRecipient(goal, goal.steps.length - 1)
   if (bound !== step.job)
     return (
       <div className="team-direction">
@@ -46,21 +42,20 @@ export function GoalDirection({ control, id, draft, sent, from }: Props) {
         </Button>
       </div>
     )
-  const label = 'Guidance after ' + sessionCode(step.id) + ' → ' + recipient.replace(/\s+/g, ' ')
   const text = draft.trim()
   const pending = status.state === 'sending'
   async function guide(job: string) {
     if (!text || pending) return
     dispatch({ type: 'send', job, text })
-    const ok = await control.load({ action: 'guide', id, job, guidance: text, from })
+    const ok = await control.load({ action: 'guide', id, job, guidance: text, from, locations })
     dispatch({ type: ok ? 'accept' : 'reject', job })
-    if (ok) sent(text, label)
+    if (ok) sent(text)
   }
   return (
     <div className="team-direction">
       <span className="min-w-0 truncate" role="status">
         {status.state === 'rejected'
-          ? 'Guidance not sent. Check the turn before retrying.'
+          ? 'Guidance unconfirmed. Check the thread before retrying.'
           : text.length > 4000
             ? 'Limit guidance to 4,000 characters.'
             : (step.agent || step.role) + ' working → ' + recipient + ' · Post stays in Team.'}
@@ -86,6 +81,7 @@ export function DeliveryDirection({
   from,
   control,
   draft,
+  locations,
   sent,
 }: Omit<Props, 'id' | 'from'> & { ids: string[]; from: NonNullable<Props['from']> }) {
   const candidates = control.goals.flatMap((g) => {
@@ -138,6 +134,7 @@ export function DeliveryDirection({
           control={control}
           id={active.goal.id}
           draft={draft}
+          locations={locations}
           sent={sent}
         />
       )}

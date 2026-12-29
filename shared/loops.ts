@@ -50,6 +50,8 @@ export const loopRequest = z.discriminatedUnion('action', [
   }),
   z.object({
     action: z.literal('guide'),
+    receipt: z.uuid().optional(),
+    locations: z.array(z.string().min(1).max(450)).max(12).optional(),
     from: z
       .strictObject({
         repo: goalInput.shape.repo,
@@ -79,7 +81,18 @@ export type Measurement = {
   cycle: number
   job: string
 }
+export type GoalGuide = {
+  receipt: string
+  job: string
+  index: number
+  created: number
+  thread: 'source' | 'goal'
+  locations?: string[]
+}
+
 export type Step = {
+  // Half-open indices in the feedback log actually included in this prompt.
+  guidanceRange?: [number, number]
   gate?:
     | { state: 'met'; command: string; test: string }
     | { state: 'invalid'; reason: string }
@@ -137,6 +150,7 @@ export type Goal = GoalInput & {
   status: 'running' | 'paused' | 'stopped' | 'review' | 'exhausted' | 'blocked'
   note: string
   feedback: string[]
+  guides?: GoalGuide[]
   stall?: { job: string; evidence: string }
   slot?: number
   next: Role

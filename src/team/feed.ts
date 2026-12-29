@@ -1,3 +1,4 @@
+import { goalGuides, type GuideDisplay } from './goalGuides.ts'
 import { currentSource } from '../goals/teamBrief.ts'
 import { delegationMatches, type Delegation } from '../../shared/delegation.ts'
 import { deliveryUpdate } from './deliveryUpdate.ts'
@@ -12,6 +13,7 @@ import { taskName } from '../tasks/identity.ts'
 
 export type Location = { channel: string; parent?: string; focus?: string; fix?: { id: string } }
 export type Update = TeamPost & {
+  guidance?: GuideDisplay
   delivery?: ReturnType<typeof deliveryUpdate>
   builder?: BuilderMessage
   reply?: SessionReply
@@ -259,6 +261,7 @@ export function buildFeed(
     const root = goalThread(goal)
     if (root) rows.push(...builderMessages(goal, roots.has(root)))
     const source = currentSource(goal, scoped)
+    rows.push(...goalGuides(goal, root, source, seen, tasks))
     if (source) {
       const delivery = deliveryUpdate(goal, byGoal.get(goal.id) ?? [], notes)
       rows.push({
