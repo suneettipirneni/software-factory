@@ -29,6 +29,7 @@ export function useGoals(setTasks: React.Dispatch<React.SetStateAction<Task[]>>)
     const n = ++revision.current
     try {
       if (
+        action.action === 'extend-cycle' ||
         action.action === 'retry-stall' ||
         action.action === 'answer-blocker' ||
         action.action === 'revise-delivery' ||
@@ -36,6 +37,7 @@ export function useGoals(setTasks: React.Dispatch<React.SetStateAction<Task[]>>)
       )
         await flushWrites()
       const rows =
+        action.action === 'extend-cycle' ||
         action.action === 'retry-stall' ||
         action.action === 'answer-blocker' ||
         action.action === 'guide' ||
@@ -94,7 +96,12 @@ export function useGoals(setTasks: React.Dispatch<React.SetStateAction<Task[]>>)
                 channel: 'goals',
                 topic: goal.title,
                 turn: index + 1 - goal.steps.slice(0, index).filter((s) => s.blockerId).length,
-                limit: turns(goal.budget, goal.pipeline),
+                limit: turns(
+                  goal.guides?.find(
+                    (g) => g.extensionFrom !== undefined && g.extensionFrom >= step.cycle,
+                  )?.extensionFrom ?? goal.budget,
+                  goal.pipeline,
+                ),
               },
             })
           })
@@ -150,11 +157,21 @@ export function useGoals(setTasks: React.Dispatch<React.SetStateAction<Task[]>>)
 async function sendGuide(
   action: Extract<
     z.infer<typeof loopRequest>,
-    { action: 'retry-stall' | 'answer-blocker' | 'guide' | 'require-check' | 'revise-delivery' }
+    {
+      action:
+        | 'extend-cycle'
+        | 'retry-stall'
+        | 'answer-blocker'
+        | 'guide'
+        | 'require-check'
+        | 'revise-delivery'
+    }
   >,
 ) {
   const receipt =
-    action.action === 'retry-stall' || action.action === 'answer-blocker'
+    action.action === 'extend-cycle' ||
+    action.action === 'retry-stall' ||
+    action.action === 'answer-blocker'
       ? action.receipt
       : crypto.randomUUID()
   let rows: Goal[]
@@ -191,7 +208,8 @@ async function sendGuide(
     return goal.guides?.some(
       (g) =>
         g.receipt === receipt &&
-        !!g.retry === (action.action === 'retry-stall') &&
+        !!g.retry === (action.action === 'retry-stall' || action.action === 'extend-cycle') &&
+        g.extensionFrom === (action.action === 'extend-cycle' ? action.budget : undefined) &&
         g.blockerId === (action.action === 'answer-blocker' ? action.blockerId : undefined) &&
         !!g.required === (action.action === 'require-check') &&
         g.job === action.job &&

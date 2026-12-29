@@ -114,7 +114,9 @@ function delivery(task: Task, tasks: Task[], goal?: Goal): Reason | undefined {
         return {
           kind: 'Blocker',
           priority: 'High',
-          reason: 'Turn budget exhausted · Review the last attempt',
+          reason: goalTransition(goal, 'extend-cycle')
+            ? 'Cycle limit reached · Review the failure or guide one more cycle'
+            : 'Turn budget exhausted · Review the last attempt',
         }
       case 'review':
         return task.stage === 'Done' ? undefined : review(task)

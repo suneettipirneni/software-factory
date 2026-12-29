@@ -119,15 +119,17 @@ export function goalGuides(
           ? 'next cycle'
           : nextRecipient(goal, index))
     const label =
-      (guide.retry
-        ? 'Retry after '
-        : guide.blockerId
-          ? 'Answer to '
-          : guide.revision
-            ? 'Revision after '
-            : guide.required
-              ? 'Required check after '
-              : 'Guidance after ') +
+      (guide.extensionFrom
+        ? 'Added cycle ' + (guide.extensionFrom + 1) + ' after '
+        : guide.retry
+          ? 'Retry after '
+          : guide.blockerId
+            ? 'Answer to '
+            : guide.revision
+              ? 'Revision after '
+              : guide.required
+                ? 'Required check after '
+                : 'Guidance after ') +
       sessionCode(goal.steps[index].id) +
       ' → ' +
       recipient.replace(/\s+/g, ' ')

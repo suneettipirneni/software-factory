@@ -420,6 +420,7 @@ export async function startFactory(
         if (
           body.action === 'revise-delivery' ||
           body.action === 'answer-blocker' ||
+          body.action === 'extend-cycle' ||
           body.action === 'retry-stall'
         ) {
           const goal = loops

@@ -327,3 +327,77 @@ test('directed retry still requires Builder approval for a gated write', () => {
   assert.deepEqual(f.calls, [])
   loop.close()
 })
+
+function exhausted() {
+  const g = { ...setup(), budget: 2 }
+  assert.ok(advance(g, step(2, 3)))
+  assert.equal(g.status, 'exhausted')
+  return g
+}
+const extend = { ...retry, action: 'extend-cycle', budget: 2 }
+test('one explicit extension carries forward the failed suite and only credits the exact new brief', () => {
+  const original = exhausted()
+  const f = recovery(original)
+  const loop = f.start()
+  for (const bad of [
+    { budget: 1 },
+    { job: 'turn-13' },
+    { guidance: '  ' },
+    { from: { repo: 'repair', channel: 'goals', root: 'missing' } },
+  ])
+    assert.throws(() => loop.handle({ ...extend, ...bad }))
+  f.fail(true)
+  assert.throws(() => loop.handle(extend), /offline/)
+  assert.equal(loop.handle({ action: 'list' })[0].budget, 2)
+  f.fail(false)
+  const [g] = loop.handle(extend)
+  assert.equal(g.cycle, 3)
+  assert.equal(g.budget, 3)
+  assert.equal(g.guides?.[0].extensionFrom, 2)
+  assert.equal(g.steps.at(-1)?.directionReceipt, extend.receipt)
+  assert.equal(f.calls.length, 1)
+  assert.match(f.calls[0], /Failed suite · "pnpm test"/)
+  assert.match(f.calls[0], /Cycle 3 of 3/)
+  assert.ok(f.calls[0].includes(extend.guidance))
+  loop.handle(extend)
+  for (const bad of [
+    { budget: 1 },
+    { job: 'turn-13' },
+    { guidance: 'different' },
+    { receipt: crypto.randomUUID() },
+  ])
+    assert.throws(() => loop.handle({ ...extend, ...bad }))
+  assert.throws(() => loop.handle(retry))
+  assert.equal(f.calls.length, 1)
+  loop.close()
+})
+test('extension is unavailable at the hard cap, for unverified history, plateaus and active deliveries', () => {
+  const g = exhausted()
+  assert.equal(goalTransition(g, 'extend-cycle'), 'paused')
+  for (const invalid of [
+    { ...g, budget: 3 },
+    { ...g, budget: 5, cycle: 5, steps: [{ ...g.steps.at(-1)!, cycle: 5 }] },
+    { ...g, steps: [...g.steps, g.steps.at(-1)!] },
+    { ...g, steps: [{ ...g.steps.at(-1)!, verification: undefined }] },
+    { ...g, pipeline: { ...g.pipeline!, flow: { kind: 'climb' } } },
+    ...(['running', 'stopped', 'review', 'blocked', 'paused'] as const).map((status) => ({
+      ...g,
+      status,
+    })),
+  ])
+    assert.equal(goalTransition(invalid as Goal, 'extend-cycle'), undefined)
+})
+test('lost extension acknowledgement holds the new cycle paused until explicit resume', () => {
+  const f = recovery(exhausted())
+  const loop = f.start()
+  f.lose()
+  assert.throws(() => loop.handle(extend), /ack lost/)
+  loop.close()
+  const restored = f.start()
+  const [g] = restored.handle(extend)
+  assert.equal(g.status, 'paused')
+  assert.equal(g.budget, 3)
+  assert.equal(g.guides?.length, 1)
+  assert.equal(f.calls.length, 0)
+  restored.close()
+})

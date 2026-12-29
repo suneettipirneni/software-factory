@@ -904,6 +904,7 @@ export function createLoops(
       request.action === 'start' ||
       request.action === 'list' ||
       request.action === 'revise-delivery' ||
+      request.action === 'extend-cycle' ||
       request.action === 'retry-stall' ||
       request.action === 'answer-blocker'
     )
@@ -950,7 +951,11 @@ export function createLoops(
       return goals
     }
     const g = goals.find((x) => x.id === request.id)
-    if (request.action === 'answer-blocker' || request.action === 'retry-stall') {
+    if (
+      request.action === 'answer-blocker' ||
+      request.action === 'retry-stall' ||
+      request.action === 'extend-cycle'
+    ) {
       if (!g) throw Error('Goal unavailable.')
       const replay = g.guides?.find((a) => a.receipt === request.receipt)
       if (replay) {
@@ -961,7 +966,9 @@ export function createLoops(
               g.source?.root !== request.from.root ||
               g.source.channel !== request.from.channel)) ||
           replay.job !== request.job ||
-          !!replay.retry !== (request.action === 'retry-stall') ||
+          !!replay.retry !== (request.action !== 'answer-blocker') ||
+          replay.extensionFrom !==
+            (request.action === 'extend-cycle' ? request.budget : undefined) ||
           replay.blockerId !==
             (request.action === 'answer-blocker' ? request.blockerId : undefined) ||
           g.feedback[replay.index] !== request.guidance
@@ -970,9 +977,12 @@ export function createLoops(
         return goals
       }
       verifySource(g, request.from)
-      const retry = request.action === 'retry-stall'
-      const status = goalTransition(g, retry ? 'retry-stall' : 'answer')
-      if (retry) {
+      const retry = request.action !== 'answer-blocker'
+      const status = goalTransition(g, retry ? request.action : 'answer')
+      if (request.action === 'extend-cycle') {
+        if (!status || g.steps.at(-1)?.job !== request.job || request.budget !== g.budget)
+          throw Error('This cycle limit or review changed. Refresh Goals before continuing.')
+      } else if (retry) {
         if (!status || g.stall?.job !== request.job)
           throw Error('The paused review changed. Refresh the goal before resuming.')
       } else {
@@ -989,6 +999,7 @@ export function createLoops(
         throw Error('Wait for the current turn to finish.')
       const guide = {
         job: request.job,
+        ...(request.action === 'extend-cycle' ? { extensionFrom: g.budget } : {}),
         ...(retry ? { retry: true as const } : { blockerId: request.blockerId }),
         receipt: request.receipt,
         thread: request.from ? ('source' as const) : ('goal' as const),
@@ -1006,6 +1017,7 @@ export function createLoops(
       }
       if (retry) {
         next.stall = undefined
+        if (request.action === 'extend-cycle') next.budget++
         nextCycle(next)
       }
       checkContextCapacity(next, !retry)

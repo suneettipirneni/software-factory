@@ -6,11 +6,12 @@ import type { Task } from '../tasks/types.ts'
 
 type Origin =
   | { kind: 'start' | 'agent'; from: string }
-  | { kind: 'answer' | 'retry' | 'revision'; from: 'You'; text: string }
+  | { kind: 'answer' | 'retry' | 'revision' | 'extension'; from: 'You'; text: string }
 
 export const directionLabel = {
   answer: 'Your decision',
   retry: 'Your retry instructions',
+  extension: 'Your instructions for the extra cycle',
   revision: 'Your requested changes',
 }
 
@@ -57,7 +58,8 @@ export function assignmentOrigin(goal: Goal, index: number): Origin {
   }
   const range = step.guidanceRange
   if (!range || guide.index < range[0] || guide.index >= range[1]) return fallback
-  return { kind: 'retry', from: 'You', text }
+  if (guide.extensionFrom !== undefined && guide.extensionFrom !== previous.cycle) return fallback
+  return { kind: guide.extensionFrom ? 'extension' : 'retry', from: 'You', text }
 }
 
 export function assignmentFor(task: Task, goals: Goal[], tasks: Task[]) {

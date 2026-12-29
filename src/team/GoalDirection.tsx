@@ -1,5 +1,5 @@
 import { teamGoalNote } from './retryTrace.ts'
-import { RetryStall } from './RetryStall'
+import { ContinueCycle } from '../goals/ContinueCycle'
 import { BlockerAnswer } from '../goals/BlockerAnswer'
 import { sessionCode } from '../../shared/sessionCode'
 import { goalTransition, waitingQuestion } from '../../shared/loops'
@@ -47,9 +47,10 @@ export function GoalDirection({ control, id, draft, sent, from, locations }: Pro
       />
     )
   const stalled = goalTransition(goal, 'retry-stall')
-  if (stalled && bound === step.job)
+  const extension = goalTransition(goal, 'extend-cycle')
+  if ((stalled || extension) && bound === step.job)
     return (
-      <RetryStall
+      <ContinueCycle
         key={step.job}
         goal={goal}
         job={step.job}
@@ -59,11 +60,13 @@ export function GoalDirection({ control, id, draft, sent, from, locations }: Pro
         sent={sent}
       />
     )
-  if (!goalTransition(goal, 'guide') && !question && !stalled)
+  if (!goalTransition(goal, 'guide') && !question && !stalled && !extension)
     return <div className="team-direction">{teamGoalNote(goal)} · Replies stay in Team.</div>
-  const recipient = stalled
-    ? 'paused review'
-    : (question?.author ?? nextRecipient(goal, goal.steps.length - 1))
+  const recipient = extension
+    ? 'final review'
+    : stalled
+      ? 'paused review'
+      : (question?.author ?? nextRecipient(goal, goal.steps.length - 1))
   if (bound !== step.job)
     return (
       <div className="team-direction">
@@ -147,7 +150,10 @@ export function DeliveryDirection({
       !step ||
       g.repo !== from.repo ||
       !ids.includes(g.id) ||
-      (!goalTransition(g, 'guide') && !waitingQuestion(g) && !goalTransition(g, 'retry-stall'))
+      (!goalTransition(g, 'guide') &&
+        !waitingQuestion(g) &&
+        !goalTransition(g, 'retry-stall') &&
+        !goalTransition(g, 'extend-cycle'))
     )
       return []
     return [{ goal: g, step }]

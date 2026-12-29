@@ -1,3 +1,4 @@
+import { ContinueCycle } from './ContinueCycle'
 import { GoalNavigator, GoalTemplates } from './GoalNavigator'
 import { DecisionHistory } from './DecisionHistory'
 import { BlockerAnswer } from './BlockerAnswer'
@@ -341,6 +342,15 @@ export function Goals({
                 tasks={tasks}
                 inspect={(task, tab) => show(task, tab ?? 'Transcript')}
               />
+              {goalTransition(goal, 'extend-cycle') && final && (
+                <ContinueCycle
+                  key={final.job}
+                  goal={goal}
+                  job={final.job}
+                  control={control}
+                  available={launchEnabled && goal.repo === connection?.project}
+                />
+              )}
               {canResume && (
                 <Textarea
                   aria-label="Additional guidance"

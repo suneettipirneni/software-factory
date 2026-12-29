@@ -458,3 +458,9 @@ The floor and inspector matched throughout the recorded Builder samples. On revi
 ### Desktop Goals navigator · 2026-12-29
 
 The skipped-case workflow in `tests/stalled-goal.spec.ts` opens the incomplete attempt in Commands and resizes the adjacent Goals list with Home. It checks that all three template buttons fit, searches for a missing title and a status, restores focus with Escape, collapses and reopens Templates, and opens an editable performance investigation from its preview. With `FACTORY_EVIDENCE`, compare `goals-sidebar.png`, `goals-preview.png` and `rerun-inspector.png`.
+
+### Guided cycle extension · 2026-12-29
+
+Two desktop Chromium runs in `tests/extend-cycle.spec.ts` used the fixture runner. A failing test was skipped on its second attempt. From Team and Goals separately, the operator added a third cycle. Each run dropped the accepted HTTP response, retained the original seven turns and dispatched exactly one Builder, Tester and Reviewer. The named case passed and its evidence remained accessible from Team after reload. The Goals run also verified draft retention across collapse and reopen.
+
+The full local unit and integration suites passed (673 and 270 tests), including competing SQLite writers, launch replay after restart, unchanged Builder approval and an interrupted acknowledgement. Nine focused Chromium cases passed against the production build. The extension tests did not call a live model.

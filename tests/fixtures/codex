@@ -101,7 +101,7 @@ createInterface({input:process.stdin}).on('line',line=>{
  const stall=prompt.includes('Stall checkout verification')&&prompt.startsWith('Local Factory delivery loop. You are the Tester.')
  const skipCase=prompt.includes('Objective: Verify named reruns')&&prompt.startsWith('Local Factory delivery loop. You are the Tester.')
  const repeated=(stall&&!prompt.includes('Operator guidance: Verify clamping'))||(skipCase&&prompt.startsWith('Local Factory delivery loop. You are the Tester. Cycle 1 '))
- const suite=repeated?'✖ discount cannot create debt (1ms)\n-10 !== 0\nℹ fail 1':skipCase?'✔ normal price (1ms)\n﹣ discount cannot create debt (1ms) # SKIP\nℹ pass 1':'✔ discount cannot create debt (1ms)\nℹ pass 1'
+ const suite=repeated?'✖ discount cannot create debt (1ms)\n-10 !== 0\nℹ fail 1':skipCase&&!prompt.includes('Operator guidance: Enable the skipped case')?'✔ normal price (1ms)\n﹣ discount cannot create debt (1ms) # SKIP\nℹ pass 1':'✔ discount cannot create debt (1ms)\nℹ pass 1'
  const handoff=prompt.includes('Prevent negative order totals')&&prompt.startsWith('Local Factory delivery loop. You are the Lead.')
  const acceptance=prompt.includes('Objective: Enforce criterion retries')
  const firstCycle=prompt.startsWith('Local Factory delivery loop. You are the Reviewer. Cycle 1 ')

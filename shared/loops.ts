@@ -30,6 +30,15 @@ const guideSource = z
 export const loopRequest = z.discriminatedUnion('action', [
   revisionRequest,
   z.strictObject({
+    action: z.literal('extend-cycle'),
+    budget: z.int().min(1).max(4),
+    from: guideSource,
+    id: z.string().min(1),
+    job: z.string().min(1),
+    receipt: z.uuid(),
+    guidance: z.string().trim().min(1).max(4000),
+  }),
+  z.strictObject({
     action: z.literal('retry-stall'),
     from: guideSource,
     id: z.string().min(1),
@@ -91,7 +100,11 @@ export type GoalInput = z.infer<typeof goalInput>
 // identifies a retry, including the original permissions and Team excerpt.
 const admittedInput = goalInput.strip()
 export function sameGoalInput(goal: Goal, input: GoalInput) {
-  return JSON.stringify(admittedInput.parse(goal)) === JSON.stringify(goalInput.parse(input))
+  const original = goal.guides?.find((g) => g.extensionFrom !== undefined)?.extensionFrom
+  return (
+    JSON.stringify(admittedInput.parse({ ...goal, budget: original ?? goal.budget })) ===
+    JSON.stringify(goalInput.parse(input))
+  )
 }
 export type Role = 'Lead' | 'Builder' | 'Tester' | 'Reviewer'
 export type Measurement = {
@@ -104,6 +117,7 @@ export type Measurement = {
 }
 export type GoalGuide = {
   retry?: true
+  extensionFrom?: number
   blockerId?: string
   required?: true
   revision?: true
@@ -231,6 +245,7 @@ export type GoalEvent =
   | 'advance'
   | 'stall'
   | 'retry-stall'
+  | 'extend-cycle'
   | 'plateau'
   | 'request-changes'
   | 'verified'
@@ -258,7 +273,7 @@ const transitions: Record<GoalPhase, Partial<Record<GoalEvent, Goal['status']>>>
   blocked: { ...active, answer: 'paused', resume: 'running' },
   stopped: {},
   review: { 'request-changes': 'paused' },
-  exhausted: {},
+  exhausted: { 'extend-cycle': 'paused' },
 }
 
 export function answerFor(goal: Goal, step: Step) {
@@ -296,6 +311,25 @@ export function waitingQuestion(g: Goal) {
 }
 
 export function goalTransition(g: Goal, event: GoalEvent) {
+  if (event === 'extend-cycle') {
+    const last = g.steps.at(-1)
+    if (
+      g.cycle !== g.budget ||
+      g.budget >= 5 ||
+      g.budget < 1 ||
+      g.pipeline?.flow?.kind === 'climb' ||
+      g.proposal ||
+      g.stall ||
+      g.next !== 'Reviewer' ||
+      last?.role !== 'Reviewer' ||
+      last.cycle !== g.cycle ||
+      last.outcome !== 'completed' ||
+      last.verification?.state !== 'failed' ||
+      last.blockerId ||
+      g.steps.slice(0, -1).some((s) => s.job === last.job || s.id === last.id)
+    )
+      return
+  }
   if (event === 'retry-stall' || event === 'resume') {
     if (unanswered(g)) return
     if (event === 'retry-stall' && !g.stall) return

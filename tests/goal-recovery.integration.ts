@@ -664,3 +664,78 @@ test('only one window can claim a paused review across Team and Goals', (t) => {
   assert.equal(replayed.proposal?.id, claimed.proposal?.id)
   assert.deepEqual(replayed.feedback, [request.guidance])
 })
+
+test('concurrent extensions preserve the original launch receipt and require the same Builder approval after restart', (t) => {
+  const db = openStore('.', ':memory:')
+  t.after(() => db.close())
+  const brief = { ...input(), reviewBuilders: true }
+  const job = crypto.randomUUID()
+  const requestId = crypto.randomUUID()
+  const initial: Goal = {
+    ...brief,
+    requestId,
+    status: 'exhausted',
+    id: 'limited',
+    started: 1,
+    cycle: 2,
+    next: 'Reviewer',
+    slot: 3,
+    feedback: [],
+    note: 'Cycle limit reached',
+    steps: [
+      {
+        id: 13,
+        role: 'Reviewer',
+        cycle: 2,
+        slot: 3,
+        job,
+        started: 1,
+        commands: [],
+        files: [],
+        prompt: '',
+        failed: 0,
+        outcome: 'completed',
+        verification: { state: 'failed', reason: 'Needs changes' },
+      },
+    ],
+  }
+  db.saveGoal(initial)
+  let calls = 0
+  function open() {
+    const loop = createLoops(db, {
+      find: () => undefined,
+      start() {
+        calls++
+        throw Error('unexpected dispatch')
+      },
+    })
+    t.after(() => loop.close())
+    loop.handle({ action: 'list' })
+    return loop
+  }
+  const a = open(),
+    b = open()
+  const request = {
+    action: 'extend-cycle',
+    id: initial.id,
+    budget: 2,
+    receipt: crypto.randomUUID(),
+    guidance: 'Recheck failure',
+    job,
+  }
+  const [extended] = a.handle(request)
+  assert.equal(extended.proposal?.access, 'workspace-write')
+  assert.equal(extended.budget, 3)
+  assert.ok(extended.proposal?.prompt.includes(request.guidance))
+  assert.throws(() => b.handle({ ...request, receipt: crypto.randomUUID() }), /changed/)
+  const c = open()
+  assert.equal(c.handle(request)[0].proposal?.id, extended.proposal?.id)
+  const start = { action: 'start', requestId, input: brief }
+  assert.equal(c.handle(start)[0].id, initial.id)
+  assert.throws(
+    () => c.handle({ ...start, input: { ...brief, budget: 3 } }),
+    /different goal input/,
+  )
+  assert.deepEqual(db.goals()[0].feedback, [request.guidance])
+  assert.equal(calls, 0)
+})
