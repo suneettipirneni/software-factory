@@ -91,11 +91,13 @@ export type GoalGuide = {
 }
 
 export type Step = {
+  criteria?: import('./rechecks.ts').Criterion[]
+  suites?: import('./rechecks.ts').SuiteResult[]
   // Half-open indices in the feedback log actually included in this prompt.
   guidanceRange?: [number, number]
   gate?:
     | { state: 'met'; command: string; test: string }
-    | { state: 'invalid'; reason: string }
+    | { state: 'invalid'; reason: string; regression?: true }
     | { state: 'measured'; sample: Measurement }
   trial?: { state: 'retained' | 'rejected'; reason: string }
 

@@ -147,6 +147,25 @@ export function gate(g: Goal, s: Step, commands: Observation[]): Step['gate'] {
   const passing = commands.filter((o) => !o.failed && !failedSuite(o.output) && suite(o))
   if (rerun || stage === 'Green' || stage === 'Refactor') {
     const red = redGate(g)
+    // Retry a reproduced assertion. Infrastructure errors, unrelated failures
+    // and missing evidence still need operator inspection.
+    if (
+      red &&
+      s.failed === 1 &&
+      commands.some(
+        (o) =>
+          o.command === red.command &&
+          o.exit === 1 &&
+          failedSuite(o.output) &&
+          cases(o.output, true).has(red.test) &&
+          /\b(?:AssertionError|ERR_ASSERTION|assert )/.test(o.output),
+      )
+    )
+      return {
+        state: 'invalid',
+        regression: true,
+        reason: (stage ?? s.role) + ' reproduced the failing test: ' + red.test,
+      }
     return red &&
       !s.failed &&
       passing.some((o) => o.command === red.command && cases(o.output, false).has(red.test))

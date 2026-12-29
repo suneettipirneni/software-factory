@@ -48,6 +48,36 @@ export function DeliveryReply({ update, open, thread, show, expandedNotes }: Pro
       <div className="text-xs wrap-anywhere">
         {live ? live.label + ' · ' + live.elapsed : detail}
       </div>
+      {(update.criteria || update.reruns > 0) && (
+        <Button
+          variant="ghost"
+          size="sm"
+          className="h-auto w-fit max-w-full flex-wrap justify-start gap-x-2 px-1 text-left text-xs whitespace-normal"
+          onClick={open}
+          title="Open acceptance evidence"
+        >
+          <ListChecks aria-hidden />
+          {update.criteria && (
+            <span>
+              {update.criteria.cycle === cycle ? 'Review' : 'Previous review'} ·{' '}
+              {update.criteria.total - update.criteria.gaps.length}/{update.criteria.total} criteria
+              passed
+              {!!update.criteria.gaps.length && (
+                <span className="text-amber-300">
+                  {' '}
+                  · Recheck {update.criteria.gaps.map((i) => '#' + i).join(', ')}
+                </span>
+              )}
+            </span>
+          )}
+          {update.reruns > 0 && (
+            <span className="text-amber-300">
+              {update.reruns} {update.reruns === 1 ? 'rerun' : 'reruns'} required
+            </span>
+          )}
+          <ArrowUpRight aria-hidden />
+        </Button>
+      )}
       {latest?.note &&
         !Array.from(expandedNotes).some(
           (p) => p.reply?.type === 'note' && p.reply.update.id === latest.note?.id,

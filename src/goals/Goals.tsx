@@ -1,3 +1,5 @@
+import { CycleCrew, stepStatus } from './CycleCrew'
+import { AcceptanceProgress } from './AcceptanceProgress'
 import { FlowProgress } from './Flow'
 import { RepairReturn } from './RepairReturn'
 import { sessionCode } from '../../shared/sessionCode.ts'
@@ -20,7 +22,6 @@ import {
   Square,
   ClipboardCheck,
   CircleAlert,
-  Terminal,
   ArrowUpRight,
   RotateCcw,
 } from 'lucide-react'
@@ -236,7 +237,13 @@ export function Goals({
                   {goal.reviewBuilders && ' · Review each Builder turn'}
                 </small>
               </header>
-              <h2>{goal.title}</h2>
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <h2>{goal.title}</h2>
+                <Button size="xs" variant="ghost" disabled={!connection} onClick={() => form(goal)}>
+                  <RotateCcw />
+                  Reuse goal
+                </Button>
+              </div>
               <FlowProgress goal={goal} />
               {goal.repair && <RepairDetails repair={goal.repair} />}
               {goal.repair?.origin && goal.repair.origin.id === goal.requestId && (
@@ -259,33 +266,12 @@ export function Goals({
               )}
               {phase === 'approval' && <BuilderReview goal={goal} control={control} />}
               {(phase !== 'approval' || goal.proposal?.from != null) && <p>{goal.instructions}</p>}
-              <div className="flex flex-wrap gap-2">
-                <Button
-                  variant="outline"
-                  size="sm"
-                  disabled={!connection}
-                  onClick={() => form(goal)}
-                >
-                  <RotateCcw />
-                  Reuse goal
-                </Button>
-                {goal.steps.map((step) => (
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    key={step.job}
-                    className="max-w-full"
-                    title={(step.agent || step.role) + ' · Cycle ' + step.cycle}
-                    disabled={!tasks.some((t) => t.id === step.id && t.job === step.job)}
-                    onClick={() => show(tasks.find((t) => t.id === step.id && t.job === step.job)!)}
-                  >
-                    <Portrait name={step.role} />
-                    <span className="truncate">
-                      {step.agent || step.role} · {step.cycle}
-                    </span>
-                  </Button>
-                ))}
-              </div>
+              <CycleCrew
+                key={'crew-' + goal.id}
+                goal={goal}
+                tasks={tasks}
+                inspect={(t) => show(t, 'Transcript')}
+              />
               <div className="cycle">
                 <strong>
                   Cycle {goal.cycle} of {goal.budget}
@@ -329,12 +315,12 @@ export function Goals({
                   {decision ? 'View delivery record' : 'Review delivery'}
                 </Button>
               )}
-              <h3>Acceptance criteria</h3>
-              {goal.checks.map((c, i) => (
-                <p key={i}>
-                  {i + 1}. {c}
-                </p>
-              ))}
+              <AcceptanceProgress
+                key={'checks-' + goal.id}
+                goal={goal}
+                tasks={tasks}
+                inspect={(task) => show(task, 'Transcript')}
+              />
               {canResume && (
                 <Textarea
                   aria-label="Additional guidance"
@@ -391,16 +377,17 @@ export function Goals({
                   const task = tasks.find((t) => t.id === s.id && t.job === s.job)
                   const issue = s.verification && s.verification.state !== 'checked'
                   const running = !s.outcome && task?.following
-                  const unsuccessful =
-                    issue || s.failed > 0 || (s.outcome && s.outcome !== 'completed')
+                  const state = stepStatus(s)
+                  const unsuccessful = state === 'revise' || state === 'interrupted'
+                  const handoff = s.teamUpdates?.at(-1)
                   return (
                     <TraceCollapsible key={s.job} defaultOpen={!i}>
                       <TraceCollapsibleTrigger>
                         <TraceLine
                           status={unsuccessful ? 'error' : running ? 'running' : undefined}
                         >
-                          <TraceIcon>
-                            <Terminal />
+                          <TraceIcon className="size-6">
+                            <Portrait name={s.role} />
                           </TraceIcon>
                           <TraceTitle>
                             {s.agent && s.agent !== s.role ? s.agent + ' · ' : ''}
@@ -415,17 +402,33 @@ export function Goals({
                           </TraceDescription>
                         </TraceLine>
                       </TraceCollapsibleTrigger>
+                      {handoff && (
+                        <div className="ml-3 border-l border-border py-1 pr-2 pl-5 text-[13px] leading-5 text-foreground/85 wrap-anywhere">
+                          {handoff.body}
+                        </div>
+                      )}
                       <TraceCollapsibleContent>
                         {s.verification && (
                           <p className={issue ? 'text-amber-300' : 'text-muted-foreground'}>
                             {s.verification.reason}
                           </p>
                         )}
-                        <MessageResponse mode="static" components={{ img: () => null }}>
-                          {s.summary ||
-                            task?.entries.findLast((e) => e.kind === 'assistant')?.text ||
-                            'Awaiting a report…'}
-                        </MessageResponse>
+                        {s.criteria && s.summary ? (
+                          <TraceCollapsible>
+                            <TraceCollapsibleTrigger>Full reviewer report</TraceCollapsibleTrigger>
+                            <TraceCollapsibleContent>
+                              <MessageResponse mode="static" components={{ img: () => null }}>
+                                {s.summary}
+                              </MessageResponse>
+                            </TraceCollapsibleContent>
+                          </TraceCollapsible>
+                        ) : (
+                          <MessageResponse mode="static" components={{ img: () => null }}>
+                            {s.summary ||
+                              task?.entries.findLast((e) => e.kind === 'assistant')?.text ||
+                              'Awaiting a report…'}
+                          </MessageResponse>
+                        )}
                         {!!s.evidence?.length && (
                           <TraceCollapsible>
                             <TraceCollapsibleTrigger>

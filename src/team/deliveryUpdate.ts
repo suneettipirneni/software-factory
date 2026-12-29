@@ -2,6 +2,7 @@ import { goalPhase, goalProgress, type Goal, type GoalPhase } from '../../shared
 import type { TeamUpdate } from '../../shared/teamUpdate.ts'
 import type { Task } from '../tasks/types.ts'
 import { turns } from '../../shared/pipelines.ts'
+import { latestReview, pendingSuites } from '../../shared/rechecks.ts'
 
 const labels: Record<GoalPhase, string> = {
   ready: 'Preparing',
@@ -51,6 +52,15 @@ export function deliveryUpdate(goal: Goal, tasks: Task[], notes: Map<string, Tea
   const decision = phase === 'review' ? task?.decision : undefined
   const status = decision || labels[phase]
   const { completed, checked, testers } = goalProgress(goal)
+  const review = latestReview(goal)
+  const criteria =
+    review?.criteria?.length === goal.checks.length && review.criteria.length
+      ? {
+          cycle: review.cycle,
+          total: review.criteria.length,
+          gaps: review.criteria.flatMap((result, i) => (result.state === 'pass' ? [] : [i + 1])),
+        }
+      : undefined
   const total = turns(goal.budget, goal.pipeline)
   const agent = goal.proposal?.agent ?? last?.agent ?? last?.role ?? goal.next
   const label = phase === 'working' ? agent + ' working' : status
@@ -75,6 +85,8 @@ export function deliveryUpdate(goal: Goal, tasks: Task[], notes: Map<string, Tea
     total,
     checked,
     testers,
+    criteria,
+    reruns: pendingSuites(goal).length,
     cycle: goal.cycle,
   }
 }

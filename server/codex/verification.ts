@@ -1,3 +1,4 @@
+import { pendingSuites } from '../../shared/rechecks.ts'
 import type { Goal, Step } from '../../shared/loops.ts'
 
 // Only a check whose exit status reaches the shell can qualify. The Reviewer
@@ -119,8 +120,20 @@ export function verificationProblem(g: Goal, reviewer: Step) {
     const issue = problem(tester)
     if (issue) return name + ' · ' + issue
   }
+  const pending = pendingSuites(g)
+  if (pending.length) return 'Passing rerun required · ' + pending[0].command.slice(0, 180)
   const issue = problem(reviewer)
   if (issue) return 'Reviewer · ' + issue
+  const gap = reviewer.criteria?.findIndex((c) => c.state !== 'pass')
+  if (gap !== undefined && gap >= 0) {
+    const row = reviewer.criteria![gap]
+    return (
+      'Criterion ' +
+      (gap + 1) +
+      ' · ' +
+      (row.state === 'fail' ? row.evidence : 'Missing acceptance evidence')
+    )
+  }
   const lines = reviewer.summary!.trimEnd().split('\n')
   if (lines.slice(0, -1).some((line) => /^\s*VERDICT:/i.test(line)))
     return 'Reviewer issued conflicting verdicts'

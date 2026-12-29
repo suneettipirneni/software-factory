@@ -218,7 +218,10 @@ test('every Builder in every cycle requires a distinct approval; testers and rev
     assert.equal(g.next, 'Tester')
     await w.finish()
     assert.equal(g.next, 'Reviewer')
-    await w.finish('completed', cycle === 1 ? 'VERDICT: REVISE' : 'VERDICT: PASS')
+    await w.finish(
+      'completed',
+      cycle === 1 ? 'VERDICT: REVISE' : 'CHECK 1 PASS verified output\nVERDICT: PASS',
+    )
   }
   assert.equal(ids.size, 4)
   assert.equal(g.status, 'review')

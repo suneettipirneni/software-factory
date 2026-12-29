@@ -232,3 +232,42 @@ test('source handoffs show only the latest note from the exact agent assignment'
     assert.equal(changed.task, undefined)
   }
 })
+
+test('revision feedback in Team links gaps and reruns without exposing command or evidence bodies', () => {
+  const completed = {
+    started: 1,
+    cycle: 1,
+    commands: [],
+    files: [],
+    prompt: '',
+    outcome: 'completed',
+    summary: 'Checked',
+  }
+  const revision: Goal = {
+    ...goal,
+    cycle: 2,
+    checks: ['Discount', 'Limit'],
+    steps: [
+      {
+        ...completed,
+        role: 'Tester',
+        job: 't',
+        id: 1,
+        failed: 1,
+        suites: [{ command: 'pnpm test -- private', state: 'failed' }],
+      },
+      {
+        ...completed,
+        role: 'Reviewer',
+        job: 'r',
+        id: 2,
+        failed: 0,
+        criteria: [{ state: 'pass', evidence: 'internal details' }, { state: 'missing' }],
+      },
+    ],
+  }
+  const delivery = buildFeed('store', posts, [], [revision]).find((r) => r.delivery)!.delivery!
+  assert.deepEqual(delivery.criteria, { cycle: 1, total: 2, gaps: [2] })
+  assert.equal(delivery.reruns, 1)
+  assert.doesNotMatch(JSON.stringify(delivery), /private|internal details/)
+})

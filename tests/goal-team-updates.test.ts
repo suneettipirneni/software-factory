@@ -335,3 +335,24 @@ test('briefings drop ambiguous or forward references and never authorize an omit
     for (const row of rows) if (row.replyTo) assert.ok(shown.includes(row.replyTo))
   }
 })
+
+test('a revision hands the reviewer comment to Builder and asks Tester to close the loop', () => {
+  const reviewer: Step = {
+    ...turn(),
+    role: 'Reviewer',
+    agent: 'Sam',
+    criteria: [{ state: 'fail', evidence: 'A negative balance remains' }],
+    outcome: 'completed',
+  }
+  const request = note(reviewer, 'Can you clamp the balance?')
+  reviewer.teamUpdates = [request]
+  const g = { ...goal([reviewer]), cycle: 2 }
+  const targets: string[] = []
+  const builder = briefing(g, targets)
+  assert.deepEqual(targets, [request.id])
+  assert.match(builder, /Can you clamp the balance/)
+  assert.match(builder, /Reply to the last review note/)
+  assert.match(builder, /Criterion 1 · A negative balance remains/)
+  assert.match(briefing({ ...g, next: 'Tester' }), /which failure cleared/)
+  assert.match(briefing({ ...g, next: 'Reviewer' }), /tell the Builder what you observed/)
+})

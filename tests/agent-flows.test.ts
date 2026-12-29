@@ -258,7 +258,10 @@ test('restart preserves baseline and pending candidate approval, only candidate 
       events.push(
         JSON.stringify({
           type: 'item.completed',
-          item: { type: 'agent_message', text: calls.length === 4 ? 'VERDICT: PASS' : 'Report' },
+          item: {
+            type: 'agent_message',
+            text: calls.length === 4 ? 'CHECK 1 PASS guard passed\nVERDICT: PASS' : 'Report',
+          },
         }),
       )
       return { id, done: true, outcome: 'completed', updates: new EventEmitter(), events } as Job
@@ -371,4 +374,31 @@ test('stage runtime is frozen without modifying agent profile defaults', () => {
   assert.equal(plan.steps[1].effort, 'high')
   assert.equal(plan.steps[0].model, undefined)
   assert.equal(plan.steps[0].effort, 'medium')
+})
+
+test('a reproduced Red assertion in Green or Refactor consumes another cycle without rewriting the test', () => {
+  const red: Command = ['pnpm test', '✖ regression\nAssertionError\n1 failed', 1]
+  for (const stage of ['Green', 'Refactor']) {
+    const g = run(0)
+    complete(g, [red])
+    if (stage === 'Refactor') complete(g, [guard])
+    complete(g, [red])
+    assert.equal(g.cycle, 2)
+    assert.equal(g.slot, 1)
+    assert.equal(g.next, 'Builder')
+    assert.equal(g.status, 'running')
+    assert.match(g.note, /Returning to Green/)
+    assert.match(briefing(g), /regression/)
+    complete(g, [red])
+    assert.equal(g.cycle, 3)
+    complete(g, [red])
+    assert.equal(g.status, 'blocked')
+    assert.equal(g.cycle, 3)
+    assert.equal(g.steps.filter((s) => s.slot === 0).length, 1)
+  }
+  const other = run(0)
+  complete(other, [red])
+  complete(other, [['pnpm test', '✖ different\nAssertionError\n1 failed', 1]])
+  assert.equal(other.status, 'blocked')
+  assert.equal(other.cycle, 1)
 })

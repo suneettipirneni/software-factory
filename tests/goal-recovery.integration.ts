@@ -206,7 +206,10 @@ test(
       restored.steps.map((s) => s.job),
       calls,
     )
-    assert.equal(restored.steps[7].summary, 'Confirmed.\nVERDICT: PASS')
+    assert.equal(
+      restored.steps[7].summary,
+      'Confirmed.\nCHECK 1 PASS Verified fixture output.\nVERDICT: PASS',
+    )
     assert.throws(
       () => session.handle({ action: 'resume', id: g.id, guidance: '' }),
       /no longer active/,

@@ -243,3 +243,74 @@ test('runner failure summaries veto a masked exit code, including after another 
     assert.equal(completed(1, [cmd('make test', output)]).verification?.state, 'checked', output)
   }
 })
+
+test('a failed suite stays open across cycles until the original Tester slot reruns it', () => {
+  const command = 'pnpm test -- checkout'
+  const failed = completed(1, [{ ...cmd(command, '1 failed'), exit_code: 1 }])
+  const initial = review([first, failed], 3)
+  assert.equal(initial.cycle, 2)
+  assert.match(briefing({ ...initial, next: 'Builder' }), /Failed suite · "pnpm test -- checkout"/)
+  const wrongSlot = completed(0, [cmd(command, '1 passed')], 2)
+  const second = completed(1, [cmd('pnpm test -- shipping', '1 passed')], 2)
+  const goal: Goal = JSON.parse(JSON.stringify(initial))
+  goal.steps.push(wrongSlot, second, step(2, 2))
+  goal.next = 'Reviewer'
+  goal.slot = 2
+  assert.ok(advance(goal, completed(2, [], 2)))
+  assert.equal(goal.cycle, 3)
+  assert.match(goal.note, /Passing rerun required · pnpm test -- checkout/)
+  const final = structuredClone(goal)
+  for (const check of [
+    cmd(command, '0 passed'),
+    cmd(command, '1 failed'),
+    cmd('pnpm test -- checkout-lite', '1 passed'),
+  ]) {
+    const stale = structuredClone(goal)
+    stale.next = 'Reviewer'
+    stale.slot = 2
+    stale.steps.push(
+      completed(0, [cmd('pnpm test')], 3),
+      completed(1, [check, cmd('git diff --check')], 3),
+      step(2, 3),
+    )
+    assert.ok(advance(stale, completed(2, [], 3)))
+    assert.equal(stale.status, 'exhausted')
+  }
+  final.next = 'Reviewer'
+  final.slot = 2
+  final.steps.push(
+    completed(0, [cmd('pnpm test')], 3),
+    completed(1, [cmd(command, '1 passed')], 3),
+    step(2, 3),
+  )
+  assert.ok(advance(final, completed(2, [], 3)))
+  assert.equal(final.status, 'review')
+})
+
+test('missing, contradictory and failing acceptance reports cannot be signed off with PASS', () => {
+  const checks = ['Handle refunds', 'Cap the total']
+  const verdict = (summary: string) => {
+    const g = review([first, completed(1, [cmd('pnpm test')])])
+    g.status = 'running'
+    g.checks = checks
+    const criteria = checks.map(() => ({ state: 'missing' as const }))
+    g.steps[2] = { ...step(2), criteria }
+    assert.ok(advance(g, { ...completed(2, []), criteria, summary: summary + '\nVERDICT: PASS' }))
+    return g
+  }
+  const yes = 'CHECK 1 PASS Refund assertion passed'
+  const all = yes + '\nCHECK 2 PASS Upper bound asserted'
+  for (const report of [
+    '',
+    yes,
+    yes + '\nCHECK 2 FAIL No limit',
+    all + '\nCHECK 2 FAIL Stale',
+    all + '\nCHECK 3 PASS Unknown',
+    yes + '\nCHECK 2 PASS ',
+  ]) {
+    const g = verdict(report)
+    assert.equal(g.status, 'exhausted')
+    assert.match(g.note, /Criterion/)
+  }
+  assert.equal(verdict(all).status, 'review')
+})
