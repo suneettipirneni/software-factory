@@ -4,7 +4,7 @@ import { activeReview } from './builderMessages.ts'
 import { sessionCode } from '../../shared/sessionCode.ts'
 import { reviewHint } from '../transcript/delivery.ts'
 import { blockers } from '../../shared/deliveries.ts'
-import { goalPhase, type Goal } from '../../shared/loops.ts'
+import { goalPhase, goalTransition, type Goal } from '../../shared/loops.ts'
 import type { Task } from '../tasks/types.ts'
 import type { Update } from './feed.ts'
 
@@ -88,6 +88,17 @@ function delivery(task: Task, tasks: Task[], goal?: Goal): Reason | undefined {
       case 'approval':
         return
       case 'paused':
+        if (goalTransition(goal, 'retry-stall'))
+          return {
+            kind: 'Blocker',
+            priority: 'High',
+            reason:
+              'Repeated failure · Guide cycle ' +
+              (goal.cycle + 1) +
+              ' of ' +
+              goal.budget +
+              ' in the thread',
+          }
         return {
           kind: 'Decision',
           priority: 'Normal',

@@ -12,7 +12,8 @@ export function teamGoalNote(goal: Goal) {
         step.verification.reason === goal.note,
     )
   ) {
-    if (goal.stall) return 'Repeated failure. Add guidance in Goals before resuming.'
+    if (goal.stall)
+      return 'Repeated failure. Add guidance and choose Resume to start the next cycle.'
     if (goal.status === 'exhausted')
       return 'Cycle limit reached. Open Goals to inspect the remaining checks.'
     return 'Changes requested. The team needs fresh verification.'

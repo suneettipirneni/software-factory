@@ -591,3 +591,76 @@ test(
     assert.deepEqual(restored.feedback, [guidance])
   },
 )
+
+test('only one window can claim a paused review across Team and Goals', (t) => {
+  const db = openStore('.', ':memory:')
+  t.after(() => db.close())
+  const job = crypto.randomUUID()
+  const paused: Goal = {
+    ...input(),
+    reviewBuilders: true,
+    status: 'paused',
+    title: 'Compare tax',
+    id: 'tax',
+    started: 1,
+    budget: 3,
+    cycle: 2,
+    next: 'Reviewer',
+    slot: 3,
+    feedback: [],
+    note: 'Repeated failure',
+    stall: { job, evidence: 'Failed twice' },
+    steps: [
+      {
+        id: 13,
+        role: 'Reviewer',
+        cycle: 2,
+        slot: 3,
+        job,
+        started: 1,
+        commands: [],
+        files: [],
+        prompt: '',
+        failed: 0,
+        outcome: 'completed',
+      },
+    ],
+  }
+  db.saveGoal(paused)
+  const launch = () =>
+    createLoops(db, {
+      find: () => undefined,
+      start() {
+        throw Error('unexpected launch')
+      },
+    })
+  const a = launch(),
+    b = launch(),
+    c = launch()
+  for (const loop of [a, b, c]) {
+    t.after(() => loop.close())
+    assert.equal(loop.handle({ action: 'list' })[0].stall?.job, job)
+  }
+  const request = {
+    action: 'retry-stall',
+    job,
+    id: paused.id,
+    receipt: crypto.randomUUID(),
+    guidance: 'Verify before editing.',
+  }
+  a.handle(request)
+  const claimed = db.goals()[0]
+  assert.equal(claimed.cycle, 3)
+  assert.equal(claimed.proposal?.access, 'workspace-write')
+  assert.throws(() => b.handle({ ...request, receipt: crypto.randomUUID() }), /changed/)
+  assert.throws(
+    () => c.handle({ action: 'resume', job, id: paused.id, guidance: 'stale' }),
+    /changed/,
+  )
+  assert.deepEqual(db.goals()[0], claimed)
+  const reopened = launch()
+  t.after(() => reopened.close())
+  const [replayed] = reopened.handle(request)
+  assert.equal(replayed.proposal?.id, claimed.proposal?.id)
+  assert.deepEqual(replayed.feedback, [request.guidance])
+})

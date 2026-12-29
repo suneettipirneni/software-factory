@@ -25,10 +25,10 @@ export function DeliveryReply({ update, open, thread, show, expandedNotes }: Pro
   const live = phase === 'working' && task?.following ? currentWork(task) : undefined
   const review = phase === 'review' && !task?.decision
   return (
-    <div className="grid min-w-0 flex-1 gap-2 rounded-lg border bg-card p-3">
+    <div className="grid min-w-0 grid-cols-1 gap-2">
       <div className="flex min-w-0 flex-wrap items-center gap-2">
         <Target className="size-4 shrink-0 text-primary" aria-hidden />
-        <strong className="min-w-0 wrap-anywhere">{title}</strong>
+        <strong className="min-w-0 text-sm font-semibold wrap-anywhere">{title}</strong>
         <Badge variant="secondary">{label}</Badge>
       </div>
       <div className="flex min-w-0 flex-wrap items-center gap-2 text-xs text-muted-foreground">

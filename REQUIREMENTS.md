@@ -134,6 +134,7 @@ Implement each group, test it against these criteria, correct failures and recor
 - [x] R107. Keep existing local production tabs navigable during a renderer rebuild, including previously unopened pages and unsent Team drafts.
 - [x] R108. Keep session controls interactive while software WebGL draws the factory.
 - [x] R109. Preserve failure evidence through a retry and show the responsible Tester and confirmed rerun in Team.
+- [x] R110. Resume a repeated failure from the owning Team thread with explicit guidance and a durable receipt.
 
 See [release evidence and limits](docs/VERIFICATION.md) for the scope of testing.
 
@@ -693,6 +694,12 @@ Open the source thread, select the exact delivery and choose **Require check**. 
 1. After a failed suite, run more than four diagnostics. The next Builder and the assigned Tester receive the original invocation, source session and bounded failure excerpt. A different Tester slot cannot clear the failure.
 2. Open the Team delivery. Separate the reviewer’s claims from required test reruns. Show the failing assignment without copying raw reports or shell commands into the channel summary. Repeated failures pause for guidance.
 3. After a verified rerun, reload Team and follow the result to the exact Commands tab. Hide the link if the session or job mapping is ambiguous. A subsequent failure reopens that suite.
+
+### F112 · Guide a paused delivery in Team · R110
+
+1. After two identical failures, open the blocker in Needs you. The thread identifies the paused cycle, next assignee, write authority and remaining cycle budget. An ordinary post cannot start a cycle.
+2. Choose the delivery, write guidance and resume. Preserve the original review requirement. Deliver guidance once to the next assignment and show the receipt in the originating thread.
+3. Race the same review in Team and Goals. Reject a stale reviewer, changed source or exhausted budget. Recover a dropped response by receipt without clearing newer edits or launching twice. A journal write with an uncertain result cannot authorize dispatch.
 
 ## Deliberate exclusions
 

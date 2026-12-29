@@ -29,6 +29,14 @@ const guideSource = z
 export const loopRequest = z.discriminatedUnion('action', [
   revisionRequest,
   z.strictObject({
+    action: z.literal('retry-stall'),
+    from: guideSource,
+    id: z.string().min(1),
+    job: z.string().min(1),
+    receipt: z.uuid(),
+    guidance: z.string().trim().min(1).max(4000),
+  }),
+  z.strictObject({
     action: z.literal('answer-blocker'),
     from: guideSource,
     id: z.string().min(1),
@@ -94,6 +102,7 @@ export type Measurement = {
   job: string
 }
 export type GoalGuide = {
+  retry?: true
   blockerId?: string
   required?: true
   revision?: true
@@ -217,6 +226,7 @@ export type GoalEvent =
   | 'failure'
   | 'advance'
   | 'stall'
+  | 'retry-stall'
   | 'plateau'
   | 'request-changes'
   | 'verified'
@@ -239,7 +249,7 @@ const transitions: Record<GoalPhase, Partial<Record<GoalEvent, Goal['status']>>>
   approval: { stop: 'stopped', approve: 'running', revise: 'paused', reject: 'stopped' },
   working: { ...inFlight, pause: 'paused', guide: 'running', advance: 'running' },
   pausing: { ...inFlight, advance: 'paused' },
-  paused: { ...active, resume: 'running' },
+  paused: { ...active, resume: 'running', 'retry-stall': 'paused' },
   recovering: { ...inFlight, advance: 'blocked' },
   blocked: { ...active, answer: 'paused', resume: 'running' },
   stopped: {},
@@ -282,7 +292,22 @@ export function waitingQuestion(g: Goal) {
 }
 
 export function goalTransition(g: Goal, event: GoalEvent) {
-  if (event === 'resume' && unanswered(g)) return
+  if (event === 'retry-stall' || event === 'resume') {
+    if (unanswered(g)) return
+    if (event === 'retry-stall' && !g.stall) return
+    if (g.stall) {
+      const last = g.steps.at(-1)
+      if (
+        g.cycle >= g.budget ||
+        last?.role !== 'Reviewer' ||
+        last.outcome !== 'completed' ||
+        last.cycle !== g.cycle ||
+        last.job !== g.stall.job ||
+        g.steps.some((step) => step !== last && step.job === last.job)
+      )
+        return
+    }
+  }
   if (event === 'answer' && !waitingQuestion(g)) return
   const step = pendingStep(g)
   if (
@@ -303,8 +328,6 @@ export function goalTransition(g: Goal, event: GoalEvent) {
   )
     return
   if (event === 'stall' && (step?.role !== 'Reviewer' || g.cycle < 2 || g.cycle >= g.budget)) return
-  if (event === 'resume' && g.stall && (g.cycle >= g.budget || g.stall.job !== g.steps.at(-1)?.job))
-    return
   if (event === 'guide' && step?.role === 'Reviewer' && step.cycle >= g.budget) return
   if ((event === 'verified' || event === 'exhausted') && step?.role !== 'Reviewer') return
   if (event === 'plateau' && (step?.role !== 'Reviewer' || g.pipeline?.flow?.kind !== 'climb'))

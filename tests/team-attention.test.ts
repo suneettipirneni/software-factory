@@ -135,6 +135,18 @@ test('pipeline ownership moves to the exact latest job and ignores stale, pendin
     0,
   )
   assert.equal(queue(tasks, [{ ...goal, status: 'paused' }])[0].kind, 'Decision')
+  const repeated: Goal = {
+    ...goal,
+    status: 'paused',
+    cycle: 2,
+    budget: 3,
+    stall: { job: 'v2', evidence: 'private' },
+    steps: [goal.steps[0], { ...goal.steps[1], role: 'Reviewer', cycle: 2, outcome: 'completed' }],
+  }
+  const [action] = queue(tasks, [repeated])
+  assert.equal(action.kind, 'Blocker')
+  assert.equal(action.reason, 'Repeated failure · Guide cycle 3 of 3 in the thread')
+  assert.equal(queue(tasks, [{ ...repeated, budget: 2 }])[0].kind, 'Decision')
   assert.equal(queue(tasks, [{ ...goal, status: 'review' }])[0].kind, 'Decision')
   assert.equal(queue(tasks, [{ ...goal, repo: 'other' }]).length, 0)
 })

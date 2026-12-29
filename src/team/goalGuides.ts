@@ -113,19 +113,21 @@ export function goalGuides(
     const recipient =
       next?.agent ||
       next?.role ||
-      (guide.revision || guide.blockerId
+      (guide.retry || guide.revision || guide.blockerId
         ? goal.proposal?.agent || goal.pipeline?.steps[goal.slot ?? 0]?.name || goal.next
         : guide.required && goal.steps[index].role === 'Reviewer'
           ? 'next cycle'
           : nextRecipient(goal, index))
     const label =
-      (guide.blockerId
-        ? 'Answer to '
-        : guide.revision
-          ? 'Revision after '
-          : guide.required
-            ? 'Required check after '
-            : 'Guidance after ') +
+      (guide.retry
+        ? 'Retry after '
+        : guide.blockerId
+          ? 'Answer to '
+          : guide.revision
+            ? 'Revision after '
+            : guide.required
+              ? 'Required check after '
+              : 'Guidance after ') +
       sessionCode(goal.steps[index].id) +
       ' → ' +
       recipient.replace(/\s+/g, ' ')

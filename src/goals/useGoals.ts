@@ -28,12 +28,14 @@ export function useGoals(setTasks: React.Dispatch<React.SetStateAction<Task[]>>)
     const n = ++revision.current
     try {
       if (
+        action.action === 'retry-stall' ||
         action.action === 'answer-blocker' ||
         action.action === 'revise-delivery' ||
         (action.action === 'start' && action.input.source)
       )
         await flushWrites()
       const rows =
+        action.action === 'retry-stall' ||
         action.action === 'answer-blocker' ||
         action.action === 'guide' ||
         action.action === 'require-check' ||
@@ -147,10 +149,13 @@ export function useGoals(setTasks: React.Dispatch<React.SetStateAction<Task[]>>)
 async function sendGuide(
   action: Extract<
     z.infer<typeof loopRequest>,
-    { action: 'answer-blocker' | 'guide' | 'require-check' | 'revise-delivery' }
+    { action: 'retry-stall' | 'answer-blocker' | 'guide' | 'require-check' | 'revise-delivery' }
   >,
 ) {
-  const receipt = action.action === 'answer-blocker' ? action.receipt : crypto.randomUUID()
+  const receipt =
+    action.action === 'retry-stall' || action.action === 'answer-blocker'
+      ? action.receipt
+      : crypto.randomUUID()
   let rows: Goal[]
   try {
     rows = await request<Goal[]>(
@@ -185,6 +190,7 @@ async function sendGuide(
     return goal.guides?.some(
       (g) =>
         g.receipt === receipt &&
+        !!g.retry === (action.action === 'retry-stall') &&
         g.blockerId === (action.action === 'answer-blocker' ? action.blockerId : undefined) &&
         !!g.required === (action.action === 'require-check') &&
         g.job === action.job &&

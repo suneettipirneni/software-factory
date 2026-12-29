@@ -417,7 +417,11 @@ export async function startFactory(
           }
           if (requestId) requireRunner()
         }
-        if (body.action === 'revise-delivery' || body.action === 'answer-blocker') {
+        if (
+          body.action === 'revise-delivery' ||
+          body.action === 'answer-blocker' ||
+          body.action === 'retry-stall'
+        ) {
           const goal = loops
             .handle({ action: 'list' })
             .find((g) => g.id === body.id && g.repo === project)
@@ -426,7 +430,7 @@ export async function startFactory(
             !goal.guides?.some(
               (item) =>
                 item.job === body.job &&
-                (body.action === 'answer-blocker' ? item.receipt === body.receipt : item.revision),
+                (body.action === 'revise-delivery' ? item.revision : item.receipt === body.receipt),
             )
           )
             requireRunner()

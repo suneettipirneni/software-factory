@@ -20,15 +20,79 @@ test('Team exposes the failed assignment and its independent passing rerun', asy
   await expect(reply).toContainText('Repeated failure', { timeout: 22000 })
   const history = reply.getByLabel('Test rerun history')
   await expect(history).toContainText('1 pending')
+  await reply.hover()
+  await reply.focus()
+  await expect
+    .poll(() =>
+      reply.evaluate((el) => {
+        const style = getComputedStyle(el)
+        const parent = el.closest('[role=log]')!.getBoundingClientRect()
+        const bounds = el.getBoundingClientRect()
+        return (
+          parseFloat(style.borderRadius) > 0 &&
+          style.backgroundColor !== 'rgba(0, 0, 0, 0)' &&
+          bounds.left >= parent.left &&
+          bounds.right <= parent.right &&
+          el.scrollWidth <= el.clientWidth + 1
+        )
+      }),
+    )
+    .toBe(true)
+  if (process.env.FACTORY_EVIDENCE)
+    await reply.screenshot({ path: process.env.FACTORY_EVIDENCE + '/delivery-focused.png' })
   await expect(reply).not.toContainText('-10 !== 0')
+  const retry = page.getByRole('region', { name: 'Retry paused delivery' })
+  if (!(await retry.isVisible())) {
+    await page.getByRole('combobox', { name: 'Delivery to guide' }).click()
+    await page.getByRole('option', { name: /Stall checkout verification/ }).click()
+  }
+  const resume = retry.getByRole('button', { name: 'Resume with cycle 3 of 3' })
+  await expect(resume).toBeDisabled()
+  const editor = page.getByLabel('Team message')
+  const note = 'I am checking the rounding policy.'
+  await editor.fill(note)
+  await click('Post')
+  await expect(page.getByRole('log').getByText(note, { exact: true })).toBeVisible()
+  await expect(resume).toBeDisabled()
+  await expect(reply).toContainText('Repeated failure')
+  const text = 'Verify clamping before retrying.'
+  await editor.fill(text)
+  await expect(resume).toBeEnabled()
   if (process.env.FACTORY_EVIDENCE)
     await page.screenshot({ path: process.env.FACTORY_EVIDENCE + '/rerun-required.png' })
-  await reply.getByRole('button', { name: 'Open goal' }).click()
-  await page.getByLabel('Additional guidance').fill('Verify clamping before retrying.')
-  await click('Resume with cycle 3')
-  await expect(page.getByRole('button', { name: 'Review delivery' })).toBeVisible({
-    timeout: 18000,
+  const size = page.viewportSize()!
+  await page.setViewportSize({ width: 320, height: 740 })
+  await expect(resume).toBeVisible()
+  await expect.poll(() => reply.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThan(2)
+  await expect.poll(() => retry.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThan(2)
+  if (process.env.FACTORY_EVIDENCE)
+    await page.screenshot({ path: process.env.FACTORY_EVIDENCE + '/retry-mobile.png' })
+  await page.setViewportSize(size)
+  const followup = 'Also consider refunds.'
+  let release!: () => void
+  const waiting = new Promise<void>((resolve) => {
+    release = resolve
   })
+  let calls = 0
+  await page.route('**/api/goals', async (route) => {
+    if (route.request().postDataJSON().action !== 'retry-stall') return route.continue()
+    calls++
+    const res = await route.fetch()
+    if (!res.ok()) return route.fulfill({ response: res })
+    await waiting
+    await route.abort()
+  })
+  await resume.click()
+  try {
+    await expect.poll(() => calls).toBe(1)
+    await editor.fill(followup)
+  } finally {
+    release()
+  }
+  await expect(reply).toContainText('Ready for review', { timeout: 18000 })
+  expect(calls).toBe(1)
+  await expect(editor).toHaveText(followup)
+  await expect(page.getByText(/Retry after SF-/).first()).toBeVisible()
   await page.reload()
   await team()
   await reply.getByText('Test reruns · 1 cleared').click()

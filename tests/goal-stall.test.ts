@@ -148,8 +148,9 @@ test('last allowed cycle exhausts even for the same failure; successful review t
   assert.equal(pass.status, 'review')
 })
 
-function recovery() {
-  let saved = setup()
+function recovery(initial = setup()) {
+  let saved = initial
+  let lose = false
   let offline = false
   const calls: string[] = []
   const reviewer: Job = {
@@ -168,6 +169,7 @@ function recovery() {
         saveGoal: (g) => {
           if (offline) throw Error('offline')
           saved = structuredClone(g)
+          if (lose) throw Error('ack lost')
         },
       },
       {
@@ -188,6 +190,9 @@ function recovery() {
   return {
     start,
     calls,
+    lose: () => {
+      lose = true
+    },
     fail: (fault: boolean) => {
       offline = fault
     },
@@ -250,4 +255,75 @@ test('a long common stack cannot hide unrelated failing assertions', () => {
   advance(g, step(2, 3))
   assert.equal(g.status, 'running')
   assert.equal(g.cycle, 3)
+})
+
+const retry = {
+  action: 'retry-stall',
+  id: 'x',
+  job: 'turn-23',
+  receipt: crypto.randomUUID(),
+  guidance: 'Check the rounding first.',
+}
+
+test('Team retry pins one paused review, rejects stale jobs and replays only the same receipt', () => {
+  const f = recovery()
+  const loop = f.start()
+  const [g] = loop.handle({ action: 'list' })
+  assert.equal(goalTransition(g, 'retry-stall'), 'paused')
+  for (const changed of [
+    { job: 'turn-13' },
+    { from: { repo: 'repair', channel: 'general', root: 'other' } },
+    { guidance: '  ' },
+  ]) {
+    assert.throws(() => loop.handle({ ...retry, ...changed }))
+  }
+  f.fail(true)
+  assert.throws(() => loop.handle(retry), /offline/)
+  assert.equal(g.stall?.job, retry.job)
+  assert.deepEqual(f.calls, [])
+  f.fail(false)
+  loop.handle(retry)
+  assert.equal(g.cycle, 3)
+  assert.equal(g.guides?.[0].retry, true)
+  assert.equal(g.guides?.[0].receipt, retry.receipt)
+  assert.deepEqual(g.feedback, [retry.guidance])
+  assert.equal(goalTransition(g, 'retry-stall'), undefined)
+  assert.equal(f.calls.length, 1)
+  assert.match(f.calls[0], /Check the rounding first/)
+  loop.handle(retry)
+  assert.throws(() => loop.handle({ ...retry, receipt: crypto.randomUUID() }), /changed/)
+  assert.throws(() => loop.handle({ ...retry, guidance: 'different' }), /another decision/)
+  assert.equal(f.calls.length, 1)
+  loop.close()
+})
+
+test('unconfirmed retry persistence never launches or advances a second cycle', () => {
+  const f = recovery()
+  const loop = f.start()
+  const [g] = loop.handle({ action: 'list' })
+  f.lose()
+  assert.throws(() => loop.handle(retry), /ack lost/)
+  assert.equal(g.cycle, 3)
+  assert.equal(g.status, 'paused')
+  assert.equal(g.stall, undefined)
+  loop.handle(retry)
+  assert.deepEqual(f.calls, [])
+  loop.close()
+  const reopened = f.start()
+  const [stored] = reopened.handle(retry)
+  assert.equal(stored.feedback.length, 1)
+  assert.deepEqual(f.calls, [])
+  reopened.close()
+})
+
+test('directed retry still requires Builder approval for a gated write', () => {
+  const f = recovery({ ...setup(), write: true, reviewBuilders: true })
+  const loop = f.start()
+  const [g] = loop.handle(retry)
+  assert.equal(goalPhase(g), 'approval')
+  assert.equal(g.proposal?.access, 'workspace-write')
+  assert.match(g.proposal!.prompt, /Check the rounding first/)
+  loop.handle(retry)
+  assert.deepEqual(f.calls, [])
+  loop.close()
 })

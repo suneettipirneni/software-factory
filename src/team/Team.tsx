@@ -402,7 +402,7 @@ export function Team({
           key={p.id}
           tabIndex={-1}
           aria-label={'Delivery · ' + update.title}
-          className="team-message reply"
+          className="team-delivery min-w-0 rounded-lg border bg-card p-3 text-card-foreground"
         >
           <DeliveryReply
             update={update}

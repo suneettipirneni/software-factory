@@ -88,6 +88,29 @@
 .team-message.reply {
   margin-left: 28px;
 }
+/* A delivery owns its rounded surface. Keep the reply gutter outside
+   the painted box, including when navigating directly to a delivery. */
+.team-delivery {
+  margin: 4px 12px 4px 40px;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+.team-delivery:is(:hover, :focus-within, [data-jump]) {
+  border-color: color-mix(in srgb, var(--primary) 32%, var(--border));
+}
+@media (prefers-reduced-motion: no-preference) {
+  .team-delivery {
+    transition: border-color 140ms;
+  }
+  .team-delivery[data-jump] {
+    animation: delivery-arrival 850ms ease-out;
+  }
+}
+@keyframes delivery-arrival {
+  from {
+    border-color: var(--primary);
+  }
+}
 .team-message header {
   font-size: 12px;
   color: #a9aab1;
@@ -557,6 +580,9 @@
   .team-page .team-conversation .team-message {
     padding-inline: 8px;
     gap: 7px;
+  }
+  .team-delivery {
+    margin-inline: 8px;
   }
   .team-page .team-message.reply {
     margin-left: 10px;

@@ -525,9 +525,9 @@ export function createLoops(
 
   // SQLite wrappers include bound values (including prompts) in query errors.
   // Propagate a safe request error and keep the underlying cause local.
-  function save(goal: Goal) {
+  function save(goal: Goal, previous?: Goal) {
     try {
-      db.saveGoal(goal)
+      db.saveGoal(goal, previous)
     } catch (error) {
       if (error instanceof Error && ('cause' in error || 'code' in error || error.name !== 'Error'))
         throw Error('Cannot save the goal. Check local storage and retry.', { cause: error })
@@ -886,6 +886,7 @@ export function createLoops(
       request.action === 'start' ||
       request.action === 'list' ||
       request.action === 'revise-delivery' ||
+      request.action === 'retry-stall' ||
       request.action === 'answer-blocker'
     )
       confirmStart()
@@ -931,7 +932,7 @@ export function createLoops(
       return goals
     }
     const g = goals.find((x) => x.id === request.id)
-    if (request.action === 'answer-blocker') {
+    if (request.action === 'answer-blocker' || request.action === 'retry-stall') {
       if (!g) throw Error('Goal unavailable.')
       const replay = g.guides?.find((a) => a.receipt === request.receipt)
       if (replay) {
@@ -942,22 +943,35 @@ export function createLoops(
               g.source?.root !== request.from.root ||
               g.source.channel !== request.from.channel)) ||
           replay.job !== request.job ||
-          replay.blockerId !== request.blockerId ||
+          !!replay.retry !== (request.action === 'retry-stall') ||
+          replay.blockerId !==
+            (request.action === 'answer-blocker' ? request.blockerId : undefined) ||
           g.feedback[replay.index] !== request.guidance
         )
           throw Error('This receipt belongs to another decision.')
         return goals
       }
       verifySource(g, request.from)
-      const question = waitingQuestion(g)
-      const status = goalTransition(g, 'answer')
-      if (!status || !question || question.id !== request.blockerId || question.job !== request.job)
-        throw Error('This question is no longer current.')
+      const retry = request.action === 'retry-stall'
+      const status = goalTransition(g, retry ? 'retry-stall' : 'answer')
+      if (retry) {
+        if (!status || g.stall?.job !== request.job)
+          throw Error('The paused review changed. Refresh the goal before resuming.')
+      } else {
+        const question = waitingQuestion(g)
+        if (
+          !status ||
+          !question ||
+          question.id !== request.blockerId ||
+          question.job !== request.job
+        )
+          throw Error('This question is no longer current.')
+      }
       if (goals.some((goal) => goal.status === 'running' || active.has(goal)))
         throw Error('Wait for the current turn to finish.')
       const guide = {
-        job: question.job,
-        blockerId: question.id,
+        job: request.job,
+        ...(retry ? { retry: true as const } : { blockerId: request.blockerId }),
         receipt: request.receipt,
         thread: request.from ? ('source' as const) : ('goal' as const),
         index: g.feedback.length,
@@ -968,9 +982,15 @@ export function createLoops(
         status,
         feedback: [...g.feedback, request.guidance],
         guides: [...(g.guides ?? []), guide],
-        note: 'Answer saved. Resume to retry the assignment.',
+        note: retry
+          ? 'Guidance saved. Resume to start the next cycle.'
+          : 'Answer saved. Resume to retry the assignment.',
       }
-      checkContextCapacity(next, true)
+      if (retry) {
+        next.stall = undefined
+        nextCycle(next)
+      }
+      checkContextCapacity(next, !retry)
       commitHandoff(g, next, guide.receipt, () => db.saveGoal(next, g))
       return goals
     }
@@ -1133,7 +1153,7 @@ export function createLoops(
         next.stall = undefined
         next.note = 'Resuming after repeated failure.'
         nextCycle(next)
-        save(next)
+        save(next, g)
         Object.assign(g, next)
       }
       // Persist ordinary resume guidance together with its reserved job.
