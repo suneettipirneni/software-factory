@@ -12,8 +12,8 @@ import {
 import { HistoryEditor, withHistory } from 'slate-history'
 import { Editable, ReactEditor, Slate, withReact } from 'slate-react'
 import { toast } from 'sonner'
-import { Hash } from 'lucide-react'
-import { Portrait } from '../workspace/Crew'
+import { FileCode2, Hash } from 'lucide-react'
+import { portrait, Portrait } from '../workspace/Crew'
 import { accept, completion, menu, richItems, type Catalog } from './completions'
 import { formatDraft, type Format, type Selection } from './formatDraft'
 import type { RefObject } from 'react'
@@ -144,11 +144,24 @@ export function useMessageEditor({
           data-placeholder={draft ? undefined : placeholder}
           aria-placeholder={placeholder}
           decorate={decorate}
-          renderLeaf={({ attributes, children, leaf }) => (
-            <span {...attributes} data-item={'kind' in leaf ? String(leaf.kind) : undefined}>
-              {children}
-            </span>
-          )}
+          renderLeaf={({ attributes, children, leaf }) => {
+            const kind = 'kind' in leaf ? String(leaf.kind) : undefined
+            const profile = kind === 'profile' ? portrait(leaf.text.slice(1)) : undefined
+            return (
+              <span
+                {...attributes}
+                data-item={kind}
+                style={profile ? { backgroundImage: 'url(/' + profile + '.webp)' } : undefined}
+              >
+                {kind === 'source' && (
+                  <span contentEditable={false} aria-hidden="true" className="team-source-icon">
+                    <FileCode2 size={13} />
+                  </span>
+                )}
+                {children}
+              </span>
+            )
+          }}
           onBlur={() => dispatch({ type: 'close' })}
           onKeyDown={(event) => {
             if (event.nativeEvent.isComposing || ReactEditor.isComposing(editor)) return

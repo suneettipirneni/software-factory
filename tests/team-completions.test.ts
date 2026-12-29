@@ -46,3 +46,23 @@ test('only known profiles, local channels and attached locations receive rich st
     ['@Research Lead', '#general', '"src/app.ts#L5"'],
   )
 })
+
+test('Markdown decorations keep offsets and suppress completions inside code', () => {
+  const body = '**Ship** _after_ `ping @Reviewer #general` #engineering'
+  const spans = richItems(body, catalog)
+  assert.deepEqual(spans.map((s) => [s.kind, body.slice(s.start, s.end)]).sort(), [
+    ['bold', '**Ship**'],
+    ['channel', '#engineering'],
+    ['code', '`ping @Reviewer #general`'],
+    ['italic', '_after_'],
+  ])
+  const typing = '`ping @Re'
+  assert.equal(completion(typing, typing.length, catalog), undefined)
+  const nextLine = typing + '\n@Rev'
+  assert.deepEqual(completion(nextLine, nextLine.length, catalog)?.items, ['@Reviewer'])
+  const fenced = '```ts\n#en'
+  assert.equal(completion(fenced, fenced.length, catalog), undefined)
+  const outside = fenced + '\n```\n#en'
+  assert.deepEqual(completion(outside, outside.length, catalog)?.items, ['#engineering'])
+  assert.deepEqual(richItems('src/cache_key_store.ts', catalog), [])
+})

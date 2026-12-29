@@ -63,7 +63,7 @@ for (const width of [1440, 320]) {
     await composer.fill('Channel draft')
     await composer.selectText()
     await composer.press('Control+b')
-    await expect(composer).toHaveText('**Channel draft**')
+    await expect(composer.locator('[data-item=bold]')).toHaveText('**Channel draft**')
     await page.getByRole('button', { name: 'Preview message' }).click()
     await expect(page.getByRole('dialog', { name: 'Message preview' })).toHaveText('Channel draft')
     await page.keyboard.press('Escape')
@@ -72,7 +72,7 @@ for (const width of [1440, 320]) {
     await page.getByTitle('Message tools').click()
     await page.getByRole('menuitem', { name: /Inline code/ }).click()
     await expect(composer).toBeFocused()
-    await expect(composer).toHaveText('`Channel draft`')
+    await expect(composer.locator('[data-item=code]')).toHaveText('`Channel draft`')
     await composer.press('Control+e')
     await expect(composer).toHaveText('Channel draft')
     await composer.press('End')
@@ -162,6 +162,12 @@ test.describe('touch composition', () => {
     await page.getByRole('option', { name: '#engineering' }).tap()
     await expect(composer.locator('[data-item]')).toHaveCount(2)
     await expect(composer).toHaveText('@Reviewer check #engineering')
+    await expect(composer.locator('[data-item=profile]')).toHaveCSS(
+      'background-image',
+      /reviewer\.webp/,
+    )
+    await expect(composer.locator('[data-item=channel]')).toHaveCSS('padding-inline-start', '6px')
+    expect(await composer.evaluate((el) => el.scrollWidth - el.clientWidth)).toBe(0)
     if (process.env.FACTORY_EVIDENCE)
       await page.screenshot({ path: process.env.FACTORY_EVIDENCE + '/rich-draft-320.png' })
     expect(writes).toEqual([])
