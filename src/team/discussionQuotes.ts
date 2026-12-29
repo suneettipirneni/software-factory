@@ -38,7 +38,7 @@ export function discussionQuotes(repo: string, posts: Update[], tasks: Task[]) {
     if (
       post &&
       post.task === t.id &&
-      post.parent === root.id &&
+      post.parent === (root.parent ?? root.id) &&
       post.channel === root.channel &&
       post.author === t.profile &&
       post.body === response(t)
@@ -48,15 +48,20 @@ export function discussionQuotes(repo: string, posts: Update[], tasks: Task[]) {
   const quotes = new Map<Update, Update>()
   for (const task of sessions.values()) {
     const h = task?.handoff
-    if (!task || !h?.discussion || h.previous === undefined || h.previous === task.id || h.turn < 2)
-      continue
+    if (!task || !h?.discussion || h.previous === task.id) continue
     const root = byId.get(h.discussion)
+    if (!root || root.author !== 'You' || root.channel.startsWith('@')) continue
+    if (root.parent) {
+      const original = byId.get(root.parent)
+      if (!original || original.parent || original.channel !== root.channel) continue
+      if (h.turn === 1 && h.previous === undefined && h.from === 'You') {
+        const current = reply(task, root)
+        if (current && current.created >= root.created) quotes.set(current, root)
+      }
+    }
+    if (h.previous === undefined || h.turn < 2) continue
     const prior = sessions.get(h.previous)
     if (
-      !root ||
-      root.parent ||
-      root.author !== 'You' ||
-      root.channel.startsWith('@') ||
       !prior?.handoff ||
       prior.profile !== h.from ||
       prior.handoff.turn !== h.turn - 1 ||

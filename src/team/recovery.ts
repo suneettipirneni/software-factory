@@ -15,6 +15,7 @@ export function checkpoint(turn: DiscussionTurn, status: DiscussionCheckpoint['s
     attempt: turn.attempt,
     team: turn.team,
     askedIn: turn.askedIn,
+    thread: turn.thread,
     // Older profiles omit effort. Persist the same fallback used by turnRequest.
     speakers: turn.speakers.map(({ agent, assignments }) => ({
       agent: { ...agent, effort: agent.effort ?? 'medium' },
@@ -32,7 +33,7 @@ export function restoreTurn(post: Topic): DiscussionTurn | undefined {
   if (
     !discussion ||
     root.author !== 'You' ||
-    root.parent !== undefined ||
+    root.parent !== discussion.thread?.parent ||
     !root.body.trim() ||
     root.body.length > 9000
   )
@@ -45,6 +46,7 @@ export function restoreTurn(post: Topic): DiscussionTurn | undefined {
     root,
     repo: c.repo,
     team: c.team,
+    ...(c.thread ? { thread: c.thread } : {}),
     ...(c.askedIn ? { askedIn: c.askedIn } : {}),
     speakers: c.speakers,
     turns: c.turns,
@@ -119,7 +121,7 @@ export function replyPost(turn: DiscussionTurn, task: Task): TeamPost {
     created: Date.now(),
     repo: turn.root.repo,
     channel: turn.root.channel,
-    parent: turn.root.id,
+    parent: turn.root.parent ?? turn.root.id,
     author: speaker(turn).agent.name,
     body: response(task) || 'Turn ' + task.outcome + ' without a response.',
     task: task.id,

@@ -4,6 +4,28 @@ import { roles, agentInstructionLimit } from './pipelines.ts'
 import { runtime } from './models.ts'
 
 const id = z.string().min(1).max(300)
+export const threadBrief = z
+  .object({
+    repo: id,
+    channel: z.string().regex(validChannel),
+    parent: id,
+    messages: z
+      .array(
+        z
+          .object({ id, author: id, body: z.string().min(1).max(1800), clipped: z.boolean() })
+          .strict(),
+      )
+      .min(1)
+      .max(7),
+  })
+  .strict()
+  .refine(
+    (b) =>
+      new Set(b.messages.map((m) => m.id)).size === b.messages.length &&
+      b.messages[0]?.id === b.parent &&
+      b.messages.reduce((n, m) => n + JSON.stringify(m).length, 0) <= 20000,
+  )
+export type ThreadBrief = z.infer<typeof threadBrief>
 const speaker = z.object({
   agent: z.object({
     kind: z.literal('Agents'),
@@ -25,6 +47,7 @@ export const discussionCheckpoint = z
     channel: id,
     root: id,
     team: id.optional(),
+    thread: threadBrief.optional(),
     askedIn: z.string().regex(validChannel).optional(),
     speakers: z.array(speaker).min(1).max(10),
     limit: z.number().int().min(1).max(10),
@@ -40,6 +63,11 @@ export const discussionCheckpoint = z
   .refine((c) => {
     const unique = new Set(c.speakers.map((s) => s.agent.id))
     return (
+      (!c.thread ||
+        (c.thread.repo === c.repo &&
+          c.thread.channel === c.askedIn &&
+          c.root !== c.thread.parent &&
+          !c.thread.messages.some((m) => m.id === c.root))) &&
       unique.size === c.speakers.length &&
       c.turns < c.limit &&
       (c.turns === 0) === (c.previous === undefined) &&

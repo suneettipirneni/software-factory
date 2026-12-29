@@ -11,6 +11,7 @@ async function shot(page: Page, name: string) {
 async function post(page: Page, body: string) {
   await page.getByLabel('Team message').fill(body)
   await button(page, 'Post').click()
+  await expect(page.getByLabel('Team message')).toHaveText('')
 }
 async function draft(page: Page) {
   await page.getByLabel('Goal title').fill('Verify rounding')

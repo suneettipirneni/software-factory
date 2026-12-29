@@ -237,6 +237,7 @@ export const teamPost = z
     reaction: z.boolean().optional(),
     assignment: z.boolean().optional(),
     discussion: discussionCheckpoint.optional(),
+    guideFor: z.string().min(1).max(300).optional(),
     locations: z.array(z.string().min(1).max(450)).max(12).optional(),
   })
   .refine(

@@ -29,6 +29,7 @@ test('channel mentions stay local until explicitly asked, then the two replies u
   await ask.click()
   const answers = page.getByText('Factory ready', { exact: true })
   await expect(answers).toHaveCount(1)
+  await expect(page.locator('.team-channels .unread-count')).toHaveCount(0)
   expect(sent[0].prompt).not.toContain('FYI')
   expect(sent[0].prompt).toContain('#general')
   await page.setViewportSize({ width: 1240, height: 850 })
@@ -44,6 +45,7 @@ test('channel mentions stay local until explicitly asked, then the two replies u
     turn: 2,
     discussion: sent[1].session.handoff.discussion,
   })
+  await expect(page.locator('.team-channels .unread-count')).toHaveCount(0)
   await page.reload()
   await page.getByTitle('Team', { exact: true }).click()
   await expect(answers).toHaveCount(3)

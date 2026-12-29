@@ -1,3 +1,5 @@
+import { AskBar } from './AskBar'
+import { threadContext } from './threadAsk'
 import { builtins } from '../../shared/pipelines'
 import { channelAsk } from './channelAsk'
 import { directChat, directChannel } from './directChat'
@@ -13,6 +15,7 @@ import { toast } from 'sonner'
 import { CiSource } from './CiSource'
 import { GitHubSource } from './GitHubSource'
 import { BranchSource } from './BranchSource'
+import { ChannelReadMarker } from './ChannelReadMarker'
 import { ThreadReadMarker } from './ThreadReadMarker'
 import { GoalComposer } from '../goals/GoalComposer'
 import { currentSource, threadSelection, type ThreadSelection } from '../goals/teamBrief'
@@ -275,7 +278,7 @@ export function Team({
   const origin = threadGoal && currentSource(threadGoal, team.posts)
   const orphan = !!parent && !open
   const ask =
-    !parent && !privateChat && !pending
+    !orphan && !privateChat && !pending
       ? channelAsk(repo, channel, draft, agents, !!checkout, !!team.live)
       : undefined
   const direct = checkout ? steerTargets(open, scope) : []
@@ -311,7 +314,7 @@ export function Team({
         .includes(search.toLowerCase()),
   )
   const active = live?.root.channel === channel
-  const inDiscussion = active && (!open || open.id === live.root.id)
+  const inDiscussion = active && (!open || open.id === (live.root.parent ?? live.root.id))
   const guiding = inDiscussion && !live.canceled && live.turns + 1 < live.limit
   const filtered = !!search || pinned
   function navigate(name: string, id?: string) {
@@ -338,12 +341,15 @@ export function Team({
       repo,
       body: draft.trim(),
       locations: rowDraft.locations,
-      parent: run ? undefined : parent || (active ? live.root.id : undefined),
+      parent: run
+        ? run.thread?.parent
+        : parent || (active ? (live.root.parent ?? live.root.id) : undefined),
+      guideFor: !run && guiding && live.thread ? live.root.id : undefined,
     })
     if (run) {
       team.discuss(root, run)
       plan({ phase: 'closed' })
-      navigate(channel, privateChat || run.askedIn ? undefined : root.id)
+      navigate(channel, run.thread?.parent ?? (privateChat || run.askedIn ? undefined : root.id))
     }
     void team.acknowledge(rowDraft)
   }
@@ -476,6 +482,9 @@ export function Team({
         ref={focused ? target : undefined}
         data-jump={focused || undefined}
         tabIndex={focused ? -1 : undefined}
+        data-chat-receipt={
+          !mirror && (p.reply?.type === 'note' || p.id.startsWith('discussion-')) ? p.id : undefined
+        }
         data-chat={p.reply?.type === 'note' || undefined}
         className={'team-message ' + (p.parent && !open && !mirror && !privateChat ? 'reply' : '')}
       >
@@ -791,7 +800,7 @@ export function Team({
                 disabled={!checkout || !!team.live}
                 onClick={() => {
                   team.resume(p, repo)
-                  navigate(p.channel, p.id)
+                  navigate(p.channel, p.parent ?? p.id)
                 }}
               >
                 {saved.status.phase === 'uncertain' ? 'Retry discussion' : 'Resume discussion'}
@@ -1136,6 +1145,7 @@ export function Team({
                 </article>
               )}
             </ConversationContent>
+            {!parent && !filtered && <ChannelReadMarker inbox={inbox} channel={channel} />}
             {open && !filtered && <ThreadReadMarker inbox={inbox} root={open} />}
             {/* Keep the jump control clear of approval and reply actions, even on a phone. */}
             {headerJump &&
@@ -1160,7 +1170,8 @@ export function Team({
                   onClick={() =>
                     navigate(
                       live.root.channel,
-                      live.limit === 1 || live.askedIn ? undefined : live.root.id,
+                      live.root.parent ??
+                        (live.limit === 1 || live.askedIn ? undefined : live.root.id),
                     )
                   }
                 >
@@ -1253,24 +1264,12 @@ export function Team({
               </div>
             )}
             {ask?.phase === 'ready' && (
-              <div className="team-direction team-ask">
-                <span className="flex shrink-0 -space-x-1" aria-hidden>
-                  {ask.plan.speakers.map(({ agent }) => (
-                    <Portrait key={agent.id} name={agentRole(agent)} />
-                  ))}
-                </span>
-                <span className="min-w-0 flex-1 truncate" role="status">
-                  <strong className="text-foreground">
-                    {ask.plan.speakers.map((s) => s.agent.name).join(' → ')}
-                  </strong>
-                  <span className="block truncate">
-                    Read-only · {ask.plan.limit === 1 ? '1 turn' : '2 turns'}
-                  </span>
-                </span>
-                <Button size="sm" variant="secondary" onClick={() => send(ask.plan)}>
-                  <MessagesSquare /> {ask.plan.limit === 1 ? 'Ask in channel' : 'Ask both'}
-                </Button>
-              </div>
+              <AskBar
+                key={key}
+                plan={ask.plan}
+                context={parent ? threadContext(repo, channel, parent, posts) : undefined}
+                send={send}
+              />
             )}
             {ask?.phase === 'blocked' && (
               <div className="team-direction" role="status">
@@ -1301,7 +1300,7 @@ export function Team({
                   : guiding
                     ? 'Guide the next turn…'
                     : open
-                      ? 'Reply to thread…'
+                      ? 'Reply or @mention an agent…'
                       : 'Message #' + channel + ' or @mention an agent…'
               }
               discuss={

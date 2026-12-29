@@ -62,7 +62,13 @@ export function useTeam(store: ReturnType<typeof useTasks>) {
     save(latest.current.map((p) => (p.id === id ? { ...p, ...patch } : p)))
   }
   function note(root: TeamPost, body: string) {
-    post({ repo: root.repo, channel: root.channel, parent: root.id, author: 'Factory', body })
+    post({
+      repo: root.repo,
+      channel: root.channel,
+      parent: root.parent ?? root.id,
+      author: 'Factory',
+      body,
+    })
   }
   async function launch(turn: DiscussionTurn) {
     try {
@@ -158,7 +164,7 @@ export function useTeam(store: ReturnType<typeof useTasks>) {
     }
   }
   function discuss(root: TeamPost, plan: Plan, expected?: string) {
-    const current = existingThread(root, latest.current, root.repo, root.channel)
+    const current = existingThread(root, latest.current, root.repo, root.channel, plan.thread)
     if (
       !current ||
       (expected !== undefined && current.context !== expected) ||

@@ -198,11 +198,14 @@ export function buildFeed(
       : assigned.get(task.id)
     if (!link && task.handoff && !task.goal) {
       const { channel, discussion } = task.handoff
+      const topics = scoped.filter((p) => p.id === discussion && p.channel === channel)
+      const topic = topics[0]
       if (
+        topics.length === 1 &&
         discussion &&
-        scoped.some((p) => p.id === discussion && p.channel === channel && !p.parent)
+        (!topic.parent || (topic.author === 'You' && topic.body === task.handoff.topic))
       )
-        rows.push(...sessionReplies(task, channel, discussion, seen))
+        rows.push(...sessionReplies(task, channel, topic.parent ?? discussion, seen))
       continue
     }
     const dependency = task.source === 'Local' && task.stage === 'Queued' && task.requires?.length
