@@ -19,7 +19,7 @@ export const test = base.extend<{ githubRead: GitHubReader | undefined }>({
       await writeFile(join(directory, 'README.md'), '# Software Factory\n')
       await writeFile(
         join(directory, 'package.json'),
-        JSON.stringify({ packageManager: 'pnpm@11.25.0', scripts: { test: 'node --test' } }),
+        JSON.stringify({ packageManager: 'pnpm@12.31.0', scripts: { test: 'node --test' } }),
       )
       server = await startFactory(
         directory,

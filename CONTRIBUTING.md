@@ -1,6 +1,6 @@
 # Contributing to Factory
 
-Use a clean Git checkout on Linux or macOS. CI uses Node 24.22.3 and the pnpm version pinned in `package.json` (11.25.0). Use a recent Git with worktree support. Tests use local fixtures and temporary directories. They require no Codex or GitHub login.
+Use a clean Git checkout on Linux or macOS. CI uses Node 24.22.3 and the pnpm version pinned in `package.json` (12.31.0). Use a recent Git with worktree support. Tests use local fixtures and temporary directories. They require no Codex or GitHub login.
 
 ## First run
 

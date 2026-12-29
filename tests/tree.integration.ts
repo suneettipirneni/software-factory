@@ -183,7 +183,7 @@ test('source browser restricts Git results, validates file identities and skips 
   write(
     'package.json',
     JSON.stringify({
-      packageManager: 'pnpm@11',
+      packageManager: 'pnpm@12',
       scripts: { test: 'vitest', 'lint:ui': 'eslint', dev: 'vite', 'test;start': 'x' },
     }),
   )

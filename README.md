@@ -8,7 +8,7 @@ Factory currently ships from source. The desktop steps below build an **unsigned
 
 ### 1. Get the source
 
-Install [Git](https://git-scm.com/downloads), [Node.js 24](https://nodejs.org/en/download) and [pnpm 11.25.0](https://pnpm.io/installation). In Terminal, run the following commands once.
+Install [Git](https://git-scm.com/downloads), [Node.js 24](https://nodejs.org/en/download) and [pnpm 12.31.0](https://pnpm.io/installation). In Terminal, run the following commands once.
 
 ```sh
 git clone https://github.com/suneettipirneni/software-factory.git
