@@ -394,3 +394,49 @@ test(
     }
   },
 )
+
+test(
+  'transient compositor errors retry only the frame and failed replacements keep the original page',
+  { timeout: 30000 },
+  async (t) => {
+    const url = await site(t, (_req, res) => {
+      res.setHeader('Content-Type', 'text/html')
+      res.end(
+        `<title>0</title><button style="width:120px;height:90px" onclick="document.title=String(Number(document.title)+1)">Add</button>`,
+      )
+    })
+    let remaining = 1,
+      captures = 0
+    const preview = createPreview(
+      () => [],
+      async (page) => {
+        captures++
+        if (remaining > 0) {
+          remaining--
+          throw Error(
+            'page.screenshot: Protocol error (Page.captureScreenshot): Unable to capture screenshot',
+          )
+        }
+        return page.screenshot({ type: 'jpeg' })
+      },
+    )
+    t.after(() => preview.close())
+    const initial = await preview.handle({ action: 'open', url, mobile: false })
+    assert.ok(initial)
+    assert.equal(captures, 2)
+    remaining = 1
+    const clicked = await preview.handle({ action: 'click', id: initial.id, x: 40, y: 40 })
+    assert.equal(clicked?.title, '1')
+    assert.equal(captures, 4)
+    remaining = 2
+    await assert.rejects(
+      preview.handle({ action: 'open', url, mobile: true }),
+      /Unable to capture screenshot/,
+    )
+    assert.equal(captures, 6)
+    const restored = await preview.handle({ action: 'status' })
+    assert.equal(restored?.id, initial.id)
+    assert.equal(restored?.title, '1')
+    assert.equal(restored?.controlId, initial.controlId)
+  },
+)

@@ -39,7 +39,8 @@ export function PreviewComments({
       : state.phase === 'drag'
         ? areaBetween(state.start, state.end)
         : undefined
-  const areas = (chat.attachment?.comments ?? []).map((c) => c.area)
+  const original = chat.recovery ? chat.attachment?.comments[chat.placed] : undefined
+  const areas = (chat.attachment?.comments ?? []).slice(0, chat.placed).map((c) => c.area)
   if (selected) areas.push(selected)
   return (
     <>
@@ -58,7 +59,11 @@ export function PreviewComments({
         onPointerCancel={() => change({ phase: 'select' })}
         onPointerUp={(e) => {
           if (state.phase === 'drag' && e.pointerId === state.pointer)
-            change({ phase: 'edit', area: areaBetween(state.start, point(e)), text: '' })
+            change({
+              phase: 'edit',
+              area: areaBetween(state.start, point(e)),
+              text: original?.text ?? '',
+            })
         }}
       >
         {areas.map((a, i) => (
@@ -82,7 +87,8 @@ export function PreviewComments({
           onSubmit={(e) => {
             e.preventDefault()
             if (!state.text.trim()) return
-            chat.attach(page, { area: state.area, text: state.text.trim() })
+            const save = original ? chat.replace : chat.attach
+            save(page, { area: state.area, text: state.text.trim() })
             cancel()
           }}
         >

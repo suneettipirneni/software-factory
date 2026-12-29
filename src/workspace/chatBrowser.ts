@@ -13,9 +13,13 @@ export type Attachment = {
   comments: Comment[]
 }
 export type ChatBrowser =
-  { phase: 'empty' } | { phase: 'attached'; owner: string; attachment: Attachment }
+  | { phase: 'empty' }
+  | { phase: 'attached' | 'stale'; owner: string; attachment: Attachment }
+  | { phase: 'placing'; owner: string; attachment: Attachment; placed: number }
 type Event =
   | { type: 'detach' }
+  | { type: 'observe'; owner: string; attachment: Attachment; page: Frame | null }
+  | { type: 'replace'; owner: string; attachment: Attachment; page: Frame; comment?: Comment }
   | { type: 'attach'; owner: string; page: Frame; comment?: Comment }
   | { type: 'remove'; owner: string; index: number }
 
@@ -32,6 +36,41 @@ export function samePage({ grant }: Attachment, page: Frame) {
 }
 export function browserTransition(state: ChatBrowser, event: Event): ChatBrowser {
   if (event.type === 'detach') return { phase: 'empty' }
+  if (event.type === 'observe' || event.type === 'replace') {
+    if (
+      state.phase === 'empty' ||
+      state.owner !== event.owner ||
+      state.attachment !== event.attachment
+    )
+      return state
+    if (event.type === 'observe') {
+      if (state.phase === 'stale' || (event.page && samePage(state.attachment, event.page)))
+        return state
+      return { phase: 'stale', owner: state.owner, attachment: state.attachment }
+    }
+    const { page, comment, owner } = event
+    if (
+      state.phase === 'attached' ||
+      page.controlled ||
+      (state.phase === 'placing' && !samePage(state.attachment, page))
+    )
+      return state
+    const placed = state.phase === 'placing' ? state.placed : 0
+    const comments = [...state.attachment.comments]
+    if (comments.length) {
+      if (!comment?.text.trim()) return state
+      comments[placed] = comment
+    } else if (comment) return state
+    const { id, controlId, url, width, height, revision } = page
+    const attachment = {
+      grant: { id, controlId, frame: { url, width, height, revision } },
+      comments,
+    }
+    return placed + 1 < comments.length
+      ? { phase: 'placing', owner, attachment, placed: placed + 1 }
+      : { phase: 'attached', owner, attachment }
+  }
+  if (state.phase === 'stale' || state.phase === 'placing') return state
   if (event.type === 'remove') {
     if (
       state.phase !== 'attached' ||

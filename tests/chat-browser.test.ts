@@ -73,3 +73,64 @@ test('chat links offer explicit attachment only for a local development page', (
   ])
     assert.equal(localLink(url), undefined)
 })
+
+test('a changed page requires explicit replacement of every target, preserving unsent text', () => {
+  const original = browserTransition(browserTransition(empty, attach), {
+    ...attach,
+    comment: { area, text: 'Second' },
+  })
+  assert.equal(original.phase, 'attached')
+  const moved = { ...page, revision: crypto.randomUUID() }
+  const observation = {
+    type: 'observe' as const,
+    owner,
+    page: moved,
+    attachment: original.attachment,
+  }
+  assert.equal(browserTransition(original, { ...observation, page }), original)
+  assert.equal(browserTransition(original, { ...observation, owner: 'foreign' }), original)
+  const stale = browserTransition(original, observation)
+  assert.equal(stale.phase, 'stale')
+  assert.equal(browserTransition(stale, attach), stale)
+  assert.equal(browserTransition(stale, { ...observation, page }), stale)
+  const replace = { ...observation, type: 'replace' as const }
+  assert.equal(browserTransition(stale, replace), stale)
+  const first = { ...replace, comment: { area: { ...area, x: 12 }, text: 'Updated' } }
+  assert.equal(browserTransition(stale, { ...first, page: { ...moved, controlled: true } }), stale)
+  const half = browserTransition(stale, first)
+  assert.equal(half.phase, 'placing')
+  assert.equal(half.placed, 1)
+  assert.equal(half.attachment.comments[1].text, 'Second')
+  assert.equal(browserTransition(half, first), half)
+  assert.equal(browserTransition(half, observation), half)
+  const second = {
+    ...first,
+    attachment: half.attachment,
+    comment: { area: { ...area, x: 90 }, text: 'Second' },
+  }
+  assert.equal(browserTransition(half, { ...second, page }), half)
+  assert.equal(
+    browserTransition(half, { ...observation, attachment: half.attachment, page: null }).phase,
+    'stale',
+  )
+  const done = browserTransition(half, second)
+  assert.equal(done.phase, 'attached')
+  assert.ok(samePage(done.attachment, moved))
+  assert.deepEqual(done.attachment.comments, [first.comment, second.comment])
+  assert.equal(browserTransition(done, second), done)
+  assert.deepEqual(browserTransition(half, { type: 'detach' }), empty)
+})
+test('a page without comments still needs a new grant after control changes', () => {
+  const initial = browserTransition(empty, { ...attach, comment: undefined })
+  assert.equal(initial.phase, 'attached')
+  const changed = {
+    owner,
+    attachment: initial.attachment,
+    page: { ...page, controlId: crypto.randomUUID() },
+  }
+  const stale = browserTransition(initial, { ...changed, type: 'observe' })
+  assert.equal(stale.phase, 'stale')
+  const ready = browserTransition(stale, { ...changed, type: 'replace' })
+  assert.equal(ready.phase, 'attached')
+  assert.ok(samePage(ready.attachment, changed.page))
+})

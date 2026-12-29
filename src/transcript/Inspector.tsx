@@ -262,7 +262,8 @@ export function Inspector({
   const attachment = browserChat?.attachment
   const localUrl = browserChat?.eligible && !attachment ? linkInPrompt(text) : undefined
   const mention = browserChat?.eligible && !attachment && /(?:^|\s)@browser\b/i.test(text)
-  const ready = !mention && (!!text.trim() || !!file || !!attachment?.comments.length)
+  const ready =
+    !browserChat?.recovery && !mention && (!!text.trim() || !!file || !!attachment?.comments.length)
   function openLocal(url: string, share: boolean) {
     if (!browserOpen) toggleBrowser()
     void browserChat?.open(url, share)
@@ -281,8 +282,8 @@ export function Inspector({
       setSearch(false)
       setQuery('')
       setTab('Transcript')
-      setText('')
-      setFile(undefined)
+      clearDraft(text)
+      setFile((current) => (current === file ? undefined : current))
     } catch (e) {
       toast.error(e instanceof Error ? e.message : 'Unable to send')
     } finally {
@@ -676,7 +677,10 @@ export function Inspector({
                         if (!browserOpen) toggleBrowser()
                       }}
                     >
-                      {new URL(attachment.grant.frame.url).host} · Codex can control this turn
+                      {new URL(attachment.grant.frame.url).host} ·{' '}
+                      {browserChat.recovery
+                        ? 'Review browser before sending'
+                        : 'Codex can control this turn'}
                     </button>
                     <Button
                       type="button"
@@ -698,7 +702,7 @@ export function Inspector({
                         </span>
                         <Button
                           type="button"
-                          disabled={busy}
+                          disabled={busy || !!browserChat.recovery}
                           variant="ghost"
                           size="icon-xs"
                           aria-label={'Remove browser comment ' + (i + 1)}

@@ -27,7 +27,7 @@ import './preview.css'
 
 export function PreviewBrowser({ start, chat }: { start: (d: Draft) => void; chat?: BrowserChat }) {
   const [marking, mark] = useState<string>()
-  const [page, set] = useState<Preview | null>(null)
+  const [page, set] = useState<Preview | null>()
   const [address, setAddress] = useState<
     { phase: 'following' } | { phase: 'editing'; value: string }
   >({ phase: 'following' })
@@ -120,9 +120,20 @@ export function PreviewBrowser({ start, chat }: { start: (d: Draft) => void; cha
       page.width,
       page.height,
     ])
-  const stale = !!chat?.attachment && !!page && !samePage(chat.attachment, page)
+  // Observe only new preview responses. A link may attach a newer frame
+  // while the previous screenshot is still on screen.
+  useEffect(() => {
+    if (page !== undefined) chat?.observe(page)
+  }, [page])
+  const stale =
+    chat?.recovery === 'stale' || (!!chat?.attachment && !!page && !samePage(chat.attachment, page))
+  const replacing = !!chat?.recovery && !!chat.attachment?.comments.length
   const annotate =
-    !!marking && marking === frameKey && !!chat?.eligible && !stale && !page?.controlled
+    !!marking &&
+    marking === frameKey &&
+    !!chat?.eligible &&
+    (!stale || replacing) &&
+    !page?.controlled
   useEffect(() => {
     if (!annotate) mark(undefined)
   }, [annotate])
@@ -266,13 +277,13 @@ export function PreviewBrowser({ start, chat }: { start: (d: Draft) => void; cha
                 Send Tab
               </Button>
             )}
-            {chat?.eligible && !page.controlled && !stale && (
+            {chat?.eligible && !page.controlled && (annotate || (!stale && !replacing)) && (
               <Button
                 type="button"
                 size="sm"
                 variant={annotate ? 'secondary' : 'ghost'}
                 aria-pressed={annotate}
-                disabled={busy || (chat.attachment?.comments.length ?? 0) >= 8}
+                disabled={busy || (!annotate && (chat.attachment?.comments.length ?? 0) >= 8)}
                 onClick={() => {
                   inputs.flush()
                   mark(annotate ? undefined : (frameKey ?? undefined))
@@ -295,7 +306,7 @@ export function PreviewBrowser({ start, chat }: { start: (d: Draft) => void; cha
               chat.eligible &&
               (chat.attachment ? (
                 <Button variant="outline" size="sm" onClick={chat.detach}>
-                  {stale ? 'Page changed · Detach' : 'Attached'}
+                  {chat.recovery ? 'Detach' : 'Attached'}
                   <X />
                 </Button>
               ) : (
@@ -311,6 +322,27 @@ export function PreviewBrowser({ start, chat }: { start: (d: Draft) => void; cha
               </Button>
             )}
           </div>
+          {chat?.recovery && chat.eligible && !page.controlled && !annotate && (
+            <div className="flex items-center gap-2 bg-primary/10 px-3 py-1.5 text-xs">
+              <span role="status" className="min-w-0 flex-1 truncate">
+                {stale ? 'Page changed. ' : ''}
+                {replacing
+                  ? chat.attachment?.comments[chat.placed]?.text
+                  : 'Review the page before sharing.'}
+              </span>
+              <Button
+                size="sm"
+                disabled={busy}
+                onClick={() => {
+                  inputs.flush()
+                  if (replacing) mark(frameKey ?? undefined)
+                  else chat.replace(page)
+                }}
+              >
+                {replacing ? 'Place comment ' + (chat.placed + 1) : 'Attach current page'}
+              </Button>
+            </div>
+          )}
           {annotate && (
             <div className="bg-primary/10 px-3 py-1.5 text-xs text-primary">
               Click a point or drag over an area. Saving a comment attaches this browser for one
@@ -385,7 +417,7 @@ export function PreviewBrowser({ start, chat }: { start: (d: Draft) => void; cha
               )}
               {!annotate &&
                 !stale &&
-                chat?.attachment?.comments.map(({ area: a, text }, i) => (
+                chat?.attachment?.comments.slice(0, chat.placed).map(({ area: a, text }, i) => (
                   <div
                     key={i}
                     className="preview-marker"

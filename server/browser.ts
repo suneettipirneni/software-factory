@@ -88,7 +88,14 @@ async function restrictNavigation(page: Page, origin: string) {
   })
 }
 
-export function createPreview(blocked: () => number[]) {
+function screenshot(page: Page) {
+  return page.screenshot({
+    type: 'jpeg',
+    quality: 78,
+    mask: [page.locator('input[type=password]')],
+  })
+}
+export function createPreview(blocked: () => number[], capture = screenshot) {
   // The opening state starts before launch() yields. Keep the prior page
   // readable until the replacement succeeds, or restore it on failure.
   type Opening = { phase: 'opening'; current?: Session; engine?: Browser }
@@ -181,10 +188,12 @@ export function createPreview(blocked: () => number[]) {
       page.once('close', disconnected)
       page.once('crash', disconnected)
       engine.once('disconnected', disconnected)
+      // Publish the replacement only after its first frame is readable.
+      const first = await frame(session, opening)
       const old = opening.current
       runtime = { phase: 'ready', current: session }
       if (old) void old.engine.close().catch(() => {})
-      return session
+      return first
     } catch (e) {
       if (runtime === opening) {
         runtime = opening.current
@@ -202,17 +211,30 @@ export function createPreview(blocked: () => number[]) {
       throw Error('Preview left the selected origin.')
     }
   }
-  async function frame(s: Session): Promise<Preview> {
-    validate(s)
+  async function frame(s: Session, opening?: Opening): Promise<Preview> {
+    function check() {
+      if (!opening) return validate(s)
+      if (runtime !== opening || s.page.isClosed() || new URL(s.page.url()).origin !== s.origin)
+        throw Error('Preview load cancelled.')
+    }
+    check()
     const { page } = s
     const revision = s.revision
-    const image = await page.screenshot({
-      type: 'jpeg',
-      quality: 78,
-      mask: [page.locator('input[type=password]')],
+    // Chromium can miss its first compositor frame. Retry only this read,
+    // never the navigation, form input or agent action that led here.
+    const image = await capture(page).catch(async (error: unknown) => {
+      if (
+        !(error instanceof Error) ||
+        !error.message.includes('Page.captureScreenshot') ||
+        !error.message.includes('Unable to capture screenshot')
+      )
+        throw error
+      await new Promise((resolve) => setTimeout(resolve, 50))
+      check()
+      return capture(page)
     })
     const title = await page.title()
-    validate(s)
+    check()
     return {
       id: s.id,
       revision,
@@ -318,7 +340,7 @@ export function createPreview(blocked: () => number[]) {
   async function handle(body: unknown) {
     const r = browserRequest.parse(body)
     if (r.action === 'status') return runtime.current ? frame(runtime.current) : null
-    if (r.action === 'open') return frame(await open(r.url, r.mobile))
+    if (r.action === 'open') return open(r.url, r.mobile)
     const session = get(r.id)
     const control = session.control
     if (r.controlId && r.controlId !== control.id) throw Error('Preview control has changed.')

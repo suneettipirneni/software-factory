@@ -46,6 +46,25 @@ test('attach a local app from chat, annotate a region and grant just one resumed
     await page.getByLabel('Browser comment', { exact: true }).fill('Increment once')
     await button('Save comment').click()
     await expect(page.locator('.preview-marker')).toHaveCount(1)
+    await page.getByTitle('reload', { exact: true }).click()
+    await expect(button('Place comment 1')).toBeVisible()
+    if (process.env.FACTORY_EVIDENCE)
+      await page.screenshot({ path: process.env.FACTORY_EVIDENCE + '/chat-reposition.png' })
+    await expect(button('Send to Codex')).toBeDisabled()
+    await expect(page.locator('.preview-marker')).toHaveCount(0)
+    await button('Hide browser').click()
+    await expect(button('Send to Codex')).toBeDisabled()
+    await button('Open browser beside chat').click()
+    await button('Place comment 1').click()
+    await surface.click({ position: { x: 27, y: 23 } })
+    await expect(page.getByLabel('Browser comment', { exact: true })).toHaveValue('Increment once')
+    await button('Cancel').click()
+    await expect(button('Send to Codex')).toBeDisabled()
+    await button('Place comment 1').click()
+    await surface.click({ position: { x: 32, y: 18 } })
+    await button('Save comment').click()
+    await expect(button('Send to Codex')).toBeEnabled()
+    expect(requests).toHaveLength(1)
     await button('Hide browser').click()
     await expect(message).toHaveValue(/Browser handoff/)
     await button('Open browser beside chat').click()
@@ -61,11 +80,27 @@ test('attach a local app from chat, annotate a region and grant just one resumed
     expect(requests[1].id).toBe(requests[0].requestId)
     expect(requests[1].browser).toBeTruthy()
     expect(requests[1].prompt).toContain('Increment once')
+    let release!: () => void
+    const delayed = new Promise<void>((resolve) => {
+      release = resolve
+    })
+    await page.route(
+      '**/api/start',
+      async (route) => {
+        await delayed
+        await route.continue()
+      },
+      { times: 1 },
+    )
     await message.fill('Summarize the result.')
     await button('Send to Codex').click()
     await expect.poll(() => requests.length).toBe(3)
+    await message.fill('Now check the keyboard flow.')
+    release()
     expect(requests[2].id).toBe(requests[1].requestId)
     expect(requests[2].browser).toBeUndefined()
+    await expect(button('Send to Codex')).toBeEnabled({ timeout: 15000 })
+    await expect(message).toHaveValue('Now check the keyboard flow.')
     await expect(status).toHaveText('In review')
   } finally {
     app.close()

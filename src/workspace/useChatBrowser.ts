@@ -31,8 +31,11 @@ export function useChatBrowser(task: Task | undefined, project: string | undefin
     }
   }, [owner])
   if (!owner) return
-  const attachment =
-    state.phase === 'attached' && state.owner === owner ? state.attachment : undefined
+  const attachment = state.phase !== 'empty' && state.owner === owner ? state.attachment : undefined
+  const recovery =
+    attachment && (state.phase === 'stale' || state.phase === 'placing') ? state.phase : undefined
+  const placed =
+    state.phase === 'placing' ? state.placed : recovery ? 0 : (attachment?.comments.length ?? 0)
   const eligible = !!task?.resumable && !task.following
   function attach(page: Preview, comment?: Comment) {
     if (owner && owner === active.current && eligible)
@@ -64,6 +67,14 @@ export function useChatBrowser(task: Task | undefined, project: string | undefin
   return {
     owner,
     attachment,
+    recovery,
+    placed,
+    observe: (page: Preview | null) => {
+      if (attachment) dispatch({ type: 'observe', owner, attachment, page })
+    },
+    replace: (page: Preview, comment?: Comment) => {
+      if (attachment && eligible) dispatch({ type: 'replace', owner, attachment, page, comment })
+    },
     eligible,
     attach,
     open,
