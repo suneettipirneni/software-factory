@@ -64,6 +64,7 @@
   display: flex;
   align-items: center;
   gap: 6px;
+  min-width: 0;
   max-width: 100%;
   margin: 3px 0;
   color: #abaaba;
@@ -119,12 +120,12 @@
   align-self: stretch;
   justify-content: start;
   gap: 7px;
-  height: 34px;
-  margin: 8px 12px 2px;
+  height: 28px;
+  margin: 8px 16px 0;
   padding: 0 10px;
-  background: linear-gradient(100deg, #a993fc18, #8a79c006);
-  border: 1px solid #aa95ff24;
-  color: #edeaff;
+  background: transparent;
+  border: 0;
+  color: var(--muted-foreground);
   font-size: 13px;
 }
 .team-page .chat-link svg,
@@ -133,10 +134,11 @@
   font-size: 12px;
 }
 .team-page .chat-link span:last-of-type {
-  margin-left: auto;
+  margin-left: 0;
 }
 .team-page .team-conversation .chat-link[data-slot]:hover {
-  border-color: #bfb3fc75;
+  color: var(--foreground);
+  background: var(--accent);
 }
 .team-page .chat-role {
   font-size: 11px;
@@ -152,7 +154,9 @@
   color: #edbd83;
 }
 .team-page [data-chat] [data-streamdown='paragraph'] {
-  max-width: 76ch;
+  max-width: 82ch;
+  font-size: 14px;
+  line-height: 1.55;
 }
 .team-page .on-shift[data-thread] {
   background: transparent;
@@ -246,4 +250,11 @@
 .on-shift [data-update='blocker'] .shift-avatar i {
   background-color: #ffad97;
   animation: none;
+}
+
+.team-page .team-conversation .chat-link[data-slot]::after {
+  content: '';
+  flex: 1;
+  height: 1px;
+  background: var(--border);
 }

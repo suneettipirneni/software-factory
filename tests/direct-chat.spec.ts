@@ -17,7 +17,7 @@ test('direct messages launch once, use prior answers after reload and stay separ
   await field.fill('Why is checkout slow?')
   await field.press('Enter')
   await expect(page.getByText('Factory ready', { exact: true })).toBeVisible()
-  await expect(page.getByText('Send to Builder · Read-only Codex turn')).toBeVisible()
+  await expect(page.getByText('Send to Builder · Read only')).toBeVisible()
   await page.reload()
   await page.getByTitle('Team', { exact: true }).click()
   await enter('Builder')

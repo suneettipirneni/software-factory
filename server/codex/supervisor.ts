@@ -174,6 +174,10 @@ export function supervisor(
       job = launch(cwd, input, binary, {
         id,
         browser,
+        // Goals and Team discussions construct their next prompt from the local
+        // journal. Only interactive sessions need a durable Codex resume handle.
+        ephemeral:
+          !input.thread && (input.teamParents !== undefined || !!admission?.session?.handoff),
         workSession: !!admission && !input.side && !admission.session?.handoff,
         interactive:
           !!admission &&

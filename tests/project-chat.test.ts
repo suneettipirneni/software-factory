@@ -1,3 +1,4 @@
+import { exchanges, previewExchange } from '../src/team/exchanges.ts'
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { projectChat } from '../src/team/projectChat.ts'
@@ -64,4 +65,29 @@ test('public conversation is bounded and excludes unrelated posts and legacy not
   const old = note('old', 66)
   if (old.reply?.type === 'note') old.reply.state = 'history'
   assert.deepEqual(projectChat('cart', [root, ...items, old]).mirrors, items.slice(2))
+})
+
+test('exchange navigation rejects stale opens, cycles and shadow messages', () => {
+  const a = note('a', 10),
+    b = note('b', 11, 'a'),
+    c = note('c', 12, 'a'),
+    d = note('d', 13, 'b')
+  const chat = projectChat('cart', [root, a, c, b, d])
+  assert.deepEqual(chat.exchanges.get(d), [a, b, c, d])
+  const shadow = { ...a, reply: undefined }
+  assert.equal(projectChat('cart', [root, a, shadow, b]).exchanges.size, 0)
+  assert.equal(projectChat('cart', [root, { ...a, body: 'changed' }, b]).exchanges.size, 0)
+  assert.equal(
+    exchanges(
+      new Map([
+        [a, b],
+        [b, a],
+      ]),
+    ).size,
+    0,
+  )
+  assert.equal(previewExchange('closed', 'jump'), 'closed')
+  assert.equal(previewExchange('reading', 'dismiss'), 'closed')
+  assert.equal(previewExchange('reading', 'jump'), 'jumping')
+  assert.equal(previewExchange('jumping', 'open'), 'reading')
 })

@@ -1,3 +1,4 @@
+import { exchanges } from './exchanges.ts'
 import type { Update } from './feed.ts'
 import type { Attention } from './attention.ts'
 
@@ -57,11 +58,18 @@ export function shiftMessages(sessions: Update[], posts: Update[], actions: Atte
 // Mirror journal messages, never assignments or ordinary posts. Keep their
 // original destination so opening one can only reply in the source thread.
 export function projectChat(repo: string, posts: Update[], open?: Update) {
+  const ids = new Set<string>()
+  const ambiguous = new Set<string>()
+  for (const post of posts) {
+    if (post.repo !== repo) continue
+    if (ids.has(post.id)) ambiguous.add(post.id)
+    ids.add(post.id)
+  }
   const roots = new Map<string, Update | null>()
   const notes = new Map<string, Update | null>()
   const live: Update[] = []
   for (const post of posts) {
-    if (post.repo !== repo) continue
+    if (post.repo !== repo || ambiguous.has(post.id)) continue
     if (!post.parent) roots.set(post.id, roots.has(post.id) ? null : post)
     if (
       post.work?.following &&
@@ -78,6 +86,8 @@ export function projectChat(repo: string, posts: Update[], open?: Update) {
       n.repo !== repo ||
       n.source !== post.task ||
       n.author !== post.author ||
+      n.body !== post.body ||
+      n.created !== post.created ||
       post.id !== 'team-update-' + n.id
     )
       continue
@@ -148,6 +158,7 @@ export function projectChat(repo: string, posts: Update[], open?: Update) {
   for (const post of posts) {
     if (
       post.repo !== repo ||
+      ambiguous.has(post.id) ||
       post.reply?.type !== 'steering' ||
       !post.reply.blockerId ||
       !post.parent
@@ -179,6 +190,7 @@ export function projectChat(repo: string, posts: Update[], open?: Update) {
         assignments.get(p.work.job)?.task === p.work.id,
     ),
     quotes,
+    exchanges: exchanges(quotes),
     answers,
     threadNotes,
     deliveries,

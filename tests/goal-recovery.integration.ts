@@ -120,6 +120,8 @@ test(
     assert.equal(restored.status, 'blocked')
     assert.equal(restored.slot, 1)
     assert.equal(restored.steps[0].job, job.id)
+    assert.ok(!session.db.find(job.id)?.thread)
+    assert.equal(JSON.parse(session.db.events(job.id)[0]).ephemeral, true)
     assert.deepEqual(restored.steps[0].commands, ['pnpm test'])
     assert.equal(restored.steps[0].evidence?.length, 1)
     assert.deepEqual(session.calls, [])

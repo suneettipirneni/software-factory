@@ -123,7 +123,21 @@ test('project chat follows live work and opens quoted handoffs in the right thre
   await expect(page.getByRole('region', { name: 'Active project sessions' })).toContainText('Sam')
   const quote = page.locator('.quoted-note')
   await expect(quote).toContainText('leftover balance')
-  await expect(page.locator('.chat-link')).toHaveCount(1)
+  await expect(page.locator('.chat-link')).toHaveCount(0)
+  await expect(
+    page
+      .getByRole('article', { name: 'Delivery · Gift card checkout' })
+      .getByRole('button', { name: '#goals' }),
+  ).toBeVisible()
+  const preview = page.getByRole('button', { name: 'View exchange · 2 messages' })
+  await preview.click()
+  const exchange = page.getByRole('dialog', { name: 'Team exchange' })
+  await expect(exchange.getByRole('button')).toHaveCount(2)
+  await expect(exchange.locator('[aria-current=true]')).toBeFocused()
+  if (process.env.FACTORY_EVIDENCE)
+    await page.screenshot({ path: join(process.env.FACTORY_EVIDENCE, 'exchange.png') })
+  await page.keyboard.press('Escape')
+  await expect(preview).toBeFocused()
   for (const width of [1440, 320]) {
     await page.setViewportSize({ width, height: 820 })
     await expect
@@ -238,6 +252,10 @@ test('project chat follows live work and opens quoted handoffs in the right thre
     .toBeLessThan(2)
   if (process.env.FACTORY_EVIDENCE)
     await page.screenshot({ path: join(process.env.FACTORY_EVIDENCE, 'multiple-answers.png') })
+  await page.getByRole('button', { name: 'View exchange · 3 messages' }).first().click()
+  await exchange.getByRole('button', { name: /final cent/ }).click()
+  await expect(page.locator('[data-jump=true]')).toBeFocused()
+  await options.getByRole('button', { name: /2 replies/ }).click()
   await options.getByRole('button', { name: /final cent/ }).click()
   await expect(page.locator('[data-jump=true]')).toContainText(body)
 })

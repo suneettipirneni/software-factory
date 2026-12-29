@@ -1,3 +1,8 @@
+import { mkdtempSync, rmSync } from 'node:fs'
+import { join, resolve } from 'node:path'
+import { tmpdir } from 'node:os'
+import { once } from 'node:events'
+import { supervisor } from '../server/codex/supervisor.ts'
 import assert from 'node:assert/strict'
 import test, { type TestContext } from 'node:test'
 import { openStore } from '../server/storage.ts'
@@ -259,4 +264,46 @@ test('Team attribution cannot coexist with a pinned CI investigation or discussi
     )
   }
   assert.equal(db.find('first'), undefined)
+})
+
+test('Team handoffs keep a local journal without a Codex resume handle across restart', async (t) => {
+  const dir = mkdtempSync(join(tmpdir(), 'factory-ephemeral-'))
+  const file = join(dir, 'journal.sqlite')
+  let db = openStore(dir, file)
+  const runner = supervisor(dir, resolve('tests/fixtures/codex'), db)
+  t.after(() => {
+    runner.close()
+    db.close()
+    rmSync(dir, { recursive: true, force: true })
+  })
+  const id = crypto.randomUUID()
+  const request = {
+    ...launch,
+    prompt: 'Verify harness policy',
+    requestId: id,
+    session: {
+      title: 'Team reply',
+      handoff: {
+        discussion: root.id,
+        attempt: crypto.randomUUID(),
+        from: 'You',
+        channel: root.channel,
+        topic: root.body,
+        turn: 1,
+        limit: 2,
+      },
+    },
+  }
+  const job = runner.start(request, id, request)
+  while (!job.done) await once(job.updates, 'update')
+  assert.equal(job.outcome, 'completed')
+  assert.equal(job.thread, undefined)
+  runner.close()
+  db.close()
+  db = openStore(dir, file)
+  assert.ok(!db.find(id)?.thread)
+  const events = db.events(id).map((line) => JSON.parse(line))
+  assert.equal(events[0].ephemeral, true)
+  assert.equal(events[0].thread_id, undefined)
+  assert.ok(events.some((event) => event.type === 'team.update'))
 })

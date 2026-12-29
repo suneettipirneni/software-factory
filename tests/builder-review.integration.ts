@@ -24,12 +24,12 @@ async function workspace(t: TestContext, checkout = false) {
     join(root, 'capture.mjs'),
     `import { createInterface } from 'node:readline'
 import { appendFileSync } from 'node:fs'
-let access
+let access, ephemeral
 createInterface({ input: process.stdin }).on('line', line => {
   const {method,params} = JSON.parse(line)
-  if (method === 'thread/start') access = params.sandbox
+  if (method === 'thread/start') ({sandbox: access, ephemeral} = params)
   if (method === 'turn/start') appendFileSync(${JSON.stringify(capture)},
-    JSON.stringify({ access, thread: params.threadId, prompt: params.input[0].text, model: params.model, effort: params.effort }) + '\\n')
+    JSON.stringify({ access, ephemeral, thread: params.threadId, prompt: params.input[0].text, model: params.model, effort: params.effort }) + '\\n')
 })
 `,
   )
@@ -266,8 +266,15 @@ test('restart preserves the proposed Builder and dispatches its exact prompt onc
   assert.equal(jobs[1].access, p.access)
   const turns = w.turns()
   assert.equal(turns.length, 2)
+  assert.deepEqual(
+    jobs.map((job) => job.thread),
+    [null, null],
+  )
+  assert.match(turns[1].thread, /^[a-f0-9-]{36}$/)
+  assert.notEqual(turns[1].thread, turns[0].thread)
   assert.deepEqual(turns[1], {
-    thread: jobs[1].thread,
+    thread: turns[1].thread,
+    ephemeral: true,
     prompt: p.prompt,
     model: p.model,
     effort: p.effort,

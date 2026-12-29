@@ -1,3 +1,4 @@
+import { ExchangePreview } from './ExchangePreview'
 import { WaitingForYou } from './WaitingForYou'
 import { DecisionHistory } from '../goals/DecisionHistory'
 import { CheckHistory } from './CheckHistory'
@@ -397,6 +398,46 @@ export function Team({
       const update = p.delivery
       const goal = control.goals.find((g) => g.id === update.goal && g.repo === repo)
       const root = goal && goalThread(goal)
+      const agentThread =
+        root && posts.some((post) => post.id === root && post.channel === 'goals' && !post.parent)
+          ? () => navigate('goals', root)
+          : undefined
+      if (
+        !open &&
+        !filtered &&
+        !focused &&
+        (update.phase === 'working' || update.phase === 'ready')
+      ) {
+        return (
+          <article
+            key={p.id}
+            aria-label={'Delivery · ' + update.title}
+            className="team-delivery flex min-w-0 items-center"
+          >
+            <Button
+              variant="ghost"
+              size="sm"
+              className="flex min-w-0 justify-start gap-2 text-xs text-muted-foreground"
+              onClick={() => jump(p)}
+            >
+              <Target className="text-primary" />
+              <span className="truncate text-foreground">{update.title}</span>
+              <span className="truncate">{update.label}</span>
+              <ArrowUpRight className="ml-auto" />
+            </Button>
+            {agentThread && (
+              <Button
+                variant="ghost"
+                size="xs"
+                className="shrink-0 text-primary"
+                onClick={agentThread}
+              >
+                #goals
+              </Button>
+            )}
+          </article>
+        )
+      }
       return (
         <article
           ref={focused ? target : undefined}
@@ -412,12 +453,7 @@ export function Team({
             expandedNotes={chat.threadNotes}
             show={show}
             open={() => openGoal(update.goal)}
-            thread={
-              root &&
-              posts.some((post) => post.id === root && post.channel === 'goals' && !post.parent)
-                ? () => navigate('goals', root)
-                : undefined
-            }
+            thread={agentThread}
           />
         </article>
       )
@@ -488,6 +524,7 @@ export function Team({
         : []
     const recipient = authors.length === 1 ? authors[0] : undefined
     const mirror = p.channel !== channel || chat.threadNotes.has(p)
+    const exchange = chat.exchanges.get(p)
     const quote = chat.quotes.get(p) ?? relays.get(p)
     const timestamp = new Date(p.created)
     const replies = scope.filter(
@@ -502,6 +539,18 @@ export function Team({
         </p>
       )
     const prior = visible[index - 1]
+    const directReply = !!exchange && prior === quote && p.reply?.type === 'note'
+    const answers = chat.answers.get(p)
+    const nextIsAnswer = !open && answers?.length === 1 && answers[0] === visible[index + 1]
+    const preview = exchange && (
+      <ExchangePreview
+        key={JSON.stringify([repo, p.parent, p.id, exchange[0].id])}
+        rows={exchange}
+        selected={p}
+        quotes={chat.quotes}
+        jump={jump}
+      />
+    )
     const discussion =
       !mirror &&
       task?.handoff?.discussion &&
@@ -512,6 +561,7 @@ export function Team({
     const attached = !!root && !filtered && (prior?.id === root.id || prior?.parent === root.id)
     const heading =
       mirror &&
+      (!task?.goal || prior?.delivery?.goal !== task.goal) &&
       (prior?.channel !== p.channel ||
         prior.parent !== p.parent ||
         new Date(prior.created).toDateString() !== timestamp.toDateString())
@@ -592,6 +642,17 @@ export function Team({
                 </Badge>
               )}
               {p.phase && <span data-work={p.phase}>{p.phase}</span>}
+              {directReply && quote && (
+                <button
+                  className="quoted-note"
+                  type="button"
+                  title={quote.body}
+                  onClick={() => jump(quote)}
+                >
+                  <CornerDownRight size={12} /> {quote.author}
+                  <span className="sr-only">{quote.body}</span>
+                </button>
+              )}
               <time
                 title={
                   Number.isFinite(timestamp.getTime()) ? timestamp.toLocaleString() : undefined
@@ -601,12 +662,14 @@ export function Team({
                 {!Number.isFinite(timestamp.getTime())
                   ? 'Time unavailable'
                   : timestamp.toLocaleString([], {
-                      month: 'short',
-                      day: 'numeric',
+                      ...(timestamp.toDateString() === new Date().toDateString()
+                        ? {}
+                        : { month: 'short', day: 'numeric' }),
                       hour: 'numeric',
                       minute: '2-digit',
                     })}
               </time>
+              {directReply && preview}
 
               {discussion && task && (
                 <Button
@@ -817,7 +880,12 @@ export function Team({
               )}
             </div>
           </header>
-          {quote && <QuotedNote note={quote} open={jump} />}
+          {quote && !directReply && (
+            <div className="flex min-w-0 items-center gap-1">
+              <QuotedNote note={quote} open={jump} />
+              {preview}
+            </div>
+          )}
           {!quote && !mirror && root && !attached && (
             <Button
               size="xs"
@@ -896,7 +964,7 @@ export function Team({
               show={show}
             />
           )}
-          <NoteReplies replies={chat.answers.get(p)} open={jump} />
+          {!nextIsAnswer && <NoteReplies replies={answers} open={jump} />}
           {p.repo === repo && openSource && !!p.locations?.length && (
             <div className="flex flex-wrap gap-1 py-1">
               {p.locations.map((ref) => (
@@ -1444,7 +1512,7 @@ export function Team({
                     ? dm.reason
                     : scope.some((p) => p.discussion)
                       ? 'Resume or dismiss the interrupted chat first.'
-                      : 'Send to ' + person?.name + ' · Read-only Codex turn'}
+                      : 'Send to ' + person?.name + ' · Read only'}
                 </span>
               </div>
             )}

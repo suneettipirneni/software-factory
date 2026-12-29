@@ -40,6 +40,7 @@ export function journalFailure(seq: number) {
 type Limits = { startup: number; idle: number; total: number; bytes: number }
 const defaults: Limits = { startup: 90000, idle: 600000, total: 3600000, bytes: 12000000 }
 type Options = {
+  ephemeral?: boolean
   workSession?: boolean
   interactive?: boolean
   report?: ReturnType<typeof import('./codex/friction.ts').noticeReporter>
@@ -55,6 +56,10 @@ export function launch(
   options: Options = {},
 ): Job {
   const params = sessionParams(cwd, request)
+  const ephemeral = options.ephemeral && !request.thread
+  // Turn events and interruption still use a thread ID, even when no resume
+  // handle should be persisted or advertised after the process exits.
+  let activeThread = request.thread
   const team =
     request.origin && !request.side && options.record && options.id
       ? publisher(
@@ -135,7 +140,7 @@ export function launch(
     clearTimeout(timer)
     clearTimeout(deadline)
     if (job.outcome !== 'completed' && turnId)
-      send({ id: 4, method: 'turn/interrupt', params: { threadId: job.thread, turnId } })
+      send({ id: 4, method: 'turn/interrupt', params: { threadId: activeThread, turnId } })
     child.stdin.end()
     if (job.outcome !== 'completed') terminate('SIGTERM')
     setTimeout(() => terminate('SIGKILL'), 1800).unref()
@@ -198,7 +203,7 @@ export function launch(
           typeof p.callId === 'string' &&
           p.callId.length > 0 &&
           phase === 'running' &&
-          p.threadId === job.thread &&
+          p.threadId === activeThread &&
           (!turnId || turnId === p.turnId)
         ) {
           if (p.tool === teamUpdateTool.name && team) {
@@ -282,6 +287,7 @@ export function launch(
             params: {
               ...params,
               ...policy,
+              ...(ephemeral ? { ephemeral: true } : {}),
               ...(dynamicTools.length && !request.thread ? { dynamicTools } : {}),
             },
           })
@@ -296,8 +302,18 @@ export function launch(
           )
             return invalid()
           phase = 'starting'
-          job.thread = thread
-          emit({ type: 'thread.started', thread_id: thread })
+          activeThread = thread
+          if (ephemeral) {
+            if (result.thread.ephemeral !== true)
+              return finish(
+                'failed',
+                'Codex did not confirm an ephemeral thread. Update the Codex CLI.',
+              )
+            emit({ type: 'thread.started', ephemeral: true })
+          } else {
+            job.thread = thread
+            emit({ type: 'thread.started', thread_id: thread })
+          }
           if (!job.done)
             send({
               id: 3,
@@ -311,13 +327,13 @@ export function launch(
             })
           return
         }
-        if (!method || (p?.threadId && p.threadId !== job.thread)) return
+        if (!method || (p?.threadId && p.threadId !== activeThread)) return
         if (method === 'turn/started' && phase === 'starting') {
           phase = 'running'
           turnId = p.turn?.id
           heartbeat()
-          if (options.interactive && job.thread && typeof turnId === 'string' && turnId) {
-            inbox = steering(job.thread, turnId, send, (event) => {
+          if (options.interactive && activeThread && typeof turnId === 'string' && turnId) {
+            inbox = steering(activeThread, turnId, send, (event) => {
               emit(event)
               return !job.done
             })
