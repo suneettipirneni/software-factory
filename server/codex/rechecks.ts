@@ -53,6 +53,12 @@ export function recheckBrief(g: Goal, limit: number): { text: string; receipt?: 
     const { agent, cycle, id } = suite.failure
     const source = sessionCode(id) + ' · Cycle ' + cycle + ' · ' + JSON.stringify(agent)
     lines.push('Failed suite · ' + JSON.stringify(suite.command) + ' · ' + source)
+    if (suite.overflow)
+      lines.push('Too many failed cases for automated verification. Report this as blocked.')
+    else if (suite.cases?.length)
+      lines.push(
+        'Require named passes together (no skips or renames) · ' + JSON.stringify(suite.cases),
+      )
     if (suite.excerpt)
       excerpts.push(
         'Failure output · ' +

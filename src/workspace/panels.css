@@ -29,18 +29,6 @@
   height: auto;
   align-content: start;
 }
-.goal-layout aside {
-  padding: 6px;
-}
-.goal-layout aside h3 {
-  font-size: 12px;
-  color: var(--muted-foreground);
-  margin: 10px 6px;
-}
-.goal-layout aside button {
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
 .gh-grid .editor-pane > article {
   padding: 10px;
 }
@@ -115,12 +103,6 @@
   .goal-layout:has(> .inner-group) {
     display: block;
     flex: none;
-  }
-  .goal-layout aside h3 {
-    display: none;
-  }
-  .goal-layout aside > div {
-    flex-wrap: nowrap;
   }
 }
 @container (max-width:700px) {

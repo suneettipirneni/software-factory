@@ -16,6 +16,7 @@ export function stepStatus(s: Step) {
   if (s.outcome !== 'completed') return 'interrupted'
   if (s.gate?.state === 'met' && s.failed === 1) return 'baseline'
   if (
+    s.verification?.state === 'incomplete' ||
     s.verification?.state === 'missing' ||
     s.verification?.state === 'failed' ||
     s.failed ||
@@ -85,7 +86,7 @@ export function CycleCrew({ goal, tasks, inspect }: Props) {
             >
               <Portrait name={step.role} />
               <span className="grid min-w-0 gap-0.5 text-left">
-                <span className="truncate">{step.agent || step.role}</span>
+                <span className="truncate pr-4">{step.agent || step.role}</span>
                 <span className="flex min-w-0 items-center gap-1 text-xs font-normal text-muted-foreground">
                   <Status aria-hidden className="size-3" />
                   <span className="truncate">{detail}</span>

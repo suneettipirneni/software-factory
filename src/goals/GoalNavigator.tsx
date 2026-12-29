@@ -1,0 +1,202 @@
+import { useRef, useState } from 'react'
+import {
+  ArrowUpRight,
+  Bug,
+  ChevronDown,
+  CircleAlert,
+  CircleDashed,
+  CirclePause,
+  CircleStop,
+  ClipboardCheck,
+  Gauge,
+  LoaderCircle,
+  Search,
+  ShieldCheck,
+  X,
+} from 'lucide-react'
+import { Button } from '@/components/ui/button'
+import { Input } from '@/components/ui/input'
+import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible'
+import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
+import { goalPhase, waitingQuestion, type Goal } from '../../shared/loops'
+import { kits } from './GoalKits'
+import './goalNavigator.css'
+
+type Kit = (typeof kits)[number]
+type Templates = { disabled: boolean; create: (kit: Kit) => void }
+const presets = {
+  'Release audit': { icon: ShieldCheck, label: 'Release audit', color: 'text-emerald-300' },
+  'Reproduce a regression': { icon: Bug, label: 'Regression', color: 'text-orange-300' },
+  'Performance investigation': { icon: Gauge, label: 'Performance', color: 'text-sky-300' },
+}
+export function GoalTemplates({ disabled, create }: Templates) {
+  return (
+    <div className="goal-presets">
+      {kits.map((kit) => {
+        const { icon: Icon, label, color } = presets[kit.title]
+        return (
+          <Tooltip key={kit.title} delayDuration={340}>
+            <TooltipTrigger asChild>
+              <Button
+                className="goal-preset group"
+                variant="ghost"
+                size="sm"
+                aria-label={kit.title}
+                disabled={disabled}
+                onClick={() => create(kit)}
+              >
+                <Icon className={'size-4 ' + color} />
+                <span>{label}</span>
+                <ArrowUpRight className="ml-auto size-3.5 text-muted-foreground opacity-0 transition-opacity group-hover:opacity-100 group-focus-visible:opacity-100" />
+              </Button>
+            </TooltipTrigger>
+            <TooltipContent
+              side="right"
+              sideOffset={8}
+              showArrow={false}
+              className="grid max-w-64 gap-1.5 border bg-popover p-3 text-popover-foreground shadow-xl"
+            >
+              <strong>{kit.title}</strong>
+              <span className="text-muted-foreground">{kit.instructions}</span>
+              <span className="grid gap-1 border-t pt-2">
+                {kit.checks.map((check, i) => (
+                  <span key={check} className="flex gap-2">
+                    <span className="font-mono text-primary">{i + 1}</span>
+                    {check}
+                  </span>
+                ))}
+              </span>
+            </TooltipContent>
+          </Tooltip>
+        )
+      })}
+    </div>
+  )
+}
+function status(goal: Goal) {
+  const phase = goalPhase(goal)
+  if (waitingQuestion(goal)) return [CircleAlert, 'Answer needed', 'text-amber-300'] as const
+  switch (phase) {
+    case 'working':
+      return [LoaderCircle, 'Running', 'text-sky-300 motion-safe:animate-spin'] as const
+    case 'ready':
+      return [CircleDashed, 'Preparing', 'text-sky-300'] as const
+    case 'review':
+      return [ClipboardCheck, 'Review', 'text-emerald-300'] as const
+    case 'approval':
+      return [ClipboardCheck, 'Approval', 'text-amber-300'] as const
+    case 'paused':
+    case 'pausing':
+      return [
+        CirclePause,
+        goal.stall ? 'Stalled' : phase === 'paused' ? 'Paused' : 'Pausing',
+        'text-amber-300',
+      ] as const
+    case 'blocked':
+    case 'exhausted':
+      return [
+        CircleAlert,
+        phase === 'blocked' ? 'Blocked' : 'Cycle limit',
+        'text-amber-300',
+      ] as const
+    case 'recovering':
+      return [LoaderCircle, 'Recovering', 'text-sky-300 motion-safe:animate-spin'] as const
+    case 'stopped':
+      return [CircleStop, 'Stopped', 'text-muted-foreground'] as const
+  }
+}
+
+type Filter = { phase: 'closed' } | { phase: 'searching'; text: string }
+export function GoalNavigator({
+  goals,
+  selected,
+  pick,
+  ...templates
+}: Templates & { goals: Goal[]; selected: Goal; pick: (id: string) => void }) {
+  const [filter, setFilter] = useState<Filter>({ phase: 'closed' })
+  const toggle = useRef<HTMLButtonElement>(null)
+  const term = filter.phase === 'searching' ? filter.text.trim().toLowerCase() : ''
+  const rows = goals
+    .map((goal) => ({ goal, state: status(goal) }))
+    .filter(({ goal, state }) =>
+      [goal.title, goal.repo, state[1]].some((s) => s.toLowerCase().includes(term)),
+    )
+  function close() {
+    setFilter({ phase: 'closed' })
+    toggle.current?.focus()
+  }
+  return (
+    <aside aria-label="Delivery navigator" className="goal-nav scroll-fade-y">
+      <div className="goal-nav-title">
+        Goals <span className="font-mono tracking-normal">{goals.length}</span>
+        <Button
+          ref={toggle}
+          variant="ghost"
+          size="icon-xs"
+          className="ml-auto"
+          aria-expanded={filter.phase === 'searching'}
+          aria-label={filter.phase === 'closed' ? 'Find a goal' : 'Close goal search'}
+          onClick={() =>
+            filter.phase === 'closed' ? setFilter({ phase: 'searching', text: '' }) : close()
+          }
+        >
+          {filter.phase === 'closed' ? <Search /> : <X />}
+        </Button>
+      </div>
+      {filter.phase === 'searching' && (
+        <Input
+          autoFocus
+          className="mb-1 h-7 text-xs"
+          aria-label="Filter goals"
+          placeholder="Title, project or status"
+          value={filter.text}
+          onChange={(e) => setFilter({ phase: 'searching', text: e.target.value })}
+          onKeyDown={(e) => {
+            if (e.key === 'Escape') {
+              e.stopPropagation()
+              close()
+            }
+            if (e.key === 'Enter' && rows.length === 1) {
+              pick(rows[0].goal.id)
+              close()
+            }
+          }}
+        />
+      )}
+      <nav aria-label="Goals" className="goal-links">
+        {rows.map(({ goal, state: [Icon, label, tone] }) => (
+          <Button
+            key={goal.id}
+            variant="ghost"
+            aria-current={goal.id === selected.id ? 'page' : undefined}
+            title={goal.title + ' · ' + goal.repo}
+            aria-label={goal.title}
+            onClick={() => pick(goal.id)}
+          >
+            <Icon className={'size-4 ' + tone} />
+            <span className="grid min-w-0 gap-0.5">
+              <span className="line-clamp-2 wrap-anywhere">{goal.title}</span>
+              <span className="text-[11px] font-normal text-muted-foreground">
+                {label} · Cycle {goal.cycle}/{goal.budget}
+              </span>
+            </span>
+          </Button>
+        ))}
+        {!rows.length && (
+          <span role="status" className="p-2 text-xs text-muted-foreground">
+            No matching goals
+          </span>
+        )}
+      </nav>
+      <Collapsible defaultOpen className="goal-templates">
+        <CollapsibleTrigger className="goal-nav-title group">
+          Templates{' '}
+          <ChevronDown className="ml-auto size-3.5 -rotate-90 transition-transform group-data-[state=open]:rotate-0" />
+        </CollapsibleTrigger>
+        <CollapsibleContent>
+          <GoalTemplates {...templates} />
+        </CollapsibleContent>
+      </Collapsible>
+    </aside>
+  )
+}

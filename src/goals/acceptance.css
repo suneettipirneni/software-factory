@@ -114,13 +114,14 @@
   flex: 1;
 }
 .cycle-crew-list button[data-slot] {
+  position: relative;
   flex: 1 0 156px;
   height: 46px;
   min-width: 0;
   max-width: 220px;
   justify-content: start;
-  gap: 9px;
-  padding-inline: 9px;
+  gap: 6px;
+  padding-inline: 6px;
 }
 .cycle-crew-list [data-phase='complete'] span svg {
   color: #76d9b0;
@@ -135,6 +136,9 @@
   color: var(--lilac);
 }
 .cycle-crew-list .crew-link {
+  position: absolute;
+  top: 6px;
+  right: 7px;
   color: var(--muted-foreground);
   opacity: 0.45;
 }

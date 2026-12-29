@@ -137,6 +137,8 @@ Implement each group, test it against these criteria, correct failures and recor
 - [x] R110. Resume a repeated failure from the owning Team thread with explicit guidance and a durable receipt.
 - [x] R111. Trace acceptance failures from a Team delivery through recorded agent briefs to the next verdict.
 - [x] R112. Attribute a human intervention to the exact receiving brief in Team and the session transcript.
+- [x] R113. Require a named passing result for each recognized failed test and expose incomplete reruns in the desktop workspace.
+- [x] R114. Keep template labels readable and goal status visible in the resizable desktop sidebar.
 
 See [release evidence and limits](docs/VERIFICATION.md) for the scope of testing.
 
@@ -714,6 +716,18 @@ Open the source thread, select the exact delivery and choose **Require check**. 
 1. Answer a blocker, resume a repeated failure with instructions or request changes after review. Record a receipt only when the dispatched brief includes that instruction.
 2. Show the operator as sender on the receiving assignment with the decision or change request, original objective, cycle, check count and previous session link. Retain access to the full prompt.
 3. Subsequent assignments credit their actual predecessor, even when earlier guidance remains in context. Ordinary replies, omitted instructions and ambiguous records cannot claim a new handoff.
+
+### F115 · Verify the original failing cases · R113
+
+1. Retain named Tester failures for the exact command and pipeline slot. Accumulate unresolved names across attempts, including after restart. Preserve the command-level gate for older records and reports without recognized names.
+2. Require one clean rerun with every retained name passing. Reject skipped cases, renamed cases, partial passes across different runs and ambiguous skipped duplicates. Keep unresolved slots out of the verified count even after a successful shell exit.
+3. Show the required cases in Goals with direct links to the failed and incomplete sessions. Keep names and command output out of Team summaries. Include the required names in subsequent briefs when space permits.
+
+### F116 · Browse goals beside an open inspector · R114
+
+1. Resize the list to its minimum width with Commands open. Display the selected goal, current status and cycle, plus compact template labels.
+2. Search within the current project scope. Clear an empty result with Escape and restore keyboard focus. Filter changes preserve the selected goal.
+3. Collapse and expand templates. Preview the full instructions and checks before opening the editable goal composer.
 
 ## Deliberate exclusions
 

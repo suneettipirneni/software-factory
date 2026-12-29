@@ -125,7 +125,8 @@ function checkGoal(row: Row, goals: Goal[]) {
     final.outcome !== 'completed' ||
     final.cycle !== owner.cycle ||
     final.failed ||
-    final.verification?.state === 'failed'
+    final.verification?.state === 'failed' ||
+    final.verification?.state === 'incomplete'
   )
     throw Error('Waiting for the final Reviewer to complete.')
   if (

@@ -76,10 +76,6 @@
   border-radius: 0 0 8px 8px;
   overflow-wrap: anywhere;
 }
-.goal-layout aside button {
-  width: 100%;
-  justify-content: start;
-}
 .goal-layout header,
 .cycle {
   display: flex;
@@ -99,14 +95,6 @@
 @container (max-width:740px) {
   .goal-layout {
     display: block;
-  }
-  .goal-layout aside {
-    display: flex;
-    overflow: auto;
-    margin-bottom: 10px;
-  }
-  .goal-layout aside button {
-    width: auto;
   }
 }
 

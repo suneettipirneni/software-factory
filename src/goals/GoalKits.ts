@@ -1,6 +1,6 @@
 export const kits = [
   {
-    title: 'Release audit',
+    title: 'Release audit' as const,
     instructions:
       'Identify changes since the most recent release. Prioritize user-facing regressions and recommend whether to ship. Do not publish.',
     checks: [
@@ -10,7 +10,7 @@ export const kits = [
     ],
   },
   {
-    title: 'Reproduce a regression',
+    title: 'Reproduce a regression' as const,
     instructions:
       'Trace the reported behavior through the local code. Find a reproducible cause, propose the smallest fix and identify side effects.',
     checks: [
@@ -20,7 +20,7 @@ export const kits = [
     ],
   },
   {
-    title: 'Performance investigation',
+    title: 'Performance investigation' as const,
     instructions:
       'Find a slow operation using a representative local workload. Record reproducible timings and compare against a baseline.',
     checks: [

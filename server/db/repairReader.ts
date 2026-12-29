@@ -121,6 +121,7 @@ function approvedDeliveries(tx: NodeSQLiteDatabase, goal: Goal, tasks: Journal['
     last.outcome !== 'completed' ||
     last.failed !== 0 ||
     last.verification?.state === 'failed' ||
+    last.verification?.state === 'incomplete' ||
     goal.steps.some((step) => step !== last && (step.id === last.id || step.job === last.job))
   )
     return

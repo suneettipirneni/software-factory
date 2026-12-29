@@ -1,5 +1,7 @@
+import { suiteResult } from './testCases.ts'
 import { guidancePrefix, steeringBudget, operatorGuidance } from './guidance.ts'
 import {
+  pendingSuites,
   acceptanceChecks,
   revisionChecks,
   remainingTeamChecks,
@@ -24,6 +26,7 @@ import {
   failedSuite,
   testerAttempts,
   verificationProblem,
+  rerunProblem,
 } from './verification.ts'
 import { randomInt, randomUUID } from 'node:crypto'
 import type { BuilderProposal, Goal, Role, Step } from '../../shared/loops.ts'
@@ -206,6 +209,13 @@ function checkContextCapacity(g: Goal, answer = false) {
 }
 export function results(job: Pick<Job, 'outcome' | 'events'>, step: Step, repo?: string, g?: Goal) {
   const observations: Observation[] = []
+  const required = new Map<string, string[]>()
+  if (g && step.role === 'Tester') {
+    for (const suite of pendingSuites(g)) {
+      if (suite.cases && suite.slot === (g.pipeline ? step.slot : 0))
+        required.set(suite.command, suite.cases)
+    }
+  }
   step.outcome = job.outcome
   const notes: TeamUpdate[] = []
   let channel: 'collecting' | 'closed' = 'collecting'
@@ -261,20 +271,10 @@ export function results(job: Pick<Job, 'outcome' | 'events'>, step: Step, repo?:
       const command = typeof item.command === 'string' ? item.command.trim() : ''
       if (step.role === 'Tester' && command && checkCommand(command)) {
         const failed = failedTool(item) || failedSuite(output)
-        if (failed ? suiteCommand(command) || failedSuite(output) : !emptySuite(output))
-          (step.suites ??= []).push(
-            failed
-              ? {
-                  command,
-                  state: 'failed',
-                  // Preserve the assertion after later diagnostics evict the rolling evidence.
-                  excerpt:
-                    excerpt.length > 600
-                      ? excerpt.slice(0, 400) + '\n…\n' + excerpt.slice(-190)
-                      : excerpt,
-                }
-              : { command, state: 'passed' },
-          )
+        if (failed ? suiteCommand(command) || failedSuite(output) : !emptySuite(output)) {
+          const result = suiteResult(command, output, failed, excerpt, required.get(command))
+          ;(step.suites ??= []).push(result)
+        }
       }
       if (!command) fail('Missing command')
       else if (failedTool(item)) {
@@ -305,6 +305,15 @@ export function results(job: Pick<Job, 'outcome' | 'events'>, step: Step, repo?:
     step.verification = checked
       ? { state: 'checked', reason: checked }
       : { state: 'missing', reason: missing }
+  if (g && required.size && step.verification?.state === 'checked') {
+    // Replay the completed reservation before publishing the Tester result.
+    // A zero exit alone cannot credit a slot whose required tests were skipped.
+    const steps = [...g.steps.filter((s) => s.job !== step.job), step]
+    const outstanding = pendingSuites({ ...g, steps }).find(
+      (suite) => required.has(suite.command) && suite.slot === (g.pipeline ? step.slot : 0),
+    )
+    if (outstanding) step.verification = { state: 'incomplete', reason: rerunProblem(outstanding) }
+  }
   if (g?.pipeline?.flow) step.gate = gate(g, step, observations)
 }
 // A repeated exit code alone says nothing about which check broke. Match the

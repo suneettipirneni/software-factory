@@ -1,0 +1,168 @@
+import assert from 'node:assert/strict'
+import { spawnSync } from 'node:child_process'
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import test from 'node:test'
+import { results, briefing } from '../server/codex/loop.ts'
+import { verificationProblem } from '../server/codex/verification.ts'
+import type { Goal, Step } from '../shared/loops.ts'
+import { suiteRetries } from '../shared/rechecks.ts'
+
+function goal(): Goal {
+  return {
+    id: 'cart',
+    repo: 'shop',
+    title: 'Price',
+    cycle: 1,
+    steps: [],
+    feedback: [],
+    checks: ['Clamp'],
+    instructions: 'Check price',
+    next: 'Tester',
+    budget: 4,
+    started: 1,
+    write: false,
+    status: 'running',
+    note: '',
+  }
+}
+
+function run(g: Goal, output: string, exit: number, command = 'node --test cart.test.mjs') {
+  const id = g.steps.length + 1
+  const step: Step = {
+    id,
+    job: 'test-' + id,
+    role: 'Tester',
+    cycle: g.cycle,
+    started: id,
+    prompt: '',
+    commands: [],
+    failed: 0,
+    files: [],
+  }
+  g.steps.push(step)
+  const events = [
+    {
+      type: 'command_execution',
+      command,
+      aggregated_output: output,
+      exit_code: exit,
+      status: 'completed',
+    },
+    { type: 'agent_message', text: 'Ran the suite' },
+  ].map((item) => JSON.stringify({ type: 'item.completed', item }))
+  results({ events, outcome: 'completed' }, step, g.repo, g)
+  return step
+}
+
+function verdict(g: Goal) {
+  return verificationProblem(g, {
+    ...g.steps.at(-1)!,
+    job: 'review',
+    role: 'Reviewer',
+    summary: 'VERDICT: PASS',
+  })
+}
+
+for (const reporter of ['spec', 'tap'])
+  test('real Node ' + reporter + ' rerun cannot skip, rename or delete a failed assertion', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'factory-rerun-'))
+    try {
+      const g = goal()
+      function suite(extra: string, exit: number) {
+        writeFileSync(
+          join(dir, 'cart.test.mjs'),
+          "import test from 'node:test';import assert from 'node:assert/strict';test('normal price',()=>{});" +
+            extra,
+        )
+        const args = ['--test', '--test-reporter=' + reporter, 'cart.test.mjs']
+        const p = spawnSync(process.execPath, args, {
+          cwd: dir,
+          encoding: 'utf8',
+          env: { PATH: process.env.PATH },
+        })
+        assert.equal(p.status, exit, p.stderr + p.stdout)
+        run(g, p.stdout, exit, 'node ' + args.join(' '))
+      }
+      suite("test('clamps excess',()=>assert.equal(-1,0))", 1)
+      for (const next of ["test.skip('clamps excess',()=>{})", "test('renamed',()=>{})", '']) {
+        const snapshot = structuredClone(g)
+        g.cycle++
+        suite(next, 0)
+        assert.equal(g.steps.at(-1)?.verification?.state, 'incomplete')
+        assert.equal(suiteRetries(g)[0].phase, 'required', next)
+        assert.match(verdict(g) ?? '', /clamps excess/)
+        assert.match(briefing(g), /clamps excess/)
+        Object.assign(g, snapshot)
+      }
+      g.cycle++
+      suite("test('clamps excess',()=>assert.equal(0,0))", 0)
+      assert.equal(verdict(g), undefined)
+      assert.equal(suiteRetries(g)[0].phase, 'cleared')
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
+  })
+
+test('successive failures survive restart and require one complete clean invocation', () => {
+  const g = goal()
+  run(g, '✖ first (1ms)\n1 failed', 1)
+  g.cycle++
+  run(g, '✖ second (2ms)\n1 failed', 1)
+  const copy: Goal = JSON.parse(JSON.stringify(g))
+  copy.cycle++
+  run(copy, '✔ first (1ms)\n1 passed', 0)
+  run(copy, '✔ second (2ms)\n1 passed', 0)
+  const pending = suiteRetries(copy)[0]
+  assert.equal(pending.phase, 'required')
+  assert.deepEqual(pending.cases, ['first', 'second'])
+  assert.deepEqual(pending.missing, ['first'])
+  assert.equal(pending.incomplete?.cycle, 3)
+  run(copy, '✔ first (2ms)\n✔ second (3ms)\n2 passed', 0)
+  assert.equal(suiteRetries(copy)[0].phase, 'cleared')
+})
+test('skipped duplicates and TODO results cannot stand in for a named pass', () => {
+  for (const result of [
+    '✔ A (2ms)\n﹣ A (3ms) # SKIP',
+    'ok 1 - A\nok 2 - A # TODO',
+    'ok 1 - A # SKIP',
+  ]) {
+    const g = goal()
+    run(g, 'not ok 1 - A\n# fail 1', 1)
+    g.cycle++
+    run(g, result + '\nok 3 - B\n# pass 1', 0)
+    assert.equal(suiteRetries(g)[0].phase, 'required', result)
+  }
+})
+test('pytest identifiers match exact parameters and do not retain unrelated passing names', () => {
+  const g = goal()
+  run(g, 'test_cart.py::test_price[0] FAILED [100%]\n1 failed', 1, 'pytest -v')
+  g.cycle++
+  run(g, 'test_cart.py::test_price[1] PASSED [100%]\n1 passed', 0, 'pytest -v')
+  assert.equal(suiteRetries(g)[0].phase, 'required')
+  const checked = run(
+    g,
+    'test_cart.py::test_price[0] PASSED [50%]\ntest_cart.py::test_price[1] PASSED [100%]\n2 passed',
+    0,
+    'pytest -v',
+  )
+  assert.deepEqual(checked.suites?.[0].cases, ['test_cart.py::test_price[0]'])
+  assert.equal(suiteRetries(g)[0].phase, 'cleared')
+})
+test('an oversized failure set cannot be cleared by passing only the retained prefix', () => {
+  const g = goal()
+  const names = Array.from({ length: 65 }, (_, i) => 'test ' + i)
+  run(g, names.map((n) => '✖ ' + n).join('\n'), 1)
+  g.cycle++
+  run(
+    g,
+    names
+      .slice(0, 64)
+      .map((n) => '✔ ' + n)
+      .join('\n'),
+    0,
+  )
+  assert.equal(suiteRetries(g)[0].phase, 'required')
+  assert.match(verdict(g) ?? '', /Too many failed/)
+})

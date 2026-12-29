@@ -87,7 +87,9 @@ const checkpoint = z.object({
       job: z.string().min(1),
       failed: count,
       slot: count.optional(),
-      verification: z.object({ state: z.enum(['checked', 'missing', 'failed']) }).optional(),
+      verification: z
+        .object({ state: z.enum(['checked', 'missing', 'failed', 'incomplete']) })
+        .optional(),
       summary: z.string().optional(),
       outcome: z.string().optional(),
     }),
@@ -102,7 +104,8 @@ function projectReview(goal: Goal, journal: Journal, progress: RepairProgress): 
     last.cycle !== goal.cycle ||
     last.outcome !== 'completed' ||
     last.failed ||
-    last.verification?.state === 'failed'
+    last.verification?.state === 'failed' ||
+    last.verification?.state === 'incomplete'
   )
     return unavailable
   const owners = journal.goals.flatMap((g) =>

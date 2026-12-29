@@ -1,3 +1,4 @@
+import { pendingSuites } from './rechecks.ts'
 import { revisionRequest } from './reviewRevision.ts'
 import { repairContext } from './repairs.ts'
 import { goalSource } from './goalSource.ts'
@@ -142,7 +143,7 @@ export type Step = {
   summary?: string
   evidence?: string[]
   teamUpdates?: import('./teamUpdate.ts').TeamUpdate[]
-  verification?: { state: 'checked' | 'missing' | 'failed'; reason: string }
+  verification?: { state: 'checked' | 'missing' | 'failed' | 'incomplete'; reason: string }
   commands: string[]
   failed: number
   files: string[]
@@ -349,8 +350,13 @@ export function goalProgress(goal: Goal) {
     (s) => !s.blockerId && s.outcome === 'completed' && s.summary?.trim(),
   )
   const testers = goal.pipeline?.steps.filter((s) => s.role === 'Tester').length ?? 1
+  const outstanding = new Set(pendingSuites(goal).map((suite) => suite.slot))
   const checked = completed.filter(
-    (s) => s.cycle === goal.cycle && s.role === 'Tester' && s.verification?.state === 'checked',
+    (s) =>
+      s.cycle === goal.cycle &&
+      s.role === 'Tester' &&
+      s.verification?.state === 'checked' &&
+      !outstanding.has(goal.pipeline ? s.slot! : 0),
   ).length
   return { completed: completed.length, checked, testers }
 }

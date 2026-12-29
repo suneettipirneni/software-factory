@@ -1,3 +1,4 @@
+import { cases } from './testCases.ts'
 import type { Goal, Step } from '../../shared/loops.ts'
 import { failedTool } from '../../shared/review.ts'
 import { checkCommand, emptySuite, failedSuite } from './verification.ts'
@@ -100,21 +101,6 @@ function suite(o: Observation) {
       o.output,
     )
   )
-}
-// Match the named case in the runner output. A nonzero exit or a file
-// reported as failed by a test loader is insufficient evidence for Red.
-function cases(output: string, failed: boolean) {
-  const names = new Set<string>()
-  for (const line of output.replace(/\u001b\[[0-9;]*m/g, '').split(/\r?\n/)) {
-    const match = line
-      .trim()
-      .match(failed ? /^(?:✖|×|not ok \d+ -) (.+?)$/ : /^(?:✔|✓|ok \d+ -) (.+?)$/)
-    const pytest = line.trim().match(failed ? /^(\S+::.+?) FAILED\b/ : /^(\S+::.+?) PASSED\b/)
-    const name = pytest?.[1] ?? match?.[1]?.replace(/\s+(?:\([\d.]+ms\)|[\d.]+ms)$/, '')
-    if (name && name !== 'failing tests:' && name.length <= 300 && !/# (?:SKIP|TODO)/i.test(name))
-      names.add(name)
-  }
-  return names
 }
 export function gate(g: Goal, s: Step, commands: Observation[]): Step['gate'] {
   const stage = g.pipeline?.steps[s.slot ?? 0].stage

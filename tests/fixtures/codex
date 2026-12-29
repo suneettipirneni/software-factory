@@ -98,13 +98,16 @@ createInterface({input:process.stdin}).on('line',line=>{
  const cycle=prompt.startsWith('Local Factory delivery loop. You are the Builder. Cycle 1')?1:2
  emit({method:'item/completed',params:{item:{type:'fileChange',id:'edit',changes:[{path:'src/cart.ts',kind:{type:'update'},diff:'@@ -1 +1 @@\n-const n = '+(cycle-1)+'\n+const n = '+cycle+'\n'}]}}})
  }
- const repeated=prompt.includes('Stall checkout verification')&&prompt.startsWith('Local Factory delivery loop. You are the Tester.')&&!prompt.includes('Operator guidance: Verify clamping')
+ const stall=prompt.includes('Stall checkout verification')&&prompt.startsWith('Local Factory delivery loop. You are the Tester.')
+ const skipCase=prompt.includes('Objective: Verify named reruns')&&prompt.startsWith('Local Factory delivery loop. You are the Tester.')
+ const repeated=(stall&&!prompt.includes('Operator guidance: Verify clamping'))||(skipCase&&prompt.startsWith('Local Factory delivery loop. You are the Tester. Cycle 1 '))
+ const suite=repeated?'✖ discount cannot create debt (1ms)\n-10 !== 0\nℹ fail 1':skipCase?'✔ normal price (1ms)\n﹣ discount cannot create debt (1ms) # SKIP\nℹ pass 1':'✔ discount cannot create debt (1ms)\nℹ pass 1'
  const handoff=prompt.includes('Prevent negative order totals')&&prompt.startsWith('Local Factory delivery loop. You are the Lead.')
  const acceptance=prompt.includes('Objective: Enforce criterion retries')
  const firstCycle=prompt.startsWith('Local Factory delivery loop. You are the Reviewer. Cycle 1 ')
  const report=firstCycle?'CHECK 1 PASS Price is correct.\nCHECK 2 FAIL Handle the empty cart.':'CHECK 1 PASS Price verified again.\nCHECK 2 PASS Empty cart verified.'+(prompt.includes('Report exactly 3 acceptance checks')?'\nCHECK 3 PASS Mixed cart with an expired discount verified.':'')
  const summary=acceptance && prompt.startsWith('Local Factory delivery loop. You are the Reviewer.')?report+'\nVERDICT: PASS':handoff?'**Lead handoff**\n\n- **Evidence:** Subtraction in `price.mjs` allows a negative total.\n- **Builder:** Clamp the result at zero, then run `node --test price.test.mjs`.\n- **Risk:** Verify both normal discounts and the equal-price boundary.':prompt.includes('You are the Reviewer.')?(prompt.includes('Cycle 1 of')?'Missing a test.\nVERDICT: REVISE':'Confirmed.\n'+criteria+'VERDICT: PASS'):'Review evidence'
- emit({method:'item/completed',params:{item:{...item,aggregatedOutput:repeated?'discount cannot create debt · -10 !== 0':'Passed',exitCode:repeated?1:0}}})
+ emit({method:'item/completed',params:{item:{...item,aggregatedOutput:(stall||skipCase)?suite:'Passed',exitCode:repeated?1:0}}})
  emit({method:'item/completed',params:{item:{type:'agentMessage',id:'02',text:summary}}})
  emit({method:'turn/completed',params:{turn:{status:'completed'}}})
  return

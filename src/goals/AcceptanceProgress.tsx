@@ -1,3 +1,4 @@
+import { RequiredReruns } from './RequiredReruns'
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible'
 import { useState } from 'react'
 import {
@@ -7,15 +8,9 @@ import {
   CircleDashed,
   CircleAlert,
   Columns2,
-  RotateCcw,
 } from 'lucide-react'
 import type { Goal, Step } from '../../shared/loops'
-import {
-  revisionChecks,
-  acceptanceChecks,
-  pendingSuites,
-  type Criterion,
-} from '../../shared/rechecks'
+import { revisionChecks, acceptanceChecks, type Criterion } from '../../shared/rechecks'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Choice } from '../ui'
@@ -23,7 +18,11 @@ import type { Task } from '../tasks/types'
 import { Portrait } from '../workspace/Crew'
 import './acceptance.css'
 
-type Props = { goal: Goal; tasks: Task[]; inspect: (task: Task) => void }
+type Props = {
+  goal: Goal
+  tasks: Task[]
+  inspect: (task: Task, tab?: 'Transcript' | 'Commands') => void
+}
 type View = { phase: 'latest' } | { phase: 'compare'; job: string }
 
 function Evidence({ row }: { row?: Criterion }) {
@@ -57,7 +56,6 @@ export function AcceptanceProgress({ goal, tasks, inspect }: Props) {
   const before = view.phase === 'compare' ? earlier.find((s) => s.job === view.job) : undefined
   const revisions = revisionChecks(goal)
   const checks = acceptanceChecks(goal)
-  const suites = pendingSuites(goal)
   const passed = review?.criteria?.filter((r) => r.state === 'pass').length ?? 0
   const title = (step: Step) => 'Cycle ' + step.cycle
   function reviewer(step: Step) {
@@ -190,22 +188,7 @@ export function AcceptanceProgress({ goal, tasks, inspect }: Props) {
           )
         })}
       </div>
-      {!!suites.length && (
-        <div className="rounded-md border border-amber-400/25 bg-amber-400/5 px-3 py-2 text-xs">
-          <strong className="flex items-center gap-2 text-amber-300">
-            <RotateCcw className="size-3.5" />
-            Passing rerun required
-          </strong>
-          {suites.map(({ command, slot, cycle }) => (
-            <div key={slot + ':' + command} className="mt-2 min-w-0 wrap-anywhere">
-              <span className="text-muted-foreground">
-                {goal.pipeline?.steps[slot]?.name || 'Tester'} · Cycle {cycle}
-              </span>
-              <code className="block whitespace-pre-wrap">{command}</code>
-            </div>
-          ))}
-        </div>
-      )}
+      <RequiredReruns goal={goal} tasks={tasks} inspect={inspect} />
     </section>
   )
 }

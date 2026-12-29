@@ -6,11 +6,27 @@ export function gapLine(number: number, row: Criterion) {
   return 'Criterion ' + number + ' · ' + (row.state === 'fail' ? row.evidence : 'Missing evidence')
 }
 
-export type SuiteResult = { command: string; state: 'failed' | 'passed'; excerpt?: string }
+export const caseLimit = 64
+export type SuiteResult = {
+  command: string
+  state: 'failed' | 'passed'
+  excerpt?: string
+  // Failed names, or the subset of prior failures explicitly passed in this invocation.
+  cases?: string[]
+  overflow?: true
+}
 
 type Attempt = { cycle: number; job: string; agent: string; id: number }
-type Retry = { excerpt?: string; command: string; slot: number; failure: Attempt } & (
-  { phase: 'required' } | { phase: 'cleared'; pass: Attempt }
+type Retry = {
+  cases?: string[]
+  overflow?: true
+  excerpt?: string
+  command: string
+  slot: number
+  failure: Attempt
+} & (
+  | { phase: 'required'; missing?: string[]; incomplete?: Attempt }
+  | { phase: 'cleared'; pass: Attempt }
 )
 
 // A different Tester in the same pipeline cannot clear another slot's failure.
@@ -27,21 +43,49 @@ export function suiteRetries(g: Goal) {
       agent: step.agent || step.role,
       id: step.id,
     }
-    for (const { command, state, excerpt } of step.suites ?? []) {
+    for (const { command, state, excerpt, cases, overflow } of step.suites ?? []) {
       const key = slot + ':' + command
       const prior = retries.get(key)
-      if (state === 'failed')
-        retries.set(key, { phase: 'required', command, slot, failure: attempt, excerpt })
-      else if (
+      if (state === 'failed') {
+        // A new failure must not hide earlier unresolved assertions, even after restart.
+        const open = prior?.phase === 'required' ? prior : undefined
+        const names = [...new Set([...(open?.cases ?? []), ...(cases ?? [])])]
+        retries.set(key, {
+          phase: 'required',
+          command,
+          slot,
+          failure: attempt,
+          excerpt,
+          ...(names.length ? { cases: names.slice(0, caseLimit) } : {}),
+          ...(overflow || open?.overflow || names.length > caseLimit
+            ? { overflow: true as const }
+            : {}),
+        })
+      } else if (
         state === 'passed' &&
         prior?.phase === 'required' &&
         step.cycle >= prior.failure.cycle &&
         step.job !== prior.failure.job &&
         step.failed === 0 &&
-        step.verification?.state === 'checked' &&
+        // An incomplete slot can still have verified other suites.
+        (step.verification?.state === 'checked' || step.verification?.state === 'incomplete') &&
         step.summary?.trim()
-      )
-        retries.set(key, { ...prior, phase: 'cleared', pass: attempt })
+      ) {
+        // Require one clean run covering the entire set. Never combine partial runs.
+        const missing = prior.cases?.filter((name) => !cases?.includes(name))
+        if (missing?.length || prior.overflow)
+          retries.set(key, { ...prior, missing, incomplete: attempt })
+        else
+          retries.set(key, {
+            phase: 'cleared',
+            command,
+            slot,
+            failure: prior.failure,
+            excerpt: prior.excerpt,
+            cases: prior.cases,
+            pass: attempt,
+          })
+      }
     }
   }
   return [...retries.values()]
@@ -49,7 +93,20 @@ export function suiteRetries(g: Goal) {
 
 export function pendingSuites(g: Goal) {
   return suiteRetries(g).flatMap((r) =>
-    r.phase === 'required' ? [{ command: r.command, slot: r.slot, cycle: r.failure.cycle }] : [],
+    r.phase === 'required'
+      ? [
+          {
+            command: r.command,
+            slot: r.slot,
+            cycle: r.failure.cycle,
+            failure: r.failure,
+            incomplete: r.incomplete,
+            cases: r.cases,
+            missing: r.missing,
+            overflow: r.overflow,
+          },
+        ]
+      : [],
   )
 }
 

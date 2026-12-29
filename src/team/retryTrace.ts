@@ -24,6 +24,9 @@ export function teamGoalNote(goal: Goal) {
 type TraceRow = {
   failure: { agent: string; cycle: number; job: string; id: number }
   count: number
+  named?: number
+  missing?: number
+  overflow?: boolean
 } & (
   | { phase: 'required' }
   | { phase: 'cleared'; pass: { agent: string; cycle: number; job: string; id: number } }
@@ -43,6 +46,11 @@ export function retryTrace(goal: Goal) {
           ? { phase: 'required', failure, count: 1 }
           : { phase: 'cleared', failure, pass: retry.pass, count: 1 },
       )
+    const group = groups.get(key)!
+    if (retry.cases?.length) group.named = (group.named ?? 0) + retry.cases.length
+    if (retry.phase === 'required' && retry.missing?.length)
+      group.missing = (group.missing ?? 0) + retry.missing.length
+    if (retry.overflow) group.overflow = true
   }
   return [...groups.values()].sort(
     (a, b) =>

@@ -112,7 +112,10 @@ export function verificationProblem(g: Goal, reviewer: Step) {
   if (prior.has(reviewer.job)) return 'Reviewer reused a prior cycle job'
   const jobs = new Set([reviewer.job])
   for (const [index, tester] of tests.entries()) {
-    const name = 'Tester ' + (index + 1) + (tester?.agent ? ' (' + tester.agent + ')' : '')
+    const name =
+      'Tester ' +
+      (index + 1) +
+      (tester?.agent && tester.agent !== 'Tester' ? ' (' + tester.agent + ')' : '')
     if (!tester) return name + ' has no attempt in this cycle'
     if (prior.has(tester.job)) return name + ' reused a prior cycle job'
     if (jobs.has(tester.job)) return name + ' reused another job'
@@ -121,7 +124,7 @@ export function verificationProblem(g: Goal, reviewer: Step) {
     if (issue) return name + ' · ' + issue
   }
   const pending = pendingSuites(g)
-  if (pending.length) return 'Passing rerun required · ' + pending[0].command.slice(0, 180)
+  if (pending.length) return rerunProblem(pending[0])
   const issue = problem(reviewer)
   if (issue) return 'Reviewer · ' + issue
   if (
@@ -145,4 +148,10 @@ export function verificationProblem(g: Goal, reviewer: Step) {
   if (lines.at(-1)?.trim() === 'VERDICT: REVISE') return 'Reviewer requested changes'
   if (lines.at(-1)?.trim() !== 'VERDICT: PASS')
     return 'Reviewer did not end with a standalone verdict'
+}
+
+export function rerunProblem(suite: ReturnType<typeof pendingSuites>[number]) {
+  if (suite.overflow) return 'Too many failed cases for automatic verification. Inspect the suite.'
+  if (suite.missing?.length) return 'Missing named pass · ' + suite.missing[0].slice(0, 180)
+  return 'Passing rerun required · ' + suite.command.slice(0, 180)
 }

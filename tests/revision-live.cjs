@@ -147,6 +147,16 @@ test('excess discount',()=>assert.equal(net(500,600),0))
     assert.match(steps[4].prompt, /Criterion 2 ·/)
     const failure = steps[2].suites.find((suite) => suite.state === 'failed')
     assert.ok(failure?.excerpt)
+    assert.deepEqual(failure.cases, ['excess discount'])
+    assert.ok(
+      steps[5].suites.some(
+        (s) =>
+          s.command === failure.command &&
+          s.state === 'passed' &&
+          s.cases?.includes('excess discount'),
+      ),
+    )
+    log('The original named failure, excess discount, passed in the independent Tester rerun.')
     for (const step of [steps[4], steps[5]]) {
       assert.ok(step.prompt.includes('Failure output · SF-' + steps[2].id))
       assert.ok(step.prompt.includes(JSON.stringify(failure.excerpt)))

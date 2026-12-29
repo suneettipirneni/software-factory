@@ -447,3 +447,14 @@ The floor and inspector matched throughout the recorded Builder samples. On revi
 
 - The Chromium fixture in `tests/team-rerun.spec.ts` loses the response after dispatch and recovers through reload. Only the cycle-three Builder credits the operator. The Tester credits Builder. The instruction matches the full prompt and excludes a later unsent edit. Inspect `retry-assignment.png` and `retry-assignment-mobile.png` under `FACTORY_EVIDENCE` for desktop and 320 px layouts.
 - `tests/goal-blocker.spec.ts` follows the operator decision to the retry transcript. `tests/review-revision.spec.ts` checks that the revision receipt appears exactly once even though all three briefs include feedback. `tests/assignment.test.ts` checks ordinary notes, omitted guidance, stale receipts, duplicate identities and prompt mismatches.
+
+### Named test retries · 2026-12-29
+
+- Before the change, the same command could exit successfully after skipping the failing test and the goal would accept it. The Node spec and TAP subprocess cases in `tests/named-reruns.test.ts` reproduced this. They now exercise skipped, deleted, renamed and genuinely repaired cases in temporary suites. Other cases exercise verbose pytest identifiers, duplicate skips, retained obligations after restart and multiple incomplete runs.
+- The signed-in `tests/revision-live.cjs --team` drill completed seven jobs. The Tester recorded `excess discount` failing in cycle one and passing in cycle two under the same `node --test cart.test.mjs` invocation. All six Team handoffs appeared in the next prompt. Both unchanged tests passed independently. The final Reviewer accepted both criteria and the delivery awaited operator approval.
+- The desktop fixture in `tests/stalled-goal.spec.ts` exercises the opposite outcome. A zero exit with an unrelated pass and the failed case skipped stays outside delivery review after reload. Goals exposes the missing name. Team summarizes the count.
+- Matching uses reporter labels, not test source identity. Supported labels include Node spec and numbered TAP, verbose pytest and check/cross markers. Names over 300 characters, unrecognized outputs and legacy failures without names use command-level matching. More than 64 outstanding recognized names on one command and Tester slot requires manual investigation. Human review remains necessary to assess the assertions.
+
+### Desktop Goals navigator · 2026-12-29
+
+The skipped-case workflow in `tests/stalled-goal.spec.ts` opens the incomplete attempt in Commands and resizes the adjacent Goals list with Home. It checks that all three template buttons fit, searches for a missing title and a status, restores focus with Escape, collapses and reopens Templates, and opens an editable performance investigation from its preview. With `FACTORY_EVIDENCE`, compare `goals-sidebar.png`, `goals-preview.png` and `rerun-inspector.png`.

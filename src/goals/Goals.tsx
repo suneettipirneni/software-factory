@@ -1,3 +1,4 @@
+import { GoalNavigator, GoalTemplates } from './GoalNavigator'
 import { DecisionHistory } from './DecisionHistory'
 import { BlockerAnswer } from './BlockerAnswer'
 import { RevisionRequest } from './RevisionRequest'
@@ -18,7 +19,6 @@ import { turns, type Pipeline } from '../../shared/pipelines'
 import { WorkspacePage, WorkspaceToolbar } from '@/components/ui/workspace'
 import { EditorSplit } from '../workspace/EditorSplit'
 import { Portrait } from '../workspace/Crew'
-import { kits } from './GoalKits'
 import { BuilderReview } from './BuilderReview'
 import { useState, useEffect } from 'react'
 import { toast } from 'sonner'
@@ -63,10 +63,11 @@ import type { Task } from '../tasks/types'
 import type { Connection } from '../../shared/contracts'
 import './goals.css'
 
+type GoalSeed = Pick<Goal, 'title' | 'instructions' | 'checks' | 'source'>
 type GoalEditor =
   | { phase: 'idle' | 'browsing' }
   | { phase: 'locating'; requestId: string }
-  | { phase: 'editing'; draft?: GoalDraft; kit?: (typeof kits)[number]; team?: string }
+  | { phase: 'editing'; draft?: GoalDraft; kit?: GoalSeed; team?: string }
 
 export function Goals({
   agents,
@@ -150,19 +151,9 @@ export function Goals({
   const revising = delivery?.decision === 'Changes requested'
   const active = goal?.status === 'running'
   const canResume = goal && (!!goalTransition(goal, 'resume') || phase === 'recovering')
-  function form(seed?: (typeof kits)[number]) {
+  function form(seed?: GoalSeed) {
     setEditor({ phase: 'editing', kit: seed })
   }
-  const templates = (
-    <div className="flex flex-wrap gap-2">
-      {kits.map((k) => (
-        <Button variant="outline" key={k.title} disabled={!connection} onClick={() => form(k)}>
-          <Plus />
-          {k.title}
-        </Button>
-      ))}
-    </div>
-  )
   return (
     <WorkspacePage flush={!!goal} className="ops goals">
       <WorkspaceToolbar>
@@ -205,7 +196,7 @@ export function Goals({
               </li>
             ))}
           </ol>
-          {templates}
+          <GoalTemplates disabled={!connection} create={form} />
           <p>
             <RotateCcw /> Failed checks return to the builder with evidence. Set a limit of one to
             five cycles.
@@ -214,26 +205,18 @@ export function Goals({
       ) : (
         <div className="goal-layout">
           <EditorSplit name="goals">
-            <aside>
-              {list.map((g) => (
-                <Button
-                  key={g.id}
-                  variant={goal === g ? 'secondary' : 'ghost'}
-                  onClick={() => {
-                    pick(g.id)
-                    guide('')
-                  }}
-                >
-                  <Target />
-                  <span className="truncate">{g.title}</span>
-                  {goalPhase(g) === 'approval' && (
-                    <ClipboardCheck className="ml-auto text-amber-300" aria-hidden />
-                  )}
-                </Button>
-              ))}
-              <h3>Templates</h3>
-              {templates}
-            </aside>
+            <GoalNavigator
+              key={repo}
+              goals={list}
+              selected={goal}
+              disabled={!connection}
+              create={form}
+              pick={(id) => {
+                if (id === goal.id) return
+                pick(id)
+                guide('')
+              }}
+            />
             <article>
               <header>
                 <Badge variant="outline">
@@ -356,7 +339,7 @@ export function Goals({
                 key={'checks-' + goal.id}
                 goal={goal}
                 tasks={tasks}
-                inspect={(task) => show(task, 'Transcript')}
+                inspect={(task, tab) => show(task, tab ?? 'Transcript')}
               />
               {canResume && (
                 <Textarea

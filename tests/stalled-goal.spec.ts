@@ -86,3 +86,76 @@ test('a failed criterion overrules PASS and returns to Builder for a fresh revie
   await click('Open Cycle 1 reviewer transcript')
   await expect(page.locator('.inspector')).toContainText('Handle the empty cart.')
 })
+
+test('an exit-zero rerun that skips the failed test cannot reach delivery review', async ({
+  page,
+}) => {
+  await page.goto('/')
+  const open = () => page.getByTitle('Goals', { exact: true }).click()
+  await open()
+  await page.getByRole('button', { name: 'New goal' }).click()
+  await page.getByLabel('Goal title').fill('Verify named reruns')
+  await page.getByLabel('Desired result').fill('Protect cart prices')
+  await page.getByLabel('Success criteria').fill('Clamp excess discount')
+  await page.getByRole('combobox', { name: 'Maximum cycles' }).click()
+  await page.getByRole('option', { name: '2', exact: true }).click()
+  await page.getByRole('button', { name: 'Start goal' }).click()
+  const evidence = page.getByLabel('Acceptance evidence')
+  await expect(evidence).toContainText('Missing from the passing rerun', { timeout: 20000 })
+  await page.reload()
+  await open()
+  await expect(evidence).toContainText('Missing from the passing rerun')
+  await expect(page.getByLabel('Required named tests')).toHaveText('discount cannot create debt')
+  await expect(page.getByRole('button', { name: 'Review delivery', exact: true })).toHaveCount(0)
+  await expect(page.getByText(/0\/1 Tester checks/)).toBeVisible()
+  await expect(
+    page.getByLabel('Cycle sessions').getByRole('button', { name: /Tester/ }),
+  ).toContainText('Needs revision')
+  await expect(page.getByText('incomplete', { exact: true })).toBeVisible()
+  await evidence.scrollIntoViewIfNeeded()
+  if (process.env.FACTORY_EVIDENCE)
+    await page.screenshot({ path: process.env.FACTORY_EVIDENCE + '/missing-case.png' })
+  await page.getByRole('button', { name: 'Incomplete rerun · Cycle 2' }).click()
+  await expect(page.getByRole('tab', { name: 'Commands' })).toHaveAttribute('aria-selected', 'true')
+  await expect(page.locator('.inspector')).toContainText('pnpm test')
+  if (process.env.FACTORY_EVIDENCE)
+    await page.screenshot({ path: process.env.FACTORY_EVIDENCE + '/rerun-inspector.png' })
+
+  const sidebar = page.getByLabel('Delivery navigator')
+  await expect(sidebar).toContainText('Cycle limit')
+  const grip = page.getByRole('separator', { name: 'Resize Goal list' })
+  await grip.press('Home')
+  const rows = sidebar.locator('.goal-preset')
+  await expect(rows).toHaveCount(3)
+  await expect
+    .poll(() =>
+      rows.evaluateAll((nodes) =>
+        nodes.every(
+          (n) => n.scrollWidth <= n.clientWidth + 1 && n.scrollHeight <= n.clientHeight + 1,
+        ),
+      ),
+    )
+    .toBe(true)
+  if (process.env.FACTORY_EVIDENCE)
+    await sidebar.screenshot({ path: process.env.FACTORY_EVIDENCE + '/goals-sidebar.png' })
+  await sidebar.getByRole('button', { name: 'Find a goal' }).click()
+  const search = sidebar.getByLabel('Filter goals')
+  await search.fill('unknown')
+  await expect(sidebar.getByRole('status')).toContainText('No matching goals')
+  await search.fill('cycle limit')
+  await expect(sidebar.getByRole('button', { name: 'Verify named reruns' })).toBeVisible()
+  await search.press('Escape')
+  await expect(sidebar.getByRole('button', { name: 'Find a goal' })).toBeFocused()
+  const templates = sidebar.getByRole('button', { name: 'Templates' })
+  await templates.click()
+  await expect(rows).toHaveCount(0)
+  await templates.click()
+  const preset = sidebar.getByRole('button', { name: 'Performance investigation' })
+  await preset.hover()
+  await expect(page.getByRole('tooltip')).toContainText('Verify output parity')
+  if (process.env.FACTORY_EVIDENCE)
+    await page.screenshot({ path: process.env.FACTORY_EVIDENCE + '/goals-preview.png' })
+  await preset.click()
+  await expect(page.getByLabel('Goal title')).toHaveValue('Performance investigation')
+  await expect(page.getByLabel('Success criteria')).toHaveValue(/output parity/)
+})

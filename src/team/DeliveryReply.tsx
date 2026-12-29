@@ -110,6 +110,20 @@ export function DeliveryReply({ history, update, open, thread, show, expandedNot
                         {row.failure.agent} · Cycle {row.failure.cycle}
                         {cleared && ' → ' + row.pass.agent + ' · Cycle ' + row.pass.cycle}
                       </span>
+                      {row.named && (
+                        <span className="text-muted-foreground">
+                          {row.overflow
+                            ? 'Inspect large suite'
+                            : row.missing
+                              ? row.missing +
+                                ' missing named ' +
+                                (row.missing === 1 ? 'pass' : 'passes')
+                              : row.named +
+                                ' named ' +
+                                (row.named === 1 ? 'test' : 'tests') +
+                                (cleared ? ' verified' : ' required')}
+                        </span>
+                      )}
                       {session && session.id === last.id && (
                         <Button size="xs" variant="ghost" onClick={() => show(session, 'Commands')}>
                           {cleared ? 'View rerun' : 'View failure'}
