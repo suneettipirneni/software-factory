@@ -1,3 +1,4 @@
+import { DecisionHistory } from './DecisionHistory'
 import { BlockerAnswer } from './BlockerAnswer'
 import { RevisionRequest } from './RevisionRequest'
 import { CycleCrew, stepStatus } from './CycleCrew'
@@ -345,6 +346,11 @@ export function Goals({
                 goal={goal}
                 control={control}
                 available={launchEnabled && goal.repo === connection?.project}
+              />
+              <DecisionHistory
+                goal={goal}
+                tasks={tasks}
+                inspect={(task) => show(task, 'Transcript')}
               />
               <AcceptanceProgress
                 key={'checks-' + goal.id}

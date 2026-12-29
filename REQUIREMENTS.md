@@ -130,6 +130,7 @@ Implement each group, test it against these criteria, correct failures and recor
 - [x] R103. Turn saved operator feedback and open code discussions into a revision with the same project, pipeline, permissions and remaining budget. Preserve earlier review records and require evidence for the new request.
 - [x] R104. Let an operator require a check from an active Team thread, follow it through retries and inspect the matching Reviewer evidence. Keep optional guidance distinct.
 - [x] R105. Hold delivery when an agent ends a completed assignment with an operator question. Bind the answer to the exact Team note, retry the same role and preserve write approval gates.
+- [x] R106. Preserve operator decisions across delivery cycles and show the exact briefs containing each decision in Team and Goals.
 
 See [release evidence and limits](docs/VERIFICATION.md) for the scope of testing.
 
@@ -665,6 +666,13 @@ Open the source thread, select the exact delivery and choose **Require check**. 
 2. Show the question, author, session and retry permissions in Goals and Team. Ordinary posts and Resume cannot answer it. Keep Stop available.
 3. Commit the answer and receipt before dispatch. Retry the same slot in the same cycle, including a new approval for every gated Builder. Keep previous checks and suite failures. Replaying the receipt cannot start another job.
 4. Refuse a mismatched thread, stale job, changed answer or closed question. After an uncertain write, reconcile against the saved checkpoint before dispatch. A saved answer without an attempted retry remains paused for explicit Resume.
+
+### F108 · Follow an operator decision across the team · R106
+
+1. Keep the authenticated question and answer paired in feedback order, even after newer edits fill the recent guidance window. Treat the original question as quoted agent data. Keep acceptance requirements and independent test evidence separate.
+2. Verify capacity for every role before acknowledging a new decision. If a complete answer cannot fit, keep the question open and retain all prior receipts.
+3. Record brief inclusion on the actual assignment reservation. Preserve previously approved prompts unchanged. Never infer inclusion from matching free text or a later agent summary.
+4. Show the decision under the matching Team answer and in Goals. Group links by cycle and open the exact local transcript. Missing or conflicting sessions cannot resolve to a different transcript.
 
 ## Deliberate exclusions
 

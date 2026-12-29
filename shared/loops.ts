@@ -109,6 +109,7 @@ export type Step = {
   blockerId?: string
   criteria?: import('./rechecks.ts').Criterion[]
   suites?: import('./rechecks.ts').SuiteResult[]
+  decisionReceipts?: string[]
   answerReceipt?: string
   // Half-open indices in the feedback log actually included in this prompt.
   guidanceRange?: [number, number]

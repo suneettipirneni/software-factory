@@ -1,3 +1,4 @@
+import { DecisionHistory } from '../goals/DecisionHistory'
 import { CheckHistory } from './CheckHistory'
 import { AskBar } from './AskBar'
 import { threadContext } from './threadAsk'
@@ -376,6 +377,11 @@ export function Team({
       ? linkedTask(tasks, repo, p.task)
       : tasks.find((t) => t.id === p.task && t.repo === repo)
     const brief = p.guidance?.brief
+    const decisionLink = p.guidance?.decision
+    const deliveryGoal =
+      decisionLink &&
+      p.repo === repo &&
+      control.goals.find((g) => g.repo === repo && g.id === decisionLink.goal)
     const questionFor = steering.questions.get(p)
     const saved = p.discussion
     const paused = saved?.status.phase === 'paused' || saved?.status.phase === 'uncertain'
@@ -862,6 +868,14 @@ export function Team({
               Cycle {summary.cycle} · {summary.passed}/{summary.total} checks passed
               <ArrowUpRight />
             </Button>
+          )}
+          {decisionLink && deliveryGoal && (
+            <DecisionHistory
+              goal={deliveryGoal}
+              receipt={decisionLink.receipt}
+              tasks={tasks}
+              inspect={(task) => show(task, 'Transcript')}
+            />
           )}
           {p.guidance?.reference && p.repo === repo && (
             <CheckHistory

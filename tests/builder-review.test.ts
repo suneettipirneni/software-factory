@@ -757,3 +757,49 @@ test('repeated Builder edits cannot evict the operator decision from the actual 
   assert.equal(w.calls.at(-1)!.req.prompt.split(answer.guidance).length, 2)
   assert.ok(w.calls.at(-1)!.req.prompt.includes('4'.repeat(4000)))
 })
+
+test('operator decisions survive beyond the retry through long Builder edits, review and the next cycle', async (t) => {
+  const w = setup(t)
+  const g = w.start()
+  w.decide(g)
+  const answer = questionFor(w, g)
+  await w.finish()
+  w.handle(answer)
+  for (let i = 0; i < 5; i++) w.decide(g, 'revise-builder', String(i).repeat(4000))
+  w.decide(g)
+  await w.finish()
+  assert.equal(g.next, 'Tester')
+  assert.equal(w.calls.at(-1)!.req.prompt.split(answer.guidance).length, 2)
+  await w.finish()
+  assert.equal(g.next, 'Reviewer')
+  assert.match(w.calls.at(-1)!.req.prompt, /Round once at the end/)
+  await w.finish('completed', 'CHECK 1 FAIL Incorrect tax.\nVERDICT: REVISE')
+  assert.equal(g.cycle, 2)
+  assert.match(g.proposal!.prompt, /Round once at the end/)
+})
+
+test('a decision that cannot fit keeps the assignment waiting and preserves earlier receipts', async (t) => {
+  const w = setup(t)
+  const g = w.start({ reviewBuilders: false })
+  for (let i = 0; i < 16; i++) {
+    const answer = { ...questionFor(w, g), guidance: String(i).padEnd(4000, 'x') }
+    await w.finish()
+    const before = w.calls.length
+    try {
+      w.handle(answer)
+    } catch (error) {
+      assert.match(String(error), /answer would exceed the Codex prompt limit/)
+      assert.equal(w.calls.length, before)
+      assert.equal(goalPhase(g), 'blocked')
+      assert.equal(w.db.goals()[0].guides?.length, i)
+      assert.equal(g.feedback.length, i)
+      assert.throws(() => w.resume(g), /question/)
+      return
+    }
+    const step = g.steps.at(-1)!
+    assert.ok(step.prompt.length <= 65000)
+    assert.equal(step.decisionReceipts?.length, i + 1)
+    for (const text of g.feedback) assert.ok(step.prompt.includes(text))
+  }
+  assert.fail('An unbounded set of decisions was admitted')
+})

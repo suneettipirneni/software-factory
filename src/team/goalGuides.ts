@@ -32,6 +32,7 @@ function checkStatus(goal: Goal, ref: CheckRef, text: string): CheckStatus {
     : 'Awaiting evidence'
 }
 export type GuideDisplay = {
+  decision?: { goal: string; receipt: string }
   reference?: CheckRef
   check?: CheckStatus
   label: string
@@ -145,6 +146,7 @@ export function goalGuides(
       locations: guide.locations,
       body: label + '\n\n' + text,
       guidance: {
+        ...(guide.blockerId ? { decision: { goal: goal.id, receipt: guide.receipt } } : {}),
         reference,
         check: reference ? checkStatus(goal, reference, text) : undefined,
         label,
