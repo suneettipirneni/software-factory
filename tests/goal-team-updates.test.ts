@@ -391,3 +391,36 @@ test('a quoted decision stays scoped to its exact author, job and receipt', () =
   ])
     assert.ok(!briefing(altered).includes(g.feedback[0]))
 })
+
+test('a busy pipeline keeps the question behind the latest answer and its original handoff', () => {
+  const steps = Array.from({ length: 6 }, (_, i) => turn(100 + i))
+  const [lead, builder, , , , tester] = steps
+  const request = note(lead, 'Does the coupon stack?')
+  const finding = { ...note(builder, 'Only on renewals. Please verify.'), replyTo: request.id }
+  const answer = { ...note(tester, 'Confirmed on a renewal.'), replyTo: finding.id }
+  for (const step of steps) {
+    const updates =
+      step === lead
+        ? [request]
+        : step === builder
+          ? [finding, note(builder, 'Independent cleanup')]
+          : step === tester
+            ? [answer]
+            : [note(step, 'Unrelated finding ' + step.id)]
+    results({ outcome: 'completed', events: [...updates.map(event), report, end] }, step, 'ledger')
+  }
+  const targets: string[] = []
+  const prompt = briefing(goal(steps), targets)
+  assert.ok(prompt.includes(request.body))
+  assert.ok(prompt.includes(finding.body))
+  assert.ok(prompt.includes('"replyTo":"' + request.id + '"'))
+  assert.ok(prompt.includes('"replyTo":"' + finding.id + '"'))
+  assert.deepEqual(targets, [answer.id, steps[4].teamUpdates![0].id, finding.id, request.id])
+  const exact = teamContext(goal([lead, builder, tester]), 3200, [])
+    .split('\n')
+    .filter((row) => !row.includes('Independent cleanup'))
+    .join('\n')
+  const narrow: string[] = []
+  assert.equal(teamContext(goal(steps), exact.length, narrow), exact)
+  assert.deepEqual(narrow, [answer.id, finding.id, request.id])
+})

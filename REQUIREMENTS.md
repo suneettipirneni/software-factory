@@ -461,7 +461,7 @@ Agents working on admitted sessions can leave up to four distinct updates throug
 
 ### F53 · Hand work to the next specialist · R52
 
-Use the previous successful Team assignment on the exact topic and job. Preserve the author and category of the local note. Include relevant recent notes in goal briefings, enforce the prompt budget and treat each claim as unverified. A note cannot satisfy a test, advance a step, grant access or spend a turn. After a reload, wait for the operator to resume a paused discussion.
+Use the previous successful Team assignment on the exact topic and job. Preserve the author and category of the local note. Include relevant recent notes in goal briefings, enforce the prompt budget and treat each claim as unverified. In a busy pipeline, prefer the newest selected reply and its exact chain of earlier questions over unrelated updates. Limit the set to four notes from the last six turns across the current and previous cycles, within 3,200 characters. Only allow replies to the notes actually shown. A note cannot satisfy a test, advance a step, grant access or spend a turn. After a reload, wait for the operator to resume a paused discussion.
 
 ### F54 · Steer work from Team · R53
 

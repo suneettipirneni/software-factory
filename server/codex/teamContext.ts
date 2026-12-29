@@ -34,7 +34,8 @@ function record({ step, note }: Candidate, replyTo?: string) {
 }
 
 // Bound the reply allowlist to the exact notes shown in this assignment.
-// Select a message per turn before taking extras. Only describe a relationship
+// Keep the newest exchange together, then spread spare slots across turns.
+// Only describe a relationship
 // when both endpoints fit, in the same order as their journal assignments.
 export function teamContext(g: Goal, budget: number, targets: string[]) {
   const heading =
@@ -64,31 +65,59 @@ export function teamContext(g: Goal, budget: number, targets: string[]) {
       return [notes]
     })
     .reverse()
+  const eligible = new Map(
+    turns
+      .flat()
+      .filter(({ note }) => counts.get(note.id) === 1 && !targets.includes(note.id))
+      .map((item) => [item.note.id, item] as const),
+  )
+  function parentOf(child: Candidate) {
+    if (!child.note.replyTo) return
+    const parent = eligible.get(child.note.replyTo)
+    if (parent && parent.position < child.position && parent.step.job !== child.step.job)
+      return parent
+  }
   const selected = new Map<string, Candidate>()
+  function include(item: Candidate, linkCost = 0) {
+    const id = item.note.id
+    if (selected.size >= 4 || selected.has(id) || !eligible.has(id)) return false
+    const cost = record(item).length + 1 + linkCost
+    if (cost > remaining) return false
+    remaining -= cost
+    selected.set(id, item)
+    return true
+  }
+
+  // Reserve the relationship bytes before unrelated notes can use the budget.
+  const linked = new Set<string>()
+  function reserveParents(child: Candidate) {
+    let parent = parentOf(child)
+    while (parent) {
+      const extra = record(child, parent.note.id).length - record(child).length
+      if (!include(parent, extra)) break
+      linked.add(child.note.id)
+      child = parent
+      parent = parentOf(child)
+    }
+  }
   for (let i = 0; i < 4 && selected.size < 4; i++) {
     for (const notes of turns) {
       const candidate = notes[i]
-      if (!candidate) continue
-      const id = candidate.note.id
-      if (counts.get(id) !== 1 || targets.includes(id)) continue
-      const cost = record(candidate).length + 1
-      if (cost > remaining) continue
-      selected.set(id, candidate)
-      targets.push(id)
-      remaining -= cost
-      if (selected.size === 4) break
+      if (!candidate || !include(candidate)) continue
+      if (selected.size === 1) reserveParents(candidate)
     }
   }
   if (!selected.size) return ''
   const lines = [heading]
-  for (const item of selected.values()) {
-    const parent = item.note.replyTo && selected.get(item.note.replyTo)
+  for (const item of [...selected.values()].sort((a, b) => b.position - a.position)) {
+    targets.push(item.note.id)
+    const parent = parentOf(item)
     const plain = record(item)
-    if (parent && parent.position < item.position && parent.step.job !== item.step.job) {
-      const linked = record(item, parent.note.id)
-      const extra = linked.length - plain.length
+    if (parent && selected.has(parent.note.id)) {
+      const reply = record(item, parent.note.id)
+      const extra = linked.has(item.note.id) ? 0 : reply.length - plain.length
       if (extra <= remaining) {
-        lines.push(linked)
+        lines.push(reply)
         remaining -= extra
         continue
       }
