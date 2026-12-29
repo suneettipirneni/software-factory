@@ -1,3 +1,6 @@
+import { channelReply } from './channelReply'
+import { TypingIndicator } from './TypingIndicator'
+import { waitingQuestion } from '../../shared/loops'
 import { PromoteGuide } from './PromoteGuide'
 import { MessageTime } from './MessageTime'
 import { ExchangePreview } from './ExchangePreview'
@@ -5,7 +8,8 @@ import { WaitingForYou } from './WaitingForYou'
 import { DecisionHistory } from '../goals/DecisionHistory'
 import { CheckHistory } from './CheckHistory'
 import { AskBar } from './AskBar'
-import { threadContext } from './threadAsk'
+import { ReplyTarget } from './ReplyTarget'
+import { matchesQuote, quoteReply, threadContext, type ThreadContext } from './threadAsk'
 import { builtins } from '../../shared/pipelines'
 import { channelAsk } from './channelAsk'
 import { directChat, directChannel } from './directChat'
@@ -96,8 +100,9 @@ import type { TeamPost, Connection } from '../../shared/contracts'
 import type { Task } from '../tasks/types'
 import type { TeamState } from './useTeam'
 import type { Library } from '../workspace/library'
-import { currentWork } from '../tasks/activity'
+import { WorkActivity } from './TypingIndicator'
 import './team.css'
+import './messageGrid.css'
 import './builderMessages.css'
 
 const starters = [
@@ -180,6 +185,16 @@ export function Team({
   const destination = { repo, channel, parent }
   const key = draftId(destination)
   const rowDraft = team.drafts.find((d) => d.id === key)
+  const [selectedReply, selectReply] = useState<{
+    location: typeof inbox.location
+    quote: ReturnType<typeof quoteReply>
+  }>()
+  if (selectedReply && selectedReply.location !== inbox.location) selectReply(undefined)
+  const replyingTo = rowDraft
+    ? rowDraft.quoted
+    : selectedReply?.location === inbox.location
+      ? selectedReply?.quote
+      : undefined
   const pending = team.pending.get(key)
   const savedHere = !rowDraft && team.receipt?.id === key
   const possibleDuplicate = rowDraft && !pending && possiblePost(rowDraft, posts)
@@ -193,6 +208,7 @@ export function Team({
         : steering.mode.phase === 'answering' && !steering.held
           ? steering.question
           : undefined,
+      replyingTo,
     )
   }
   const channelsRef = useRef<HTMLElement>(null)
@@ -217,7 +233,16 @@ export function Team({
   const target = useRef<HTMLElement>(null)
   const navigation = useRef<ReplyNavigation>({ phase: 'idle' })
   function replyTo(message: Update, button: HTMLElement) {
-    const location = { channel, parent: message.parent || message.id }
+    const location = {
+      channel,
+      parent: message.parent || message.id,
+      ...(message.parent ? { focus: message.id } : {}),
+    }
+    if (message.parent && message.body.trim()) {
+      const existing = team.drafts.find((d) => d.id === draftId({ repo, ...location }))
+      if (existing) toast.info('Kept your existing thread draft and its recipient.')
+      else selectReply({ location, quote: quoteReply(message) })
+    }
     navigation.current = replyNavigation(navigation.current, {
       type: 'open',
       repo,
@@ -260,14 +285,17 @@ export function Team({
         row.querySelector<HTMLButtonElement>('[data-reply]')?.focus({ preventScroll: true })
       } else {
         row.scrollIntoView({ block: 'center' })
-        if (row.hasAttribute('tabindex')) row.focus({ preventScroll: true })
+        if (request.phase !== 'opening' && row.hasAttribute('tabindex'))
+          row.focus({ preventScroll: true })
       }
     })
     return () => cancelAnimationFrame(frame)
   }, [repo, inbox.location])
   const [adding, add] = useState(false)
   const [setup, plan] = useState<
-    { phase: 'closed' | 'compose' } | NonNullable<ReturnType<typeof existingThread>>
+    | { phase: 'closed' }
+    | { phase: 'compose'; key: string; context?: ThreadContext }
+    | NonNullable<ReturnType<typeof existingThread>>
   >({ phase: 'closed' })
   const agents = library.list('Agents')
   const dm = directChat(channel, repo, agents, !!checkout, !!team.live)
@@ -288,6 +316,10 @@ export function Team({
       ...posts.map((p) => p.channel).filter((c) => !c.startsWith('@')),
     ]),
   ]
+  function resolveQuote(quote: ReturnType<typeof quoteReply>, root?: string) {
+    const matches = scope.filter((row) => row.parent === root && matchesQuote(row, quote))
+    return matches.length === 1 ? () => jump(matches[0]) : undefined
+  }
   const open = scope.find((p) => p.id === parent)
   const threadGoal = control.goals.find(
     (g) => g.repo === repo && g.id === (open?.work?.goal ?? open?.builder?.goal),
@@ -298,11 +330,43 @@ export function Team({
     !orphan && !privateChat && !pending
       ? channelAsk(repo, channel, draft, agents, !!checkout, !!team.live)
       : undefined
+  const relays = discussionLinks(repo, posts, tasks)
+  const context =
+    parent && (draft.trim() || setup.phase === 'compose')
+      ? threadContext(repo, channel, parent, posts, replyingTo, relays.parents)
+      : undefined
   const direct = checkout ? steerTargets(open, scope) : []
   const steering = useThreadSteering(key, open, direct, scope, rowDraft, team.addressDraft)
   const chat = projectChat(repo, posts, open)
+  const waitingForAnswer =
+    open &&
+    !privateChat &&
+    !direct.length &&
+    !rowDraft?.answerTo &&
+    (threadGoal
+      ? !!waitingQuestion(threadGoal)
+      : control.goals.some(
+          (g) =>
+            g.repo === repo && chat.deliveries.some((d) => d.goal === g.id) && waitingQuestion(g),
+        ))
+  const automatic =
+    checkout &&
+    (!team.live || (live && !parent && team.canGuide)) &&
+    !orphan &&
+    ask?.phase === 'local' &&
+    draft.trim() &&
+    !draft.trimStart().startsWith('@') &&
+    !rowDraft?.answerTo &&
+    !direct.length &&
+    !threadGoal &&
+    !open?.work &&
+    !scope.some((p) => p.id === replyingTo?.id && p.reply?.type === 'steering') &&
+    !(open && chat.deliveries.length) &&
+    !waitingForAnswer &&
+    !possibleDuplicate
+      ? channelReply(repo, channel, agents, context)
+      : undefined
   const shift = shiftMessages(chat.live, posts, inbox.actions)
-  const relays = discussionLinks(repo, posts, tasks)
   const timeline =
     channel === 'general' && !parent && !pinned
       ? [...scope, ...chat.mirrors].sort((a, b) => a.created - b.created)
@@ -344,13 +408,30 @@ export function Team({
   const active = live?.root.channel === channel
   const inDiscussion = active && (!open || open.id === (live.root.parent ?? live.root.id))
   const guiding = inDiscussion && team.canGuide && !live.canceled && live.turns + 1 < live.limit
+  const stopReply = live && (
+    <Button
+      size="xs"
+      variant="ghost"
+      disabled={live.canceled && !team.retryStop}
+      onClick={team.cancel}
+    >
+      <Square />
+      {team.retryStop
+        ? 'Retry stop'
+        : live.canceled
+          ? 'Stopping…'
+          : live.limit === 1
+            ? 'Stop reply'
+            : 'Stop discussion'}
+    </Button>
+  )
   const filtered = !!search || pinned
   function navigate(name: string, id?: string) {
     inbox.visit({ channel: name, parent: id })
     find('')
     toggle(false)
   }
-  function send(run?: Plan) {
+  function send(run?: Plan, channelSend = false) {
     if (privateChat) {
       if (dm.phase !== 'ready' || scope.some((p) => p.discussion)) return
       run = dm.plan
@@ -359,7 +440,7 @@ export function Team({
       !rowDraft ||
       orphan ||
       !draft.trim() ||
-      (run && (team.live || !checkout)) ||
+      (run && ((!channelSend && team.live) || !checkout)) ||
       !team.posting(rowDraft)
     )
       return
@@ -369,13 +450,22 @@ export function Team({
       repo,
       body: draft.trim(),
       locations: rowDraft.locations,
+      quoted: rowDraft.quoted,
       parent: run ? run.thread?.parent : parent,
     })
+    selectReply(undefined)
     if (rowDraft.answerTo) steering.select({ phase: 'idle' })
     if (run) {
-      team.discuss(root, run)
+      if (channelSend) {
+        if (!team.channelSend(root, run)) toast.error('Message posted. The agent could not start.')
+      } else team.discuss(root, run)
       plan({ phase: 'closed' })
-      navigate(channel, run.thread?.parent ?? (privateChat || run.askedIn ? undefined : root.id))
+      // Preserve the reply button and scroll offset that opened this thread.
+      if (!run.thread) navigate(channel, privateChat || run.askedIn ? undefined : root.id)
+      else {
+        find('')
+        toggle(false)
+      }
     }
     void team.acknowledge(rowDraft)
   }
@@ -391,6 +481,9 @@ export function Team({
       control.goals.find((g) => g.repo === repo && g.id === decisionLink.goal)
     const questionFor = steering.questions.get(p)
     const saved = p.discussion
+    const queued = team.queued.find(
+      (q) => q.repo === p.repo && q.id === p.id && q.attempt === saved?.attempt,
+    )
     const paused = saved?.status.phase === 'paused' || saved?.status.phase === 'uncertain'
     const finding = p.finding
     const fix = finding?.fix
@@ -529,7 +622,11 @@ export function Team({
     const recipient = authors.length === 1 ? authors[0] : undefined
     const mirror = p.channel !== channel || chat.threadNotes.has(p)
     const exchange = chat.exchanges.get(p) ?? relays.exchanges.get(p)
-    const quote = chat.quotes.get(p) ?? relays.quotes.get(p)
+    const original = relays.parents.get(p)
+    const quote =
+      chat.quotes.get(p) ??
+      relays.quotes.get(p) ??
+      (visible[index - 1] !== original ? original : undefined)
     const timestamp = new Date(p.created)
     const replies = scope.filter(
       (x) => x.parent === p.id && (x.author !== 'Factory' || x.reply || x.builder || x.delivery),
@@ -571,6 +668,8 @@ export function Team({
       (prior?.channel !== p.channel ||
         prior.parent !== p.parent ||
         new Date(prior.created).toDateString() !== timestamp.toDateString())
+    const nested = !!p.parent && !privateChat && !mirror
+    const linked = nested && !filtered && (prior?.id === p.parent || prior?.parent === p.parent)
     const message = (
       <article
         key={p.id}
@@ -581,7 +680,9 @@ export function Team({
           !mirror && (p.reply?.type === 'note' || p.id.startsWith('discussion-')) ? p.id : undefined
         }
         data-chat={p.reply?.type === 'note' || discussion || undefined}
-        className={'team-message ' + (p.parent && !open && !mirror && !privateChat ? 'reply' : '')}
+        className={nested ? 'team-message reply' : 'team-message'}
+        data-branch={nested ? (linked ? 'joined' : 'detached') : undefined}
+        data-continues={(nested && visible[index + 1]?.parent === p.parent) || undefined}
       >
         <div className="portrait" data-person={p.author}>
           {p.author === 'You' && p.reply?.type !== 'note' ? (
@@ -618,6 +719,7 @@ export function Team({
                 </Badge>
               ) : (
                 !discussion &&
+                task?.source !== 'Codex' &&
                 p.task && <Badge variant="secondary">{task?.source || 'Session'}</Badge>
               )}
               {brief ? (
@@ -679,6 +781,31 @@ export function Team({
             </div>
             <div className="team-row-actions" data-compact={compact || undefined}>
               <MessageActions compact={compact}>
+                {open &&
+                  !mirror &&
+                  !privateChat &&
+                  p.parent === parent &&
+                  p.body.trim() &&
+                  !rowDraft?.answerTo && (
+                    <Button
+                      variant="ghost"
+                      size="icon-xs"
+                      title="Reply to this message"
+                      disabled={!!pending}
+                      onClick={() => {
+                        const quote = quoteReply(p)
+                        if (rowDraft) {
+                          if (!team.editDraft(destination, draft, undefined, quote)) return
+                        } else selectReply({ location: inbox.location, quote })
+                        requestAnimationFrame(() =>
+                          composer.current?.focus({ preventScroll: true }),
+                        )
+                      }}
+                    >
+                      <CornerDownRight />
+                      <span className="team-action-label">Reply to this message</span>
+                    </Button>
+                  )}
                 {recipient && (
                   <Button
                     variant="ghost"
@@ -876,6 +1003,7 @@ export function Team({
               )}
             </div>
           </header>
+          {p.quoted && <ReplyTarget quote={p.quoted} jump={resolveQuote(p.quoted, p.parent)} />}
           {quote && !directReply && (
             <div className="flex min-w-0 items-center gap-1">
               <QuotedNote note={quote} open={jump} />
@@ -897,9 +1025,11 @@ export function Team({
           )}
           {p.work?.following && (
             <p className="truncate text-xs text-muted-foreground">
-              {shift.blocked.has(p) || steering.byAgent.has(p.work)
-                ? 'Needs input'
-                : currentWork(p.work).label}
+              {shift.blocked.has(p) || steering.byAgent.has(p.work) ? (
+                'Needs input'
+              ) : (
+                <WorkActivity task={p.work} name={p.author} />
+              )}
             </p>
           )}
           {p.guidance && (
@@ -985,7 +1115,15 @@ export function Team({
               ))}
             </div>
           )}
-          {paused && (
+          {queued && (
+            <div className="flex items-center gap-2 text-xs text-muted-foreground">
+              <span role="status">Reply queued · {saved?.speakers[0].agent.name}</span>
+              <Button variant="ghost" size="xs" onClick={() => team.cancelReply(queued)}>
+                Cancel reply
+              </Button>
+            </div>
+          )}
+          {!queued && paused && (
             <div className="my-2 flex flex-wrap items-center gap-2 rounded-md border px-2 py-1.5 text-xs">
               <span className="min-w-0 flex-1 basis-44 break-words">
                 {saved.status.phase === 'uncertain'
@@ -1309,7 +1447,7 @@ export function Team({
             initial={inbox.location?.focus ? false : 'instant'}
             className="min-h-0"
           >
-            <ConversationContent className="gap-0 p-0">
+            <ConversationContent className="team-timeline grid gap-0 p-0">
               {!visible.length && (
                 <div className="welcome">
                   {pinned || search ? (
@@ -1361,19 +1499,52 @@ export function Team({
                 <OnShift thread rows={chat.threadLive} open={(p) => show(p.work!, 'Transcript')} />
               )}
               {inDiscussion && !filtered && (
-                <article className="team-message">
+                <article
+                  className={privateChat ? 'team-message' : 'team-message reply'}
+                  data-branch={
+                    privateChat
+                      ? undefined
+                      : visible.at(-1)?.id === live.root.id
+                        ? 'joined'
+                        : 'detached'
+                  }
+                >
                   <div className="portrait">
                     <Portrait name={agentRole(speaker(live).agent)} />
                   </div>
                   <div className="min-w-0 flex-1">
-                    <header>
-                      <strong>{speaker(live).agent.name}</strong>
-                      {live.limit === 1
-                        ? team.stream
-                          ? 'Replying…'
-                          : 'Working…'
-                        : 'Turn ' + (live.turns + 1) + ' of ' + live.limit}
+                    <header className="team-message-heading">
+                      <div className="team-byline">
+                        <strong>{speaker(live).agent.name}</strong>
+                        {live.canceled ? (
+                          'Stopping…'
+                        ) : (
+                          <TypingIndicator name={speaker(live).agent.name} session={current?.id} />
+                        )}
+                        {live.limit > 1 && (
+                          <span>
+                            Turn {live.turns + 1} of {live.limit}
+                          </span>
+                        )}
+                      </div>
+                      <div className="team-row-actions">
+                        {current && (
+                          <Button
+                            size="icon-xs"
+                            variant="ghost"
+                            title={'Open transcript ' + sessionCode(current.id)}
+                            aria-label={'Open transcript ' + sessionCode(current.id)}
+                            onClick={() => show(current)}
+                          >
+                            <FileCode2 />
+                          </Button>
+                        )}
+                        {stopReply}
+                      </div>
                     </header>
+                    {!privateChat && visible.at(-1)?.id !== live.root.id && (
+                      <QuotedNote note={live.root} open={jump} />
+                    )}
                     {team.stream && (
                       <MessageResponse
                         components={components}
@@ -1383,15 +1554,6 @@ export function Team({
                       >
                         {team.stream}
                       </MessageResponse>
-                    )}
-                    {current ? (
-                      <Button size="sm" variant="ghost" onClick={() => show(current)}>
-                        <span className="truncate">
-                          {currentWork(current).label} · {sessionCode(current.id)}
-                        </span>
-                      </Button>
-                    ) : (
-                      <span>Connecting to Codex…</span>
                     )}
                   </div>
                 </article>
@@ -1413,7 +1575,7 @@ export function Team({
               )}
           </Conversation>
           <div className="team-composer">
-            {live && (
+            {live && (!inDiscussion || filtered) && (
               <div className="team-banner">
                 <Button
                   size="xs"
@@ -1435,25 +1597,11 @@ export function Team({
                   )}
                   <span className="truncate">
                     {live.limit === 1
-                      ? speaker(live).agent.name + ' is replying…'
+                      ? speaker(live).agent.name + ' · ' + live.root.body.slice(0, 90)
                       : live.team || live.root.body.slice(0, 90)}
                   </span>
                 </Button>
-                <Button
-                  size="xs"
-                  variant="ghost"
-                  disabled={live.canceled && !team.retryStop}
-                  onClick={team.cancel}
-                >
-                  <Square />
-                  {team.retryStop
-                    ? 'Retry stop'
-                    : live.canceled
-                      ? 'Stopping…'
-                      : live.limit === 1
-                        ? 'Stop reply'
-                        : 'Stop discussion'}
-                </Button>
+                {stopReply}
               </div>
             )}
             {guiding && !orphan && (
@@ -1537,24 +1685,39 @@ export function Team({
                 </span>
               </div>
             )}
-            {ask?.phase === 'ready' && (
-              <AskBar
-                key={key}
-                plan={ask.plan}
-                context={parent ? threadContext(repo, channel, parent, posts) : undefined}
-                send={send}
+            {replyingTo && !pending && (
+              <ReplyTarget
+                quote={replyingTo}
+                jump={resolveQuote(replyingTo, parent)}
+                clear={() => {
+                  if (!rowDraft || team.editDraft(destination, draft, undefined, null))
+                    selectReply(undefined)
+                }}
               />
+            )}
+            {ask?.phase === 'ready' && (
+              <AskBar key={key} plan={ask.plan} context={context} send={send} />
             )}
             {ask?.phase === 'blocked' && (
               <div className="team-direction" role="status">
                 {ask.reason} Post stays local.
               </div>
             )}
+            {automatic?.phase === 'unavailable' && (
+              <p role="status" className="px-2 text-xs text-muted-foreground">
+                {automatic.reason} Post stays local.
+              </p>
+            )}
             <MessageBar
+              automatic={
+                automatic?.phase === 'ready'
+                  ? { name: automatic.name, queued: !!live, send: () => send(automatic.plan, true) }
+                  : undefined
+              }
               recipients={
                 !privateChat && !orphan && checkout && !team.live ? { repo, agents } : undefined
               }
-              asking={ask?.phase === 'ready'}
+              postOnly={!!waitingForAnswer || ask?.phase === 'ready'}
               direct={privateChat}
               blocked={privateChat && (dm.phase !== 'ready' || scope.some((p) => !!p.discussion))}
               key={'composer:' + key}
@@ -1574,9 +1737,11 @@ export function Team({
               placeholder={
                 privateChat
                   ? 'Message ' + (person?.name || 'agent') + '…'
-                  : open
-                    ? 'Reply or @mention an agent…'
-                    : 'Message #' + channel + ' or @mention an agent…'
+                  : waitingForAnswer
+                    ? 'Write a decision or post a thread reply…'
+                    : open
+                      ? 'Reply or @mention an agent…'
+                      : 'Message #' + channel + ' or @mention an agent…'
               }
               discuss={
                 privateChat || team.live || !checkout || orphan || pending
@@ -1584,7 +1749,13 @@ export function Team({
                   : () => {
                       const first = agents.find((a) => draft.startsWith('@' + a.name + ' '))
                       if (first) assign(first.name)
-                      plan({ phase: 'compose' })
+                      plan({
+                        phase: 'compose',
+                        key,
+                        context: parent
+                          ? threadContext(repo, channel, parent, posts, replyingTo, relays.parents)
+                          : undefined,
+                      })
                     }
               }
             />
@@ -1667,12 +1838,24 @@ export function Team({
           first={setup.phase === 'thread' ? undefined : lead}
           channel={channel}
           checkout={checkout}
+          context={setup.phase === 'compose' ? setup.context : undefined}
+          changed={
+            setup.phase === 'compose' &&
+            (setup.key !== key || JSON.stringify(setup.context) !== JSON.stringify(context))
+          }
           topic={setup.phase === 'thread' ? setup.root.body : draft}
           replies={setup.phase === 'thread' ? setup.context : undefined}
           setTopic={set}
           close={() => plan({ phase: 'closed' })}
           run={(proposal) => {
-            if (setup.phase !== 'thread') return send(proposal)
+            if (setup.phase === 'compose') {
+              if (setup.key !== key || JSON.stringify(setup.context) !== JSON.stringify(context))
+                return
+              if (!parent) return send(proposal)
+              if (setup.context?.phase === 'ready')
+                send({ ...proposal, repo, thread: setup.context.brief })
+              return
+            }
             if (
               setup.root.repo === repo &&
               setup.root.channel === channel &&

@@ -9,6 +9,7 @@ export const threadBrief = z
     repo: id,
     channel: z.string().regex(validChannel),
     parent: id,
+    focus: id.optional(),
     messages: z
       .array(
         z
@@ -23,6 +24,7 @@ export const threadBrief = z
     (b) =>
       new Set(b.messages.map((m) => m.id)).size === b.messages.length &&
       b.messages[0]?.id === b.parent &&
+      (!b.focus || b.messages.slice(1).some((m) => m.id === b.focus)) &&
       b.messages.reduce((n, m) => n + JSON.stringify(m).length, 0) <= 20000,
   )
 export type ThreadBrief = z.infer<typeof threadBrief>
@@ -66,7 +68,7 @@ export const discussionCheckpoint = z
     return (
       (!c.thread ||
         (c.thread.repo === c.repo &&
-          c.thread.channel === c.askedIn &&
+          c.thread.channel === c.channel &&
           c.root !== c.thread.parent &&
           !c.thread.messages.some((m) => m.id === c.root))) &&
       unique.size === c.speakers.length &&

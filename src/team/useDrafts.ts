@@ -42,9 +42,14 @@ export function useDrafts() {
     }
     return true
   }
-  function editDraft(target: Destination, body: string, answerTo?: DraftAnswer | null) {
+  function editDraft(
+    target: Destination,
+    body: string,
+    answerTo?: DraftAnswer | null,
+    quoted?: TeamDraft['quoted'] | null,
+  ) {
     if (sending.current.has(draftId(target))) return false
-    return commit({ type: 'edit', target, body, answerTo })
+    return commit({ type: 'edit', target, body, answerTo, quoted })
   }
   function addressDraft(draft: TeamDraft, answerTo?: DraftAnswer) {
     if (sending.current.has(draft.id)) return false

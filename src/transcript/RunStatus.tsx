@@ -136,7 +136,7 @@ export function RunStatus({ task }: { task: Task }) {
                 <TraceIcon>
                   <Hourglass />
                 </TraceIcon>
-                <TraceTitle>Waiting for Codex · Last update {clock(age)} ago</TraceTitle>
+                <TraceTitle>Last update {clock(age)} ago</TraceTitle>
               </TraceLine>
             )}
           </Trace>

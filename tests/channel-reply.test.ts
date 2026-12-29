@@ -1,0 +1,96 @@
+import assert from 'node:assert/strict'
+import test from 'node:test'
+import type { RecordItem, TeamPost } from '../shared/contracts.ts'
+import { channelReply, replyQueue } from '../src/team/channelReply.ts'
+import { threadContext, quoteReply, selection } from '../src/team/threadAsk.ts'
+import { updateDrafts } from '../src/team/drafts.ts'
+
+const agents: RecordItem[] = ['lead', 'build', 'review'].map((id) => ({
+  id,
+  name: id + ' profile',
+  kind: 'Agents',
+  body: 'read',
+}))
+const root: TeamPost = {
+  repo: 'web',
+  channel: 'general',
+  body: 'Root',
+  id: 'one',
+  author: 'You',
+  created: 1,
+}
+const question = { ...root, id: 'two', parent: 'one', body: 'Old question' }
+const answer = { ...question, id: 'three', author: 'build profile', body: 'Old answer' }
+const rows = [
+  root,
+  question,
+  answer,
+  ...Array.from({ length: 10 }, (_, i) => ({ ...question, id: 'later' + i, body: 'Other topic' })),
+]
+
+test('routes public sends to a single project profile, never a private channel or ambiguous identity', () => {
+  for (const [channel, id] of [
+    ['general', 'lead'],
+    ['review', 'review'],
+    ['engineering', 'build'],
+    ['docs', 'lead'],
+  ]) {
+    const reply = channelReply('web', channel, agents)
+    assert.equal(reply.phase, 'ready')
+    assert.equal(reply.plan.limit, 1)
+    assert.equal(reply.plan.speakers[0].agent.id, id)
+    assert.equal(reply.plan.askedIn, channel)
+  }
+  assert.equal(channelReply('web', 'general', [...agents, agents[0]]).phase, 'unavailable')
+  assert.equal(
+    channelReply('web', 'general', [{ ...agents[0], repo: 'other' }]).phase,
+    'unavailable',
+  )
+  assert.equal(channelReply('web', '@lead', agents).phase, 'local')
+})
+
+test('an older quoted answer brings its question, excluding newer siblings and rejecting stale quotes', () => {
+  const quote = quoteReply(answer)
+  const context = threadContext('web', 'general', 'one', rows, quote, new Map([[answer, question]]))
+  assert.equal(context.phase, 'ready')
+  const { brief } = context
+  assert.deepEqual(
+    brief.messages.map((m) => m.id),
+    ['one', 'two', 'three'],
+  )
+  const chosen = selection({ phase: 'automatic' }, { type: 'preview', brief })
+  assert.equal(selection(chosen, { type: 'toggle', brief, id: quote.id }), chosen)
+  const reply = channelReply('web', 'general', agents, context)
+  assert.equal(reply.phase, 'ready')
+  assert.equal(reply.name, answer.author)
+  assert.equal(channelReply('web', 'other', agents, context).phase, 'unavailable')
+  for (const patch of [{ created: 9 }, { body: 'Changed' }, { author: 'Someone else' }]) {
+    assert.equal(
+      threadContext('web', 'general', 'one', rows, { ...quote, ...patch }).phase,
+      'unavailable',
+    )
+  }
+  const target = { repo: 'web', channel: 'general', parent: 'one' }
+  const draft = updateDrafts([], { type: 'edit', body: 'Follow up', target, quoted: quote }, 12)
+  assert.equal(draft.phase, 'changed')
+  const next = updateDrafts(draft.rows, { type: 'edit', target, body: 'Edited' }, 13)
+  assert.equal(next.phase, 'changed')
+  assert.deepEqual(next.rows[0].quoted, quote)
+  const moved = updateDrafts(next.rows, { type: 'move', draft: next.rows[0] }, 14)
+  assert.equal(moved.phase, 'changed')
+  assert.equal(moved.rows[0].quoted, undefined)
+})
+
+test('a queued reply can be consumed once in order, canceled independently or paused on interruption', () => {
+  const a = { ...root, attempt: 'a' }
+  const b = { ...question, attempt: 'b' }
+  const queue = replyQueue([a], { type: 'enqueue', request: b })
+  assert.equal(replyQueue(queue, { type: 'enqueue', request: { ...b } }), queue)
+  assert.equal(replyQueue(queue, { type: 'take', request: b }), queue)
+  assert.equal(replyQueue(queue, { type: 'cancel', request: { ...a } }), queue)
+  assert.deepEqual(replyQueue(queue, { type: 'cancel', request: b }), [a])
+  const rest = replyQueue(queue, { type: 'take', request: a })
+  assert.deepEqual(rest, [b])
+  assert.equal(replyQueue(rest, { type: 'take', request: a }), rest)
+  assert.deepEqual(replyQueue(queue, { type: 'pause' }), [])
+})

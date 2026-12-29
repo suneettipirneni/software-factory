@@ -12,6 +12,7 @@ type Props = {
   control: ReturnType<typeof useGoals>
   available: boolean
   draft?: string
+  confirmDraft?: () => void
   from?: { repo: string; root: string; channel: string }
   sent?: (text: string) => void
 }
@@ -31,6 +32,7 @@ function Answer({
   control,
   available,
   draft,
+  confirmDraft,
   from,
   sent,
 }: Props & { question: TeamUpdate }) {
@@ -39,7 +41,7 @@ function Answer({
   const text = (draft ?? input).trim()
   const retry = state.phase === 'uncertain' && state.text === text
   const busy = control.busy || state.phase === 'sending'
-  const blocked = busy || !available || !text || text.length > 4000
+  const blocked = !!confirmDraft || busy || !available || !text || text.length > 4000
   const gated = goal.next === 'Builder' && goal.reviewBuilders
   async function answer() {
     if (blocked) return
@@ -86,27 +88,40 @@ function Answer({
       <div className="flex flex-wrap items-center gap-2">
         <span className="flex flex-1 basis-36 items-center gap-1 text-muted-foreground">
           {gated && <ShieldCheck className="size-4 shrink-0" />}
-          {!available
-            ? 'Open the connected project to reply.'
-            : text.length > 4000
-              ? 'Shorten to 4,000 characters.'
-              : gated
-                ? 'Builder approval required'
-                : goal.next === 'Builder' && goal.write
-                  ? 'Builder can edit this checkout'
-                  : goal.next + ' retries read-only'}
+          {confirmDraft
+            ? 'Check your draft against this question.'
+            : !available
+              ? 'Open the connected project to reply.'
+              : text.length > 4000
+                ? 'Shorten to 4,000 characters.'
+                : gated
+                  ? 'Builder approval required'
+                  : goal.next === 'Builder' && goal.write
+                    ? 'Builder can edit this checkout'
+                    : goal.next + ' retries read-only'}
         </span>
-        <Button size="xs" disabled={blocked} onClick={answer}>
-          <Reply />
-          {state.phase === 'sending'
-            ? 'Sending…'
-            : retry
-              ? 'Retry answer'
-              : gated
-                ? 'Answer & review'
-                : 'Answer & retry'}
-        </Button>
+        {confirmDraft ? (
+          <Button size="xs" variant="outline" disabled={busy} onClick={confirmDraft}>
+            Use draft for this question
+          </Button>
+        ) : (
+          <Button size="xs" disabled={blocked} onClick={answer}>
+            <Reply />
+            {state.phase === 'sending'
+              ? 'Sending…'
+              : retry
+                ? 'Retry answer'
+                : gated
+                  ? 'Answer & review'
+                  : 'Answer & retry'}
+          </Button>
+        )}
       </div>
+      {draft !== undefined && (
+        <span className="text-muted-foreground">
+          Enter posts to the thread and leaves {question.author} waiting.
+        </span>
+      )}
       {retry && <span role="alert">Answer unconfirmed. Retry to check the same submission.</span>}
     </section>
   )

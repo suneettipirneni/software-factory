@@ -1,0 +1,77 @@
+import type { RecordItem } from '../../shared/contracts.ts'
+import { builtins } from '../../shared/pipelines.ts'
+import { validChannel } from '../../shared/branchDiscussion.ts'
+import type { Plan } from './discussion.ts'
+import { directChannel, directChat } from './directChat.ts'
+import type { ThreadContext } from './threadAsk.ts'
+
+type Route =
+  | { phase: 'local' }
+  | { phase: 'unavailable'; reason: string }
+  | { phase: 'ready'; plan: Plan; name: string }
+
+// Only the human send gesture may run this plan. Never subscribe to feed
+// changes to initiate replies: a receipt, replay or agent note isn't a send.
+export function channelReply(
+  repo: string,
+  channel: string,
+  agents: RecordItem[],
+  context?: ThreadContext,
+): Route {
+  if (!validChannel.test(channel)) return { phase: 'local' }
+  if (context?.phase === 'unavailable') return context
+  const brief = context?.brief
+  if (brief && (brief.channel !== channel || brief.repo !== repo))
+    return { phase: 'unavailable', reason: 'Reopen this thread to send.' }
+  const profiles = agents.filter((a) => a.kind === 'Agents' && (!a.repo || a.repo === repo))
+  const target = brief?.messages.find((m) => m.id === brief.focus)
+  const author =
+    target?.author ??
+    brief?.messages.findLast((m) => m.author !== 'You' && m.author !== 'Factory')?.author
+  const role = channel === 'engineering' ? 'Builder' : channel === 'review' ? 'Reviewer' : 'Lead'
+  const byName =
+    author && author !== 'You' && author !== 'Factory'
+      ? profiles.filter((a) => a.name === author)
+      : []
+  const preferred = profiles.filter((a) => a.id === builtins[role])
+  const candidates = byName.length
+    ? byName
+    : preferred.length
+      ? preferred
+      : profiles.filter((a) => a.id === builtins.Lead)
+  if (candidates.length !== 1)
+    return { phase: 'unavailable', reason: 'Mention a specific agent to get a reply.' }
+  const agent = candidates[0]
+  const chat = directChat(directChannel(agent), repo, profiles, true, false)
+  if (chat.phase !== 'ready')
+    return { phase: 'unavailable', reason: 'Choose another agent for this channel.' }
+  return {
+    phase: 'ready',
+    name: agent.name,
+    plan: { ...chat.plan, askedIn: channel, thread: brief },
+  }
+}
+
+// A paused checkpoint survives restart. Only the window that received the
+// operator's send gesture holds authority to start it automatically.
+export type PendingReply = {
+  id: string
+  repo: string
+  channel: string
+  attempt: string
+  body: string
+}
+type QueueEvent =
+  | { type: 'enqueue'; request: PendingReply }
+  | { type: 'cancel' | 'take'; request: PendingReply }
+  | { type: 'pause' }
+export function replyQueue(queue: PendingReply[], event: QueueEvent): PendingReply[] {
+  if (event.type === 'pause') return queue.length ? [] : queue
+  const item = event.request
+  if (event.type === 'enqueue') {
+    if (queue.some((p) => p.id === item.id || p.attempt === item.attempt)) return queue
+    return [...queue, item]
+  }
+  if (event.type === 'take' && queue[0] !== item) return queue
+  return queue.includes(item) ? queue.filter((p) => p !== item) : queue
+}

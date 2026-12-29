@@ -152,7 +152,10 @@ test(
             handoff: { previous: number }
           }>
         >
+      const newTopic = () => channels.getByRole('button', { name: /general/ }).click()
       const setup = async (topic: string) => {
+        // Starting inside the previous thread would continue that discussion.
+        await newTopic()
         await message.fill(topic)
         await start.click()
         await choose('Discussion team', 'Quality')
@@ -182,7 +185,7 @@ test(
       for (let id = 1; id <= 3; id++) {
         await expect.poll(async () => (await launches()).length).toBe(id)
         await page.evaluate('window.admit()')
-        await expect(page.getByText(new RegExp('Waiting for Codex .*SF-' + id))).toBeVisible()
+        await expect(page.locator('[data-typing-session="' + id + '"]')).toBeVisible()
         if (id === 1) await message.fill('Keep draft through speaker change')
         await page.evaluate('window.finish()')
         if (id === 1) {
@@ -217,12 +220,12 @@ test(
         await expect.poll(async () => (await launches()).length).toBe(late ? 4 : 5)
         if (!late) {
           await page.evaluate('window.admit()')
-          await expect(page.getByText(/Waiting for Codex/)).toBeVisible()
+          await expect(page.locator('[data-typing-session]')).toBeVisible()
           await page.evaluate('window.switchRepo("elsewhere")')
           await expect(start).toBeDisabled()
           await expect(stop).toHaveCount(0)
           await expect(page.getByText('Stop false', { exact: true })).toHaveCount(0)
-          await expect(page.getByText(/Waiting for Codex/)).toHaveCount(0)
+          await expect(page.locator('[data-typing-session]')).toHaveCount(0)
           await page.evaluate('window.switchRepo("work")')
         }
         await stop.click()
@@ -237,12 +240,14 @@ test(
       await run.click()
       await expect.poll(async () => (await launches()).length).toBe(6)
       await page.evaluate('window.admit()')
-      await expect(page.getByText(/Waiting for Codex/)).toBeVisible()
+      await expect(page.locator('[data-typing-session]')).toBeVisible()
       await page.evaluate('window.snapshot()')
       await page.reload()
-      await expect(page.getByText('Reload in flight', { exact: true })).toBeVisible()
+      await expect(
+        page.getByRole('paragraph').filter({ hasText: /^Reload in flight$/ }),
+      ).toBeVisible()
       await expect(start).toBeDisabled()
-      await expect(page.getByText(/Waiting for Codex .*SF-6/)).toBeVisible()
+      await expect(page.locator('[data-typing-session="6"]')).toBeVisible()
       await page.evaluate('window.finish()')
       await page.evaluate(
         'new Promise(done=>requestAnimationFrame(()=>requestAnimationFrame(done)))',
@@ -258,10 +263,11 @@ test(
       assert.equal((await launches())[0].profile, 'Builder')
       assert.equal((await launches())[0].handoff.previous, 6)
       await page.evaluate('window.admit()')
-      await expect(page.getByText(/Waiting for Codex/)).toBeVisible()
+      await expect(page.locator('[data-typing-session]')).toBeVisible()
       await stop.click()
       await page.evaluate('window.finish()')
       await expect(start).toBeEnabled()
+      await newTopic()
       await message.fill('Pair after reload')
       await start.click()
       await choose('Turn limit', '2')
@@ -269,7 +275,7 @@ test(
       for (let id = 2; id <= 3; id++) {
         await expect.poll(async () => (await launches()).length).toBe(id)
         await page.evaluate('window.admit()')
-        await expect(page.getByText(new RegExp('Waiting for Codex .*SF-' + (id + 6)))).toBeVisible()
+        await expect(page.locator('[data-typing-session="' + (id + 6) + '"]')).toBeVisible()
         await page.evaluate('window.finish()')
       }
       await expect(page.getByText('Discussion finished after 2 turns.')).toBeVisible()

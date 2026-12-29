@@ -1,6 +1,24 @@
-import type { TeamPost } from '../../shared/contracts.ts'
+import type { TeamPost, QuotedReply } from '../../shared/contracts.ts'
 import { threadBrief, type ThreadBrief } from '../../shared/discussionCheckpoint.ts'
 import { validChannel } from '../../shared/branchDiscussion.ts'
+
+export function quoteReply(p: TeamPost): QuotedReply {
+  return {
+    id: p.id,
+    author: p.author,
+    created: p.created,
+    body: p.body.slice(0, 1800).replace(/[\uD800-\uDBFF]$/, ''),
+  }
+}
+
+export function matchesQuote(p: TeamPost, quote: QuotedReply) {
+  return (
+    p.id === quote.id &&
+    p.author === quote.author &&
+    p.created === quote.created &&
+    quoteReply(p).body === quote.body
+  )
+}
 
 export type ThreadContext =
   { phase: 'unavailable'; reason: string } | { phase: 'ready'; brief: ThreadBrief; omitted: number }
@@ -12,6 +30,8 @@ export function threadContext(
   channel: string,
   parent: string,
   posts: TeamPost[],
+  quote?: QuotedReply,
+  parents?: ReadonlyMap<TeamPost, TeamPost>,
 ): ThreadContext {
   const unavailable = {
     phase: 'unavailable',
@@ -33,19 +53,48 @@ export function threadContext(
   const replies = rows.filter(
     (p) => p.parent === parent && !p.assignment && p.author !== 'Factory' && p.body.trim(),
   )
-  const messages = [root, ...replies.slice(-6)].map((p) => {
+  const selected = quote ? replies.filter((p) => matchesQuote(p, quote)) : replies.slice(-6)
+  if (quote && selected.length !== 1)
+    return {
+      phase: 'unavailable',
+      reason: 'The selected reply changed. Clear the quote or select it again.',
+    }
+  // Keep the question behind a short answer (e.g. “yes”) without
+  // including newer conversations that happened to land in this thread.
+  if (quote) {
+    while (selected.length < 6) {
+      const current = selected[0]
+      const previous =
+        parents?.get(current) ??
+        (current.quoted && replies.find((p) => matchesQuote(p, current.quoted!)))
+      if (!previous || !replies.includes(previous) || selected.includes(previous)) break
+      selected.unshift(previous)
+    }
+  }
+  const messages = [root, ...selected].map((p) => {
     const body = p.body.slice(0, 1800).replace(/[\uD800-\uDBFF]$/, '')
     return { id: p.id, author: p.author, body, clipped: p.body.length > body.length }
   })
-  const result = threadBrief.safeParse({ repo, channel, parent, messages })
+  const result = threadBrief.safeParse({
+    repo,
+    channel,
+    parent,
+    messages,
+    ...(quote ? { focus: quote.id } : {}),
+  })
   if (!result.success) return unavailable
-  return { phase: 'ready', brief: result.data, omitted: Math.max(0, replies.length - 6) }
+  return { phase: 'ready', brief: result.data, omitted: replies.length - selected.length }
 }
 
 export function threadHistory(brief: ThreadBrief) {
   return brief.messages
-    .map(({ author, body, clipped }) =>
-      JSON.stringify({ author, body, ...(clipped ? { clipped } : {}) }),
+    .map(({ id, author, body, clipped }) =>
+      JSON.stringify({
+        author,
+        body,
+        ...(brief.focus === id ? { replyTarget: true } : {}),
+        ...(clipped ? { clipped } : {}),
+      }),
     )
     .join('\n')
 }
@@ -84,6 +133,7 @@ export function selection(state: Selection, event: Event): Selection {
     return { phase: 'chosen', brief: event.brief, excluded: [] }
   if (
     event.type !== 'toggle' ||
+    event.id === event.brief.focus ||
     JSON.stringify(event.brief) !== JSON.stringify(state.brief) ||
     !state.brief.messages.slice(1).some((m) => m.id === event.id)
   )

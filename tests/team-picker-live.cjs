@@ -88,10 +88,54 @@ function verifyJournal() {
     db.close()
   }
 }
+async function publicChat(editor) {
+  const draft =
+    'What does payable(200, 500) currently return in cart.mjs? Give just the number. No edits, delegation or network.'
+  await editor.fill(draft)
+  await expect(button('Send to Lead')).toBeVisible()
+  await shot('01-channel', 'Channel send without a mention')
+  await editor.press('Enter')
+  await expect(page.locator('.team-typing')).toBeVisible()
+  await shot('02-typing', 'Lead is responding')
+  await expect(answers()).toHaveCount(1, { timeout: 120000 })
+  await expect(page.locator('.team-typing')).toHaveCount(0)
+  await shot('03-answer', 'First answer in the channel')
+  await answers().first().getByTitle('Reply to thread').click()
+  await expect(button('Clear reply target')).toBeVisible()
+  await editor.fill(
+    'What if we swap those two arguments? Give just the new number. No edits or network.',
+  )
+  await button('Send to Lead').click()
+  await expect(answers()).toHaveCount(2, { timeout: 120000 })
+  await page.evaluate(() => window.__factoryFlushWrites())
+  const bodies = verifyJournal()
+  assert.equal(requests.length, 2)
+  assert.ok(requests[1].prompt.includes('"replyTarget":true'))
+  assert.ok(requests[1].prompt.includes(draft))
+  assert.ok(requests[1].prompt.includes('swap those two'))
+  if (signed) {
+    assert.match(bodies[0], /[-−]300/)
+    assert.match(bodies[1], /(?<![-−0-9])300(?![0-9])/)
+  }
+  await shot('04-follow-up', 'The second answer references the selected message')
+  await page.close()
+  server.close()
+  await boot()
+  await expect(answers()).toHaveCount(2)
+  await answers().last().locator('.quoted-note').click()
+  await expect(page.locator('[data-jump=true]')).toContainText('swap those two')
+  await shot('05-restart', 'Quote navigation after a full restart')
+  assert.equal(requests.length, 2)
+  assert.deepEqual(verifyJournal(), bodies)
+  assert.deepEqual(errors, [])
+  assert.equal(readFileSync(file, 'utf8'), code)
+  log('Two channel sends, two ephemeral read-only jobs. No replay after restart. Source unchanged.')
+}
 async function run() {
   browser = await chromium.launch({ args: ['--enable-unsafe-swiftshader'] })
   await boot()
   const editor = page.getByLabel('Team message', { exact: true })
+  if (process.argv.includes('--channel')) return publicChat(editor)
   await button('Choose agents').click()
   const picker = page.getByRole('dialog', { name: 'Choose agents' })
   for (const name of ['Reviewer', 'Builder'])

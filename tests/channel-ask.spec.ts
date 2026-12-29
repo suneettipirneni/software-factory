@@ -91,7 +91,7 @@ test('an ordinary channel post stays in the channel while a targeted note reache
     await expect.poll(() => calls.length).toBe(1)
     await expect(field).toHaveText('')
     await field.fill('Unrelated release reminder')
-    await field.press('Enter')
+    await page.getByRole('button', { name: 'Post', exact: true }).click()
     await expect(field).toHaveText('')
     const local = page.locator('.team-message').filter({ hasText: 'Unrelated release reminder' })
     await expect(local).not.toHaveClass(/reply/)

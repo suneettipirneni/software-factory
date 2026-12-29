@@ -173,7 +173,7 @@ export function currentWork(task: Task) {
   )
   if (pending)
     return { label: tool || 'Running command', note: output || 'Waiting for output', elapsed, age }
-  if (last?.streaming) return { label: 'Writing reply', elapsed, age }
+  if (last?.streaming) return { label: 'Writing reply', typing: true, elapsed, age }
   const label =
     feedback?.phase === 'failed'
       ? 'Command failed'
@@ -181,6 +181,6 @@ export function currentWork(task: Task) {
         ? 'Ran ' + tool
         : last?.kind === 'diff'
           ? 'Updated ' + last.text
-          : 'Waiting for Codex'
-  return { label, note: output, elapsed, age }
+          : 'Working'
+  return { label, typing: label === 'Working', note: output, elapsed, age }
 }

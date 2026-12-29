@@ -1,3 +1,4 @@
+import { replyQueue, type PendingReply } from './channelReply'
 import { ciPost, type CiBrief } from './ciDiscussion'
 import { githubPost, type GitHubBrief } from './githubDiscussion'
 import { branchPost, type BranchBrief } from './branchDiscussion'
@@ -35,6 +36,15 @@ export function useTeam(store: ReturnType<typeof useTasks>) {
   // Async admissions and clicks can race ahead of the next render.
   const active = useRef(state)
   const live = liveDiscussion(state)
+  const [queued, renderQueue] = useState<PendingReply[]>([])
+  const queue = useRef(queued)
+  function move(event: Parameters<typeof replyQueue>[1]) {
+    const next = replyQueue(queue.current, event)
+    if (queue.current === next) return false
+    queue.current = next
+    renderQueue(next)
+    return true
+  }
   const latest = useRef(posts)
   function save(next: TeamPost[]) {
     latest.current = next
@@ -163,6 +173,61 @@ export function useTeam(store: ReturnType<typeof useTasks>) {
       toast.error('Further handoffs stopped. Retry Stop or open ' + sessionCode(next.current) + '.')
     }
   }
+  function queuedPost(request: PendingReply) {
+    const rows = latest.current.filter((p) => p.id === request.id && p.repo === request.repo)
+    const p = rows[0]
+    if (
+      rows.length === 1 &&
+      p.channel === request.channel &&
+      p.author === 'You' &&
+      p.body === request.body &&
+      !p.parent &&
+      p.discussion?.attempt === request.attempt &&
+      p.discussion.status.phase === 'paused'
+    )
+      return p
+  }
+  function cancelReply(request: PendingReply) {
+    const p = queuedPost(request)
+    if (move({ type: 'cancel', request }) && p)
+      save(latest.current.map((row) => (row === p ? { ...row, discussion: undefined } : row)))
+  }
+  function channelSend(root: TeamPost, plan: Plan) {
+    const running = liveDiscussion(active.current)
+    if (!running) return discuss(root, plan)
+    if (
+      root.parent ||
+      plan.limit !== 1 ||
+      plan.askedIn !== root.channel ||
+      root.repo !== running.root.repo
+    )
+      return false
+    const next = transitionDiscussion({ phase: 'idle' }, { type: 'start', root, plan })
+    if (next.phase !== 'starting') return false
+    const attempt = crypto.randomUUID()
+    const progress = checkpoint({ ...next.turn, attempt }, { phase: 'paused' })
+    save(saveTurn(latest.current, next.turn, progress))
+    return move({
+      type: 'enqueue',
+      request: { id: root.id, repo: root.repo, channel: root.channel, body: root.body, attempt },
+    })
+  }
+  useEffect(() => {
+    if (state !== active.current || !queued.length || liveDiscussion(state)) return
+    // Failure, cancellation and an uncertain launch all require manual resume.
+    if (state.phase !== 'finished') {
+      move({ type: 'pause' })
+      return
+    }
+    const request = queued[0]
+    const p = queuedPost(request)
+    const turn = p && restoreTurn(p)
+    if (!turn) {
+      move({ type: 'pause' })
+      return
+    }
+    if (move({ type: 'take', request })) send({ type: 'resume', turn })
+  }, [state, queued])
   function discuss(root: TeamPost, plan: Plan, expected?: string) {
     const current = existingThread(root, latest.current, root.repo, root.channel, plan.thread)
     if (
@@ -253,6 +318,9 @@ export function useTeam(store: ReturnType<typeof useTasks>) {
     shareBranch,
     change,
     discuss,
+    channelSend,
+    queued,
+    cancelReply,
     guide,
     canGuide: state.phase === 'starting' || state.phase === 'running',
     retryStop: state.phase === 'interrupt-failed',

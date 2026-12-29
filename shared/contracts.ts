@@ -236,6 +236,16 @@ export const task = z
     access: z.enum(['read-only', 'workspace-write']).optional(),
   })
   .passthrough()
+const quotedReply = z
+  .object({
+    id: z.string().min(1).max(300),
+    author: z.string().min(1).max(300),
+    created: z.number(),
+    body: z.string().min(1).max(1800),
+  })
+  .strict()
+export type QuotedReply = z.infer<typeof quotedReply>
+
 export const teamPost = z
   .object({
     id: z.string(),
@@ -247,6 +257,7 @@ export const teamPost = z
     author: z.string(),
     body: z.string(),
     created: z.number(),
+    quoted: quotedReply.optional(),
     parent: z.string().optional(),
     task: z.number().optional(),
     pinned: z.boolean().optional(),
@@ -278,6 +289,7 @@ export const teamDraft = z
     id: z.string().min(1),
     repo: z.string().min(1),
     channel: z.string().min(1),
+    quoted: quotedReply.optional(),
     parent: z.string().optional(),
     body: z.string().max(9000),
     answerTo: teamUpdate.extend({ kind: z.literal('blocker') }).optional(),

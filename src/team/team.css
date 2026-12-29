@@ -78,16 +78,9 @@
   font-size: 24px;
 }
 .team-message {
-  display: flex;
-  gap: 12px;
-  padding: 9px 24px;
   overflow-wrap: anywhere;
-  line-height: 1.6;
 }
 
-.team-message.reply {
-  margin-left: 28px;
-}
 /* A delivery owns its rounded surface. Keep the reply gutter outside
    the painted box, including when navigating directly to a delivery. */
 .team-delivery {
@@ -196,7 +189,6 @@
   .team-page .team-conversation {
     margin-top: 46px;
   }
-  .team-message,
   .team-page .team-conversation > header {
     padding: 8px;
   }
@@ -376,12 +368,7 @@
   .team-page .team-prompts svg:last-child {
     margin-left: auto;
   }
-  .team-message.reply {
-    margin-left: 12px;
-  }
-  .team-message {
-    gap: 7px;
-  }
+
   .team-message .team-tools {
     gap: 2px;
     flex-wrap: wrap;
@@ -483,11 +470,6 @@
   }
 }
 
-.team-page .team-conversation .team-message {
-  gap: 9px;
-  padding: 4px 12px;
-  line-height: 1.4;
-}
 .team-page .team-message .portrait {
   width: 28px;
   height: 28px;
@@ -577,15 +559,8 @@
   }
 }
 @container (max-width: 500px) {
-  .team-page .team-conversation .team-message {
-    padding-inline: 8px;
-    gap: 7px;
-  }
   .team-delivery {
     margin-inline: 8px;
-  }
-  .team-page .team-message.reply {
-    margin-left: 10px;
   }
 }
 .team-page .team-conversation .team-composer {
@@ -794,5 +769,29 @@
 @container (max-width: 720px) {
   .team-local-hint {
     display: none;
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .team-typing circle {
+    animation: team-typing 1.05s ease-in-out infinite;
+  }
+  .team-typing circle:nth-child(2) {
+    animation-delay: 120ms;
+  }
+  .team-typing circle:nth-child(3) {
+    animation-delay: 240ms;
+  }
+}
+@keyframes team-typing {
+  0%,
+  60%,
+  100% {
+    transform: translateY(0);
+    opacity: 0.5;
+  }
+  30% {
+    transform: translateY(-3px);
+    opacity: 1;
   }
 }

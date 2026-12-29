@@ -1,3 +1,4 @@
+import { directionDraft, type DirectionDraft } from './directionDraft'
 import { teamGoalNote } from './retryTrace.ts'
 import { ContinueCycle } from '../goals/ContinueCycle'
 import { BlockerAnswer } from '../goals/BlockerAnswer'
@@ -31,24 +32,32 @@ export function GoalDirection({ control, id, draft, sent, from, locations }: Pro
   const [status, dispatch] = useReducer(steer, { state: 'idle' })
   const goal = control.goals.find((g) => g.id === id)
   const step = goal?.steps.at(-1)
-  const [bound, setBound] = useState(step?.job)
-  if (!draft.trim() && bound !== step?.job) setBound(step?.job)
+  const question = goal && waitingQuestion(goal)
+  const stalled = goal && goalTransition(goal, 'retry-stall')
+  const extension = goal && goalTransition(goal, 'extend-cycle')
+  const target = JSON.stringify([id, step?.job, question?.id, !!stalled, !!extension])
+  // Source threads already require an explicit delivery selection on restore.
+  const [prior, set] = useState<DirectionDraft>({
+    phase: from || !draft.trim() ? 'bound' : 'restored',
+    target,
+  })
+  const binding = directionDraft(prior, { type: 'observe', target, empty: !draft.trim() })
+  if (binding !== prior) set(binding)
+  const confirm = () => set((current) => directionDraft(current, { type: 'confirm', target }))
   if (!goal || !step) return null
-  const question = waitingQuestion(goal)
-  if (question && bound === step.job)
+  if (question)
     return (
       <BlockerAnswer
         goal={goal}
         control={control}
         available
+        confirmDraft={binding.phase === 'bound' ? undefined : confirm}
         draft={draft}
         from={from}
         sent={sent}
       />
     )
-  const stalled = goalTransition(goal, 'retry-stall')
-  const extension = goalTransition(goal, 'extend-cycle')
-  if ((stalled || extension) && bound === step.job)
+  if ((stalled || extension) && binding.phase === 'bound')
     return (
       <ContinueCycle
         key={step.job}
@@ -66,12 +75,15 @@ export function GoalDirection({ control, id, draft, sent, from, locations }: Pro
     ? 'final review'
     : stalled
       ? 'paused review'
-      : (question?.author ?? nextRecipient(goal, goal.steps.length - 1))
-  if (bound !== step.job)
+      : nextRecipient(goal, goal.steps.length - 1)
+  if (binding.phase !== 'bound')
     return (
       <div className="team-direction">
-        <span role="status">Work advanced while you were typing. Draft retained.</span>
-        <Button size="xs" variant="outline" onClick={() => setBound(step.job)}>
+        <span role="status">
+          {binding.phase === 'restored' ? 'Draft restored.' : 'Turn changed.'} Check the recipient
+          before sending · {sessionCode(step.id)}
+        </span>
+        <Button size="xs" variant="outline" onClick={confirm}>
           Use {recipient}
         </Button>
       </div>

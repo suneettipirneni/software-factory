@@ -123,7 +123,9 @@ for (const width of [1440, 320]) {
     await expect(details).toBeFocused()
     await page.getByTitle('Back to channel').click()
     await expect(reply).toBeFocused()
-    const receipt = page.locator('.team-message').filter({ hasText: 'Review the cache first' })
+    const receipt = page
+      .locator('.team-message')
+      .filter({ has: page.getByRole('paragraph').filter({ hasText: 'Review the cache first' }) })
     const respond = receipt.getByRole('button', { name: 'Reply', exact: true })
     await respond.click()
     await expect(composer).toBeFocused()

@@ -1,0 +1,170 @@
+import { test } from './fixtures/workspace'
+import { expect } from '@playwright/test'
+
+test('a public message gets one typed reply and a delayed response stays with its question', async ({
+  page,
+}) => {
+  const requests: {
+    prompt: string
+    access: string
+    session: { handoff: { discussion: string } }
+  }[] = []
+  let release!: () => void
+  const gate = new Promise<void>((resolve) => {
+    release = resolve
+  })
+  await page.route('**/api/start', async (route) => {
+    requests.push(route.request().postDataJSON())
+    if (requests.length === 1) await gate
+    await route.continue()
+  })
+  await page.goto('/')
+  await page.getByTitle('Team', { exact: true }).click()
+  const field = page.getByLabel('Team message', { exact: true })
+  const button = (name: string) => page.getByRole('button', { name, exact: true })
+  const typing = page.locator('.team-typing')
+  const replies = page.locator('[data-chat-receipt^="discussion-"]')
+  const shot = async (name: string) => {
+    if (process.env.FACTORY_EVIDENCE)
+      await page.screenshot({ path: process.env.FACTORY_EVIDENCE + '/' + name + '.png' })
+  }
+  await field.fill('How should we test refunds?')
+  await expect(button('Send to Lead')).toBeVisible()
+  await field.press('Enter')
+  try {
+    await expect(typing).toBeVisible()
+    await expect(page.getByRole('status', { name: 'Lead is typing' })).toBeVisible()
+    await expect(page.locator('.team-conversation')).not.toContainText(
+      /Waiting for Codex|is replying|Connecting to Codex/,
+    )
+    await expect(page.locator('.team-timeline')).toHaveCSS('display', 'grid')
+    const layout = await page.locator('.team-timeline > .team-message').evaluateAll((rows) =>
+      rows.map((row) => ({
+        grid: getComputedStyle(row).gridTemplateColumns,
+        avatar: row.querySelector('.portrait')!.getBoundingClientRect().left,
+        name: row.querySelector('header strong')!.getBoundingClientRect().left,
+      })),
+    )
+    expect(layout).toHaveLength(2)
+    expect(layout.every((row) => row.grid.startsWith('subgrid'))).toBeTruthy()
+    expect(layout[1].avatar).toBeGreaterThanOrEqual(layout[0].name)
+    expect(layout[1].name).toBeGreaterThan(layout[0].name)
+    await expect.poll(() => requests.length).toBe(1)
+    await field.fill('Unrelated scheduled maintenance')
+    await button('Post').click()
+    await expect(field).toHaveText('')
+    await expect(
+      page.locator('.team-message').filter({ has: typing }).locator('.quoted-note'),
+    ).toContainText('test refunds')
+    await shot('channel-typing')
+  } finally {
+    release()
+  }
+  await expect(replies).toHaveCount(1, { timeout: 12000 })
+  await expect(typing).toHaveCount(0)
+  await expect(replies.locator('.quoted-note')).toContainText('test refunds')
+  await shot('channel-reply')
+  await replies.getByTitle('Reply to thread').click()
+  await expect(page.getByLabel('Clear reply target')).toBeVisible()
+  await field.fill('Which edge case matters?')
+  await button('Send to Lead').click()
+  await expect(replies).toHaveCount(2, { timeout: 12000 })
+  expect(requests[1].prompt).toContain('"replyTarget":true')
+  expect(requests[1].prompt).toContain('Which edge case matters?')
+  expect(requests[1].prompt).toContain('How should we test refunds?')
+  expect(requests[1].prompt).not.toContain('Unrelated scheduled maintenance')
+  expect(requests[1].session.handoff.discussion).not.toEqual(requests[0].session.handoff.discussion)
+  expect(requests.every((r) => r.access === 'read-only')).toBeTruthy()
+  await shot('channel-followup')
+  await replies.last().locator('.quoted-note').click()
+  await expect(page.locator('[data-jump=true]')).toContainText('Which edge case matters?')
+  await page.reload()
+  await page.getByTitle('Team', { exact: true }).click()
+  await expect(replies).toHaveCount(2)
+  expect(requests).toHaveLength(2)
+})
+
+test('starting a discussion from a reply keeps both speakers inside that thread', async ({
+  page,
+}) => {
+  const starts: string[] = []
+  page.on('request', (r) => {
+    if (r.url().endsWith('/api/start')) starts.push(r.postDataJSON().prompt)
+  })
+  await page.goto('/')
+  await page.getByTitle('Team', { exact: true }).click()
+  const editor = page.getByLabel('Team message')
+  const click = (name: string) => page.getByRole('button', { name, exact: true }).click()
+  await editor.fill('Do not include this separate topic')
+  await click('Post')
+  await editor.fill('Use tax-inclusive prices')
+  await click('Post')
+  await page
+    .locator('.team-message')
+    .filter({ hasText: 'Use tax-inclusive' })
+    .getByTitle('Reply to thread')
+    .click()
+  await editor.fill('Which boundary case matters?')
+  await click('Start discussion')
+  const dialog = page.getByRole('dialog')
+  await expect(dialog).toContainText('Replies stay in this thread')
+  await dialog.getByLabel('Turn limit').click()
+  await page.getByRole('option', { name: '2', exact: true }).click()
+  await click('Run 2 read-only turns')
+  await expect(page.getByText(/Discussion finished after 2 turns/)).toBeVisible({ timeout: 20000 })
+  await expect(page.locator('.team-message').first()).toContainText('Use tax-inclusive prices')
+  expect(starts).toHaveLength(2)
+  for (const prompt of starts) {
+    expect(prompt).toContain('Use tax-inclusive prices')
+    expect(prompt).toContain('Which boundary case matters?')
+    expect(prompt).not.toContain('Do not include')
+  }
+})
+
+test('sending while an agent types queues the next response and cancel removes just that reply', async ({
+  page,
+}) => {
+  const prompts: string[] = []
+  let release!: () => void
+  const gate = new Promise<void>((resolve) => {
+    release = resolve
+  })
+  await page.route('**/api/start', async (route) => {
+    prompts.push(route.request().postDataJSON().prompt)
+    if (prompts.length === 1) await gate
+    await route.continue()
+  })
+  await page.goto('/')
+  await page.getByTitle('Team', { exact: true }).click()
+  const field = page.getByLabel('Team message', { exact: true })
+  const send = async (question: string) => {
+    await field.fill(question)
+    await field.press('Enter')
+    await expect(field).toHaveText('')
+  }
+  await send('Check refunds')
+  try {
+    await expect(page.locator('.team-typing')).toBeVisible()
+    await send('Check invoices')
+    await send('Cancel this check')
+    const queued = page.getByText('Reply queued · Lead')
+    await expect(queued).toHaveCount(2)
+    await page
+      .locator('.team-message')
+      .filter({ hasText: 'Cancel this check' })
+      .getByRole('button', { name: 'Cancel reply' })
+      .click()
+    await expect(queued).toHaveCount(1)
+    expect(prompts).toHaveLength(1)
+  } finally {
+    release()
+  }
+  const replies = page.locator('[data-chat-receipt^="discussion-"]')
+  await expect(replies).toHaveCount(2, { timeout: 15000 })
+  await expect(replies.first().locator('.quoted-note')).toContainText('Check refunds')
+  await expect(replies.last().locator('.quoted-note')).toContainText('Check invoices')
+  expect(prompts).toHaveLength(2)
+  expect(prompts[1]).toContain('Check invoices')
+  expect(prompts[1]).not.toContain('Check refunds')
+  expect(prompts.join('')).not.toContain('Cancel this check')
+})

@@ -85,7 +85,7 @@ export function AskBar({
                 <p className="px-1 text-xs text-muted-foreground">
                   The original post and selected replies go to{' '}
                   {plan.limit === 1 ? 'this agent' : 'both agents'}.{' '}
-                  {context.omitted > 0 && context.omitted + ' older replies omitted.'}
+                  {context.omitted > 0 && context.omitted + ' other replies omitted.'}
                 </p>
                 <div className="max-h-[min(48dvh,24rem)] overflow-auto">
                   {current.messages.map((m, i) => (
@@ -97,7 +97,7 @@ export function AskBar({
                         aria-label={
                           i ? 'Include reply ' + i + ' from ' + m.author : 'Original post'
                         }
-                        disabled={!i}
+                        disabled={!i || m.id === current.focus}
                         checked={messages.includes(m)}
                         onCheckedChange={() =>
                           dispatch({ type: 'toggle', brief: current, id: m.id })
@@ -106,6 +106,7 @@ export function AskBar({
                       <span className="min-w-0">
                         <strong className="block truncate">
                           {m.author}
+                          {m.id === current.focus ? ' · Replying to' : ''}
                           {m.clipped ? ' · excerpt' : ''}
                         </strong>
                         <span className="whitespace-pre-wrap wrap-anywhere text-muted-foreground">

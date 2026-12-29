@@ -38,7 +38,8 @@ const options = [
 const preview = { img: () => null }
 type Props = {
   recipients?: { repo: string; agents: RecordItem[] }
-  asking?: boolean
+  postOnly?: boolean
+  automatic?: { queued: boolean; name: string; send: () => void }
   direct?: boolean
   blocked?: boolean
   catalog: Catalog
@@ -71,7 +72,8 @@ function preserveNewFocus(event: Event) {
 export function MessageBar({
   direct,
   recipients,
-  asking,
+  postOnly,
+  automatic,
   blocked,
   composer,
   catalog,
@@ -98,7 +100,7 @@ export function MessageBar({
     draft,
     edit,
     send: () => {
-      if (!blocked) send()
+      if (!blocked) (automatic?.send ?? send)()
     },
     back,
     locked,
@@ -159,7 +161,7 @@ export function MessageBar({
           ))}
           <DropdownMenuSeparator />
           <p className="px-2 py-1 text-xs text-muted-foreground">
-            Enter posts · ⇧ Enter adds a line
+            {automatic || direct ? 'Enter sends' : 'Enter posts'} · ⇧ Enter adds a line
           </p>
         </DropdownMenuContent>
       </DropdownMenu>
@@ -210,10 +212,16 @@ export function MessageBar({
       </span>
       <Button
         size="sm"
-        variant={asking ? 'ghost' : 'default'}
+        variant={postOnly || automatic ? 'ghost' : 'default'}
         className="team-post"
         data-saved={saved || undefined}
-        title={direct ? 'Send to agent (Enter)' : 'Post a message locally (Enter)'}
+        title={
+          automatic
+            ? 'Post without an agent reply'
+            : direct
+              ? 'Send to agent (Enter)'
+              : 'Post a message locally (Enter)'
+        }
         disabled={!draft.trim() || orphan || locked || blocked}
         onClick={send}
       >
@@ -221,11 +229,28 @@ export function MessageBar({
           <Spinner aria-hidden className="motion-reduce:animate-none" />
         ) : saved ? (
           <Check />
-        ) : (
+        ) : !automatic ? (
           <Send />
-        )}
-        {saving ? 'Saving' : saved ? 'Saved' : direct ? 'Send' : asking ? 'Post only' : 'Post'}
+        ) : null}
+        {saving ? 'Saving' : saved ? 'Saved' : direct ? 'Send' : postOnly ? 'Post only' : 'Post'}
       </Button>
+      {automatic && (
+        <Button
+          size={compact ? 'icon-sm' : 'sm'}
+          aria-label={(automatic.queued ? 'Queue for ' : 'Send to ') + automatic.name}
+          title={'Send to ' + automatic.name + ' for a read-only reply (Enter)'}
+          disabled={locked || blocked || orphan}
+          onClick={automatic.send}
+        >
+          <Send />
+          {!compact && (
+            <span className="max-w-32 truncate">
+              {automatic.queued ? 'Queue for ' : 'Send to '}
+              {automatic.name}
+            </span>
+          )}
+        </Button>
+      )}
     </div>
   )
 }

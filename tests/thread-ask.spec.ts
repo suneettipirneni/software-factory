@@ -17,7 +17,7 @@ test('a question stays in the open thread, uses only approved excerpts and relay
   const field = page.getByLabel('Team message', { exact: true })
   const post = async (text: string) => {
     await field.fill(text)
-    await field.press('Enter')
+    await page.getByRole('button', { name: 'Post', exact: true }).click()
     await expect(field).toHaveText('')
     await expect(page.getByText(text, { exact: true })).toBeVisible()
   }

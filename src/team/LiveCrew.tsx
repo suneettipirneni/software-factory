@@ -11,7 +11,7 @@ import { Button } from '@/components/ui/button'
 import { Portrait } from '../workspace/Crew'
 import { sessionCode } from '../../shared/sessionCode'
 import { taskRole } from '../tasks/identity'
-import { currentWork } from '../tasks/activity'
+import { WorkActivity } from './TypingIndicator'
 import type { Update } from './feed'
 import './projectChat.css'
 
@@ -35,7 +35,6 @@ export function OnShift({
         const message = messages?.get(row)
         const kind = message?.reply?.type === 'note' ? message.reply.update.kind : undefined
         const needsInput = kind === 'blocker'
-        const label = message?.body ?? currentWork(task).label
         return (
           <Button
             variant="ghost"
@@ -44,7 +43,7 @@ export function OnShift({
             onClick={() => open(message ?? row)}
             title={
               message
-                ? task.title + ' · #' + row.channel + '\n' + label
+                ? task.title + ' · #' + row.channel + '\n' + message.body
                 : thread
                   ? 'Open transcript · ' + task.title
                   : task.title
@@ -64,7 +63,9 @@ export function OnShift({
                   <span className="shift-kind shrink-0">{needsInput ? 'Needs input' : kind}</span>
                 )}
               </span>
-              <span className="block truncate text-muted-foreground">{label}</span>
+              <span className="block truncate text-muted-foreground">
+                {message?.body ?? <WorkActivity task={task} name={row.author} />}
+              </span>
             </span>
             {needsInput ? (
               <MessageCircleWarning className="ml-auto shrink-0" />

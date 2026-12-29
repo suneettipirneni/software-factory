@@ -33,10 +33,6 @@
   color: var(--lilac);
   width: 14px;
 }
-.team-page .team-conversation article.team-message[data-chat] {
-  padding-block: 9px;
-  gap: 11px;
-}
 .team-page [data-chat] .portrait {
   width: 34px;
   height: 34px;

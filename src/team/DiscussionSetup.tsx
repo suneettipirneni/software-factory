@@ -1,3 +1,4 @@
+import type { ThreadContext } from './threadAsk'
 import { useReducer, useState } from 'react'
 import { ArrowLeftRight, Play, ShieldCheck } from 'lucide-react'
 import { Button } from '@/components/ui/button'
@@ -25,6 +26,8 @@ type Props = {
   channel: string
   checkout?: string
   replies?: string
+  context?: ThreadContext
+  changed?: boolean
   topic: string
   setTopic: (s: string) => void
   close: () => void
@@ -39,6 +42,8 @@ export function DiscussionSetup({
   checkout,
   topic,
   replies,
+  context,
+  changed,
   setTopic,
   close,
   run,
@@ -82,6 +87,31 @@ export function DiscussionSetup({
               onChange={(e) => setTopic(e.target.value)}
               maxLength={9000}
             />
+            {changed ? (
+              <p role="alert">
+                The thread changed. Reopen the discussion to review the latest messages.
+              </p>
+            ) : context?.phase === 'unavailable' ? (
+              <p role="alert">{context.reason}</p>
+            ) : (
+              context && (
+                <details className="text-xs text-muted-foreground">
+                  <summary className="cursor-pointer">
+                    Replies stay in this thread · {context.brief.messages.length} messages included
+                  </summary>
+                  {context.brief.messages.map((m) => (
+                    <div key={m.id} className="p-1 wrap-anywhere">
+                      <strong>
+                        {m.author}
+                        {m.id === context.brief.focus ? ' · Replying to' : ''}
+                      </strong>{' '}
+                      {m.body}
+                      {m.clipped ? '…' : ''}
+                    </div>
+                  ))}
+                </details>
+              )
+            )}
             {existing && (
               <p className="text-xs text-muted-foreground">
                 The original message and up to 24,000 characters of recent replies will guide the
@@ -185,11 +215,13 @@ export function DiscussionSetup({
           <span className="flex min-w-0 items-center gap-1.5 text-xs text-muted-foreground">
             <ShieldCheck className="size-4 shrink-0" />
             <span className="truncate" title={checkout}>
-              Codex · {checkout || 'Select a checkout'}
+              {checkout || 'Select a checkout'}
             </span>
           </span>
           <Button
-            disabled={!ready || !topic.trim() || !checkout}
+            disabled={
+              !ready || !topic.trim() || !checkout || changed || context?.phase === 'unavailable'
+            }
             onClick={() => ready && run(ready)}
           >
             <Play />

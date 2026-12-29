@@ -8,7 +8,7 @@ import {
   TraceCollapsibleTrigger,
   TraceCollapsibleContent,
 } from '@/components/ui/trace'
-import { currentWork } from '../tasks/activity'
+import { WorkActivity } from './TypingIndicator'
 import { Progress } from '@/components/ui/progress'
 import type { Task } from '../tasks/types'
 import type { deliveryUpdate } from './deliveryUpdate'
@@ -24,7 +24,7 @@ type Props = {
 export function DeliveryReply({ history, update, open, thread, show, expandedNotes }: Props) {
   const { title, label, detail, phase, task, completed, total, checked, testers, cycle } = update
   const latest = update.handoffs.at(-1)
-  const live = phase === 'working' && task?.following ? currentWork(task) : undefined
+  const live = phase === 'working' && task?.following ? task : undefined
   const review = phase === 'review' && !task?.decision
   return (
     <div className="grid min-w-0 grid-cols-1 gap-2">
@@ -48,7 +48,7 @@ export function DeliveryReply({ history, update, open, thread, show, expandedNot
         </span>
       </div>
       <div className="text-xs wrap-anywhere">
-        {live ? live.label + ' · ' + live.elapsed : detail}
+        {live ? <WorkActivity task={live} name={live.profile || live.agent} elapsed /> : detail}
       </div>
       {(update.criteria || update.reruns > 0) && (
         <Button

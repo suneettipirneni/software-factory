@@ -47,6 +47,7 @@ type Action =
       body: string
       locations?: string[]
       answerTo?: DraftAnswer | null
+      quoted?: TeamDraft['quoted'] | null
     }
   | { type: 'address'; draft: TeamDraft; answerTo?: DraftAnswer }
   | { type: 'discard' | 'posted' | 'move'; draft: TeamDraft }
@@ -95,7 +96,14 @@ export function updateDrafts(rows: TeamDraft[], event: Action, now: number): Dra
     answerTo = event.answerTo === undefined ? current?.answerTo : (event.answerTo ?? undefined)
   if (answerTo && (!parent || answerTo.repo !== repo))
     return { phase: 'rejected', reason: 'Open the original thread to answer this question.' }
+  const quoted =
+    event.type === 'edit' && parent && !answerTo
+      ? event.quoted === undefined
+        ? current?.quoted
+        : event.quoted
+      : undefined
   const row = {
+    ...(quoted ? { quoted } : {}),
     ...(answerTo ? { answerTo } : {}),
     id: next,
     repo,
