@@ -500,7 +500,9 @@ test('specialists converse across pages and link the sender in their transcripts
   await expect(page.locator('.handoff')).toContainText('Handed off by You')
   await page.reload()
   await page.getByTitle('Team', { exact: true }).click()
-  await expect(page.getByText('Agree on a release check', { exact: true })).toBeVisible()
+  await expect(
+    page.getByRole('paragraph').filter({ hasText: /^Agree on a release check$/ }),
+  ).toBeVisible()
 })
 test('resize the workspace, focus a session, dock it and preserve review context', async ({
   page,

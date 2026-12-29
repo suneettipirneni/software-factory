@@ -168,3 +168,36 @@ test('sending while an agent types queues the next response and cancel removes j
   expect(prompts[1]).not.toContain('Check refunds')
   expect(prompts.join('')).not.toContain('Cancel this check')
 })
+
+test('a long message remains keyboard scrollable while its save is pending', async ({ page }) => {
+  await page.goto('/')
+  await page.getByTitle('Team', { exact: true }).click()
+  const field = page.getByLabel('Team message', { exact: true })
+  const text = 'Review each proposed change. '.repeat(180).trim()
+  await field.fill(text)
+  let release!: () => void
+  const gate = new Promise<void>((resolve) => {
+    release = resolve
+  })
+  await page.route('**/api/state', async (route) => {
+    if (route.request().postDataJSON()?.key === 'team') await gate
+    await route.continue()
+  })
+  try {
+    await page.getByRole('button', { name: 'Post', exact: true }).click()
+    await expect(field).toHaveAttribute('aria-readonly', 'true')
+    await expect(field).toHaveAttribute('tabindex', '0')
+    await field.focus()
+    await expect(field).toBeFocused()
+    expect(await field.evaluate((el) => el.scrollHeight > el.clientHeight)).toBe(true)
+    await field.press('Home')
+    await expect.poll(() => field.evaluate((el) => el.scrollTop)).toBe(0)
+    await field.press('PageDown')
+    await expect.poll(() => field.evaluate((el) => el.scrollTop)).toBeGreaterThan(0)
+    await field.press('x')
+    await expect(field).toHaveText(text)
+  } finally {
+    release()
+  }
+  await expect(field).toHaveText('')
+})

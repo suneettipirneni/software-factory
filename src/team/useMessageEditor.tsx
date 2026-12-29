@@ -137,6 +137,8 @@ export function useMessageEditor({
         <Editable
           ref={composer}
           className="team-editable"
+          tabIndex={0}
+          aria-readonly={locked}
           role="textbox"
           aria-label="Team message"
           aria-multiline="true"
