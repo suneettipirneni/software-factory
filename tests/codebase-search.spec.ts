@@ -124,10 +124,11 @@ test('selected source lines travel through Team as an editable draft and reopen 
       return !!(message && notification && notification.y + notification.height <= message.y)
     })
     .toBe(true)
-  await expect(composer).toHaveValue(
+  await expect(composer).toHaveText(
     /Release triage[\s\S]*Which dependencies[\s\S]*package.json#L10-L12/,
   )
-  await expect(composer).not.toHaveValue(/playwright test/)
+  await expect(composer).not.toHaveText(/playwright test/)
+  await expect(composer.locator('[data-item=source]')).toContainText('package.json#L10-L12')
   await expect(page.locator('.team-message').filter({ hasText: 'Which dependencies' })).toHaveCount(
     0,
   )

@@ -134,3 +134,39 @@ for (const width of [1440, 320]) {
     expect(errors).toEqual([])
   })
 }
+
+test.describe('touch composition', () => {
+  test.use({ hasTouch: true, reducedMotion: 'no-preference' })
+  test('rich suggestions post plain text once and preserve focus on a narrow screen', async ({
+    page,
+  }) => {
+    const writes: string[] = []
+    await page.route('**/api/state', (route) => {
+      const { key, value } = route.request().postDataJSON()
+      if (key === 'team') writes.push(value.at(-1).body)
+      return route.fulfill({ json: key ? { revision: '1' } : { team: [], tasks: [] } })
+    })
+    await page.goto('/')
+    await page.getByTitle('Team', { exact: true }).tap()
+    await page.setViewportSize({ width: 320, height: 740 })
+    const composer = page.getByLabel('Team message')
+    await composer.tap()
+    await composer.pressSequentially('@')
+    const reviewer = page.getByRole('option', { name: '@Reviewer' })
+    await expect(reviewer).toBeInViewport()
+    if (process.env.FACTORY_EVIDENCE)
+      await page.screenshot({ path: process.env.FACTORY_EVIDENCE + '/suggestions-320.png' })
+    await reviewer.tap()
+    await expect(composer).toBeFocused()
+    await composer.pressSequentially('check #eng')
+    await page.getByRole('option', { name: '#engineering' }).tap()
+    await expect(composer.locator('[data-item]')).toHaveCount(2)
+    await expect(composer).toHaveText('@Reviewer check #engineering')
+    if (process.env.FACTORY_EVIDENCE)
+      await page.screenshot({ path: process.env.FACTORY_EVIDENCE + '/rich-draft-320.png' })
+    expect(writes).toEqual([])
+    await page.getByRole('button', { name: 'Post', exact: true }).tap()
+    await expect(composer).toHaveText('')
+    expect(writes).toEqual(['@Reviewer check #engineering'])
+  })
+})
