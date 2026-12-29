@@ -1,3 +1,4 @@
+import { MessageTime } from './MessageTime'
 import { ExchangePreview } from './ExchangePreview'
 import { WaitingForYou } from './WaitingForYou'
 import { DecisionHistory } from '../goals/DecisionHistory'
@@ -19,6 +20,7 @@ import { toast } from 'sonner'
 import { CiSource } from './CiSource'
 import { GitHubSource } from './GitHubSource'
 import { BranchSource } from './BranchSource'
+import { UnreadMenu } from './UnreadMenu'
 import { ChannelReadMarker } from './ChannelReadMarker'
 import { ThreadReadMarker } from './ThreadReadMarker'
 import { GoalComposer } from '../goals/GoalComposer'
@@ -656,22 +658,7 @@ export function Team({
                   <span className="sr-only">{quote.body}</span>
                 </button>
               )}
-              <time
-                title={
-                  Number.isFinite(timestamp.getTime()) ? timestamp.toLocaleString() : undefined
-                }
-                dateTime={timestamp.toJSON() ?? undefined}
-              >
-                {!Number.isFinite(timestamp.getTime())
-                  ? 'Time unavailable'
-                  : timestamp.toLocaleString([], {
-                      ...(timestamp.toDateString() === new Date().toDateString()
-                        ? {}
-                        : { month: 'short', day: 'numeric' }),
-                      hour: 'numeric',
-                      minute: '2-digit',
-                    })}
-              </time>
+              <MessageTime timestamp={timestamp} />
               {(directReply || (!quote && relays.parents.has(p))) && preview}
 
               {discussion && task && (
@@ -1234,6 +1221,24 @@ export function Team({
                 {repo}
               </small>
             </div>
+            {!parent && (
+              <UnreadMenu
+                key={key}
+                inbox={inbox}
+                channel={channel}
+                open={(post) => {
+                  if (
+                    !privateChat &&
+                    post.parent &&
+                    scope.some((row) => row.id === post.parent && !row.parent)
+                  )
+                    return jump(post)
+                  find('')
+                  toggle(false)
+                  inbox.visit({ channel, focus: post.id })
+                }}
+              />
+            )}
             <span ref={setHeaderJump} className="contents" />
             <Button
               size="icon-sm"

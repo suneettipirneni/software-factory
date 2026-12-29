@@ -1,6 +1,7 @@
 import { RecipientPicker } from './RecipientPicker'
 import type { RecordItem } from '../../shared/contracts'
-import type { RefObject } from 'react'
+import type { Selection } from './formatDraft'
+import { useState, type RefObject } from 'react'
 import { useMessageEditor } from './useMessageEditor'
 import type { Catalog } from './completions'
 import {
@@ -53,6 +54,20 @@ type Props = {
   status: 'posting' | 'retry' | 'saved' | 'ready'
 }
 
+// Radix restores trigger focus after the exit animation. Leave a newer
+// selection alone if the operator already moved to the editor or another menu.
+function preserveNewFocus(event: Event) {
+  const active = document.activeElement
+  if (
+    active &&
+    active !== document.body &&
+    event.target instanceof HTMLElement &&
+    !event.target.contains(active)
+  ) {
+    event.preventDefault()
+  }
+}
+
 export function MessageBar({
   direct,
   recipients,
@@ -73,7 +88,11 @@ export function MessageBar({
   const locked = status === 'posting' || status === 'retry'
   const saving = status === 'posting'
   const saved = status === 'saved'
-  const { input, format, replace } = useMessageEditor({
+  // The menu takes focus away from Slate, which can collapse the DOM selection.
+  const [tools, setTools] = useState<{ phase: 'closed' } | { phase: 'open'; target: Selection }>({
+    phase: 'closed',
+  })
+  const { input, format, replace, selection } = useMessageEditor({
     composer,
     catalog,
     draft,
@@ -88,7 +107,13 @@ export function MessageBar({
   })
   return (
     <div className="team-write">
-      <DropdownMenu modal={false}>
+      <DropdownMenu
+        modal={false}
+        key={locked ? 'locked' : 'editing'}
+        onOpenChange={(open) =>
+          setTools(open ? { phase: 'open', target: selection() } : { phase: 'closed' })
+        }
+      >
         <DropdownMenuTrigger asChild>
           <Button
             variant="ghost"
@@ -104,9 +129,7 @@ export function MessageBar({
           side="top"
           align="start"
           className="w-48"
-          onCloseAutoFocus={(event) => {
-            if (document.activeElement === composer.current) event.preventDefault()
-          }}
+          onCloseAutoFocus={preserveNewFocus}
         >
           {compact && discuss && (
             <>
@@ -118,7 +141,12 @@ export function MessageBar({
             </>
           )}
           {options.map(([kind, label, Icon, shortcut]) => (
-            <DropdownMenuItem key={kind} onSelect={() => format(kind)}>
+            <DropdownMenuItem
+              key={kind}
+              onSelect={() => {
+                if (tools.phase === 'open') format(kind, tools.target)
+              }}
+            >
               <Icon />
               {label}
               {shortcut && (
@@ -160,6 +188,7 @@ export function MessageBar({
             align="end"
             collisionPadding={8}
             aria-label="Message preview"
+            onCloseAutoFocus={preserveNewFocus}
             className="w-[min(32rem,calc(100vw-16px))] max-h-[min(45dvh,var(--radix-popover-content-available-height))] overflow-auto wrap-anywhere"
           >
             <div tabIndex={0}>

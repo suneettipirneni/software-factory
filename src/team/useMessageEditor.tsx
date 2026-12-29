@@ -85,7 +85,7 @@ export function useMessageEditor({
     })
     ReactEditor.focus(editor)
   }
-  function format(kind: Format) {
+  function selection(): Selection {
     const dom = window.getSelection()
     const range =
       dom?.rangeCount &&
@@ -97,7 +97,11 @@ export function useMessageEditor({
     const [start, end] = range
       ? Range.edges(range).map((p) => p.offset)
       : [draft.length, draft.length]
-    const next = formatDraft({ body: draft, start, end }, kind)
+    return { body: draft, start, end }
+  }
+  function format(kind: Format, target = selection()) {
+    if (target.body !== draft || locked) return
+    const next = formatDraft(target, kind)
     if (next.phase === 'too-long') toast.error('Formatting would exceed 9,000 characters.')
     if (next.phase === 'ready') replace(next)
   }
@@ -206,7 +210,18 @@ export function useMessageEditor({
                 return
               }
             }
-            if (event.key === 'Enter' && !event.shiftKey) {
+            if (event.key === 'Enter' && event.shiftKey) {
+              event.preventDefault()
+              if (locked || draft !== text()) return
+              // The DOM caret can advance before Slate sees selectionchange.
+              // Native line insertion can then restore an old formatting range,
+              // making the next Backspace delete the previously selected text.
+              const { start, end } = selection()
+              Transforms.select(editor, { anchor: point(start), focus: point(end) })
+              Editor.insertSoftBreak(editor)
+              return
+            }
+            if (event.key === 'Enter') {
               event.preventDefault()
               if (!locked && draft === text()) send()
             }
@@ -234,5 +249,5 @@ export function useMessageEditor({
       )}
     </div>
   )
-  return { input, format, replace }
+  return { input, format, replace, selection }
 }

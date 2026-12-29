@@ -21,6 +21,7 @@ import {
   type Update,
 } from './feed'
 import { followedThreads, readOnVisit, threadKey } from './following'
+import { needsReading } from './channelRead'
 import { useFollowing } from './useFollowing'
 import { ThreadList } from './FollowedThreads'
 import './inbox.css'
@@ -56,7 +57,10 @@ export function useInbox(
       if (first) location = { ...location, focus: first.id }
     }
     select({ repo: project, location })
-    if (project === repo) mark(readOnVisit(unread, location, following))
+    if (project === repo) {
+      const candidates = readOnVisit(unread, location, following)
+      mark(location.parent ? candidates : candidates.filter((p) => !needsReading(p)))
+    }
   }
   return {
     following,

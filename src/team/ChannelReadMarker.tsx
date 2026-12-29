@@ -2,6 +2,7 @@ import { useEffect, useEffectEvent } from 'react'
 import { useStickToBottomContext } from 'use-stick-to-bottom'
 import type { Inbox } from './Inbox'
 import { noticeKey } from './feed'
+import { needsReading, readPoint } from './channelRead'
 import { readOnVisit } from './following'
 
 // A rendered channel can include mirrored work from other channels. Only
@@ -9,7 +10,7 @@ import { readOnVisit } from './following'
 export function ChannelReadMarker({ inbox, channel }: { inbox: Inbox; channel: string }) {
   const { scrollRef } = useStickToBottomContext()
   const pending = readOnVisit(inbox.unread, { channel }, inbox.following).filter(
-    (p) => p.repo === inbox.repo && (p.reply?.type === 'note' || p.id.startsWith('discussion-')),
+    (p) => p.repo === inbox.repo && needsReading(p),
   )
   const key = JSON.stringify(pending.map(noticeKey))
   const mark = useEffectEvent((expected: string, ids: Set<string>) => {
@@ -32,12 +33,12 @@ export function ChannelReadMarker({ inbox, channel }: { inbox: Inbox; channel: s
         )
           return
         const ids = new Set<string>()
+        const viewport = view.getBoundingClientRect()
         for (const item of visible) {
           const rect = item.getBoundingClientRect()
-          const hit = document.elementFromPoint(
-            rect.left + rect.width / 2,
-            rect.top + rect.height / 2,
-          )
+          const y = readPoint(viewport, rect)
+          if (y === undefined) continue
+          const hit = document.elementFromPoint(rect.left + rect.width / 2, y)
           if (item.contains(hit) && item.dataset.chatReceipt) ids.add(item.dataset.chatReceipt)
         }
         if (ids.size) mark(key, ids)
@@ -47,22 +48,27 @@ export function ChannelReadMarker({ inbox, channel }: { inbox: Inbox; channel: s
       (entries) => {
         for (const entry of entries) {
           const item = entry.target as HTMLElement
-          if (entry.isIntersecting && entry.intersectionRatio >= 0.75) visible.add(item)
+          if (entry.isIntersecting) visible.add(item)
           else visible.delete(item)
         }
         schedule()
       },
-      { root: view, threshold: 0.75 },
+      { root: view, threshold: [0, 0.75] },
     )
     view
       .querySelectorAll<HTMLElement>('[data-chat-receipt]')
       .forEach((item) => observer.observe(item))
+    view.addEventListener('scroll', schedule)
+    const resize = new ResizeObserver(schedule)
+    resize.observe(view)
     window.addEventListener('focus', schedule)
     window.addEventListener('blur', schedule)
     document.addEventListener('visibilitychange', schedule)
     document.addEventListener('focusin', schedule)
     return () => {
       observer.disconnect()
+      resize.disconnect()
+      view.removeEventListener('scroll', schedule)
       clearTimeout(timer)
       window.removeEventListener('focus', schedule)
       window.removeEventListener('blur', schedule)

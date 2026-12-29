@@ -12,7 +12,13 @@ export function ThreadReadMarker({ inbox, root }: { inbox: Inbox; root: Update }
   )
   const key = JSON.stringify(pending.map(noticeKey))
   const acknowledge = useEffectEvent((expected: string) => {
-    if (expected !== key || !isAtBottom || document.visibilityState !== 'visible') return
+    if (
+      expected !== key ||
+      !isAtBottom ||
+      !document.hasFocus() ||
+      document.visibilityState !== 'visible'
+    )
+      return
     const view = scrollRef.current
     if (
       !view ||
@@ -34,10 +40,12 @@ export function ThreadReadMarker({ inbox, root }: { inbox: Inbox; root: Update }
     }
     schedule()
     view.addEventListener('scroll', schedule)
+    window.addEventListener('focus', schedule)
     document.addEventListener('visibilitychange', schedule)
     return () => {
       window.clearTimeout(timer)
       view.removeEventListener('scroll', schedule)
+      window.removeEventListener('focus', schedule)
       document.removeEventListener('visibilitychange', schedule)
     }
   }, [key, isAtBottom, scrollRef])

@@ -197,3 +197,30 @@ test('a completed answer keeps supporting findings in its original thread', asyn
   await expect(finding).toBeVisible()
   await expect(page.getByText('Clamp the final total at zero.', { exact: true })).toBeVisible()
 })
+
+test('switching channels preserves folded findings and unread navigation opens the exact note', async ({
+  page,
+}) => {
+  await page.goto('/')
+  await page.getByTitle('Team', { exact: true }).click()
+  await page
+    .getByLabel('Team message', { exact: true })
+    .fill('@Builder Report a supporting finding')
+  await page.getByRole('button', { name: 'Ask in channel' }).click()
+  await expect(page.getByText('Clamp the final total at zero.', { exact: true })).toBeVisible({
+    timeout: 18000,
+  })
+  const unread = page.getByRole('button', { name: 'Unread messages · 1', exact: true })
+  await expect(unread).toBeVisible()
+  const channels = page.locator('.team-channels')
+  await channels.getByRole('button', { name: /engineering/ }).click()
+  await channels.getByRole('button', { name: /general/ }).click()
+  await unread.click()
+  const menu = page.getByRole('dialog', { name: 'Unread messages' })
+  await menu.getByRole('button', { name: /discount exceeds/ }).click()
+  await expect(page.locator('.team-message[data-jump]')).toContainText(
+    'The discount exceeds the price.',
+  )
+  await expect(page.locator('.team-message[data-jump]')).toBeFocused()
+  await expect(channels.locator('.unread-count')).toHaveCount(0)
+})
