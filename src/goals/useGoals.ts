@@ -27,9 +27,14 @@ export function useGoals(setTasks: React.Dispatch<React.SetStateAction<Task[]>>)
     }
     const n = ++revision.current
     try {
-      if (action.action === 'revise-delivery' || (action.action === 'start' && action.input.source))
+      if (
+        action.action === 'answer-blocker' ||
+        action.action === 'revise-delivery' ||
+        (action.action === 'start' && action.input.source)
+      )
         await flushWrites()
       const rows =
+        action.action === 'answer-blocker' ||
         action.action === 'guide' ||
         action.action === 'require-check' ||
         action.action === 'revise-delivery'
@@ -81,11 +86,11 @@ export function useGoals(setTasks: React.Dispatch<React.SetStateAction<Task[]>>)
                 done: false,
               })),
               handoff: {
-                from: previous?.agent || previous?.role || 'You',
+                from: previous?.blockerId ? 'You' : previous?.agent || previous?.role || 'You',
                 previous: previous?.id,
                 channel: 'goals',
                 topic: goal.title,
-                turn: index + 1,
+                turn: index + 1 - goal.steps.slice(0, index).filter((s) => s.blockerId).length,
                 limit: turns(goal.budget, goal.pipeline),
               },
             })
@@ -142,10 +147,10 @@ export function useGoals(setTasks: React.Dispatch<React.SetStateAction<Task[]>>)
 async function sendGuide(
   action: Extract<
     z.infer<typeof loopRequest>,
-    { action: 'guide' | 'require-check' | 'revise-delivery' }
+    { action: 'answer-blocker' | 'guide' | 'require-check' | 'revise-delivery' }
   >,
 ) {
-  const receipt = crypto.randomUUID()
+  const receipt = action.action === 'answer-blocker' ? action.receipt : crypto.randomUUID()
   let rows: Goal[]
   try {
     rows = await request<Goal[]>(
@@ -180,6 +185,7 @@ async function sendGuide(
     return goal.guides?.some(
       (g) =>
         g.receipt === receipt &&
+        g.blockerId === (action.action === 'answer-blocker' ? action.blockerId : undefined) &&
         !!g.required === (action.action === 'require-check') &&
         g.job === action.job &&
         g.thread === (from ? 'source' : 'goal') &&

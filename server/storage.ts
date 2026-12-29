@@ -268,12 +268,17 @@ export function openStore(
       { behavior: 'immediate' },
     )
   }
-  function saveGoal(body: Goal) {
+  function saveGoal(body: Goal, previous?: Goal) {
     // The durable launch receipt replaces the draft in the same commit.
     // A failed checkpoint leaves the previous state intact for recovery.
     db.transaction(
       (tx) => {
         const requestId = sql<string | null>`json_extract(${goals.body}, '$.requestId')`
+        if (previous) {
+          const row = tx.select().from(goals).where(eq(goals.id, body.id)).get()
+          if (!row || !isDeepStrictEqual(row.body, JSON.parse(JSON.stringify(previous))))
+            throw Error('This assignment changed. Refresh Goals before answering.')
+        }
         const saved = tx.select({ requestId }).from(goals).where(eq(goals.id, body.id)).get()
         if (saved) {
           // Checkpoints cannot attach, remove or transfer a receipt. This

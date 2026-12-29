@@ -50,7 +50,10 @@ function delivery(
   const next = goal.steps[index + 1]
   if (next) {
     const range = next.guidanceRange
-    if (!range || guide.index < range[0] || guide.index >= range[1])
+    if (
+      !(guide.blockerId && next.answerReceipt === guide.receipt) &&
+      (!range || guide.index < range[0] || guide.index >= range[1])
+    )
       return { status: 'Not included' }
     // The inspector selects by session number. A conflicting number or
     // job in recovered data must not route a receipt to another transcript.
@@ -109,17 +112,19 @@ export function goalGuides(
     const recipient =
       next?.agent ||
       next?.role ||
-      (guide.revision
+      (guide.revision || guide.blockerId
         ? goal.proposal?.agent || goal.pipeline?.steps[goal.slot ?? 0]?.name || goal.next
         : guide.required && goal.steps[index].role === 'Reviewer'
           ? 'next cycle'
           : nextRecipient(goal, index))
     const label =
-      (guide.revision
-        ? 'Revision after '
-        : guide.required
-          ? 'Required check after '
-          : 'Guidance after ') +
+      (guide.blockerId
+        ? 'Answer to '
+        : guide.revision
+          ? 'Revision after '
+          : guide.required
+            ? 'Required check after '
+            : 'Guidance after ') +
       sessionCode(goal.steps[index].id) +
       ' → ' +
       recipient.replace(/\s+/g, ' ')

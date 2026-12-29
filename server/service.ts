@@ -418,12 +418,19 @@ export async function startFactory(
           }
           if (requestId) requireRunner()
         }
-        if (body.action === 'revise-delivery') {
+        if (body.action === 'revise-delivery' || body.action === 'answer-blocker') {
           const goal = loops
             .handle({ action: 'list' })
             .find((g) => g.id === body.id && g.repo === project)
           if (!goal) throw Error('Open the original checkout to request changes.')
-          if (!goal.guides?.some((item) => item.revision && item.job === body.job)) requireRunner()
+          if (
+            !goal.guides?.some(
+              (item) =>
+                item.job === body.job &&
+                (body.action === 'answer-blocker' ? item.receipt === body.receipt : item.revision),
+            )
+          )
+            requireRunner()
         }
         if (body.action === 'resume' || body.action === 'approve-builder') requireRunner()
         res.end(JSON.stringify(loops.handle(body, verified)))

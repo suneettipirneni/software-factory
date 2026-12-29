@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { ArrowUpRight, Check, CircleAlert, Clock3, RotateCcw } from 'lucide-react'
 import { Button } from '@/components/ui/button'
-import type { Goal, Step } from '../../shared/loops'
+import { questionStatus, type Goal, type Step } from '../../shared/loops'
 import type { Task } from '../tasks/types'
 import { Choice } from '../ui'
 import { Portrait } from '../workspace/Crew'
@@ -11,6 +11,7 @@ import { sessionCode } from '../../shared/sessionCode'
 type Props = { goal: Goal; tasks: Task[]; inspect: (t: Task) => void }
 type Selection = { phase: 'latest' } | { phase: 'history'; cycle: number }
 export function stepStatus(s: Step) {
+  if (s.blockerId) return 'question'
   if (!s.outcome) return 'pending'
   if (s.outcome !== 'completed') return 'interrupted'
   if (s.gate?.state === 'met' && s.failed === 1) return 'baseline'
@@ -52,24 +53,26 @@ export function CycleCrew({ goal, tasks, inspect }: Props) {
           const state = stepStatus(step)
           const live = state === 'pending' && task?.following
           const Status =
-            state === 'complete'
+            state === 'complete' || questionStatus(goal, step) === 'Answered'
               ? Check
               : state === 'revise'
                 ? RotateCcw
                 : state === 'interrupted'
                   ? CircleAlert
                   : Clock3
-          const detail = live
-            ? currentWork(task).label
-            : state === 'baseline'
-              ? 'Reproduced'
-              : state === 'revise'
-                ? 'Needs revision'
-                : state === 'interrupted'
-                  ? step.outcome
-                  : state === 'pending'
-                    ? 'Pending'
-                    : step.commands.length + ' command' + (step.commands.length === 1 ? '' : 's')
+          const detail =
+            questionStatus(goal, step) ??
+            (live
+              ? currentWork(task).label
+              : state === 'baseline'
+                ? 'Reproduced'
+                : state === 'revise'
+                  ? 'Needs revision'
+                  : state === 'interrupted'
+                    ? step.outcome
+                    : state === 'pending'
+                      ? 'Pending'
+                      : step.commands.length + ' command' + (step.commands.length === 1 ? '' : 's'))
           return (
             <Button
               key={step.job}

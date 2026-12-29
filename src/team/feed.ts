@@ -8,7 +8,7 @@ import { sessionReplies, type SessionReply } from './sessionReplies.ts'
 import { followUp } from '../workspace/frictionState.ts'
 import type { FrictionItem } from '../workspace/useNotices.ts'
 import type { TeamPost } from '../../shared/contracts.ts'
-import type { Goal } from '../../shared/loops.ts'
+import { answerFor, type Goal } from '../../shared/loops.ts'
 import type { Task } from '../tasks/types.ts'
 import { taskName } from '../tasks/identity.ts'
 
@@ -275,6 +275,16 @@ export function buildFeed(
     }
     const saved = step?.teamUpdates?.filter((n) => n.author === (step.agent || step.role))
     const replies = sessionReplies(task, channel, parent ?? id, seen, saved)
+    const answer = goal && step && answerFor(goal, step)
+    if (goal && answer)
+      for (const row of replies) {
+        if (
+          row.reply?.type === 'note' &&
+          row.reply.update.id === answer.blockerId &&
+          row.reply.update.job === answer.job
+        )
+          row.reply.answeredBy = 'guidance-' + goal.id + '-' + answer.index
+      }
     rows.push(session, ...replies)
     if (origin) routes.push({ source: origin, session, replies })
     assigned.delete(task.id)

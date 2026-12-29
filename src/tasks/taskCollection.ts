@@ -80,7 +80,8 @@ export function handoffJobs(goals: Goal[]) {
   for (const goal of goals) {
     const pending = goal.status === 'paused' && !!goal.proposal
     const declined = goal.status === 'stopped' && goal.decisions?.at(-1)?.action === 'rejected'
-    const turns = pending || declined ? goal.steps : goal.steps.slice(0, -1)
+    const turns =
+      pending || declined || goal.steps.at(-1)?.blockerId ? goal.steps : goal.steps.slice(0, -1)
     for (const step of turns) jobs.set(step.job, goal.id)
   }
   return jobs

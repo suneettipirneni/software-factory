@@ -1,0 +1,60 @@
+import { test } from './fixtures/workspace'
+import { expect } from '@playwright/test'
+import type { Goal } from '../shared/loops'
+
+test('a Team decision retries just the waiting assignment after a lost response', async ({
+  page,
+}) => {
+  const click = (name: string) => page.getByRole('button', { name, exact: true }).click()
+  await page.goto('/')
+  await page.getByTitle('Team', { exact: true }).click()
+  const editor = page.getByLabel('Team message')
+  await editor.fill('Review invoice rounding')
+  await click('Post')
+  await click('Plan goal')
+  await page.getByLabel('Goal title').fill('Resolve tax policy')
+  await page.getByLabel('Desired result').fill('Review rounding rules')
+  await page.getByLabel('Success criteria').fill('Consistent tax')
+  await click('Start goal')
+  const reply = page.getByRole('article', { name: 'Delivery · Resolve tax policy' })
+  await expect(reply).toContainText('Answer needed', { timeout: 18000 })
+  await reply.getByRole('button', { name: 'Open goal' }).click()
+  const panel = page.getByLabel('Delivery question')
+  await expect(panel).toContainText('Round each line or the final invoice?')
+  await expect(page.getByRole('button', { name: 'Resume', exact: true })).toHaveCount(0)
+  if (process.env.FACTORY_EVIDENCE)
+    await page.screenshot({ path: process.env.FACTORY_EVIDENCE + '/waiting-goal.png' })
+  await expect(page.getByLabel('Cycle sessions')).toContainText('Needs input')
+  await click('Open source thread')
+  await expect(panel).toBeVisible()
+  const answer = 'Round once at the end.'
+  await editor.fill(answer)
+  if (process.env.FACTORY_EVIDENCE)
+    await page.screenshot({ path: process.env.FACTORY_EVIDENCE + '/waiting-team.png' })
+  let calls = 0
+  await page.route('**/api/goals', async (route) => {
+    if (route.request().postDataJSON().action !== 'answer-blocker') return route.continue()
+    calls++
+    const res = await route.fetch()
+    if (!res.ok()) return route.fulfill({ response: res })
+    await route.abort()
+  })
+  const recovered = page.waitForResponse(
+    async (r) =>
+      r.url().endsWith('/api/goals') && r.ok() && (await r.json())[0]?.steps?.length >= 3,
+  )
+  await click('Answer & retry')
+  const goal: Goal = (await (await recovered).json())[0]
+  expect(goal.steps.slice(0, 3).map((s) => [s.role, s.cycle])).toEqual([
+    ['Lead', 1],
+    ['Builder', 1],
+    ['Builder', 1],
+  ])
+  expect(goal.steps[2].prompt).toContain(answer)
+  expect(goal.guides?.[0].blockerId).toBe(goal.steps[1].blockerId)
+  await expect(panel).toHaveCount(0)
+  await expect(editor).toHaveText('')
+  await expect(page.getByText(answer, { exact: true })).toBeVisible()
+  await expect(page.getByText('Answered', { exact: true })).toBeVisible()
+  expect(calls).toBe(1)
+})

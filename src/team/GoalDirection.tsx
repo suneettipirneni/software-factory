@@ -1,5 +1,6 @@
+import { BlockerAnswer } from '../goals/BlockerAnswer'
 import { sessionCode } from '../../shared/sessionCode'
-import { goalTransition } from '../../shared/loops'
+import { goalTransition, waitingQuestion } from '../../shared/loops'
 import { nextRecipient } from './goalGuides'
 import { useReducer, useState } from 'react'
 import { remainingTeamChecks, teamCheckLength } from '../../shared/rechecks'
@@ -31,9 +32,21 @@ export function GoalDirection({ control, id, draft, sent, from, locations }: Pro
   const [bound, setBound] = useState(step?.job)
   if (!draft.trim() && bound !== step?.job) setBound(step?.job)
   if (!goal || !step) return null
-  if (!goalTransition(goal, 'guide'))
+  const question = waitingQuestion(goal)
+  if (question && bound === step.job)
+    return (
+      <BlockerAnswer
+        goal={goal}
+        control={control}
+        available
+        draft={draft}
+        from={from}
+        sent={sent}
+      />
+    )
+  if (!goalTransition(goal, 'guide') && !question)
     return <div className="team-direction">{goal.note} · Replies stay in Team.</div>
-  const recipient = nextRecipient(goal, goal.steps.length - 1)
+  const recipient = question?.author ?? nextRecipient(goal, goal.steps.length - 1)
   if (bound !== step.job)
     return (
       <div className="team-direction">
@@ -113,7 +126,12 @@ export function DeliveryDirection({
 }: Omit<Props, 'id' | 'from'> & { ids: string[]; from: NonNullable<Props['from']> }) {
   const candidates = control.goals.flatMap((g) => {
     const step = g.steps.at(-1)
-    if (!step || g.repo !== from.repo || !ids.includes(g.id) || !goalTransition(g, 'guide'))
+    if (
+      !step ||
+      g.repo !== from.repo ||
+      !ids.includes(g.id) ||
+      (!goalTransition(g, 'guide') && !waitingQuestion(g))
+    )
       return []
     return [{ goal: g, step }]
   })

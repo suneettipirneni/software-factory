@@ -48,10 +48,10 @@ function setup(t: TestContext) {
       if (fault.lookup) throw Error('unavailable')
       return db.goals()
     },
-    saveGoal(g: Goal) {
+    saveGoal(g: Goal, previous?: Goal) {
       if (fault.writes === 'before' || (fault.writes === 'proposal' && g.proposal))
         throw Error('offline')
-      db.saveGoal(g)
+      db.saveGoal(g, previous)
       if (fault.writes === 'after') throw Error('lost acknowledgement')
     },
   }
@@ -114,7 +114,13 @@ function setup(t: TestContext) {
       JSON.stringify({ type: outcome === 'completed' ? 'turn.completed' : 'error' }),
     )
     job.events.forEach((line, index) =>
-      db.append(job.id, index, line, undefined, index === 2 ? outcome : 'running'),
+      db.append(
+        job.id,
+        index,
+        line,
+        undefined,
+        index === job.events.length - 1 ? outcome : 'running',
+      ),
     )
     job.updates.emit('update')
     await tick()
@@ -617,4 +623,137 @@ test('required Team checks pin evidence before review while ordinary guidance re
   assert.match(reviewer.prompt, /5. Team check 4 · Check shipping/)
   await w.finish('completed', 'CHECK 1 PASS green\nVERDICT: PASS')
   assert.equal(goal.status, 'exhausted')
+})
+
+function questionFor(w: ReturnType<typeof setup>, g: Goal, kind = 'blocker') {
+  const step = g.steps.at(-1)!
+  const update = {
+    id: crypto.randomUUID(),
+    job: step.job,
+    repo: g.repo,
+    source: step.id,
+    created: Date.now(),
+    author: step.agent || step.role,
+    kind,
+    body: 'Round each line or the final invoice?',
+  }
+  w.calls.at(-1)!.job.events.push(JSON.stringify({ type: 'team.update', update }))
+  return {
+    action: 'answer-blocker',
+    job: step.job,
+    id: g.id,
+    blockerId: update.id,
+    receipt: crypto.randomUUID(),
+    guidance: 'Round once at the end.',
+  }
+}
+
+test('a final question survives restart, requires a bound answer and fresh Builder approval', async (t) => {
+  const w = setup(t)
+  let g = w.start()
+  const first = g.proposal!.id
+  w.decide(g)
+  const answer = questionFor(w, g)
+  await w.finish('completed', '')
+  g = w.restart()
+  assert.equal(goalPhase(g), 'blocked')
+  assert.throws(() => w.resume(g), /question/)
+  for (const key of ['job', 'blockerId'])
+    assert.throws(() => w.handle({ ...answer, [key]: crypto.randomUUID() }), /current/)
+  w.fault.writes = 'before'
+  assert.throws(() => w.handle(answer), /offline/)
+  assert.equal(goalPhase(g), 'blocked')
+  w.fault.writes = 'normal'
+  w.handle(answer)
+  assert.equal(goalPhase(g), 'approval')
+  assert.notEqual(g.proposal?.id, first)
+  assert.match(g.proposal!.prompt, /Round each line/)
+  assert.match(g.proposal!.prompt, /Operator guidance: Round once/)
+  w.handle(answer)
+  assert.throws(() => w.handle({ ...answer, guidance: 'Other' }), /receipt/)
+  assert.throws(() => w.handle({ ...answer, receipt: crypto.randomUUID() }), /current/)
+  assert.equal(w.calls.length, 1)
+  w.decide(g)
+  assert.equal(w.calls.length, 2)
+  assert.equal(g.slot, 0)
+  assert.equal(g.cycle, 1)
+  assert.equal(g.steps.at(-1)?.role, 'Builder')
+  assert.deepEqual(g.steps.at(-1)?.guidanceRange, [0, 1])
+  await w.finish()
+  assert.equal(g.next, 'Tester')
+})
+test('a lost answer acknowledgement holds at a durable pause until explicit resume', async (t) => {
+  const w = setup(t)
+  const g = w.start({ reviewBuilders: false })
+  const answer = questionFor(w, g)
+  await w.finish()
+  w.fault.writes = 'after'
+  w.fault.lookup = true
+  assert.throws(() => w.handle(answer))
+  w.fault.lookup = false
+  w.fault.writes = 'normal'
+  w.handle(answer)
+  assert.equal(goalPhase(g), 'paused')
+  assert.equal(w.calls.length, 1)
+  w.resume(g)
+  w.handle(answer)
+  assert.equal(w.calls.length, 2)
+  assert.equal(g.next, 'Builder')
+})
+test('a superseded blocker allows advance but a final Reviewer question overrides a pass', async (t) => {
+  const w = setup(t)
+  const g = w.start({ reviewBuilders: false })
+  questionFor(w, g)
+  questionFor(w, g, 'handoff')
+  await w.finish()
+  assert.equal(g.next, 'Tester')
+  await w.finish()
+  const answer = questionFor(w, g)
+  await w.finish('completed', 'CHECK 1 PASS Works.\nVERDICT: PASS')
+  assert.equal(goalPhase(g), 'blocked')
+  assert.equal(g.steps.at(-1)?.criteria, undefined)
+  w.handle(answer)
+  assert.equal(g.next, 'Reviewer')
+  assert.equal(g.cycle, 1)
+  await w.finish('completed', 'CHECK 1 PASS Works.\nVERDICT: PASS')
+  assert.equal(g.status, 'review')
+})
+test('stopping a blocked assignment invalidates its answer', async (t) => {
+  const w = setup(t)
+  const g = w.start({ reviewBuilders: false })
+  const answer = questionFor(w, g)
+  await w.finish()
+  w.handle({ action: 'stop', id: g.id })
+  assert.throws(() => w.handle(answer), /current/)
+  assert.equal(w.calls.length, 1)
+})
+
+test('a stale controller cannot overwrite a different saved answer or attach a foreign thread', async (t) => {
+  const w = setup(t)
+  const g = w.start({ reviewBuilders: false })
+  const answer = questionFor(w, g)
+  await w.finish()
+  assert.throws(
+    () => w.handle({ ...answer, from: { repo: g.repo, channel: 'general', root: 'wrong' } }),
+    /does not belong/,
+  )
+  const saved = w.db.goals()[0]
+  w.db.saveGoal({ ...saved, status: 'stopped' }, saved)
+  assert.throws(() => w.handle(answer), /assignment changed/)
+  assert.equal(w.db.goals()[0].status, 'stopped')
+  assert.equal(w.calls.length, 1)
+})
+
+test('repeated Builder edits cannot evict the operator decision from the actual retry', async (t) => {
+  const w = setup(t)
+  const g = w.start()
+  w.decide(g)
+  const answer = questionFor(w, g)
+  await w.finish()
+  w.handle(answer)
+  for (let i = 0; i < 5; i++) w.decide(g, 'revise-builder', String(i).repeat(4000))
+  w.decide(g)
+  assert.equal(g.steps.at(-1)?.answerReceipt, answer.receipt)
+  assert.equal(w.calls.at(-1)!.req.prompt.split(answer.guidance).length, 2)
+  assert.ok(w.calls.at(-1)!.req.prompt.includes('4'.repeat(4000)))
 })

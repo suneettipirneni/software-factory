@@ -129,6 +129,7 @@ Implement each group, test it against these criteria, correct failures and recor
 - [x] R102. Carry failed test commands and missing acceptance evidence into the next bounded cycle. A passing verdict alone cannot clear either.
 - [x] R103. Turn saved operator feedback and open code discussions into a revision with the same project, pipeline, permissions and remaining budget. Preserve earlier review records and require evidence for the new request.
 - [x] R104. Let an operator require a check from an active Team thread, follow it through retries and inspect the matching Reviewer evidence. Keep optional guidance distinct.
+- [x] R105. Hold delivery when an agent ends a completed assignment with an operator question. Bind the answer to the exact Team note, retry the same role and preserve write approval gates.
 
 See [release evidence and limits](docs/VERIFICATION.md) for the scope of testing.
 
@@ -657,6 +658,13 @@ In the final Reviewer session request changes, include a reply to an open code c
 ### F106 · Add an acceptance check while agents are working · R104
 
 Open the source thread, select the exact delivery and choose **Require check**. Verify the request reaches the next assignment, survives reload and stays in the criteria for later reviews. A Reviewer already in progress cannot satisfy a new check, even by reporting a pass for the next number. If no further cycle is possible, close the control when the final Reviewer starts. Compare this with optional **Guide next turn**. Inspect the receipt's review history and follow the Reviewer and receiving agent links separately. Suppress links when the session binding is ambiguous.
+
+### F107 · Resolve a delivery blocker · R105
+
+1. The last admitted Team update on a completed goal turn determines whether it needs a decision. A later finding or handoff supersedes a blocker. An open question takes precedence over a passing verdict.
+2. Show the question, author, session and retry permissions in Goals and Team. Ordinary posts and Resume cannot answer it. Keep Stop available.
+3. Commit the answer and receipt before dispatch. Retry the same slot in the same cycle, including a new approval for every gated Builder. Keep previous checks and suite failures. Replaying the receipt cannot start another job.
+4. Refuse a mismatched thread, stale job, changed answer or closed question. After an uncertain write, reconcile against the saved checkpoint before dispatch. A saved answer without an attempted retry remains paused for explicit Resume.
 
 ## Deliberate exclusions
 

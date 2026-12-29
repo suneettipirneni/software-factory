@@ -1,10 +1,18 @@
+import { BlockerAnswer } from './BlockerAnswer'
 import { RevisionRequest } from './RevisionRequest'
 import { CycleCrew, stepStatus } from './CycleCrew'
 import { AcceptanceProgress } from './AcceptanceProgress'
 import { FlowProgress } from './Flow'
 import { RepairReturn } from './RepairReturn'
 import { sessionCode } from '../../shared/sessionCode.ts'
-import { goalPhase, goalProgress, goalTransition } from '../../shared/loops'
+import {
+  waitingQuestion,
+  questionStatus,
+  answerFor,
+  goalPhase,
+  goalProgress,
+  goalTransition,
+} from '../../shared/loops'
 import { turns, type Pipeline } from '../../shared/pipelines'
 import { WorkspacePage, WorkspaceToolbar } from '@/components/ui/workspace'
 import { EditorSplit } from '../workspace/EditorSplit'
@@ -135,6 +143,7 @@ export function Goals({
       : undefined
   const progress = goal && goalProgress(goal)
   const phase = goal && goalPhase(goal)
+  const question = goal && waitingQuestion(goal)
   const stall = phase === 'paused' ? goal.stall : undefined
   const decision = delivery?.decision || (delivery?.stage === 'Done' ? 'Archived' : undefined)
   const revising = delivery?.decision === 'Changes requested'
@@ -228,6 +237,7 @@ export function Goals({
               <header>
                 <Badge variant="outline">
                   {decision ||
+                    (question && 'Answer needed') ||
                     (stall
                       ? 'Stalled'
                       : phase === 'approval'
@@ -295,7 +305,9 @@ export function Goals({
               />
               {phase !== 'approval' && (
                 <>
-                  {!revising && <p>{decision ? 'Operator decision · ' + decision : goal.note}</p>}
+                  {!question && !revising && (
+                    <p>{decision ? 'Operator decision · ' + decision : goal.note}</p>
+                  )}
                   <BuilderReview goal={goal} control={control} />
                 </>
               )}
@@ -329,6 +341,11 @@ export function Goals({
                   available={launchEnabled && goal.repo === connection?.project}
                 />
               )}
+              <BlockerAnswer
+                goal={goal}
+                control={control}
+                available={launchEnabled && goal.repo === connection?.project}
+              />
               <AcceptanceProgress
                 key={'checks-' + goal.id}
                 goal={goal}
@@ -392,6 +409,7 @@ export function Goals({
                   const issue = s.verification && s.verification.state !== 'checked'
                   const running = !s.outcome && task?.following
                   const state = stepStatus(s)
+                  const answer = answerFor(goal, s)
                   const unsuccessful = state === 'revise' || state === 'interrupted'
                   const handoff = s.teamUpdates?.at(-1)
                   return (
@@ -408,17 +426,23 @@ export function Goals({
                             {s.role} · Cycle {s.cycle}
                           </TraceTitle>
                           <TraceDescription>
-                            {running
-                              ? task.stage
-                              : s.outcome && s.outcome !== 'completed'
-                                ? s.outcome
-                                : s.verification?.state || s.commands.length + ' commands'}
+                            {questionStatus(goal, s) ||
+                              (running
+                                ? task.stage
+                                : s.outcome && s.outcome !== 'completed'
+                                  ? s.outcome
+                                  : s.verification?.state || s.commands.length + ' commands')}
                           </TraceDescription>
                         </TraceLine>
                       </TraceCollapsibleTrigger>
-                      {handoff && (
+                      {handoff && question?.job !== s.job && (
                         <div className="ml-3 border-l border-border py-1 pr-2 pl-5 text-[13px] leading-5 text-foreground/85 wrap-anywhere">
                           {handoff.body}
+                          {answer && (
+                            <p className="mt-1 text-muted-foreground whitespace-pre-wrap">
+                              <strong>You</strong> · {goal.feedback[answer.index]}
+                            </p>
+                          )}
                         </div>
                       )}
                       <TraceCollapsibleContent>

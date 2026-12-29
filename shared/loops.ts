@@ -19,8 +19,24 @@ export const goalInput = z
   })
   .strict()
 const decision = { id: z.string().min(1), proposal: z.string().min(1) }
+const guideSource = z
+  .strictObject({
+    repo: goalInput.shape.repo,
+    channel: z.string().min(1).max(180),
+    root: z.string().min(1).max(180),
+  })
+  .optional()
 export const loopRequest = z.discriminatedUnion('action', [
   revisionRequest,
+  z.strictObject({
+    action: z.literal('answer-blocker'),
+    from: guideSource,
+    id: z.string().min(1),
+    job: z.uuid(),
+    blockerId: z.uuid(),
+    receipt: z.uuid(),
+    guidance: z.string().trim().min(1).max(4000),
+  }),
   z.strictObject({
     action: z.literal('approve-builder'),
     ...decision,
@@ -54,13 +70,7 @@ export const loopRequest = z.discriminatedUnion('action', [
     action: z.enum(['guide', 'require-check']),
     receipt: z.uuid().optional(),
     locations: z.array(z.string().min(1).max(450)).max(12).optional(),
-    from: z
-      .strictObject({
-        repo: goalInput.shape.repo,
-        channel: z.string().min(1).max(180),
-        root: z.string().min(1).max(180),
-      })
-      .optional(),
+    from: guideSource,
     id: z.string().min(1),
     job: z.string().min(1),
     guidance: z.string().max(4000).trim().min(1),
@@ -84,6 +94,7 @@ export type Measurement = {
   job: string
 }
 export type GoalGuide = {
+  blockerId?: string
   required?: true
   revision?: true
   receipt: string
@@ -95,8 +106,10 @@ export type GoalGuide = {
 }
 
 export type Step = {
+  blockerId?: string
   criteria?: import('./rechecks.ts').Criterion[]
   suites?: import('./rechecks.ts').SuiteResult[]
+  answerReceipt?: string
   // Half-open indices in the feedback log actually included in this prompt.
   guidanceRange?: [number, number]
   gate?:
@@ -188,6 +201,8 @@ export function goalPhase(g: Goal) {
 
 export type GoalPhase = ReturnType<typeof goalPhase>
 export type GoalEvent =
+  | 'ask'
+  | 'answer'
   | 'propose'
   | 'approve'
   | 'revise'
@@ -210,6 +225,7 @@ export type GoalEvent =
 // the same checkpoint determines the resulting phase. Missing events are illegal.
 const active = { stop: 'stopped', failure: 'blocked' } as const
 const inFlight = {
+  ask: 'blocked',
   ...active,
   restart: 'blocked',
   stall: 'paused',
@@ -224,13 +240,49 @@ const transitions: Record<GoalPhase, Partial<Record<GoalEvent, Goal['status']>>>
   pausing: { ...inFlight, advance: 'paused' },
   paused: { ...active, resume: 'running' },
   recovering: { ...inFlight, advance: 'blocked' },
-  blocked: { ...active, resume: 'running' },
+  blocked: { ...active, answer: 'paused', resume: 'running' },
   stopped: {},
   review: { 'request-changes': 'paused' },
   exhausted: {},
 }
 
+export function answerFor(goal: Goal, step: Step) {
+  if (step.blockerId)
+    return goal.guides?.find((a) => a.job === step.job && a.blockerId === step.blockerId)
+}
+export function questionStatus(goal: Goal, step: Step) {
+  if (!step.blockerId) return
+  if (answerFor(goal, step)) return 'Answered'
+  return waitingQuestion(goal)?.job === step.job ? 'Needs input' : 'Closed'
+}
+function unanswered(g: Goal) {
+  const step = g.steps.at(-1)
+  return step?.blockerId && !answerFor(g, step)
+}
+
+export function waitingQuestion(g: Goal) {
+  const step = g.steps.at(-1)
+  const note = step?.teamUpdates?.at(-1)
+  if (
+    g.status === 'blocked' &&
+    unanswered(g) &&
+    step?.outcome === 'completed' &&
+    step.role === g.next &&
+    step.cycle === g.cycle &&
+    (!g.pipeline || step.slot === g.slot) &&
+    note?.kind === 'blocker' &&
+    note.id === step.blockerId &&
+    note.job === step.job &&
+    note.repo === g.repo &&
+    note.source === step.id &&
+    note.author === (step.agent || step.role)
+  )
+    return note
+}
+
 export function goalTransition(g: Goal, event: GoalEvent) {
+  if (event === 'resume' && unanswered(g)) return
+  if (event === 'answer' && !waitingQuestion(g)) return
   const step = pendingStep(g)
   if (
     event === 'request-changes' &&
@@ -266,7 +318,9 @@ export function goalProgress(goal: Goal) {
   const assignments = new Map<string, Step>()
   for (const step of goal.steps) assignments.set(step.cycle + ':' + (step.slot ?? step.role), step)
   const current = [...assignments.values()]
-  const completed = current.filter((s) => s.outcome === 'completed' && s.summary?.trim())
+  const completed = current.filter(
+    (s) => !s.blockerId && s.outcome === 'completed' && s.summary?.trim(),
+  )
   const testers = goal.pipeline?.steps.filter((s) => s.role === 'Tester').length ?? 1
   const checked = completed.filter(
     (s) => s.cycle === goal.cycle && s.role === 'Tester' && s.verification?.state === 'checked',

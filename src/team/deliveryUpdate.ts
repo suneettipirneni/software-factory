@@ -1,4 +1,11 @@
-import { goalPhase, goalProgress, type Goal, type GoalPhase } from '../../shared/loops.ts'
+import {
+  waitingQuestion,
+  questionStatus,
+  goalPhase,
+  goalProgress,
+  type Goal,
+  type GoalPhase,
+} from '../../shared/loops.ts'
 import type { TeamUpdate } from '../../shared/teamUpdate.ts'
 import type { Task } from '../tasks/types.ts'
 import { turns } from '../../shared/pipelines.ts'
@@ -32,7 +39,7 @@ export function deliveryUpdate(goal: Goal, tasks: Task[], notes: Map<string, Tea
     return {
       job: step.job,
       cycle: step.cycle,
-      from: previous?.agent || previous?.role || 'You',
+      from: previous?.blockerId ? 'You' : previous?.agent || previous?.role || 'You',
       author,
       task: current,
       note:
@@ -43,7 +50,12 @@ export function deliveryUpdate(goal: Goal, tasks: Task[], notes: Map<string, Tea
         message.repo === goal.repo
           ? message
           : undefined,
-      outcome: step.verification?.state || step.outcome || current?.stage || 'Starting',
+      outcome:
+        questionStatus(goal, step) ||
+        step.verification?.state ||
+        step.outcome ||
+        current?.stage ||
+        'Starting',
     }
   })
   const last = goal.steps.at(-1)
@@ -65,7 +77,11 @@ export function deliveryUpdate(goal: Goal, tasks: Task[], notes: Map<string, Tea
       : undefined
   const total = turns(goal.budget, goal.pipeline)
   const agent = goal.proposal?.agent ?? last?.agent ?? last?.role ?? goal.next
-  const label = phase === 'working' ? agent + ' working' : status
+  const label = waitingQuestion(goal)
+    ? 'Answer needed'
+    : phase === 'working'
+      ? agent + ' working'
+      : status
   const detail =
     phase === 'approval'
       ? agent +
