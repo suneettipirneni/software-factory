@@ -750,6 +750,12 @@ Open the source thread, select the exact delivery and choose **Require check**. 
 2. On a local finding or handoff, give the agent private feedback about failed tests or missing checks. Invalidate checks started before the latest edit. Repeated failures should prompt a different hypothesis. Feedback grants no new privileges or extra turns.
 3. Surface active questions, approvals and guided retries in Team for the selected project. Suppress stale or ambiguous targets. Open the source conversation and require explicit action. Remove the request once resolved.
 
+### F120 · Verify a regression discovered during implementation · R117
+
+1. Preserve a failed qualifying Builder suite in the completed assignment. Route it to the first Tester in the frozen pipeline. Leave intentional Red failures with the configured TDD gates.
+2. Keep the suite open across restarts and cycles. Require the assigned Tester to pass the original command and all recognized failing cases together. An unrelated check, a Builder self-check or a Reviewer verdict cannot clear it.
+3. Show the failed assignment and incomplete rerun in the originating Team thread. Open the matching command transcripts without copying test names, command text or output into Team.
+
 ## Deliberate exclusions
 
 No remote VMs, team accounts, provider chooser, outbound messages, GitHub push or merge, unattended writes, external integration marketplace or automatic ingestion of private documents. The operator may work on an existing local checkout. Local-only describes the app and data service. Submitting a real Codex prompt still uses the configured Codex account and its model connection.

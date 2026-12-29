@@ -112,6 +112,17 @@ createInterface({input:process.stdin}).on('line',line=>{
  const cycle=prompt.startsWith('Local Factory delivery loop. You are the Builder. Cycle 1')?1:2
  emit({method:'item/completed',params:{item:{type:'fileChange',id:'edit',changes:[{path:'src/cart.ts',kind:{type:'update'},diff:'@@ -1 +1 @@\n-const n = '+(cycle-1)+'\n+const n = '+cycle+'\n'}]}}})
  }
+ if(prompt.includes('Objective: Verify Builder regression')){
+  const builder=prompt.startsWith('Local Factory delivery loop. You are the Builder.')
+  const tester=prompt.startsWith('Local Factory delivery loop. You are the Tester.')
+  const reviewer=prompt.startsWith('Local Factory delivery loop. You are the Reviewer.')
+  const aggregatedOutput=builder?'✖ checkout minimum (1ms)\nℹ fail 1':'✔ normal discount (1ms)'
+  emit({method:'item/completed',params:{item:{...item,aggregatedOutput,exitCode:builder?1:0}}})
+  const text=reviewer?criteria+'VERDICT: PASS':tester&&prompt.includes('Require named passes together')?'Received Builder case.':'Checked.'
+  emit({method:'item/completed',params:{item:{type:'agentMessage',id:'02',text}}})
+  emit({method:'turn/completed',params:{turn:{status:'completed'}}})
+  return
+ }
  const stall=prompt.includes('Stall checkout verification')&&prompt.startsWith('Local Factory delivery loop. You are the Tester.')
  const skipCase=prompt.includes('Objective: Verify named reruns')&&prompt.startsWith('Local Factory delivery loop. You are the Tester.')
  const repeated=(stall&&!prompt.includes('Operator guidance: Verify clamping'))||(skipCase&&prompt.startsWith('Local Factory delivery loop. You are the Tester. Cycle 1 '))

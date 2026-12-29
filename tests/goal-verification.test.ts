@@ -337,3 +337,52 @@ test('late diagnostics preserve bounded failure context for the correct Tester a
   }
   assert.doesNotMatch(recheck(0), /Failure output · SF-2/)
 })
+
+test('a masked failure alongside a passing check blocks the Tester', () => {
+  const second = completed(1, [
+    cmd('node --test cart.mjs; echo done', 'ℹ fail 1\ndone'),
+    cmd('git diff --check'),
+  ])
+  assert.equal(second.verification?.state, 'failed')
+  assert.equal(review([first, second]).status, 'exhausted')
+  assert.ok(!second.suites?.some((row) => row.command.includes(';')))
+})
+
+test('a Builder failure belongs to the first Tester slot and survives a different slot passing', () => {
+  const pipeline = freezeTeam(standard, [])
+  pipeline.steps.splice(3, 0, pipeline.steps[2])
+  const g: Goal = {
+    ...review([first, completed(1, [cmd('pnpm test')])]),
+    status: 'running',
+    pipeline,
+    slot: 2,
+    next: 'Tester',
+    steps: [],
+    cycle: 1,
+  }
+  function attempt(slot: number, items: object[]) {
+    const s = step(slot)
+    s.role = pipeline.steps[slot].role
+    g.steps.push(s)
+    results(
+      {
+        outcome: 'completed',
+        events: [...items, { type: 'agent_message', text: 'Checked' }].map((item) =>
+          JSON.stringify({ type: 'item.completed', item }),
+        ),
+      },
+      s,
+      g.repo,
+      g,
+    )
+    return s
+  }
+  const command = 'pnpm test -- discount'
+  attempt(1, [{ ...cmd(command, 'setup error'), exit_code: 1 }])
+  assert.match(briefing(g), /Failed suite · "pnpm test -- discount"/)
+  assert.doesNotMatch(briefing({ ...g, slot: 3 }), /Failed suite · "pnpm test -- discount"/)
+  assert.equal(attempt(2, [cmd('git diff --check')]).verification?.state, 'incomplete')
+  attempt(3, [cmd(command, '1 passed')])
+  assert.equal(goalProgress(g).checked, 1)
+  assert.match(briefing(g), /Failed suite · "pnpm test -- discount"/)
+})

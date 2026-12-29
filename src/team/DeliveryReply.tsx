@@ -93,11 +93,19 @@ export function DeliveryReply({ history, update, open, thread, show, expandedNot
                 {update.retries.map((row) => {
                   const cleared = row.phase === 'cleared'
                   const last = cleared ? row.pass : row.failure
-                  const matches = update.handoffs.filter((h) => h.job === last.job)
-                  const session = matches.length === 1 ? matches[0].task : undefined
+                  const incomplete = !cleared ? row.incomplete : undefined
+                  function lookup(attempt: typeof last) {
+                    const matches = update.handoffs.filter((h) => h.job === attempt.job)
+                    const task = matches.length === 1 ? matches[0].task : undefined
+                    return task?.id === attempt.id && task.goalCycle === attempt.cycle
+                      ? task
+                      : undefined
+                  }
+                  const session = lookup(last)
+                  const rerun = incomplete && lookup(incomplete)
                   return (
                     <li
-                      key={JSON.stringify([row.failure.job, last.job])}
+                      key={JSON.stringify([row.failure.job, last.job, incomplete?.job])}
                       className="flex min-w-0 flex-wrap items-center gap-1.5 text-xs wrap-anywhere"
                     >
                       <Badge
@@ -115,18 +123,25 @@ export function DeliveryReply({ history, update, open, thread, show, expandedNot
                           {row.overflow
                             ? 'Inspect large suite'
                             : row.missing
-                              ? row.missing +
-                                ' missing named ' +
-                                (row.missing === 1 ? 'pass' : 'passes')
+                              ? (incomplete?.agent ?? 'Tester') +
+                                ' could not verify ' +
+                                row.missing +
+                                (row.missing === 1 ? ' test' : ' tests')
                               : row.named +
                                 ' named ' +
                                 (row.named === 1 ? 'test' : 'tests') +
                                 (cleared ? ' verified' : ' required')}
                         </span>
                       )}
-                      {session && session.id === last.id && (
+                      {session && (
                         <Button size="xs" variant="ghost" onClick={() => show(session, 'Commands')}>
                           {cleared ? 'View rerun' : 'View failure'}
+                          <ArrowUpRight aria-hidden />
+                        </Button>
+                      )}
+                      {rerun && (
+                        <Button size="xs" variant="ghost" onClick={() => show(rerun, 'Commands')}>
+                          Incomplete rerun · Cycle {incomplete?.cycle}
                           <ArrowUpRight aria-hidden />
                         </Button>
                       )}

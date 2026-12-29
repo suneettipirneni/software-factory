@@ -166,3 +166,47 @@ test('an oversized failure set cannot be cleared by passing only the retained pr
   assert.equal(suiteRetries(g)[0].phase, 'required')
   assert.match(verdict(g) ?? '', /Too many failed/)
 })
+
+test('Builder failures need independent verification even after a green local retry', () => {
+  const g = goal()
+  const builder: Step = {
+    id: 1,
+    job: 'build',
+    role: 'Builder',
+    cycle: 1,
+    agent: 'Morgan',
+    started: 1,
+    prompt: '',
+    commands: [],
+    failed: 0,
+    files: [],
+  }
+  const command = 'node --test cart.test.mjs'
+  const events = ['✖ clamp\nℹ fail 1', '✔ clamp'].map((aggregated_output, i) =>
+    JSON.stringify({
+      type: 'item.completed',
+      item: {
+        type: 'command_execution',
+        command,
+        aggregated_output,
+        status: 'completed',
+        exit_code: i ? 0 : 1,
+      },
+    }),
+  )
+  g.steps.push(builder)
+  results({ events, outcome: 'completed' }, builder, g.repo, g)
+  assert.match(briefing(g), /Failed suite · "node --test cart.test.mjs".*Morgan/)
+  run(g, '✔ other', 0)
+  assert.match(verdict(g) ?? '', /clamp/)
+  const resumed: Goal = JSON.parse(JSON.stringify(g))
+  resumed.cycle++
+  run(resumed, '✔ clamp', 0, 'node --test other.mjs')
+  assert.match(verdict(resumed) ?? '', /clamp/)
+  resumed.cycle++
+  run(resumed, '✔ clamp', 0)
+  assert.equal(verdict(resumed), undefined)
+  const retry = suiteRetries(resumed)[0]
+  assert.equal(retry.failure.job, 'build')
+  assert.equal(retry.phase, 'cleared')
+})

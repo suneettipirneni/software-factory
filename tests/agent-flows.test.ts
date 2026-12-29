@@ -104,6 +104,10 @@ test('red requires a failing suite, green and refactor must rerun it, and review
   g.status = 'running'
   complete(g, [['pnpm test', '✖ regression\nAssertionError\n1 failed', 1]])
   assert.equal(g.slot, 1)
+  assert.ok(
+    g.steps.every((s) => !s.suites?.length),
+    'intentional Red belongs to the TDD gate',
+  )
   complete(g, [['pnpm other', '1 passed']])
   assert.equal(g.status, 'blocked')
   g.status = 'running'

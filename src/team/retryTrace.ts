@@ -21,29 +21,30 @@ export function teamGoalNote(goal: Goal) {
   return goal.note
 }
 
+type Attempt = { agent: string; cycle: number; job: string; id: number }
 type TraceRow = {
-  failure: { agent: string; cycle: number; job: string; id: number }
+  failure: Attempt
   count: number
   named?: number
   missing?: number
   overflow?: boolean
-} & (
-  | { phase: 'required' }
-  | { phase: 'cleared'; pass: { agent: string; cycle: number; job: string; id: number } }
-)
+} & ({ phase: 'required'; incomplete?: Attempt } | { phase: 'cleared'; pass: Attempt })
 
 export function retryTrace(goal: Goal) {
   const groups = new Map<string, TraceRow>()
   for (const retry of suiteRetries(goal)) {
     const { failure } = retry
-    const key = JSON.stringify([failure.job, retry.phase === 'cleared' ? retry.pass.job : null])
+    const key = JSON.stringify([
+      failure.job,
+      retry.phase === 'cleared' ? retry.pass.job : retry.incomplete?.job,
+    ])
     const row = groups.get(key)
     if (row) row.count++
     else
       groups.set(
         key,
         retry.phase === 'required'
-          ? { phase: 'required', failure, count: 1 }
+          ? { phase: 'required', failure, incomplete: retry.incomplete, count: 1 }
           : { phase: 'cleared', failure, pass: retry.pass, count: 1 },
       )
     const group = groups.get(key)!

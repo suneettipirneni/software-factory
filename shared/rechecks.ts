@@ -33,9 +33,12 @@ type Retry = {
 // Ignore interrupted attempts even if their partial journal includes a pass.
 export function suiteRetries(g: Goal) {
   const retries = new Map<string, Retry>()
+  // A Builder can discover a regression but cannot certify its own repair.
+  const firstTester = g.pipeline?.steps.findIndex((s) => s.role === 'Tester') ?? 0
   for (const step of g.steps) {
-    if (step.role !== 'Tester' || step.outcome !== 'completed') continue
-    const slot = g.pipeline ? step.slot : 0
+    const builder = step.role === 'Builder'
+    if ((!builder && step.role !== 'Tester') || step.outcome !== 'completed') continue
+    const slot = builder ? firstTester : g.pipeline ? step.slot : 0
     if (slot === undefined) continue
     const attempt = {
       cycle: step.cycle,
@@ -62,6 +65,7 @@ export function suiteRetries(g: Goal) {
             : {}),
         })
       } else if (
+        !builder &&
         state === 'passed' &&
         prior?.phase === 'required' &&
         step.cycle >= prior.failure.cycle &&

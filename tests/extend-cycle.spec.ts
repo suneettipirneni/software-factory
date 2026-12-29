@@ -31,7 +31,7 @@ for (const surface of ['Team', 'Goals'])
       const guide = 'Enable the skipped case and retain the existing assertions.'
       if (surface === 'Team') {
         const reply = page.getByRole('article', { name: 'Delivery · Verify named reruns' })
-        await expect(reply).toContainText('1 missing named pass')
+        await expect(reply).toContainText('Tester could not verify 1 test')
         await expect(page.getByRole('region', { name: 'Waiting on you' })).toContainText(
           'Review or add a cycle',
         )

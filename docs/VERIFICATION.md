@@ -480,3 +480,11 @@ To repeat with a local Codex login and Chromium installed, build with `pnpm buil
 A separate read-only signed-in drill used `tests/steer-live.cjs --waiting` to open the exact outstanding question from Team during a running command. One job recorded one steering receipt and 120 text updates.
 
 The final local checks passed 685 unit and 271 integration tests. Of 24 Chromium cases, 23 passed on the first run. Opening a Team inbox assignment exceeded the click timeout once and passed three consecutive isolated repeats with unchanged timeouts. The cause remains unconfirmed.
+
+## Builder regressions and independent verification · 29 December 2026
+
+The initial regression test showed that the first Tester received no required rerun after Builder saw a failure and reported a local fix. The updated harness binds that failure to the first Tester slot. Tests cover passing a different command, passing in another slot, interrupted jobs, restarts, masked exit codes and the intentional TDD Red stage.
+
+The signed-in exercise ran with `node --experimental-strip-types tests/builder-live.cjs --signed-in --from-team --require-check`. It consumes Codex quota and creates a disposable Git checkout. Lead reproduced the negative price. The original Team thread held the write turn until approval. Changing the branch invalidated the old approval. After refreshing the checkout, Builder observed the failing `excess` case and changed only `price.mjs`. The first Tester received a named rerun requirement, passed the same command and case, and checked the one-cent boundary. Reviewer independently confirmed all three criteria. Each of the four roles posted once and the three later roles replied to their immediate predecessors. The workflow reached operator review in about 137 seconds and verified the thread, evidence and transcript links after reload.
+
+A separate browser fixture simulated a misleading PASS with a missing named test. The first UI run exposed a dropped incomplete-attempt link. After preserving that job in the Team history, all eight focused desktop scenarios passed, including opening the original Builder command from Goals. All 688 unit tests and 271 integration tests passed locally.

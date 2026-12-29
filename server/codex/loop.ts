@@ -212,11 +212,14 @@ function checkContextCapacity(g: Goal, answer = false) {
 }
 export function results(job: Pick<Job, 'outcome' | 'events'>, step: Step, repo?: string, g?: Goal) {
   const observations: Observation[] = []
+  // Red deliberately collects a failure. The TDD gate owns its Green and
+  // Refactor checks and the flow's optional independent rerun.
+  const builder = step.role === 'Builder' && g?.pipeline?.steps[step.slot ?? 0]?.stage !== 'Red'
   const required = new Map<string, string[]>()
   if (g && step.role === 'Tester') {
     for (const suite of pendingSuites(g)) {
-      if (suite.cases && suite.slot === (g.pipeline ? step.slot : 0))
-        required.set(suite.command, suite.cases)
+      if (suite.slot === (g.pipeline ? step.slot : 0))
+        required.set(suite.command, suite.cases ?? [])
     }
   }
   step.outcome = job.outcome
@@ -272,9 +275,11 @@ export function results(job: Pick<Job, 'outcome' | 'events'>, step: Step, repo?:
       )
       if (evidence.length > 4) evidence.shift()
       const command = typeof item.command === 'string' ? item.command.trim() : ''
-      if (step.role === 'Tester' && command && checkCommand(command)) {
-        const failed = failedTool(item) || failedSuite(output)
-        if (failed ? suiteCommand(command) || failedSuite(output) : !emptySuite(output)) {
+      const qualifies = command && checkCommand(command)
+      const reportedFailure = failedSuite(output)
+      if ((step.role === 'Tester' || builder) && qualifies) {
+        const failed = failedTool(item) || reportedFailure
+        if (failed ? suiteCommand(command) || reportedFailure : !builder && !emptySuite(output)) {
           const result = suiteResult(command, output, failed, excerpt, required.get(command))
           ;(step.suites ??= []).push(result)
         }
@@ -286,9 +291,10 @@ export function results(job: Pick<Job, 'outcome' | 'events'>, step: Step, repo?:
             ? item.status
             : 'exit ' + (item.exit_code ?? 'unknown')
         fail(command.slice(0, 120) + ' · ' + status)
-      } else if (checkCommand(command)) {
-        if (failedSuite(output)) fail('Runner reported failures · ' + command.slice(0, 120))
-        else if (emptySuite(output)) missing = 'No tests executed · ' + command.slice(0, 120)
+      } else if (reportedFailure && (qualifies || suiteCommand(command))) {
+        fail('Runner reported failures · ' + command.slice(0, 120))
+      } else if (qualifies) {
+        if (emptySuite(output)) missing = 'No tests executed · ' + command.slice(0, 120)
         else checked = command.slice(0, 120)
       }
     }

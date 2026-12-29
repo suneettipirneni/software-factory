@@ -337,4 +337,11 @@ test('Team follows reruns by job across restarts and hides command, excerpt and 
     },
   ])
   assert.equal(read(pass, { ...failed, job: 'three', id: 14, cycle: 3 }).reruns, 1)
+  failed.role = 'Builder'
+  failed.suites![0].cases = ['private test name']
+  const pending = read(pass).retries[0]
+  assert.equal(pending.phase, 'required')
+  assert.equal(pending.missing, 1)
+  assert.deepEqual(pending.incomplete, { agent: 'Taylor', cycle: 2, id: 13, job: 'two' })
+  assert.equal(read({ ...pass, outcome: 'stopped' }).retries[0].missing, undefined)
 })
