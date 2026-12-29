@@ -1,3 +1,5 @@
+import { RecipientPicker } from './RecipientPicker'
+import type { RecordItem } from '../../shared/contracts'
 import type { RefObject } from 'react'
 import { useMessageEditor } from './useMessageEditor'
 import type { Catalog } from './completions'
@@ -34,6 +36,8 @@ const options = [
 ] as const
 const preview = { img: () => null }
 type Props = {
+  recipients?: { repo: string; agents: RecordItem[] }
+  asking?: boolean
   direct?: boolean
   blocked?: boolean
   catalog: Catalog
@@ -51,6 +55,8 @@ type Props = {
 
 export function MessageBar({
   direct,
+  recipients,
+  asking,
   blocked,
   composer,
   catalog,
@@ -67,7 +73,7 @@ export function MessageBar({
   const locked = status === 'posting' || status === 'retry'
   const saving = status === 'posting'
   const saved = status === 'saved'
-  const { input, format } = useMessageEditor({
+  const { input, format, replace } = useMessageEditor({
     composer,
     catalog,
     draft,
@@ -129,6 +135,13 @@ export function MessageBar({
           </p>
         </DropdownMenuContent>
       </DropdownMenu>
+      {recipients && !locked && (
+        <RecipientPicker
+          {...recipients}
+          draft={draft}
+          apply={(body) => replace({ body, start: body.length, end: body.length })}
+        />
+      )}
       {input}
       {draft.trim() && !locked && (
         <Popover>
@@ -168,6 +181,7 @@ export function MessageBar({
       </span>
       <Button
         size="sm"
+        variant={asking ? 'ghost' : 'default'}
         className="team-post"
         data-saved={saved || undefined}
         title={direct ? 'Send to agent (Enter)' : 'Post a message locally (Enter)'}
@@ -181,7 +195,7 @@ export function MessageBar({
         ) : (
           <Send />
         )}
-        {saving ? 'Saving' : saved ? 'Saved' : direct ? 'Send' : 'Post'}
+        {saving ? 'Saving' : saved ? 'Saved' : direct ? 'Send' : asking ? 'Post only' : 'Post'}
       </Button>
     </div>
   )

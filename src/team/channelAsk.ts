@@ -7,6 +7,19 @@ import type { Plan } from './discussion.ts'
 type Ask =
   { phase: 'local' } | { phase: 'blocked'; reason: string } | { phase: 'ready'; plan: Plan }
 
+export function addressedProfiles(text: string, profiles: string[]) {
+  const tokens = richItems(text, { profiles, channels: [], locations: [] })
+  const names: string[] = []
+  let end = 0
+  for (const token of tokens) {
+    if (token.kind !== 'profile') continue
+    if (!/^[\s,:]*$/.test(text.slice(end, token.start))) break
+    names.push(text.slice(token.start + 1, token.end))
+    end = token.end
+  }
+  return { names, end }
+}
+
 // Mentions decorate ordinary posts too. Only an explicit Ask action spends turns.
 export function channelAsk(
   repo: string,
@@ -21,16 +34,12 @@ export function channelAsk(
   const profiles = agents.filter(
     (a) => a.kind === 'Agents' && (a.repo === undefined || a.repo === repo),
   )
-  const tokens = richItems(text, {
-    profiles: profiles.map((a) => a.name),
-    channels: [],
-    locations: [],
-  }).filter((t) => t.kind === 'profile')
+  const { names, end } = addressedProfiles(
+    text,
+    profiles.map((a) => a.name),
+  )
   const speakers: Plan['speakers'] = []
-  let end = 0
-  for (const token of tokens) {
-    if (!/^[\s,:]*$/.test(text.slice(end, token.start))) break
-    const name = text.slice(token.start + 1, token.end)
+  for (const name of names) {
     const matches = profiles.filter((p) => p.name === name)
     if (matches.length !== 1)
       return {
@@ -43,7 +52,6 @@ export function channelAsk(
     if (!speakers.some((s) => s.agent.id === matches[0].id)) speakers.push(chat.plan.speakers[0])
     if (speakers.length > 2)
       return { phase: 'blocked', reason: 'Use Start discussion to invite a larger team.' }
-    end = token.end
   }
   const question = text
     .slice(end)

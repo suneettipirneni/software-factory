@@ -171,7 +171,7 @@ test.describe('touch composition', () => {
     if (process.env.FACTORY_EVIDENCE)
       await page.screenshot({ path: process.env.FACTORY_EVIDENCE + '/rich-draft-320.png' })
     expect(writes).toEqual([])
-    await page.getByRole('button', { name: 'Post', exact: true }).tap()
+    await page.getByRole('button', { name: 'Post only', exact: true }).tap()
     await expect(composer).toHaveText('')
     expect(writes).toEqual(['@Reviewer check #engineering'])
   })

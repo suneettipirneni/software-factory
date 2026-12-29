@@ -44,6 +44,7 @@ export function AskBar({
           {changed ? 'Thread changed' : 'Read-only · ' + (plan.limit === 1 ? '1 turn' : '2 turns')}
         </span>
       </span>
+      <span className="team-local-hint">Enter posts without a reply</span>
       {current && messages && (
         <Popover
           onOpenChange={(open) => {
@@ -51,7 +52,7 @@ export function AskBar({
           }}
         >
           <PopoverTrigger asChild>
-            <Button variant="secondary" size="sm" title="Review thread context">
+            <Button size="sm" title="Review thread context">
               <MessagesSquare />
               {label}
             </Button>
@@ -128,7 +129,7 @@ export function AskBar({
         </Popover>
       )}
       {!current && (
-        <Button size="sm" variant="secondary" onClick={() => send(plan)}>
+        <Button size="sm" onClick={() => send(plan)}>
           <MessagesSquare />
           {label}
         </Button>

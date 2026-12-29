@@ -102,3 +102,70 @@ test('an ordinary channel post stays in the channel while a targeted note reache
   expect(calls[1]).toContain('Builder: **Factory** ready')
   expect(calls.join('')).not.toContain('Unrelated release reminder')
 })
+
+test('pick two agents, reverse the order and edit a draft without starting work', async ({
+  page,
+}) => {
+  const starts: string[] = []
+  page.on('request', (r) => {
+    if (r.url().endsWith('/api/start')) starts.push(r.postDataJSON().prompt)
+  })
+  await page.goto('/')
+  await page.getByTitle('Team', { exact: true }).click()
+  const draft = page.getByLabel('Team message', { exact: true })
+  const button = (name: string) => page.getByRole('button', { name, exact: true })
+  await draft.fill('Which check failed?')
+  await button('Choose agents').click()
+  const picker = page.getByRole('dialog', { name: 'Choose agents' })
+  await picker.getByLabel('Find agents').fill('Build')
+  await picker.getByRole('button', { name: 'Builder' }).click()
+  await picker.getByLabel('Find agents').clear()
+  await picker.getByRole('button', { name: 'Tester' }).click()
+  await expect(picker.getByRole('button', { name: 'Reviewer' })).toBeDisabled()
+  await button('Reverse reply order').click()
+  await expect(picker.getByRole('status')).toHaveText('Tester → Builder')
+  if (process.env.FACTORY_EVIDENCE)
+    await page.screenshot({ path: process.env.FACTORY_EVIDENCE + '/choose-agents.png' })
+  await button('Apply mentions').click()
+  await expect(draft).toHaveText('@Tester @Builder Which check failed?')
+  await expect(draft).toBeFocused()
+  await expect(button('Post only')).toBeVisible()
+  await expect(button('Ask both')).toBeVisible()
+  if (process.env.FACTORY_EVIDENCE)
+    await page.screenshot({ path: process.env.FACTORY_EVIDENCE + '/ask-or-post.png' })
+  await button('Choose agents').click()
+  await picker.getByRole('button', { name: 'Builder' }).click()
+  await page.keyboard.press('Escape')
+  await expect(draft).toHaveText('@Tester @Builder Which check failed?')
+  await button('Post only').click()
+  await expect(draft).toHaveText('')
+  expect(starts).toHaveLength(0)
+})
+
+test('choosing an agent before typing keeps the caret after the mention and requires Ask', async ({
+  page,
+}) => {
+  const starts: string[] = []
+  page.on('request', (r) => {
+    if (r.url().endsWith('/api/start')) starts.push(r.postDataJSON().prompt)
+  })
+  await page.goto('/')
+  await page.getByTitle('Team', { exact: true }).click()
+  const button = (name: string) => page.getByRole('button', { name, exact: true })
+  const editor = page.getByLabel('Team message', { exact: true })
+  await button('Choose agents').click()
+  await page
+    .getByRole('dialog', { name: 'Choose agents' })
+    .getByRole('button', { name: 'Reviewer', exact: true })
+    .click()
+  await button('Apply mentions').click()
+  await expect(editor).toBeFocused()
+  await expect(button('Ask in channel')).toHaveCount(0)
+  await page.keyboard.type('Where is the bug?')
+  await expect(editor).toHaveText('@Reviewer Where is the bug?')
+  expect(starts).toHaveLength(0)
+  await button('Ask in channel').click()
+  await expect(page.getByText('Factory ready', { exact: true })).toBeVisible()
+  expect(starts).toHaveLength(1)
+  expect(starts[0]).toContain('Where is the bug?')
+})

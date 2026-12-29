@@ -786,3 +786,13 @@
     grid-template-columns: minmax(0, 1fr);
   }
 }
+
+.team-local-hint {
+  margin-inline: 6px;
+  color: var(--muted-foreground);
+}
+@container (max-width: 720px) {
+  .team-local-hint {
+    display: none;
+  }
+}

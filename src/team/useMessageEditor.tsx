@@ -234,5 +234,5 @@ export function useMessageEditor({
       )}
     </div>
   )
-  return { input, format }
+  return { input, format, replace }
 }

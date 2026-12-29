@@ -1530,6 +1530,10 @@ export function Team({
               </div>
             )}
             <MessageBar
+              recipients={
+                !privateChat && !orphan && checkout && !team.live ? { repo, agents } : undefined
+              }
+              asking={ask?.phase === 'ready'}
               direct={privateChat}
               blocked={privateChat && (dm.phase !== 'ready' || scope.some((p) => !!p.discussion))}
               key={'composer:' + key}
