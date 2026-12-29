@@ -91,9 +91,27 @@ export function discussionLinks(repo: string, posts: Update[], tasks: Task[]) {
   // Keep actionable notes visible. Supporting notes remain searchable and
   // available in the thread once the corresponding full answer arrives.
   const supporting = new Set<Update>()
+  const recipients = new Map<string, string>()
   for (const p of byId.values()) {
-    if (!p || p.pinned || p.reply?.type !== 'note') continue
+    if (!p || p.reply?.type !== 'note') continue
     const n = p.reply.update
+    const session = sessions.get(n.source)
+    if (
+      session?.profileId &&
+      session.source === 'Codex' &&
+      !session.side &&
+      session.job === n.job &&
+      !duplicateJobs.has(n.job) &&
+      p.reply.state !== 'history' &&
+      session.profile === n.author &&
+      n.repo === repo &&
+      p.task === n.source &&
+      p.author === n.author &&
+      p.body === n.body &&
+      p.id === 'team-update-' + n.id
+    )
+      recipients.set(p.id, session.profileId)
+    if (p.pinned) continue
     const answer = answers.get(n.job)
     if (
       answer &&
@@ -113,7 +131,14 @@ export function discussionLinks(repo: string, posts: Update[], tasks: Task[]) {
     )
       supporting.add(p)
   }
-  return { quotes, parents, exchanges: exchanges(parents), supporting }
+  // A historical label can now belong to someone else. Only tie a saved
+  // answer to a current profile after verifying its exact turn above.
+  for (const answer of parents.keys()) {
+    if (answer.task === undefined) continue
+    const profile = sessions.get(answer.task)?.profileId
+    if (profile) recipients.set(answer.id, profile)
+  }
+  return { quotes, parents, exchanges: exchanges(parents), supporting, recipients }
 }
 
 export function discussionQuotes(repo: string, posts: Update[], tasks: Task[]) {

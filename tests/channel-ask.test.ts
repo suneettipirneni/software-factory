@@ -125,6 +125,8 @@ test('channel replies quote only the unique prior job with the exact answer, aut
   }
   const one = make(1, 'Builder'),
     two = make(2, 'Reviewer')
+  one.profileId = 'build'
+  two.profileId = 'review'
   const a = reply(one),
     b = reply(two)
   const rows = [root, a, b],
@@ -147,6 +149,22 @@ test('channel replies quote only the unique prior job with the exact answer, aut
   }
   const links = discussionLinks('web', [...rows, note], tasks)
   assert.deepEqual(links.exchanges.get(b), rows)
+  assert.equal(links.recipients.get(a.id), 'build')
+  assert.equal(links.recipients.get(note.id), 'build')
+  assert.equal(
+    discussionLinks('web', [root, { ...note, pinned: true }], tasks).recipients.get(note.id),
+    'build',
+  )
+  assert.equal(
+    discussionLinks('web', [root, note], [{ ...one, job: 'resumed' }]).recipients.size,
+    0,
+  )
+  assert.equal(links.recipients.get(b.id), 'review')
+  assert.equal(
+    discussionLinks('web', rows, [{ ...one, job: 'replacement' }, two]).recipients.size,
+    0,
+  )
+  assert.equal(discussionLinks('web', rows, [one, two, { ...one, id: 40 }]).recipients.size, 0)
   assert.equal(links.quotes.has(a), false)
   assert.equal(links.parents.get(a), root)
   assert.equal(links.supporting.has(note), true)

@@ -17,6 +17,7 @@ export function channelReply(
   channel: string,
   agents: RecordItem[],
   context?: ThreadContext,
+  recipients?: ReadonlyMap<string, string>,
 ): Route {
   if (!validChannel.test(channel)) return { phase: 'local' }
   if (context?.phase === 'unavailable') return context
@@ -24,21 +25,31 @@ export function channelReply(
   if (brief && (brief.channel !== channel || brief.repo !== repo))
     return { phase: 'unavailable', reason: 'Reopen this thread to send.' }
   const profiles = agents.filter((a) => a.kind === 'Agents' && (!a.repo || a.repo === repo))
-  const target = brief?.messages.find((m) => m.id === brief.focus)
-  const author =
-    target?.author ??
-    brief?.messages.findLast((m) => m.author !== 'You' && m.author !== 'Factory')?.author
+  const target = brief?.focus
+    ? brief.messages.find((m) => m.id === brief.focus)
+    : brief?.messages.findLast((m) => m.author !== 'You' && m.author !== 'Factory')
+  const author = target?.author
+  const savedAnswer = target?.id.startsWith('discussion-') || target?.id.startsWith('team-update-')
+  const profileId = target && recipients?.get(target.id)
   const role = channel === 'engineering' ? 'Builder' : channel === 'review' ? 'Reviewer' : 'Lead'
   const byName =
     author && author !== 'You' && author !== 'Factory'
       ? profiles.filter((a) => a.name === author)
       : []
   const preferred = profiles.filter((a) => a.id === builtins[role])
-  const candidates = byName.length
-    ? byName
-    : preferred.length
-      ? preferred
-      : profiles.filter((a) => a.id === builtins.Lead)
+  const verified = profileId ? profiles.filter((a) => a.id === profileId) : []
+  if (savedAnswer && verified.length !== 1)
+    return {
+      phase: 'unavailable',
+      reason: 'The original agent is unavailable. Mention an agent to continue.',
+    }
+  const candidates = savedAnswer
+    ? verified
+    : byName.length
+      ? byName
+      : preferred.length
+        ? preferred
+        : profiles.filter((a) => a.id === builtins.Lead)
   if (candidates.length !== 1)
     return { phase: 'unavailable', reason: 'Mention a specific agent to get a reply.' }
   const agent = candidates[0]

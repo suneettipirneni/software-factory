@@ -5,13 +5,19 @@ import type { QuotedReply } from '../../shared/contracts'
 
 export function ReplyTarget({
   quote,
+  recipient,
   jump,
   clear,
 }: {
   quote: QuotedReply
+  recipient?: string
   jump?: () => void
   clear?: () => void
 }) {
+  const label =
+    recipient && recipient !== quote.author
+      ? recipient + ' (formerly ' + quote.author + ')'
+      : quote.author
   return (
     <div className="flex min-w-0 items-center gap-1 text-xs text-muted-foreground">
       <button
@@ -21,7 +27,9 @@ export function ReplyTarget({
         onClick={jump}
       >
         <CornerDownRight className="size-3 shrink-0" />
-        <strong className="max-w-[40%] shrink-0 truncate">Replying to {quote.author}</strong>
+        <strong className="max-w-[60%] shrink-0 truncate" title={label}>
+          Replying to {label}
+        </strong>
         <span className="truncate">
           <InlineExcerpt text={quote.body} />
         </span>

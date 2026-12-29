@@ -94,3 +94,26 @@ test('a queued reply can be consumed once in order, canceled independently or pa
   assert.equal(replyQueue(rest, { type: 'take', request: a }), rest)
   assert.deepEqual(replyQueue(queue, { type: 'pause' }), [])
 })
+
+test('a saved answer follows its verified profile through renames and never falls back to another speaker', () => {
+  const saved = { ...answer, id: 'discussion-one-job' }
+  const profiles = [agents[0], { ...agents[1], name: 'Ada' }, { ...agents[2], name: answer.author }]
+  const recipients = new Map([[saved.id, 'build']])
+  for (const focus of [undefined, quoteReply(saved)]) {
+    const context = threadContext('web', 'general', root.id, [root, saved], focus)
+    assert.equal(context.phase, 'ready')
+    const send = (agents: RecordItem[], ids = recipients) =>
+      channelReply('web', 'general', agents, context, ids)
+    const result = send(profiles)
+    assert.equal(result.phase, 'ready')
+    assert.equal(result.name, 'Ada')
+    assert.equal(result.plan.speakers[0].agent.id, 'build')
+    assert.equal(send(profiles, new Map()).phase, 'unavailable')
+    assert.equal(send([profiles[0], profiles[2]]).phase, 'unavailable')
+    assert.equal(send([...profiles, profiles[1]]).phase, 'unavailable')
+    assert.equal(
+      send([profiles[0], profiles[2], { ...profiles[1], repo: 'other' }]).phase,
+      'unavailable',
+    )
+  }
+})

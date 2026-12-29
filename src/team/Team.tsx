@@ -373,7 +373,7 @@ export function Team({
     !(open && chat.deliveries.length) &&
     !waitingForAnswer &&
     !possibleDuplicate
-      ? channelReply(repo, channel, agents, context)
+      ? channelReply(repo, channel, agents, context, relays.recipients)
       : undefined
   const shift = shiftMessages(chat.live, posts, inbox.actions)
   const timeline =
@@ -1720,6 +1720,11 @@ export function Team({
             {replyingTo && !pending && (
               <ReplyTarget
                 quote={replyingTo}
+                recipient={
+                  automatic?.phase === 'ready' && relays.recipients.has(replyingTo.id)
+                    ? automatic.name
+                    : undefined
+                }
                 jump={resolveQuote(replyingTo, parent)}
                 clear={() => {
                   if (!rowDraft || team.editDraft(destination, draft, undefined, null))

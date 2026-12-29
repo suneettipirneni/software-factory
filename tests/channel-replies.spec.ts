@@ -249,3 +249,55 @@ test('a quoted reply queues behind unrelated work and retains only its selected 
   expect(prompts[2]).not.toMatch(/deployment manifests|Later note/)
   await expect(receipts.last().locator('.quoted-note')).toContainText('missing invoice dates')
 })
+
+test('a reply stays with the original agent when another profile takes its former name', async ({
+  page,
+  baseURL,
+}) => {
+  const sessions: Array<{ profileId: string }> = []
+  page.on('request', (request) => {
+    if (request.url().endsWith('/api/start')) sessions.push(request.postDataJSON().session)
+  })
+  const team = () => page.getByTitle('Team', { exact: true }).click()
+  const builder = { kind: 'Agents', id: 'build', name: 'Builder', body: 'Review the code.' }
+  async function replaceLibrary(renamed: boolean) {
+    const response = await page.request.post('/api/state', {
+      headers: { Origin: baseURL!, 'X-Factory': '1' },
+      data: {
+        key: 'library',
+        value: [
+          { ...builder, id: 'replacement' },
+          ...(renamed ? [{ ...builder, name: 'Ada' }] : []),
+        ],
+      },
+    })
+    expect(response.ok()).toBeTruthy()
+    await page.reload()
+    await team()
+  }
+  await page.goto('/')
+  await team()
+  const field = page.getByLabel('Team message', { exact: true })
+  const answers = page.locator('[data-chat-receipt^="discussion-"]')
+  await field.fill('@Builder Inspect the invoice')
+  await page.getByRole('button', { name: 'Ask in channel' }).click()
+  await expect(answers).toHaveCount(1, { timeout: 15000 })
+  await page.evaluate('window.__factoryFlushWrites()')
+  await replaceLibrary(true)
+  await answers.first().getByTitle('Reply to thread').click()
+  await field.fill('What would you change?')
+  await expect(page.getByText('Replying to Ada (formerly Builder)')).toBeVisible()
+  if (process.env.FACTORY_EVIDENCE)
+    await page.screenshot({ path: process.env.FACTORY_EVIDENCE + '/renamed-recipient.png' })
+  await page.getByRole('button', { name: 'Send to Ada' }).click()
+  await expect(answers).toHaveCount(2, { timeout: 15000 })
+  expect(sessions.map((s) => s.profileId)).toEqual(['build', 'build'])
+  await page.evaluate('window.__factoryFlushWrites()')
+  await replaceLibrary(false)
+  await answers.first().getByTitle('Reply to thread').click()
+  await field.fill('Check that again')
+  await expect(page.getByText(/original agent is unavailable/)).toBeVisible()
+  await field.press('Enter')
+  await expect(field).toHaveText('')
+  expect(sessions).toHaveLength(2)
+})
