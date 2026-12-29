@@ -31,6 +31,7 @@ const guideReceipt = () =>
     .locator('.team-message')
     .filter({ hasText: required ? /Required check after SF-/ : /Guidance after SF-/ })
 const observation = 'A 500 cent discount on a 200 cent basket shows a negative total.'
+const testCriterion = 'All three node tests pass.'
 const excluded = 'Unrelated marketing discussion to leave out of the delivery.'
 const receipt = () =>
   page.getByRole('article', { name: 'Delivery · Prevent negative order totals' })
@@ -218,21 +219,33 @@ async function main() {
     await label('Team message').fill(observation)
     await button('Post').click()
     await button('Reply').click()
-    await label('Team message').fill(excluded)
+    await label('Team message').fill(excluded + ' ' + testCriterion)
     await button('Post').click()
     await expect(page.locator('.team-message')).toHaveCount(2)
     await button('Plan goal').first().click()
     await expect(page.getByRole('checkbox', { name: /Unrelated marketing/ })).not.toBeChecked()
-    await shot('00-source', 'Select the checkout observation and exclude the unrelated reply')
+    await button('Choose excerpt').last().click()
+    const field = label('Choose excerpt from You')
+    await field.selectText()
+    await field.press('ArrowRight')
+    for (const _ of testCriterion) await field.press('Shift+ArrowLeft')
+    await button('Use selection').click()
+    await shot(
+      '00-source',
+      'Include the checkout observation and only the test criterion from the reply',
+    )
   } else {
     await nav('Goals')
     await button('New goal').click()
   }
   await label('Goal title').fill('Prevent negative order totals')
   await label('Desired result').fill(brief)
-  await label('Success criteria').fill(
-    'Normal discounts are preserved and equal or excess discounts yield zero.\nAll three node tests pass.',
-  )
+  const behavior = 'Normal discounts are preserved and equal or excess discounts yield zero.'
+  await label('Success criteria').fill(fromTeam ? behavior : behavior + '\n' + testCriterion)
+  if (fromTeam) {
+    await button('Add criterion').last().click()
+    await expect(label('Success criteria')).toHaveValue(behavior + '\n' + testCriterion)
+  }
   if (signed) {
     await label('Maximum cycles').click()
     await page.getByRole('option', { name: '1', exact: true }).click()
@@ -258,7 +271,7 @@ async function main() {
     if (fromTeam)
       assert.deepEqual(
         input.source.messages.map((m) => m.body),
-        [observation],
+        [observation, testCriterion],
       )
     await page.goto('about:blank')
     server.close()
@@ -311,7 +324,7 @@ async function main() {
   if (fromTeam) {
     assert.deepEqual(
       first.goal.source.messages.map((row) => row.body),
-      [observation],
+      [observation, testCriterion],
     )
     if (signed) assert.ok(first.goal.proposal.prompt.includes(threadGuidance))
     assert.ok(first.goal.proposal.prompt.includes(observation))
@@ -452,6 +465,7 @@ async function main() {
   if (fromTeam) {
     for (const step of goal.steps) {
       assert.ok(step.prompt.includes(observation))
+      assert.ok(step.prompt.includes(testCriterion))
       assert.ok(!step.prompt.includes(excluded))
     }
     await button('Open source thread').click()

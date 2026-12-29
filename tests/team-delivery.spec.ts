@@ -128,3 +128,58 @@ test('oversize post requires explicit selection and never autofills excluded tex
   await expect(page.getByLabel('Full Builder prompt')).toContainText('Chosen clause')
   await expect(page.getByLabel('Full Builder prompt')).not.toContainText('Excluded')
 })
+
+test('curate two precise excerpts, reuse text in goal fields and verify the gated prompt', async ({
+  page,
+}) => {
+  const requests: GoalInput[] = []
+  page.on('request', (req) => {
+    if (req.url().endsWith('/api/goals') && req.postDataJSON().action === 'start')
+      requests.push(req.postDataJSON().input)
+  })
+  await page.goto('/')
+  await page.getByTitle('Team', { exact: true }).click()
+  await post(page, 'Private root note. Fix the cart.')
+  await button(page, 'Reply').click()
+  await post(page, 'Private advice. ' + 'x'.repeat(8030) + 'Keep totals stable.')
+  await post(page, 'Excluded third message.')
+  await button(page, 'Plan goal').first().click()
+  const dialog = page.getByRole('dialog')
+  const choose = dialog.getByRole('button', { name: 'Choose excerpt', exact: true })
+  async function selectTail(label: string, text: string) {
+    const field = dialog.getByLabel(label, { exact: true })
+    await field.selectText()
+    await field.press('ArrowRight')
+    for (const _ of text) await field.press('Shift+ArrowLeft')
+    await button(page, 'Use selection').click()
+  }
+  await choose.first().click()
+  await selectTail('Choose source excerpt', 'Fix the cart.')
+  await button(page, 'Add to result').click()
+  await expect(page.getByLabel('Desired result')).toHaveValue('Fix the cart.')
+  await choose.first().click()
+  await button(page, 'Use selection').click()
+  await expect(dialog.getByRole('alert')).toContainText('Highlight')
+  await selectTail('Choose excerpt from You', 'Keep totals stable.')
+  await dialog.getByRole('button', { name: 'Add criterion' }).last().click()
+  await expect(page.getByLabel('Success criteria')).toHaveValue('Keep totals stable.')
+  await page.getByLabel('Goal title').fill('Cart consistency')
+  await page.getByRole('switch', { name: 'Review Builder handoffs' }).click()
+  await shot(page, 'team-excerpt-picker')
+  await button(page, 'Start goal').click()
+  await expect(page.getByRole('article', { name: 'Delivery · Cart consistency' })).toContainText(
+    'Builder approval needed',
+    { timeout: 16000 },
+  )
+  expect(requests).toHaveLength(1)
+  expect(requests[0].source?.messages.map((m) => [m.body, m.excerptStart])).toEqual([
+    ['Fix the cart.', 19],
+    ['Keep totals stable.', 8046],
+  ])
+  await button(page, 'Review handoff').click()
+  await button(page, 'Full prompt').click()
+  const prompt = page.getByLabel('Full Builder prompt')
+  await expect(prompt).toContainText('Keep totals stable.')
+  await expect(prompt).toContainText('Fix the cart.')
+  await expect(prompt).not.toContainText(/Private|Excluded third message|xxxxxx/)
+})

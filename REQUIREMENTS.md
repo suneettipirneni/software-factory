@@ -145,6 +145,7 @@ Implement each group, test it against these criteria, correct failures and recor
 - [x] R118. Attach an isolated local browser to a new or resumed session for one turn with point and region comments.
 - [x] R119. Let operators and authorized agents inspect browser failures while keeping raw console and network payloads out of diagnostics.
 - [x] R120. Carry selected local browser observations into an editable, project-scoped Team draft and support an explicit two-agent investigation.
+- [x] R121. Curate exact passages from multiple Team messages and explicitly promote them into editable goal fields.
 
 See [release evidence and limits](docs/VERIFICATION.md) for the scope of testing.
 
@@ -776,6 +777,12 @@ Open the source thread, select the exact delivery and choose **Require check**. 
 1. In the connected project, select a failing request and exclude unrelated console entries. A changed, ambiguous or expired issue needs fresh selection. Changing filters clears selection.
 2. Draft in #review with existing text and confirm the text survives. Draft in an empty #engineering channel and review the suggested Tester and Reviewer. Missing or ambiguous profiles leave the question unaddressed.
 3. Add reproduction details and ask both agents. Verify a single thread, two read-only turns, the first answer reaching the second speaker and no browser grants. Drafting alone never starts a turn.
+
+### F124 · Turn a discussion into a testable goal · R121
+
+1. Pick a passage from the original message and another from a long reply. Show the selected text, original authors and combined character count. Preserve exact journal offsets through CRLF and Unicode.
+2. Allow explicit addition of a selected passage to the desired result or as one success criterion. Preserve existing operator work, reject overflow and duplicates, and keep the copies editable independently of the context.
+3. Save or start only after finishing selection. Inspect the gated Builder prompt for both passages and confirm the excluded text and unrelated replies are absent.
 
 ## Deliberate exclusions
 

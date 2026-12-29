@@ -735,17 +735,24 @@ export function Team({
                       <span className="team-action-label">Discuss thread</span>
                     </Button>
                   )}
-                {checkout && !automated && savedRoots.has(p.parent ?? p.id) && (
-                  <Button
-                    size="xs"
-                    variant="ghost"
-                    title="Create delivery goal from thread"
-                    onClick={() => propose(threadSelection(p, team.posts))}
-                  >
-                    <Target data-icon="inline-start" />
-                    <span className="team-action-label">Plan goal</span>
-                  </Button>
-                )}
+                {checkout &&
+                  !automated &&
+                  p.author !== 'Factory' &&
+                  savedRoots.has(p.parent ?? p.id) && (
+                    <Button
+                      size="xs"
+                      variant="ghost"
+                      title="Create delivery goal from thread"
+                      onClick={() => {
+                        const thread = threadSelection(p, team.posts)
+                        if (thread) propose(thread)
+                        else toast.error('Reopen the original Team message before planning a goal.')
+                      }}
+                    >
+                      <Target data-icon="inline-start" />
+                      <span className="team-action-label">Plan goal</span>
+                    </Button>
+                  )}
                 {canReference(p) && (
                   <Button
                     variant="ghost"

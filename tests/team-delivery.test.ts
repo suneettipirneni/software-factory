@@ -1,10 +1,11 @@
+import { initialPicker, pickMessage } from '../src/goals/threadPicker.ts'
 import type { Task } from '../src/tasks/types.ts'
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import type { Goal } from '../shared/loops.ts'
 import { projectChat } from '../src/team/projectChat.ts'
 import { buildFeed, notices } from '../src/team/feed.ts'
-import { threadSelection, threadSnapshot } from '../src/goals/teamBrief.ts'
+import { threadSelection } from '../src/goals/teamBrief.ts'
 
 const root = {
   repo: 'store',
@@ -23,7 +24,7 @@ const selected = {
   body: 'One dollar subtotal',
 }
 const posts = [root, selected, { ...selected, id: 'followup', created: 3, body: 'More scope' }]
-const source = threadSnapshot(threadSelection(selected, posts)!, [selected.id])
+const source = initialPicker(threadSelection(selected, posts)!).source
 const goal: Goal = {
   id: 'goal1',
   repo: 'store',
@@ -57,7 +58,7 @@ test('thread selection excludes unrelated projects, channels, assignments and la
   const options = threadSelection(selected, [
     ...posts,
     { ...root, repo: 'elsewhere' },
-    { ...selected, channel: 'shipping' },
+    { ...selected, id: 'shipping-note', channel: 'shipping' },
     { ...selected, id: 'derived', assignment: true },
   ])!
   assert.equal(options.options.length, 3)
@@ -66,10 +67,26 @@ test('thread selection excludes unrelated projects, channels, assignments and la
     [selected.id],
   )
   assert.deepEqual(
-    threadSnapshot(options, [selected.id, root.id]).messages.map((m) => m.id),
+    pickMessage(options, initialPicker(options), {
+      type: 'include',
+      id: root.id,
+    }).source.messages.map((m) => m.id),
     [root.id, selected.id],
   )
   assert.equal(threadSelection(selected, [selected]), undefined)
+})
+test('planning rejects a reused source and excludes ambiguous optional replies', () => {
+  assert.equal(threadSelection({ ...selected, created: 5 }, posts), undefined)
+  assert.equal(
+    threadSelection(selected, [...posts, { ...selected, channel: 'shipping' }]),
+    undefined,
+  )
+  assert.equal(threadSelection(selected, [...posts, { ...root, assignment: true }]), undefined)
+  const thread = threadSelection(selected, [...posts, { ...posts[2], channel: 'shipping' }])
+  assert.deepEqual(
+    thread?.options.map((row) => row.id),
+    [root.id, selected.id],
+  )
 })
 test('one Team status reply links a delivery across approval and stop without a duplicate inbox entry', () => {
   const rows = buildFeed('store', posts, [], [goal])
@@ -107,7 +124,12 @@ test('a source receipt never attaches to replaced or ambiguous posts', () => {
 test('long thread messages attach only a selected exact passage, including repeated phrases', () => {
   const large = { ...root, body: 'total' + ' '.repeat(8200) + 'total' }
   const options = threadSelection(large, [large])!
-  const source = threadSnapshot(options, [root.id], [8205, 8210])
+  const source = pickMessage(options, initialPicker(options), {
+    type: 'select',
+    id: root.id,
+    start: 8205,
+    end: 8210,
+  }).source
   assert.equal(source.messages[0].body, 'total')
   assert.equal(source.messages[0].excerptStart, 8205)
   assert.equal(

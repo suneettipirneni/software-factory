@@ -1,5 +1,11 @@
 # Factory verification · 28 December 2026
 
+## 29 December 2026 · Team excerpts through delivery
+
+A signed-in run of `node tests/builder-live.cjs --from-team --resume-draft --signed-in --require-check` reproduced a negative cart total in a disposable checkout. Two selected passages survived a backend restart. The excluded passage stayed out of all four agent prompts. A branch switch invalidated the first Builder approval. Only the revised, approved proposal ran with write access.
+
+Lead, Builder, Tester and Reviewer each sent one note. Each subsequent agent replied to the preceding agent. Three independent checks passed, including the criterion copied from Team. Only `price.mjs` changed. The original thread showed one status reply after reload and linked to the review. The run took 125 seconds and ended awaiting human approval.
+
 ## 29 December 2026 · Browser handoff in a resumed session
 
 A signed-in Codex CLI run started with an ordinary read-only chat against a disposable workspace. The first attempt at sharing a local cart on the next turn failed because the thread retained the initial no-browser guidance. The harness now registers a dormant tool with consistent instructions and checks the grant on every call.
@@ -500,11 +506,23 @@ A separate browser fixture simulated a misleading PASS with a missing named test
 - The desktop test starts a chat, marks a region, reloads, hides and reopens the browser, cancels placement, then places the saved note at a new point. The fixture clicks the coordinates parsed from the delivered message. The counter changes once. The next plain follow-up has no browser grant. A draft typed while that follow-up waits for admission survives the acknowledgement.
 - Linux job 162732022481 failed on the initial Chromium screenshot before the cancellation test reached its replacement load. A focused fault-injection test now reproduces that protocol error on the first capture and after a click. A second consecutive failure while opening another page leaves the original page, control identity and counter intact. The local test exercises retry handling, not the underlying Linux compositor.
 
+## 29 December 2026 · Team excerpts through delivery
+
+A signed-in run of `node tests/builder-live.cjs --from-team --resume-draft --signed-in --require-check` reproduced a negative cart total in a disposable checkout. Two selected passages survived a backend restart. The excluded passage stayed out of all four agent prompts. A branch switch invalidated the first Builder approval. Only the revised, approved proposal ran with write access.
+
+Lead, Builder, Tester and Reviewer each sent one note. Each subsequent agent replied to the preceding agent. Three independent checks passed, including the criterion copied from Team. Only `price.mjs` changed. The original thread showed one status reply after reload and linked to the review. The run took 125 seconds and ended awaiting human approval.
+
 ## 29 December 2026 · Browser diagnostics
 
 With Chromium installed and the Codex CLI signed in, run `node --experimental-strip-types tests/browser-live.cjs --resume --diagnostics` after building. This uses two real turns. The temporary workspace and cart server are isolated from the project. Set `FACTORY_EVIDENCE` to choose the output directory for the journal and screenshots.
 
 The operator started an ordinary chat and shared a marked cart in the follow-up. One click changed the label to “Added to cart” while a local stock lookup returned HTTP 503. Codex requested diagnostics, reported the failed request and console error, and explicitly left backend success unverified. The activity trace recorded one click and control returned to the operator. This was a disposable local page, with no purchase or outside service.
+
+## 29 December 2026 · Team excerpts through delivery
+
+A signed-in run of `node tests/builder-live.cjs --from-team --resume-draft --signed-in --require-check` reproduced a negative cart total in a disposable checkout. Two selected passages survived a backend restart. The excluded passage stayed out of all four agent prompts. A branch switch invalidated the first Builder approval. Only the revised, approved proposal ran with write access.
+
+Lead, Builder, Tester and Reviewer each sent one note. Each subsequent agent replied to the preceding agent. Three independent checks passed, including the criterion copied from Team. Only `price.mjs` changed. The original thread showed one status reply after reload and linked to the review. The run took 125 seconds and ended awaiting human approval.
 
 ## 29 December 2026 · Browser to Team
 

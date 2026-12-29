@@ -1,69 +1,103 @@
-import { useRef, useState } from 'react'
-import { ChevronDown, MessagesSquare } from 'lucide-react'
-import { Field, FieldLabel, FieldLegend, FieldSet } from '@/components/ui/field'
+import { useRef, useState, useLayoutEffect } from 'react'
+import { ChevronDown, MessagesSquare, Scissors, ListChecks, TextQuote } from 'lucide-react'
+import { FieldLabel, FieldLegend, FieldSet } from '@/components/ui/field'
 import { Textarea } from '@/components/ui/textarea'
 import { Checkbox } from '@/components/ui/checkbox'
 import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible'
 import { contextLimit, type GoalSource } from '../../shared/goalSource'
+import type { GoalField, PickerEvent, PickerState } from './threadPicker'
 
 type Props = {
   source: GoalSource
   picker?: {
     options: GoalSource['messages']
-    change: (ids: string[]) => void
-    excerpt: (range: [number, number]) => void
+    editor: PickerState['editor']
+    pick: (event: PickerEvent) => void
+    copy: (field: GoalField, id: string) => void
   }
 }
 export function ThreadContext({ source, picker }: Props) {
   const text = useRef<HTMLTextAreaElement>(null)
-  const ids = source.messages.map((m) => m.id)
   const count = source.messages.reduce((n, m) => n + m.body.length, 0)
   const [expanded, expand] = useState(!!picker)
+  const editing = picker?.editor.phase === 'selecting' ? picker.editor : undefined
+  useLayoutEffect(() => {
+    if (!expanded || !editing) return
+    const field = text.current
+    if (!field) return
+    const previous = source.messages.find((row) => row.id === editing.id)
+    field.focus()
+    if (previous?.excerptStart !== undefined && previous.body) {
+      const original = picker?.options.find((row) => row.id === editing.id)?.body
+      if (original) {
+        const offset = original.slice(0, previous.excerptStart).replaceAll('\r\n', '\n').length
+        field.setSelectionRange(offset, offset + previous.body.replaceAll('\r\n', '\n').length)
+      }
+    }
+  }, [expanded, editing?.id])
+  const total = source.messages.length
   return (
-    <Collapsible open={expanded} onOpenChange={expand} className="min-w-0 rounded-lg border">
+    <Collapsible
+      open={expanded}
+      onOpenChange={expand}
+      disabled={!!editing}
+      className="min-w-0 rounded-lg border"
+    >
       <CollapsibleTrigger asChild>
         <Button variant="ghost" type="button" size="sm" className="w-full min-w-0 justify-start">
           <MessagesSquare data-icon="inline-start" />
           <span className="truncate">#{source.channel}</span>
           <Badge variant="secondary">
-            {ids.length} {ids.length === 1 ? 'message' : 'messages'}
+            {total} {total === 1 ? 'message' : 'messages'}
           </Badge>
-          <ChevronDown className="ml-auto" data-icon="inline-end" />
+          {picker && (
+            <span className="ml-auto font-mono text-[11px] text-muted-foreground">
+              {count.toLocaleString()} / 8,000
+            </span>
+          )}
+          <ChevronDown className={picker ? '' : 'ml-auto'} data-icon="inline-end" />
         </Button>
       </CollapsibleTrigger>
       <CollapsibleContent>
         <FieldSet className="gap-1 px-2 pb-2">
           <FieldLegend className="sr-only">Team context</FieldLegend>
-          <div className="max-h-44 overflow-auto" tabIndex={0} aria-label="Thread messages">
+          <div
+            className="scroll-fade-y max-h-64 divide-y overflow-auto"
+            tabIndex={0}
+            aria-label="Thread messages"
+          >
             {(picker?.options ?? source.messages).map((m) => {
               const primary = m.id === source.selected
-              const checked = ids.includes(m.id)
-              const disabled =
-                primary || (!checked && (ids.length >= 12 || m.body.length + count > contextLimit))
+              const saved = source.messages.find((row) => row.id === m.id)
+              const partial = saved?.excerptStart !== undefined
+              const choosing = editing?.id === m.id
+              const available = contextLimit - count + (saved?.body.length ?? 0)
+              const fits = m.body.length <= available
+              const full = !saved && total >= 12
+              const id = m.id
               return (
-                <Field key={m.id} orientation="horizontal" className="items-start gap-2 p-1">
+                <div key={id} className="flex min-w-0 items-start gap-2 px-1 py-2">
                   {picker && (
                     <Checkbox
-                      id={'include-' + m.id}
+                      id={'include-' + id}
+                      className="mt-0.5"
                       aria-label={'Include message from ' + m.author + ' · ' + m.body.slice(0, 64)}
-                      checked={checked}
-                      disabled={disabled}
-                      onCheckedChange={(on) =>
-                        picker.change(on ? [...ids, m.id] : ids.filter((id) => id !== m.id))
-                      }
+                      checked={!!saved}
+                      disabled={!!editing || primary || full || (!saved && !fits)}
+                      onCheckedChange={(on) => picker.pick({ type: on ? 'include' : 'remove', id })}
                     />
                   )}
-                  <div className="grid min-w-0 gap-1">
+                  <div className="grid min-w-0 flex-1 gap-1">
                     <FieldLabel
-                      htmlFor={picker ? 'include-' + m.id : undefined}
-                      className="flex-wrap"
+                      htmlFor={picker ? 'include-' + id : undefined}
+                      className="flex-wrap gap-2"
                     >
                       <span className="wrap-anywhere">{m.author}</span>
-                      {primary && (
+                      {(primary || partial) && (
                         <Badge variant="outline">
-                          {m.excerptStart !== undefined ? 'Source excerpt' : 'Source'}
+                          {partial ? (primary ? 'Source excerpt' : 'Excerpt') : 'Source'}
                         </Badge>
                       )}
                       <time className="text-xs text-muted-foreground">
@@ -75,63 +109,124 @@ export function ThreadContext({ source, picker }: Props) {
                         })}
                       </time>
                     </FieldLabel>
-                    {picker && primary && m.body.length > contextLimit ? (
+                    {picker && choosing ? (
                       <>
-                        <span className="text-xs">
-                          This message exceeds 8,000 characters. Highlight a passage and choose Use
-                          selection.
+                        <span className="text-xs text-muted-foreground">
+                          Highlight a passage of up to {available.toLocaleString()} characters and
+                          choose Use selection.
                         </span>
                         <Textarea
                           readOnly
-                          aria-label="Choose source excerpt"
+                          aria-label={
+                            primary ? 'Choose source excerpt' : 'Choose excerpt from ' + m.author
+                          }
                           value={m.body}
-                          className="max-h-32"
+                          className="max-h-28 font-sans text-xs"
                           ref={text}
                         />
-                        <Button
-                          type="button"
-                          variant="outline"
-                          size="xs"
-                          onClick={() => {
-                            const field = text.current
-                            if (!field) return
-                            // Chromium normalizes CRLF to LF for textarea selections.
-                            const originalOffset = (position: number) => {
-                              let offset = position
-                              for (let i = 0; i < offset; i++)
-                                if (m.body[i] === '\r' && m.body[i + 1] === '\n') offset++
-                              return offset
-                            }
-                            picker.excerpt([
-                              originalOffset(field.selectionStart),
-                              originalOffset(field.selectionEnd),
-                            ])
-                          }}
-                        >
-                          Use selection
-                        </Button>
+                        <div className="flex flex-wrap items-center gap-1">
+                          <Button
+                            type="button"
+                            size="xs"
+                            onClick={() => {
+                              const field = text.current
+                              if (field)
+                                picker.pick({
+                                  type: 'select',
+                                  id,
+                                  start: field.selectionStart,
+                                  end: field.selectionEnd,
+                                })
+                            }}
+                          >
+                            Use selection
+                          </Button>
+                          {(!primary || saved?.body) && (
+                            <Button
+                              type="button"
+                              size="xs"
+                              variant="ghost"
+                              onClick={() => picker.pick({ type: 'cancel', id })}
+                            >
+                              Cancel
+                            </Button>
+                          )}
+                        </div>
+                        {editing.error && (
+                          <span role="alert" className="text-xs text-destructive">
+                            {editing.error}
+                          </span>
+                        )}
                       </>
                     ) : (
-                      <span className="whitespace-pre-wrap wrap-anywhere text-xs">{m.body}</span>
+                      <>
+                        <span
+                          role={partial && picker ? 'status' : undefined}
+                          className="max-h-28 overflow-auto text-xs whitespace-pre-wrap wrap-anywhere"
+                        >
+                          {partial && picker && <strong>Selected excerpt · </strong>}
+                          {saved?.body ?? m.body}
+                        </span>
+                        {picker && (
+                          <div className="flex flex-wrap items-center gap-1">
+                            <Button
+                              type="button"
+                              size="xs"
+                              variant="ghost"
+                              disabled={!!editing || full || !available}
+                              onClick={() => picker.pick({ type: 'edit', id })}
+                            >
+                              <Scissors />
+                              {partial ? 'Edit excerpt' : 'Choose excerpt'}
+                            </Button>
+                            {partial && fits && (
+                              <Button
+                                type="button"
+                                size="xs"
+                                variant="ghost"
+                                disabled={!!editing}
+                                onClick={() => picker.pick({ type: 'include', id })}
+                              >
+                                Use full message
+                              </Button>
+                            )}
+                            {saved && (
+                              <>
+                                <Button
+                                  type="button"
+                                  size="xs"
+                                  variant="secondary"
+                                  disabled={!!editing}
+                                  onClick={() => picker.copy('instructions', id)}
+                                >
+                                  <TextQuote />
+                                  Add to result
+                                </Button>
+                                <Button
+                                  type="button"
+                                  size="xs"
+                                  variant="secondary"
+                                  disabled={!!editing}
+                                  onClick={() => picker.copy('checks', id)}
+                                >
+                                  <ListChecks />
+                                  Add criterion
+                                </Button>
+                              </>
+                            )}
+                          </div>
+                        )}
+                      </>
                     )}
                   </div>
-                </Field>
+                </div>
               )
             })}
           </div>
-          {picker && source.messages.some((m) => m.excerptStart !== undefined) && (
-            <span
-              role="status"
-              className="max-h-20 overflow-y-auto text-xs whitespace-pre-wrap wrap-anywhere"
-            >
-              Selected excerpt ·{' '}
-              {source.messages.find((m) => m.id === source.selected)?.body || 'Select text above'}
-            </span>
-          )}
           {picker && (
             <span className="text-xs text-muted-foreground">
-              {count.toLocaleString()} / 8,000 characters · Only checked messages go to each agent.
-              Later replies stay in Team.
+              Checked context goes to each agent. Text copied into the fields below stays there if
+              you uncheck a message.
             </span>
           )}
         </FieldSet>

@@ -23,7 +23,15 @@ import { standard, freezeTeam, turns, type Pipeline } from '../../shared/pipelin
 import type { Goal, GoalInput } from '../../shared/loops'
 import type { Connection, RecordItem } from '../../shared/contracts'
 import type { useGoals } from './useGoals'
-import { threadSnapshot, type ThreadSelection } from './teamBrief'
+import {
+  initialPicker,
+  pickMessage,
+  appendPassage,
+  type GoalField,
+  type PickerEvent,
+} from './threadPicker'
+import { toast } from 'sonner'
+import { type ThreadSelection } from './teamBrief'
 import { GoalDrafts } from './GoalDrafts'
 import { RepairDetails } from './RepairContext'
 import { ThreadContext } from './ThreadContext'
@@ -66,15 +74,31 @@ export function GoalComposer({
     started,
   })
   const initial = draft?.input ?? seed
-  const [selected, select] = useState(() => (thread ? [thread.selected] : []))
-  const [excerpt, setExcerpt] = useState<[number, number]>()
+  const [picker, setPicker] = useState(() => (thread ? initialPicker(thread) : undefined))
+  const [selectionWarning, warnSelection] = useState(false)
+  const [fields, setFields] = useState(() => ({
+    instructions: initial?.instructions ?? '',
+    checks: initial?.checks.join('\n') ?? '',
+  }))
+  function pick(event: PickerEvent) {
+    warnSelection(false)
+    setPicker((current) => (thread && current ? pickMessage(thread, current, event) : current))
+  }
+  function copy(field: GoalField, id: string) {
+    const message = picker?.source.messages.find((m) => m.id === id)
+    if (!message || picker?.editor.phase !== 'idle' || frozen) return
+    const result = appendPassage(field, fields[field], message.body)
+    if (result.phase === 'rejected') return toast.error(result.error)
+    setFields({ ...fields, [field]: result.value })
+    toast(
+      field === 'checks'
+        ? 'Added a success criterion. Edit or remove it below.'
+        : 'Added to the desired result. Edit or remove it below.',
+    )
+  }
   const pipelinePicker = useRef<HTMLButtonElement>(null)
   const [detached, detach] = useState(false)
-  const source = detached
-    ? undefined
-    : thread
-      ? threadSnapshot(thread, selected, excerpt)
-      : initial?.source
+  const source = detached ? undefined : thread ? picker?.source : initial?.source
   const [teamId, chooseTeam] = useState<string>()
   const options = [standard, ...teams]
   const original = draft?.input
@@ -111,6 +135,10 @@ export function GoalComposer({
     (uncertain || (!needsChoice && !current && launchEnabled))
   function submit(data: FormData, intent: 'start' | 'save') {
     if (intent === 'start' ? !canStart : frozen || needsChoice) return
+    if (picker?.editor.phase === 'selecting') {
+      warnSelection(true)
+      return
+    }
     void run(intent, {
       repo: connection.project,
       title: String(data.get('title') ?? ''),
@@ -127,19 +155,22 @@ export function GoalComposer({
       source,
     })
   }
-  const notice = conflict
-    ? 'This draft started in another window. Copy any unsaved changes before closing.'
-    : launch.phase === 'failed'
-      ? launch.message
-      : needsChoice && !uncertain
-        ? 'Choose a current team before saving or starting.'
-        : uncertain
-          ? 'Start unconfirmed. Retry sends the same request. If you close, check Goals and Drafts before starting again.'
-          : !launchEnabled
-            ? 'Codex is unavailable. You can still save a draft.'
-            : current
-              ? 'A goal is running. Save a draft or pause it before starting another.'
-              : undefined
+  const notice =
+    selectionWarning && picker?.editor.phase === 'selecting'
+      ? 'Finish selecting your Team excerpt before continuing. The thread limit is 8,000 characters.'
+      : conflict
+        ? 'This draft started in another window. Copy any unsaved changes before closing.'
+        : launch.phase === 'failed'
+          ? launch.message
+          : needsChoice && !uncertain
+            ? 'Choose a current team before saving or starting.'
+            : uncertain
+              ? 'Start unconfirmed. Retry sends the same request. If you close, check Goals and Drafts before starting again.'
+              : !launchEnabled
+                ? 'Codex is unavailable. You can still save a draft.'
+                : current
+                  ? 'A goal is running. Save a draft or pause it before starting another.'
+                  : undefined
   return (
     <Dialog
       wide
@@ -158,8 +189,8 @@ export function GoalComposer({
               <ThreadContext
                 source={source}
                 picker={
-                  thread
-                    ? { options: thread.options, change: select, excerpt: setExcerpt }
+                  thread && picker
+                    ? { options: thread.options, editor: picker.editor, pick, copy }
                     : undefined
                 }
               />
@@ -192,7 +223,8 @@ export function GoalComposer({
                 id="goal-target"
                 required
                 name="instructions"
-                defaultValue={initial?.instructions}
+                value={fields.instructions}
+                onChange={(e) => setFields({ ...fields, instructions: e.target.value })}
                 placeholder="Describe the result, constraints and verification approach…"
                 maxLength={16000}
               />
@@ -203,7 +235,8 @@ export function GoalComposer({
                 id="goal-criteria"
                 required
                 name="checks"
-                defaultValue={initial?.checks.join('\n')}
+                value={fields.checks}
+                onChange={(e) => setFields({ ...fields, checks: e.target.value })}
                 placeholder="Success criteria, one per line"
                 maxLength={5000}
               />
@@ -311,7 +344,11 @@ export function GoalComposer({
           </FieldGroup>
         </fieldset>
         {notice && (
-          <Alert variant={conflict || launch.phase === 'failed' ? 'destructive' : 'default'}>
+          <Alert
+            variant={
+              selectionWarning || conflict || launch.phase === 'failed' ? 'destructive' : 'default'
+            }
+          >
             <AlertDescription className="max-h-28 overflow-auto wrap-anywhere">
               <div className="flex flex-wrap items-center gap-2">
                 <span>{notice}</span>
