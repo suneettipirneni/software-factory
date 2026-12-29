@@ -86,6 +86,7 @@ export const loopRequest = z.discriminatedUnion('action', [
   }),
   z.object({
     action: z.enum(['guide', 'require-check']),
+    promotes: z.uuid().optional(),
     receipt: z.uuid().optional(),
     locations: z.array(z.string().min(1).max(450)).max(12).optional(),
     from: guideSource,
@@ -120,6 +121,7 @@ export type GoalGuide = {
   extensionFrom?: number
   blockerId?: string
   required?: true
+  promotes?: string
   revision?: true
   receipt: string
   job: string

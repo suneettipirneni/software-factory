@@ -803,3 +803,63 @@ test('a decision that cannot fit keeps the assignment waiting and preserves earl
   }
   assert.fail('An unbounded set of decisions was admitted')
 })
+
+test('a saved instruction can become mandatory during review without rewriting past briefs', async (t) => {
+  const w = setup(t)
+  const g = w.start()
+  w.decide(g)
+  const guidance = 'No charge for an empty cart'
+  const original = {
+    action: 'guide',
+    id: g.id,
+    job: g.steps[0].job,
+    receipt: crypto.randomUUID(),
+    guidance,
+  }
+  w.handle(original)
+  await w.finish()
+  const prior = g.steps[1].prompt
+  assert.ok(prior.includes('Operator guidance: ' + guidance))
+  await w.finish()
+  const promotion = {
+    action: 'require-check',
+    job: g.steps[2].job,
+    id: g.id,
+    guidance,
+    receipt: crypto.randomUUID(),
+    promotes: original.receipt,
+  }
+  for (const bad of [
+    { ...promotion, promotes: undefined },
+    { ...promotion, promotes: crypto.randomUUID() },
+    { ...promotion, action: 'guide' },
+    { ...promotion, guidance: 'Different check' },
+    { ...promotion, job: original.job },
+    { ...promotion, from: { repo: g.repo, channel: 'general', root: 'thread' } },
+  ])
+    assert.throws(() => w.handle(bad))
+  w.fault.writes = 'before'
+  assert.throws(() => w.handle(promotion))
+  assert.equal(g.guides?.length, 1)
+  w.fault.writes = 'after'
+  w.handle(promotion)
+  w.fault.writes = 'normal'
+  assert.throws(() => w.handle({ ...promotion, receipt: crypto.randomUUID() }))
+  assert.equal(g.steps[1].prompt, prior)
+  await w.finish('completed', 'CHECK 1 PASS suite green\nCHECK 2 PASS guessed\nVERDICT: PASS')
+  assert.equal(g.steps[2].criteria![1].state, 'missing')
+  const restored = w.restart()
+  assert.equal(restored.guides?.length, 2)
+  assert.equal(restored.guides?.[0].required, undefined)
+  assert.equal(restored.guides?.[1].promotes, original.receipt)
+  assert.ok(restored.proposal!.prompt.includes('Team check 1 · ' + guidance))
+  assert.ok(!restored.proposal!.prompt.includes('Operator guidance: ' + guidance))
+  w.decide(restored)
+  await w.finish()
+  await w.finish()
+  await w.finish(
+    'completed',
+    'CHECK 1 PASS suite green\nCHECK 2 PASS no charge recorded\nVERDICT: PASS',
+  )
+  assert.equal(restored.status, 'review')
+})

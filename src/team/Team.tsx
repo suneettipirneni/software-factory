@@ -1,3 +1,4 @@
+import { PromoteGuide } from './PromoteGuide'
 import { MessageTime } from './MessageTime'
 import { ExchangePreview } from './ExchangePreview'
 import { WaitingForYou } from './WaitingForYou'
@@ -928,6 +929,13 @@ export function Team({
             >
               {p.guidance?.displayText ?? p.guidance?.text ?? p.body}
             </MessageResponse>
+          )}
+          {p.guidance?.offer && open && !mirror && !filtered && (
+            <PromoteGuide
+              key={p.guidance.offer.request.job}
+              offer={p.guidance.offer}
+              control={control}
+            />
           )}
           {summary && (
             <Button

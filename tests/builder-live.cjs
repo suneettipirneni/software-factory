@@ -20,7 +20,8 @@ const { startFactory } = require('../server/service.ts')
 const signed = process.argv.includes('--signed-in')
 const fromTeam = process.argv.includes('--from-team')
 const resumeDraft = process.argv.includes('--resume-draft')
-const required = process.argv.includes('--require-check')
+const promote = process.argv.includes('--promote-check')
+const required = promote || process.argv.includes('--require-check')
 if (required && (!signed || !fromTeam))
   throw Error('--require-check needs --signed-in and --from-team')
 const threadGuidance = required
@@ -299,7 +300,17 @@ async function main() {
     if (signed) {
       await expect(button('Guide next turn')).toBeVisible()
       await label('Team message').fill(threadGuidance)
-      await button(required ? 'Require check' : 'Guide next turn').click()
+      await button(required && !promote ? 'Require check' : 'Guide next turn').click()
+      if (promote) {
+        await button('Make required').click()
+        await shot('01-promote', 'Confirm the saved instruction as a mandatory check')
+        await button('Require evidence').click()
+        await expect(guideReceipt()).toHaveCount(1)
+        const { guides } = inspect().goal
+        assert.equal(guides.length, 2)
+        assert.equal(guides[1].promotes, guides[0].receipt)
+        assert.equal(guides[0].required, undefined)
+      }
       await expect(label('Team message')).toHaveText('')
       assert.ok(inspect().goal.feedback.includes(threadGuidance))
       await shot('01-direction', 'Guide the next turn from the original conversation')
@@ -423,8 +434,15 @@ async function main() {
     log('[Three independent checks](checks.txt) passed. Only [price.mjs](delivery.patch) changed.')
     assert.equal(goal.status, 'review')
     if (required) {
-      assert.equal(goal.guides.length, 1)
-      assert.equal(goal.guides[0].required, true)
+      assert.equal(goal.guides.length, promote ? 2 : 1)
+      assert.equal(goal.guides.at(-1).required, true)
+      if (promote) {
+        assert.equal(goal.guides[1].promotes, goal.guides[0].receipt)
+        for (const step of goal.steps.slice(1)) {
+          assert.ok(step.prompt.includes('Team check 1 · ' + threadGuidance))
+          assert.ok(!step.prompt.includes('Operator guidance: ' + threadGuidance))
+        }
+      }
       assert.equal(goal.steps[3].criteria[2].state, 'pass')
       execFileSync(
         process.execPath,
@@ -490,7 +508,7 @@ async function main() {
         await shot('09-reviewer', 'Follow the evidence to the exact Reviewer transcript')
         await page.getByTitle('Close session', { exact: true }).click()
       }
-      log('One guidance receipt survived reload and identified the exact Builder brief.')
+      log('The guidance receipt survived reload and identified the exact Builder brief.')
     }
     await shot('09-source', 'Return to the original thread and verify one durable status reply')
     if (signed) {

@@ -212,6 +212,7 @@ async function sendGuide(
         g.extensionFrom === (action.action === 'extend-cycle' ? action.budget : undefined) &&
         g.blockerId === (action.action === 'answer-blocker' ? action.blockerId : undefined) &&
         !!g.required === (action.action === 'require-check') &&
+        g.promotes === (action.action === 'require-check' ? action.promotes : undefined) &&
         g.job === action.job &&
         g.thread === (from ? 'source' : 'goal') &&
         goal.feedback[g.index] === action.guidance,

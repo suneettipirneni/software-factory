@@ -1,5 +1,5 @@
 import { sessionCode } from './sessionCode.ts'
-import type { Goal } from './loops.ts'
+import type { Goal, GoalGuide } from './loops.ts'
 
 export type Criterion = { state: 'missing' } | { state: 'pass' | 'fail'; evidence: string }
 export function gapLine(number: number, row: Criterion) {
@@ -122,6 +122,57 @@ export const teamCheckLimit = 4
 export const teamCheckLength = 500
 export function remainingTeamChecks(g: Goal) {
   return Math.max(0, teamCheckLimit - (g.guides ?? []).filter((guide) => guide.required).length)
+}
+
+function originalGuidance(g: Goal, receipt: string, thread: GoalGuide['thread'], text: string) {
+  const rows = g.guides ?? []
+  const matches = rows.filter((r) => r.receipt === receipt)
+  const original = matches[0]
+  if (
+    matches.length !== 1 ||
+    original.thread !== thread ||
+    original.retry ||
+    original.blockerId ||
+    original.revision ||
+    original.required ||
+    original.promotes ||
+    rows.filter((r) => r.index === original.index).length !== 1 ||
+    g.steps.filter((s) => s.job === original.job).length !== 1 ||
+    !text?.trim() ||
+    g.feedback[original.index] !== text
+  )
+    return
+  return original
+}
+
+// Only coalesce receipts that still identify the exact original instruction.
+export function promotedFrom(g: Goal, check: GoalGuide) {
+  if (!check.required || !check.promotes || check.promotes === check.receipt) return
+  const original = originalGuidance(g, check.promotes, check.thread, g.feedback[check.index])
+  if (
+    original &&
+    original.index < check.index &&
+    g.guides?.filter(
+      (r) =>
+        r.promotes === check.promotes || r.index === check.index || r.receipt === check.receipt,
+    ).length === 1
+  )
+    return original
+}
+
+// Promotion appends a check to the current turn. Never change which checks
+// an earlier Reviewer was expected to verify or overwrite a guidance receipt.
+export function guidePromotion(g: Goal, receipt: string, thread: 'goal' | 'source', text: string) {
+  const rows = g.guides ?? []
+  const original = originalGuidance(g, receipt, thread, text)
+  if (!original) return { phase: 'invalid' } as const
+  if (
+    rows.some((r) => r.promotes === receipt || (r.required && g.feedback[r.index] === text)) ||
+    g.checks.includes(text)
+  )
+    return { phase: 'required' } as const
+  if (text.length > teamCheckLength || !remainingTeamChecks(g)) return { phase: 'limited' } as const
+  return { phase: 'eligible', original } as const
 }
 
 // The admission brief stays immutable. Check order is the journal order,

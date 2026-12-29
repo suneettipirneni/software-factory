@@ -1,6 +1,7 @@
+import { promotionOffer, type PromotionOffer } from './promotion.ts'
 import { reviewHeading } from '../../shared/reviewRevision.ts'
 import { checkHistory, type CheckRef } from './checkAttempts.ts'
-import { latestReview } from '../../shared/rechecks.ts'
+import { promotedFrom, latestReview } from '../../shared/rechecks.ts'
 import { goalPhase, type Goal, type GoalGuide } from '../../shared/loops.ts'
 import { sessionCode } from '../../shared/sessionCode.ts'
 import { standard } from '../../shared/pipelines.ts'
@@ -32,6 +33,7 @@ function checkStatus(goal: Goal, ref: CheckRef, text: string): CheckStatus {
     : 'Awaiting evidence'
 }
 export type GuideDisplay = {
+  offer?: PromotionOffer
   decision?: { goal: string; receipt: string }
   reference?: CheckRef
   check?: CheckStatus
@@ -101,7 +103,17 @@ export function goalGuides(
   tasks: Task[],
 ): Update[] {
   const rows: Update[] = []
+  const combined = new Set<GoalGuide>()
+  const promotions = new Set<GoalGuide>()
+  for (const check of goal.guides ?? []) {
+    const prior = promotedFrom(goal, check)
+    if (!prior) continue
+    promotions.add(check)
+    if (prior.job === check.job && !seen.has('guidance-' + goal.id + '-' + check.index))
+      combined.add(prior)
+  }
   for (const guide of goal.guides ?? []) {
+    if (combined.has(guide)) continue
     const parent = guide.thread === 'source' ? source?.root : root
     const channel = guide.thread === 'source' ? source?.channel : 'goals'
     const index = goal.steps.findIndex((s) => s.job === guide.job)
@@ -132,7 +144,8 @@ export function goalGuides(
                 : 'Guidance after ') +
       sessionCode(goal.steps[index].id) +
       ' → ' +
-      recipient.replace(/\s+/g, ' ')
+      recipient.replace(/\s+/g, ' ') +
+      (promotions.has(guide) ? ' · From guidance' : '')
     const heading = reviewHeading(goal.steps[index].id, goal.steps[index].cycle)
     const displayText =
       guide.revision && text.startsWith(heading) ? text.slice(heading.length) : undefined
@@ -150,6 +163,7 @@ export function goalGuides(
       locations: guide.locations,
       body: label + '\n\n' + text,
       guidance: {
+        offer: promotionOffer(goal, guide, text),
         ...(guide.blockerId ? { decision: { goal: goal.id, receipt: guide.receipt } } : {}),
         reference,
         check: reference ? checkStatus(goal, reference, text) : undefined,

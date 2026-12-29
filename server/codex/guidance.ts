@@ -1,6 +1,6 @@
 import type { Goal } from '../../shared/loops.ts'
 import { goalDecisions } from '../../shared/goalDecisions.ts'
-import { revisionChecks } from '../../shared/rechecks.ts'
+import { promotedFrom, revisionChecks } from '../../shared/rechecks.ts'
 import { sessionCode } from '../../shared/sessionCode.ts'
 
 export const guidancePrefix = 'Operator guidance: '
@@ -17,6 +17,12 @@ export function operatorGuidance(g: Goal) {
   const answerIndices = new Set(g.guides?.filter((a) => a.blockerId).map((a) => a.index))
   const revisions = revisionChecks(g)
   const included = new Set(revisions.filter((r) => r.required).map((r) => r.index))
+  // Only suppress the exact optional instruction now present in acceptance criteria.
+  for (const check of g.guides ?? []) {
+    if (!included.has(check.index)) continue
+    const original = promotedFrom(g, check)
+    if (original) included.add(original.index)
+  }
   const pinned = new Set(revisions.filter((r) => !r.required).map((r) => r.index))
   const end = g.feedback.length
   let start = end

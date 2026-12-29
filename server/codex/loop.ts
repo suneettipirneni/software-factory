@@ -5,6 +5,7 @@ import {
   pendingSuites,
   acceptanceChecks,
   revisionChecks,
+  guidePromotion,
   remainingTeamChecks,
   teamCheckLength,
 } from '../../shared/rechecks.ts'
@@ -1115,7 +1116,14 @@ export function createLoops(
       }
       if (request.receipt && g.guides?.some((guide) => guide.receipt === request.receipt))
         throw Error('Guidance receipt already used.')
-      if (g.feedback.includes(request.guidance)) throw Error('This guidance was already sent.')
+      const thread = request.from ? 'source' : 'goal'
+      const promotion =
+        request.promotes && guidePromotion(g, request.promotes, thread, request.guidance)
+      if (promotion) {
+        if (request.action !== 'require-check' || promotion.phase !== 'eligible')
+          throw Error('This guidance cannot become a check. Refresh the thread.')
+      } else if (g.feedback.includes(request.guidance))
+        throw Error('This guidance was already sent.')
       const size =
         (queuedGuidance.get(step) ?? 0) + guidancePrefix.length + request.guidance.length + 2
       if (size > steeringBudget)
@@ -1134,10 +1142,11 @@ export function createLoops(
         index: g.feedback.length,
         created: Date.now(),
         job: step.job,
-        thread: request.from ? 'source' : 'goal',
-        locations: request.locations?.filter((ref) =>
-          request.guidance.includes(JSON.stringify(ref)),
-        ),
+        thread,
+        ...(promotion ? { promotes: promotion.original.receipt } : {}),
+        locations: promotion
+          ? promotion.original.locations
+          : request.locations?.filter((ref) => request.guidance.includes(JSON.stringify(ref))),
       }
       const guides = [...(g.guides ?? []), guide]
       if (guide.required) checkContextCapacity({ ...g, feedback, guides })
@@ -1151,6 +1160,7 @@ export function createLoops(
           receipt.receipt !== guide.receipt ||
           receipt.job !== guide.job ||
           receipt.required !== guide.required ||
+          receipt.promotes !== guide.promotes ||
           receipt.index !== guide.index ||
           receipt.thread !== guide.thread ||
           receipt.created !== guide.created ||

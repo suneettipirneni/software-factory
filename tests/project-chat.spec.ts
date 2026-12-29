@@ -81,6 +81,7 @@ test('project chat follows live work and opens quoted handoffs in the right thre
     feedback: [] as string[],
     guides: [] as {
       receipt: string
+      promotes?: string
       job: string
       created: number
       index: number
@@ -106,7 +107,8 @@ test('project chat follows live work and opens quoted handoffs in the right thre
       guides.push(action)
       row.guides.push({
         ...(action.action === 'require-check' ? { required: true } : {}),
-        receipt: guides.length === 2 ? randomUUID() : action.receipt,
+        promotes: action.promotes,
+        receipt: guides.length === 3 ? randomUUID() : action.receipt,
         job: action.job,
         created: Date.now(),
         index: row.feedback.length,
@@ -188,6 +190,33 @@ test('project chat follows live work and opens quoted handoffs in the right thre
   await expect(receipt).toHaveCount(1)
   await expect(receipt).toContainText('Queued')
   await field.fill('Retain draft on turn change')
+  const upgrade = receipt.getByRole('button', { name: 'Make required' })
+  await upgrade.click()
+  const confirm = page.getByRole('dialog', { name: 'Make guidance required' })
+  await expect(confirm).toContainText(guidance)
+  await confirm.getByRole('button', { name: 'Cancel' }).click()
+  await expect(upgrade).toBeFocused()
+  expect(guides).toHaveLength(1)
+  await upgrade.click()
+  if (process.env.FACTORY_EVIDENCE)
+    await page.screenshot({ path: join(process.env.FACTORY_EVIDENCE, 'promote-team-guidance.png') })
+  await confirm.getByRole('button', { name: 'Require evidence' }).click()
+  await expect(upgrade).toHaveCount(0)
+  await expect(receipt).toHaveCount(0)
+  await expect(page.locator('.team-message').filter({ hasText: guidance })).toHaveCount(1)
+  await expect(page.getByText(/From guidance/)).toBeVisible()
+  await expect(field).toContainText('Retain draft on turn change')
+  await expect(
+    page.locator('.team-message').filter({ hasText: 'Required check after SF-102' }),
+  ).toContainText('Awaiting evidence')
+  expect(guides[1]).toMatchObject({
+    action: 'require-check',
+    promotes: row.guides[0].receipt,
+    job: row.steps[2].job,
+    id: goal,
+    from: { repo, channel: 'general', root: message.id },
+    guidance,
+  })
   row.steps[2] = { ...row.steps[2], agent: 'Alex', job: randomUUID(), id: 103 }
   await expect(page.getByText('Turn changed')).toBeVisible()
   await expect(active).toContainText('Alex')
@@ -197,13 +226,13 @@ test('project chat follows live work and opens quoted handoffs in the right thre
   await page.getByRole('combobox', { name: 'Delivery to guide' }).click()
   await page.getByRole('option', { name: /Alex/ }).click()
   await expect(page.getByRole('button', { name: 'Guide next turn' })).toBeEnabled()
-  expect(guides).toHaveLength(1)
+  expect(guides).toHaveLength(2)
   // A different operator sent the same text on the same turn. Their receipt
   // cannot acknowledge our draft when the HTTP response goes missing.
   await page.getByRole('button', { name: 'Guide next turn' }).click()
   await expect(page.getByText(/Guidance unconfirmed/)).toBeVisible()
   await expect(field).toContainText('Retain draft')
-  expect(guides).toHaveLength(2)
+  expect(guides).toHaveLength(3)
   await field.fill('x'.repeat(501))
   await expect(page.getByRole('button', { name: 'Require check' })).toBeDisabled()
   await field.fill('Keep cents exact on partial refunds.')
@@ -212,7 +241,7 @@ test('project chat follows live work and opens quoted handoffs in the right thre
   const required = page.locator('.team-message').filter({ hasText: 'Required check after SF-103' })
   await expect(required).toContainText('Awaiting evidence')
   await expect(required).toContainText('Keep cents exact')
-  expect(guides[2]).toMatchObject({ action: 'require-check', job: row.steps[2].job, id: goal })
+  expect(guides[3]).toMatchObject({ action: 'require-check', job: row.steps[2].job, id: goal })
   if (process.env.FACTORY_EVIDENCE)
     await page.screenshot({ path: join(process.env.FACTORY_EVIDENCE, 'required-team-check.png') })
   await quote.click()
