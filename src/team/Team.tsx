@@ -1,5 +1,7 @@
 import { builtins } from '../../shared/pipelines'
+import { channelAsk } from './channelAsk'
 import { directChat, directChannel } from './directChat'
+import { discussionQuotes } from './discussionQuotes'
 import { projectChat } from './projectChat'
 import { OnShift, QuotedNote } from './LiveCrew'
 import { MessageActions, useCompactActions } from './MessageActions'
@@ -272,8 +274,13 @@ export function Team({
   )
   const origin = threadGoal && currentSource(threadGoal, team.posts)
   const orphan = !!parent && !open
+  const ask =
+    !parent && !privateChat && !pending
+      ? channelAsk(repo, channel, draft, agents, !!checkout, !!team.live)
+      : undefined
   const direct = checkout ? steerTargets(open, scope) : []
   const chat = projectChat(repo, posts)
+  const relays = discussionQuotes(repo, posts, tasks)
   const timeline =
     channel === 'general' && !parent && !pinned
       ? [...scope, ...chat.mirrors].sort((a, b) => a.created - b.created)
@@ -336,7 +343,7 @@ export function Team({
     if (run) {
       team.discuss(root, run)
       plan({ phase: 'closed' })
-      navigate(channel, privateChat ? undefined : root.id)
+      navigate(channel, privateChat || run.askedIn ? undefined : root.id)
     }
     void team.acknowledge(rowDraft)
   }
@@ -444,7 +451,7 @@ export function Team({
         : []
     const recipient = authors.length === 1 ? authors[0] : undefined
     const mirror = p.channel !== channel
-    const quote = chat.quotes.get(p)
+    const quote = chat.quotes.get(p) ?? relays.get(p)
     const timestamp = new Date(p.created)
     const replies = scope.filter(
       (x) => x.parent === p.id && (x.author !== 'Factory' || x.reply || x.builder || x.delivery),
@@ -1151,7 +1158,10 @@ export function Team({
                   variant="ghost"
                   className="min-w-0"
                   onClick={() =>
-                    navigate(live.root.channel, live.limit === 1 ? undefined : live.root.id)
+                    navigate(
+                      live.root.channel,
+                      live.limit === 1 || live.askedIn ? undefined : live.root.id,
+                    )
                   }
                 >
                   <span className="truncate">
@@ -1242,6 +1252,31 @@ export function Team({
                 </span>
               </div>
             )}
+            {ask?.phase === 'ready' && (
+              <div className="team-direction team-ask">
+                <span className="flex shrink-0 -space-x-1" aria-hidden>
+                  {ask.plan.speakers.map(({ agent }) => (
+                    <Portrait key={agent.id} name={agentRole(agent)} />
+                  ))}
+                </span>
+                <span className="min-w-0 flex-1 truncate" role="status">
+                  <strong className="text-foreground">
+                    {ask.plan.speakers.map((s) => s.agent.name).join(' → ')}
+                  </strong>
+                  <span className="block truncate">
+                    Read-only · {ask.plan.limit === 1 ? '1 turn' : '2 turns'}
+                  </span>
+                </span>
+                <Button size="sm" variant="secondary" onClick={() => send(ask.plan)}>
+                  <MessagesSquare /> {ask.plan.limit === 1 ? 'Ask in channel' : 'Ask both'}
+                </Button>
+              </div>
+            )}
+            {ask?.phase === 'blocked' && (
+              <div className="team-direction" role="status">
+                {ask.reason} Post stays local.
+              </div>
+            )}
             <MessageBar
               direct={privateChat}
               blocked={privateChat && (dm.phase !== 'ready' || scope.some((p) => !!p.discussion))}
@@ -1267,7 +1302,7 @@ export function Team({
                     ? 'Guide the next turn…'
                     : open
                       ? 'Reply to thread…'
-                      : 'Message #' + channel
+                      : 'Message #' + channel + ' or @mention an agent…'
               }
               discuss={
                 privateChat || team.live || !checkout || orphan || pending

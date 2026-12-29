@@ -696,3 +696,14 @@
 .team-suggestions .agent-face {
   width: 21px;
 }
+.team-ask .agent-face {
+  width: 25px;
+  height: 25px;
+  object-fit: contain;
+  border-radius: 50%;
+  background: var(--muted);
+  outline: 2px solid var(--background);
+}
+.team-ask strong {
+  font-weight: 550;
+}

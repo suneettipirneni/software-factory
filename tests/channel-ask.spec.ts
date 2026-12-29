@@ -1,0 +1,58 @@
+import { test } from './fixtures/workspace'
+import { expect } from '@playwright/test'
+test('channel mentions stay local until explicitly asked, then the two replies use the same thread', async ({
+  page,
+}) => {
+  const sent: Array<{
+    access: string
+    prompt: string
+    session: { handoff: { channel: string; discussion: string; turn: number } }
+  }> = []
+  page.on('request', (r) => {
+    if (r.url().endsWith('/api/start')) sent.push(r.postDataJSON())
+  })
+  await page.goto('/')
+  await page.getByTitle('Team', { exact: true }).click()
+  const field = page.getByLabel('Team message', { exact: true })
+  await field.fill('@Builder FYI, local only')
+  await field.press('Enter')
+  await expect(field).toHaveText('')
+  await expect(page.getByText('@Builder FYI, local only', { exact: true })).toBeVisible()
+  expect(sent).toHaveLength(0)
+  await page.setViewportSize({ width: 320, height: 800 })
+  await field.fill('@Reviewer What did I miss?')
+  const ask = page.getByRole('button', { name: 'Ask in channel' })
+  await expect(ask).toBeVisible()
+  expect(
+    await page.locator('.team-ask').evaluate((e) => e.scrollWidth - e.clientWidth),
+  ).toBeLessThanOrEqual(1)
+  await ask.click()
+  const answers = page.getByText('Factory ready', { exact: true })
+  await expect(answers).toHaveCount(1)
+  expect(sent[0].prompt).not.toContain('FYI')
+  expect(sent[0].prompt).toContain('#general')
+  await page.setViewportSize({ width: 1240, height: 850 })
+  await field.fill('@Builder @Reviewer What should we fix?')
+  await page.getByRole('button', { name: 'Ask both' }).click()
+  await expect(answers).toHaveCount(3, { timeout: 18000 })
+  expect(sent).toHaveLength(3)
+  expect(sent.every((r) => r.access === 'read-only')).toBe(true)
+  expect(sent[1].prompt).toContain('Address @Reviewer')
+  expect(sent[2].prompt).toContain('Builder: **Factory** ready')
+  expect(sent[2].session.handoff).toMatchObject({
+    channel: 'general',
+    turn: 2,
+    discussion: sent[1].session.handoff.discussion,
+  })
+  await page.reload()
+  await page.getByTitle('Team', { exact: true }).click()
+  await expect(answers).toHaveCount(3)
+  expect(sent).toHaveLength(3)
+  const relay = page.locator('.quoted-note').filter({ hasText: 'Builder' })
+  await expect(relay).toHaveCount(1)
+  await page.setViewportSize({ width: 320, height: 800 })
+  await expect(relay).toHaveCSS('display', 'flex')
+  expect(await relay.evaluate((el) => el.getBoundingClientRect().right)).toBeLessThanOrEqual(320)
+  await relay.click()
+  await expect(page.locator('[data-jump=true]')).toContainText('Builder')
+})

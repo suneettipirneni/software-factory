@@ -60,7 +60,7 @@
 .team-page [data-chat] [data-note='finding'] {
   color: #87d6d0;
 }
-.team-page [data-chat] .quoted-note {
+.team-page .team-message .quoted-note {
   display: flex;
   align-items: center;
   gap: 6px;

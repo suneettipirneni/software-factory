@@ -1,3 +1,4 @@
+import { validChannel } from './branchDiscussion.ts'
 import { z } from 'zod'
 import { roles, agentInstructionLimit } from './pipelines.ts'
 import { runtime } from './models.ts'
@@ -24,6 +25,7 @@ export const discussionCheckpoint = z
     channel: id,
     root: id,
     team: id.optional(),
+    askedIn: z.string().regex(validChannel).optional(),
     speakers: z.array(speaker).min(1).max(10),
     limit: z.number().int().min(1).max(10),
     turns: z.number().int().min(0).max(9),
@@ -41,15 +43,21 @@ export const discussionCheckpoint = z
       unique.size === c.speakers.length &&
       c.turns < c.limit &&
       (c.turns === 0) === (c.previous === undefined) &&
-      (c.channel.startsWith('@')
-        ? c.channel === '@' + c.speakers[0].agent.id &&
+      (c.askedIn !== undefined
+        ? c.askedIn === c.channel &&
           !c.team &&
-          c.limit === 1 &&
-          c.speakers.length === 1 &&
-          !c.speakers[0].assignments.length
-        : c.team
-          ? c.limit >= 2 && c.limit <= c.speakers.length
-          : c.speakers.length === 2 && [2, 4, 6].includes(c.limit)) &&
+          c.limit <= 2 &&
+          c.speakers.length === c.limit &&
+          c.speakers.every((s) => !s.assignments.length)
+        : c.channel.startsWith('@')
+          ? c.channel === '@' + c.speakers[0].agent.id &&
+            !c.team &&
+            c.limit === 1 &&
+            c.speakers.length === 1 &&
+            !c.speakers[0].assignments.length
+          : c.team
+            ? c.limit >= 2 && c.limit <= c.speakers.length
+            : c.speakers.length === 2 && [2, 4, 6].includes(c.limit)) &&
       c.speakers.every(
         (s) =>
           (s.agent.repo === undefined || s.agent.repo === c.repo) &&

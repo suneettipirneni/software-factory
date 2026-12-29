@@ -1,0 +1,150 @@
+import assert from 'node:assert/strict'
+import test from 'node:test'
+import type { RecordItem, TeamPost } from '../shared/contracts.ts'
+import type { Task } from '../src/tasks/types.ts'
+import { discussionQuotes } from '../src/team/discussionQuotes.ts'
+import { channelAsk } from '../src/team/channelAsk.ts'
+import { checkpoint, restoreTurn } from '../src/team/recovery.ts'
+import { turnRequest, transitionDiscussion } from '../src/team/discussion.ts'
+
+const agents: RecordItem[] = ['Lee', 'Lee Chen', 'Jo'].map((name, i) => ({
+  id: 'agent-' + i,
+  name,
+  kind: 'Agents',
+  repo: 'web',
+  body: 'Keep it short',
+}))
+const ask = (body: string, profiles = agents) =>
+  channelAsk('web', 'general', body, profiles, true, false)
+test('only unambiguous leading profile chips can offer a turn', () => {
+  for (const text of [
+    '@Lee',
+    '@Lee @Jo',
+    'refer to @Lee',
+    '@Lee2 ask',
+    '`@Lee` ask',
+    '> @Lee help',
+  ])
+    assert.equal(ask(text).phase, 'local')
+  for (const text of ['@Lee @Missing help', '@Lee @Jo @Lee Chen help'])
+    assert.equal(ask(text).phase, 'blocked')
+  assert.equal(ask('@Lee help', [...agents, { ...agents[0], id: 'other' }]).phase, 'blocked')
+  assert.equal(ask('@Lee help', [{ ...agents[0], repo: 'other' }]).phase, 'local')
+  assert.equal(channelAsk('web', '@agent-1', '@Lee help', agents, true, false).phase, 'local')
+  assert.equal(channelAsk('web', 'general', '@Lee help', agents, true, true).phase, 'blocked')
+  const ready = ask('@Lee Chen, @Jo check with @Lee')
+  assert.equal(ready.phase, 'ready')
+  assert.deepEqual(
+    ready.plan.speakers.map((s) => s.agent.name),
+    ['Lee Chen', 'Jo'],
+  )
+})
+test('a channel question stays bound to its destination through retry and never inherits DM history', () => {
+  const root: TeamPost = {
+    id: 'topic',
+    repo: 'web',
+    channel: 'general',
+    author: 'You',
+    body: '@Lee help',
+    created: 2,
+  }
+  const ready = ask(root.body)
+  assert.equal(ready.phase, 'ready')
+  const turn = { ...ready.plan, turns: 0, root, attempt: crypto.randomUUID() }
+  const progress = checkpoint(turn, { phase: 'uncertain' })
+  const restored = restoreTurn({ ...root, discussion: progress })
+  assert.ok(restored)
+  assert.equal(restored.askedIn, 'general')
+  assert.equal(restored.speakers[0].agent.effort, 'medium')
+  const prior = { ...root, id: 'old', body: 'secret', created: 1 }
+  const request = turnRequest(restored, [
+    prior,
+    { ...prior, id: 'discussion-old-job', task: 5, parent: 'old', author: 'Lee' },
+    root,
+  ])
+  assert.equal(request.access, 'read-only')
+  assert.ok(!request.prompt.includes('secret'))
+  for (const channel of ['engineering', '@agent-0']) {
+    const moved = { ...root, channel }
+    assert.equal(restoreTurn({ ...moved, discussion: { ...progress, channel } }), undefined)
+    assert.throws(() => turnRequest({ ...restored, root: moved }, []))
+    assert.equal(
+      transitionDiscussion({ phase: 'idle' }, { type: 'start', root: moved, plan: ready.plan })
+        .phase,
+      'failed',
+    )
+  }
+})
+
+test('channel replies quote only the unique prior job with the exact answer, author and root', () => {
+  const root: TeamPost = {
+    id: 'root',
+    channel: 'general',
+    repo: 'web',
+    created: 1,
+    author: 'You',
+    body: 'Check',
+  }
+  function make(id: number, profile: string): Task {
+    return {
+      id,
+      profile,
+      job: 'job' + id,
+      title: 'test',
+      repo: root.repo,
+      agent: 'Codex',
+      source: 'Codex',
+      access: 'read-only',
+      stage: 'Review',
+      branch: 'main',
+      seconds: 1,
+      outcome: 'completed',
+      entries: [{ kind: 'assistant', text: profile + ' reply' }],
+      handoff: {
+        channel: root.channel,
+        topic: root.body,
+        from: id === 1 ? 'You' : 'Builder',
+        discussion: root.id,
+        attempt: crypto.randomUUID(),
+        turn: id,
+        limit: 2,
+        previous: id === 1 ? undefined : 1,
+      },
+    }
+  }
+  function reply(t: Task): TeamPost {
+    return {
+      ...root,
+      parent: root.id,
+      id: 'discussion-root-' + t.job,
+      task: t.id,
+      author: t.profile!,
+      body: t.entries[0].text,
+      created: t.id + 1,
+    }
+  }
+  const one = make(1, 'Builder'),
+    two = make(2, 'Reviewer')
+  const a = reply(one),
+    b = reply(two)
+  const rows = [root, a, b],
+    tasks = [one, two]
+  assert.equal(discussionQuotes('web', rows, tasks).get(b), a)
+  for (const stale of [
+    [...rows, a],
+    [...rows, root],
+    [root, { ...a, body: 'edited' }, b],
+    [root, a, { ...b, channel: 'other' }],
+    [root, { ...a, author: 'Reviewer' }, b],
+  ])
+    assert.equal(discussionQuotes('web', stale, tasks).size, 0)
+  for (const patch of [
+    { repo: 'other' },
+    { job: 'resumed' },
+    { side: true },
+    { following: true },
+    { handoff: { ...one.handoff!, topic: 'unrelated' } },
+  ])
+    assert.equal(discussionQuotes('web', rows, [{ ...one, ...patch }, two]).size, 0)
+  assert.equal(discussionQuotes('web', rows, [...tasks, { ...one, id: 4 }]).size, 0)
+})

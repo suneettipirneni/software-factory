@@ -138,7 +138,8 @@ export function useTeam(store: ReturnType<typeof useTasks>) {
     update(next)
     save(saveTurn(latest.current, turn, progress, reply))
     if ('message' in next) {
-      if (next.phase !== 'finished' || turn.limit !== 1) note(turn.root, next.message)
+      if (next.phase !== 'finished' || (turn.limit !== 1 && !turn.askedIn))
+        note(turn.root, next.message)
       return
     }
     if (next.phase === 'starting') {

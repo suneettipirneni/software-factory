@@ -14,7 +14,12 @@ export function checkpoint(turn: DiscussionTurn, status: DiscussionCheckpoint['s
     channel: turn.root.channel,
     attempt: turn.attempt,
     team: turn.team,
-    speakers: turn.speakers,
+    askedIn: turn.askedIn,
+    // Older profiles omit effort. Persist the same fallback used by turnRequest.
+    speakers: turn.speakers.map(({ agent, assignments }) => ({
+      agent: { ...agent, effort: agent.effort ?? 'medium' },
+      assignments,
+    })),
     turns: turn.turns,
     previous: turn.previous,
     limit: turn.limit,
@@ -40,6 +45,7 @@ export function restoreTurn(post: Topic): DiscussionTurn | undefined {
     root,
     repo: c.repo,
     team: c.team,
+    ...(c.askedIn ? { askedIn: c.askedIn } : {}),
     speakers: c.speakers,
     turns: c.turns,
     previous: c.previous,
