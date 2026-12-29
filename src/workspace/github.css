@@ -525,3 +525,170 @@
   min-height: 0;
   overflow: auto;
 }
+
+.gh-tab-count,
+.gh-queue-count,
+.gh-run-filter span {
+  font: 11px/1.5 var(--font-mono);
+  color: var(--muted-foreground);
+}
+.gh-list.gh-queue {
+  container-type: inline-size;
+}
+.gh-queue > header {
+  position: sticky;
+  top: -8px;
+  z-index: 1;
+  margin: -8px -8px 0;
+  padding: 8px 8px 0;
+  background: var(--background);
+  border-bottom: 1px solid var(--border);
+}
+.gh-queue header input {
+  margin-bottom: 6px;
+}
+.gh-queue-tools {
+  display: grid;
+  grid-template-columns: minmax(0, 1.2fr) 14px minmax(0, 1fr);
+  align-items: center;
+  gap: 5px;
+}
+.gh-queue-tools svg,
+.gh-run-filter svg {
+  color: currentColor;
+}
+.gh-queue-tools > svg {
+  color: var(--muted-foreground);
+}
+.gh-queue header button[data-slot] {
+  height: 26px;
+  font-size: 12px;
+  min-width: 0;
+  align-items: center;
+  gap: 3px;
+  padding: 0 6px;
+  border-radius: var(--work-radius);
+}
+.gh-queue header button[data-slot='select-trigger'] {
+  justify-content: space-between;
+}
+.gh-queue-tools [data-slot='select-value'] {
+  display: block;
+  text-overflow: ellipsis;
+  overflow: hidden;
+}
+.gh-queue-count,
+.gh-run-filter {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 30px;
+}
+.gh-queue-count button[data-slot] {
+  width: auto;
+  margin-left: auto;
+  border: 0;
+  color: var(--lilac);
+}
+.gh-list > button:not([data-slot]):focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: -2px;
+  border-radius: var(--work-radius);
+}
+.gh-list > button:not([data-slot]):enabled,
+.gh-run-filter {
+  cursor: pointer;
+}
+.gh-queue time,
+.gh-run-filter span {
+  float: right;
+  margin-left: auto;
+}
+.gh-queue .gh-signals,
+.gh-failure-links,
+.gh-failed {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px 9px;
+  font-size: 11.5px;
+}
+.gh-queue .gh-signals {
+  margin-top: 4px;
+}
+.gh-signals .gh-failed {
+  gap: 4px;
+}
+.gh-signals .gh-failed svg {
+  width: 12px;
+  height: 12px;
+  color: currentColor;
+}
+.gh-review[data-decision='Approved'] {
+  color: #90d4ab;
+}
+.gh-review[data-decision='Needs review'] {
+  color: #b7caff;
+}
+.gh-review[data-decision='Changes requested'] {
+  color: #f0be86;
+}
+.gh-failed,
+.gh-failure-links,
+.gh-list > button[data-failed='true'] > svg {
+  color: #fd938c;
+}
+.gh-failure-links {
+  gap: 6px 10px;
+  font-size: 12px;
+}
+.gh-failure-links button[data-slot] {
+  white-space: normal;
+  height: auto;
+  min-height: 25px;
+  text-align: left;
+  overflow-wrap: anywhere;
+  max-width: 100%;
+}
+.gh-run-filter {
+  font-size: 12px;
+}
+.gh-run-filter button[data-slot='checkbox'] {
+  width: 16px;
+  height: 16px;
+  padding: 0;
+  align-items: center;
+  justify-content: center;
+}
+.gh-empty {
+  padding: 14px 6px;
+  color: var(--muted-foreground);
+  font-size: 12px;
+}
+@container (max-width:235px) {
+  .gh-queue-tools {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .gh-queue-tools > svg {
+    display: none;
+  }
+}
+@container (max-width:700px) {
+  .gh-queue > header {
+    position: static;
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .gh-queue .gh-pull-row {
+    transition: background-color 120ms ease;
+  }
+  .github .gh-grid article > .gh-item-title {
+    animation: gh-reveal 135ms ease-out;
+  }
+  @keyframes gh-reveal {
+    from {
+      opacity: 0.45;
+      transform: translateY(2px);
+    }
+  }
+}

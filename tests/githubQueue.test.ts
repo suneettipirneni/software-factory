@@ -1,6 +1,8 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {
+  openRuns,
+  runTransition,
   headFailures,
   initialQueue,
   pullQueue,
@@ -89,4 +91,24 @@ test('rejects hidden picks, restores explicit selection after filtering, resets 
     b,
   )
   assert.equal(queueTransition(selected, { type: 'reset' }), initialQueue)
+})
+
+test('failed run jump requires the same loaded attempt and filtering never starts a job read', () => {
+  const passed = { ...run, run: 11, conclusion: 'success' }
+  const runs = [passed, run]
+  assert.equal(openRuns(runs, { ...run, attempt: 1 }).phase, 'browsing')
+  const opened = openRuns(runs, run)
+  assert.equal(opened.phase, 'inspecting')
+  const browsing = runTransition(openRuns(runs), {
+    type: 'filter',
+    filters: { failuresOnly: true },
+    runs,
+  })
+  assert.equal(browsing.phase, 'browsing')
+  assert.equal(runTransition(browsing, { type: 'inspect', run: passed, runs }), browsing)
+  assert.equal(runTransition(browsing, { type: 'inspect', run, runs }).phase, 'inspecting')
+  assert.equal(
+    runTransition(browsing, { type: 'filter', filters: { failuresOnly: false }, runs }).phase,
+    'browsing',
+  )
 })

@@ -119,3 +119,39 @@ export function pullQueue(rows: PullRow[], state: Queue) {
     state.phase === 'selected' ? visible.find((row) => row.item.number === state.number) : undefined
   return { visible, current: selected ?? visible[0] }
 }
+
+type RunFilters = { query: string; failuresOnly: boolean }
+type RunList = RunFilters & ({ phase: 'browsing' } | { phase: 'inspecting'; run: WorkflowRun })
+export function matchingRuns(runs: WorkflowRun[], filters: RunFilters) {
+  const terms = filters.query.trim().toLowerCase().split(/\s+/)
+  return runs.filter((r) => {
+    if (filters.failuresOnly && !failed(r.conclusion)) return false
+    const text = [r.name, r.headBranch, r.status, r.conclusion, r.run, r.head]
+      .join(' ')
+      .toLowerCase()
+    return terms.every((term) => (/^#\d+$/.test(term) ? term === '#' + r.run : text.includes(term)))
+  })
+}
+export function openRuns(runs: WorkflowRun[], requested?: WorkflowRun): RunList {
+  const filters = { query: '', failuresOnly: false }
+  const run = requested ?? runs[0]
+  return run && runs.includes(run)
+    ? { ...filters, phase: 'inspecting', run }
+    : { ...filters, phase: 'browsing' }
+}
+// Filtering can close a job inspector but must never initiate another read.
+export function runTransition(
+  state: RunList,
+  event: (
+    { type: 'filter'; filters: Partial<RunFilters> } | { type: 'inspect'; run: WorkflowRun }
+  ) & { runs: WorkflowRun[] },
+): RunList {
+  if (event.type === 'inspect')
+    return matchingRuns(event.runs, state).includes(event.run)
+      ? { ...state, phase: 'inspecting', run: event.run }
+      : state
+  const filters = { query: state.query, failuresOnly: state.failuresOnly, ...event.filters }
+  if (state.phase === 'inspecting' && matchingRuns(event.runs, filters).includes(state.run))
+    return { ...state, ...filters }
+  return { ...filters, phase: 'browsing' }
+}
