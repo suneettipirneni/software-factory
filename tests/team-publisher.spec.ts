@@ -16,6 +16,13 @@ test('an agent finding opens the right thread, local chat stays local and guidan
     if (process.env.FACTORY_EVIDENCE)
       await page.screenshot({ path: join(process.env.FACTORY_EVIDENCE, name + '.png') })
   }
+  // A fast tool can publish its finding before the renderer receives the
+  // admission response. Simulate network latency after the server accepts.
+  await page.route('**/api/start', async (route) => {
+    const response = await route.fetch()
+    await new Promise((resolve) => setTimeout(resolve, 600))
+    await route.fulfill({ response })
+  })
   await page.goto('/')
   await page.getByLabel('New session', { exact: true }).click()
   await page.getByLabel('Session title').fill(title)
@@ -77,6 +84,7 @@ test('an agent finding opens the right thread, local chat stays local and guidan
   await expect(log).toContainText(instruction)
   await expect(log).not.toContainText('I am checking the release notes.')
   await thread()
+  await expect(page.locator('.team-message').first()).toContainText('Finished after steering.')
   await expect(post).toHaveCount(1)
   await expect(sent).toHaveCount(1)
   await expect(

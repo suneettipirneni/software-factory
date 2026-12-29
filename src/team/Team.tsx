@@ -414,6 +414,15 @@ export function Team({
         .toLowerCase()
         .includes(search.toLowerCase()),
   )
+  // Old journal timestamps can put a finding before its session. Anchor
+  // the thread without changing reply order or restoring a filtered root.
+  if (open) {
+    const index = visible.indexOf(open)
+    if (index > 0) {
+      visible.splice(index, 1)
+      visible.unshift(open)
+    }
+  }
   const active = live?.root.channel === channel
   const inDiscussion = active && (!open || open.id === (live.root.parent ?? live.root.id))
   const guiding = inDiscussion && team.canGuide && !live.canceled && live.turns + 1 < live.limit

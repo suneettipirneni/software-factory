@@ -300,6 +300,8 @@ export function useTasks() {
     queued?: Task,
     source = queued?.id ?? nextId.current++,
     dispatchId = queued?.dispatchId,
+    // The runner may publish findings before admission returns to the client.
+    createdAt = queued?.createdAt ?? Date.now(),
   ): Promise<Task> {
     const { repo, profile, title, prompt, playbook } = input
     const turn = live
@@ -310,7 +312,7 @@ export function useTasks() {
         }).catch((error) => {
           if (!queued && error instanceof UnconfirmedLaunch) {
             throw new PendingSession(error, () =>
-              dispatch(input, true, undefined, source, error.requestId),
+              dispatch(input, true, undefined, source, error.requestId, createdAt),
             )
           }
           throw error
@@ -325,7 +327,7 @@ export function useTasks() {
       replaces: queued?.replaces,
       requires: queued?.requires,
       pinned: queued?.pinned,
-      createdAt: queued?.createdAt ?? Date.now(),
+      createdAt,
       repo,
       title,
       profile,
