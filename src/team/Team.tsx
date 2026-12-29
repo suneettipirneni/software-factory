@@ -1,3 +1,4 @@
+import { CheckHistory } from './CheckHistory'
 import { AskBar } from './AskBar'
 import { threadContext } from './threadAsk'
 import { builtins } from '../../shared/pipelines'
@@ -383,6 +384,7 @@ export function Team({
     const automated = !!p.guidance || !!p.work || !!p.issue || !!p.reply
     const thread = inbox.following.get(threadKey(p.channel, p.id))
     const focused = p.id === inbox.location?.focus
+    const summary = p.reviewSummary
     if (p.delivery) {
       const update = p.delivery
       const goal = control.goals.find((g) => g.id === update.goal && g.repo === repo)
@@ -845,8 +847,30 @@ export function Team({
               isAnimating={!!p.work?.following}
               animated={!reducedMotion && !!p.work?.following}
             >
-              {p.guidance?.text ?? p.body}
+              {p.guidance?.displayText ?? p.guidance?.text ?? p.body}
             </MessageResponse>
+          )}
+          {summary && (
+            <Button
+              variant="ghost"
+              size="xs"
+              className="mt-1 max-w-full flex-wrap h-auto justify-start whitespace-normal"
+              onClick={() => openGoal(summary.goal)}
+              title="Open goal and compare reviews"
+            >
+              <ClipboardCheck />
+              Cycle {summary.cycle} · {summary.passed}/{summary.total} checks passed
+              <ArrowUpRight />
+            </Button>
+          )}
+          {p.guidance?.reference && p.repo === repo && (
+            <CheckHistory
+              guide={p.guidance}
+              repo={repo}
+              goals={control.goals}
+              tasks={tasks}
+              show={show}
+            />
           )}
           <NoteReplies replies={chat.answers.get(p)} open={jump} />
           {p.repo === repo && openSource && !!p.locations?.length && (

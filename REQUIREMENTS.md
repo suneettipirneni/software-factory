@@ -126,6 +126,9 @@ Implement each group, test it against these criteria, correct failures and recor
 - [x] R99. Revalidate the saved GitHub Actions selection before dispatch. Bind the selected evidence to the operator prompt, retain it across service restarts, and keep stale jobs out of immediate, queued and batch launches.
 - [x] R100. Carry a Team delegation through queue, launch, restart and follow-up. Preserve the original channel, author, message identity and excerpt separately from editable instructions.
 - [x] R101. Address individual running sessions in a shared thread. Bind retries to their original job. Never redirect draft instructions to a replacement worker.
+- [x] R102. Carry failed test commands and missing acceptance evidence into the next bounded cycle. A passing verdict alone cannot clear either.
+- [x] R103. Turn saved operator feedback and open code discussions into a revision with the same project, pipeline, permissions and remaining budget. Preserve earlier review records and require evidence for the new request.
+- [x] R104. Let an operator require a check from an active Team thread, follow it through retries and inspect the matching Reviewer evidence. Keep optional guidance distinct.
 
 See [release evidence and limits](docs/VERIFICATION.md) for the scope of testing.
 
@@ -642,6 +645,18 @@ Delegate a reply. Opt in to one additional message and inspect the assembled pro
 ### F103 · Coordinate two Builders · R101
 
 Start two sessions from one Team thread. Post a local update, select a recipient by session number and send guidance. Interrupt confirmation, edit the draft, then retry. Verify that only the original worker gets the first instruction. Finish it, explicitly choose the remaining worker and confirm each receipt after reload.
+
+### F104 · Reproduce a failed test and verify the fix · R102
+
+Run a delivery with at least two cycles. Have a Tester reproduce a failed suite and a Reviewer record a gap. Confirm the next Builder receives both. A different suite, an unrelated Tester slot or a summary claiming success cannot clear the failure. Rerun the same suite and verify every criterion again. Repeat the failure unchanged to exercise the stall boundary. Only a deliberate resume can continue a stalled goal.
+
+### F105 · Request a revision after a passing review · R103
+
+In the final Reviewer session request changes, include a reply to an open code comment and leave another thread resolved. Preview the exact handoff in Goals. Edit the saved feedback in another window and verify that submitting the stale preview launches nothing. Submit the refreshed version and interrupt the response. Reopen Team and verify one receipt, one new cycle and renewed Builder approval when configured. Require a separate evidence line for this request and keep the original launch brief intact. The operator still decides whether to approve delivery.
+
+### F106 · Add an acceptance check while agents are working · R104
+
+Open the source thread, select the exact delivery and choose **Require check**. Verify the request reaches the next assignment, survives reload and stays in the criteria for later reviews. A Reviewer already in progress cannot satisfy a new check, even by reporting a pass for the next number. If no further cycle is possible, close the control when the final Reviewer starts. Compare this with optional **Guide next turn**. Inspect the receipt's review history and follow the Reviewer and receiving agent links separately. Suppress links when the session binding is ambiguous.
 
 ## Deliberate exclusions
 

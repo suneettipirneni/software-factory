@@ -83,6 +83,10 @@
 | T09 | Change a queued source or remove a parent of nested work. | Block a stale saved-post launch. Preserve the brief for correction. Detach dependent work from a thread whose identity no longer matches. |
 | T10 | Open a thread with two live Builders. | Identify both by title and session number. Local Post never steers. An unconfirmed instruction stays bound to its original job and request ID. |
 | T11 | Finish the selected session during guidance. | Keep newer draft edits and require a fresh recipient selection before steering another worker. Reload and verify that each accepted instruction has one receipt. |
+| T12 | Require a check in an active delivery. Interrupt the response and reload. | Show one receipt with the original condition, the first receiving session and the latest check status. An ordinary guidance receipt cannot confirm a required check. |
+| T13 | Require a check while the Reviewer is running. | An already dispatched Reviewer cannot pass the new check. Keep earlier tests in scope, run another cycle if allowed and require fresh Builder approval when configured. |
+| T14 | Expand Review evidence on a Team receipt and select a Reviewer. | Show only this check's evidence, newest review first. Keep the operator's original message unchanged. Link to the exact Reviewer session and hide the link if its identity is ambiguous. |
+| T15 | Request changes after a passing delivery. | Preview the saved notes and open code threads. A changed review invalidates a stale preview. An accepted request has one receipt and remains a required check for the rest of the run. |
 
 ## 06 · Insights and evidence
 

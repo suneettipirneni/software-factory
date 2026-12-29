@@ -461,7 +461,21 @@ async function main() {
       await expect(guideReceipt()).toHaveCount(1)
       await expect(guideReceipt()).toContainText('In SF-' + goal.steps[1].id + ' brief')
       await expect(guideReceipt()).toContainText(threadGuidance)
-      if (required) await expect(guideReceipt()).toContainText('Passed')
+      if (required) {
+        await expect(guideReceipt()).toContainText('Passed')
+        await guideReceipt()
+          .getByRole('button', { name: /Review evidence/ })
+          .click()
+        await expect(guideReceipt()).toContainText(goal.steps[3].criteria[2].evidence)
+        const code = 'SF-' + goal.steps[3].id
+        const link = guideReceipt().getByRole('button', { name: 'Open cycle 1 Reviewer ' + code })
+        await link.scrollIntoViewIfNeeded()
+        await shot('09-evidence', 'Inspect the specific Team check after reload')
+        await link.click()
+        await expect(page.locator('.inspector')).toContainText(code)
+        await shot('09-reviewer', 'Follow the evidence to the exact Reviewer transcript')
+        await page.getByTitle('Close session', { exact: true }).click()
+      }
       log('One guidance receipt survived reload and identified the exact Builder brief.')
     }
     await shot('09-source', 'Return to the original thread and verify one durable status reply')

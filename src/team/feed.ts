@@ -1,3 +1,4 @@
+import { validReview } from './checkAttempts.ts'
 import { goalGuides, type GuideDisplay } from './goalGuides.ts'
 import { currentSource } from '../goals/teamBrief.ts'
 import { delegationMatches, type Delegation } from '../../shared/delegation.ts'
@@ -13,6 +14,7 @@ import { taskName } from '../tasks/identity.ts'
 
 export type Location = { channel: string; parent?: string; focus?: string; fix?: { id: string } }
 export type Update = TeamPost & {
+  reviewSummary?: { goal: string; cycle: number; passed: number; total: number }
   guidance?: GuideDisplay
   delivery?: ReturnType<typeof deliveryUpdate>
   builder?: BuilderMessage
@@ -225,7 +227,28 @@ export function buildFeed(
     const heading = task.handoff
       ? 'From ' + task.handoff.from + ' · ' + task.handoff.topic
       : task.title
-    const detail = last?.text.trim().slice(0, 900)
+    const step = goal?.steps.find((s) => s.id === task.id && s.job === task.job)
+    const report =
+      goal &&
+      step &&
+      !task.following &&
+      last &&
+      step.summary &&
+      task.goalRole === 'Reviewer' &&
+      task.goalCycle === step.cycle &&
+      step.summary.trim() === last.text.trim()
+        ? validReview(goal, step)
+        : undefined
+    const detail = report
+      ? last?.text
+          .split(/\r?\n/)
+          .filter(
+            (line) => !/^(CHECK [1-9]\d* (PASS|FAIL) .+|VERDICT: (PASS|REVISE))$/.test(line.trim()),
+          )
+          .join('\n')
+          .trim()
+          .slice(0, 900)
+      : last?.text.trim().slice(0, 900)
     const id = link?.id ?? (task.goal && task.job ? task.job : 'session-' + task.id)
     const channel = link?.channel ?? (task.goal ? 'goals' : 'engineering')
     const session: Update = {
@@ -239,9 +262,17 @@ export function buildFeed(
       work: task,
       phase: state,
       goalState: goal?.status,
+      reviewSummary:
+        report && goal && step
+          ? {
+              goal: goal.id,
+              cycle: step.cycle,
+              passed: report.filter((c) => c.state === 'pass').length,
+              total: report.length,
+            }
+          : undefined,
       body: heading + (detail ? '\n\n' + detail : ''),
     }
-    const step = goal?.steps.find((s) => s.id === task.id && s.job === task.job)
     const saved = step?.teamUpdates?.filter((n) => n.author === (step.agent || step.role))
     const replies = sessionReplies(task, channel, parent ?? id, seen, saved)
     rows.push(session, ...replies)

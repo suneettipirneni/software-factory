@@ -45,6 +45,10 @@ type Revision =
   | { phase: 'unavailable'; reason: string }
   | { phase: 'ready'; request: RevisionRequest; threads: number }
 
+export function reviewHeading(id: number, cycle: number) {
+  return 'Changes requested on ' + sessionCode(id) + ' · Cycle ' + cycle + '\n'
+}
+
 export function reviewRevision(goal: Goal, value: unknown): Revision {
   const final = goal.steps.at(-1)
   const parsed = review.safeParse(value)
@@ -87,8 +91,7 @@ export function reviewRevision(goal: Goal, value: unknown): Revision {
     .join('\n')
   if (!content)
     return { phase: 'unavailable', reason: 'Add feedback or an open code comment first.' }
-  const guidance =
-    'Changes requested on ' + sessionCode(final.id) + ' · Cycle ' + goal.cycle + '\n' + content
+  const guidance = reviewHeading(final.id, goal.cycle) + content
   if (guidance.length > 4000)
     return {
       phase: 'unavailable',

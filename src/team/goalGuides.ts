@@ -1,4 +1,6 @@
-import { latestReview, revisionChecks } from '../../shared/rechecks.ts'
+import { reviewHeading } from '../../shared/reviewRevision.ts'
+import { checkHistory, type CheckRef } from './checkAttempts.ts'
+import { latestReview } from '../../shared/rechecks.ts'
 import { goalPhase, type Goal, type GoalGuide } from '../../shared/loops.ts'
 import { sessionCode } from '../../shared/sessionCode.ts'
 import { standard } from '../../shared/pipelines.ts'
@@ -17,25 +19,24 @@ export function nextRecipient(goal: Goal, index: number) {
 }
 
 type CheckStatus = 'Awaiting evidence' | 'Passed' | 'Failed' | 'Missing evidence' | 'Not reviewed'
-function checkStatus(goal: Goal, guide: GoalGuide): CheckStatus | undefined {
-  if (!guide.required && !guide.revision) return
-  const offset = revisionChecks(goal).findIndex((row) => row.index === guide.index)
-  if (offset < 0) return
+function checkStatus(goal: Goal, ref: CheckRef, text: string): CheckStatus {
   const review = latestReview(goal)
-  const state = review?.criteria?.[goal.checks.length + offset]?.state
-  if (review?.cycle === goal.cycle) {
-    if (state === 'pass') return 'Passed'
-    if (state === 'fail') return 'Failed'
-    if (state === 'missing') return 'Missing evidence'
+  const attempt = checkHistory([goal], goal.repo, ref, text, [])[0]
+  if (attempt?.cycle === goal.cycle && attempt.id === review?.id) {
+    if (attempt.result.state === 'pass') return 'Passed'
+    if (attempt.result.state === 'fail') return 'Failed'
+    if (attempt.result.state === 'missing') return 'Missing evidence'
   }
   return ['exhausted', 'stopped', 'review'].includes(goal.status)
     ? 'Not reviewed'
     : 'Awaiting evidence'
 }
 export type GuideDisplay = {
+  reference?: CheckRef
   check?: CheckStatus
   label: string
   text: string
+  displayText?: string
   status: string
   brief?: Task
 }
@@ -122,6 +123,13 @@ export function goalGuides(
       sessionCode(goal.steps[index].id) +
       ' → ' +
       recipient.replace(/\s+/g, ' ')
+    const heading = reviewHeading(goal.steps[index].id, goal.steps[index].cycle)
+    const displayText =
+      guide.revision && text.startsWith(heading) ? text.slice(heading.length) : undefined
+    const reference =
+      guide.revision || guide.required
+        ? { goal: goal.id, index: guide.index, receipt: guide.receipt, job: guide.job }
+        : undefined
     rows.push({
       id,
       parent,
@@ -132,8 +140,10 @@ export function goalGuides(
       locations: guide.locations,
       body: label + '\n\n' + text,
       guidance: {
-        check: checkStatus(goal, guide),
+        reference,
+        check: reference ? checkStatus(goal, reference, text) : undefined,
         label,
+        displayText,
         text,
         ...delivery(goal, index, guide, tasks),
       },
