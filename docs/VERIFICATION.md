@@ -505,3 +505,7 @@ A separate browser fixture simulated a misleading PASS with a missing named test
 With Chromium installed and the Codex CLI signed in, run `node --experimental-strip-types tests/browser-live.cjs --resume --diagnostics` after building. This uses two real turns. The temporary workspace and cart server are isolated from the project. Set `FACTORY_EVIDENCE` to choose the output directory for the journal and screenshots.
 
 The operator started an ordinary chat and shared a marked cart in the follow-up. One click changed the label to “Added to cart” while a local stock lookup returned HTTP 503. Codex requested diagnostics, reported the failed request and console error, and explicitly left backend success unverified. The activity trace recorded one click and control returned to the operator. This was a disposable local page, with no purchase or outside service.
+
+## 29 December 2026 · Browser to Team
+
+After building, `node --experimental-strip-types tests/browser-live.cjs --team` uses a temporary cart, an isolated workspace and two signed-in read-only Codex turns. The smoke run selected a single HTTP 503 in Browser diagnostics and opened an editable #engineering draft. The operator added the contradictory cart label. No job started before **Ask both**. Tester suggested a stubbed stock lookup. Reviewer received that answer and suggested checking for a transient success label and an unchanged cart quantity. Neither launch received a browser grant or the unselected console error. The agents proposed tests without running them.

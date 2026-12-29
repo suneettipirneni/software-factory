@@ -165,6 +165,20 @@ export function useMessageEditor({
           onBlur={() => dispatch({ type: 'close' })}
           onKeyDown={(event) => {
             if (event.nativeEvent.isComposing || ReactEditor.isComposing(editor)) return
+            // A single Slate leaf can contain many lines and decorated mentions.
+            // Move to the document boundary, even when suggestions are open.
+            if (!event.altKey && (event.metaKey || event.ctrlKey)) {
+              const start = event.key === 'Home' || (event.metaKey && event.key === 'ArrowUp')
+              const end = event.key === 'End' || (event.metaKey && event.key === 'ArrowDown')
+              if (start || end) {
+                event.preventDefault()
+                const focus = start ? Editor.start(editor, []) : Editor.end(editor, [])
+                const anchor = event.shiftKey && editor.selection ? editor.selection.anchor : focus
+                Transforms.select(editor, { anchor, focus })
+                dispatch({ type: 'close' })
+                return
+              }
+            }
             if (
               active &&
               !event.shiftKey &&

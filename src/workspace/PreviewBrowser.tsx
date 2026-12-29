@@ -1,3 +1,4 @@
+import type { BrowserHandoff } from '../team/browserBrief'
 import { useMemo, useState, useEffect, useRef } from 'react'
 import {
   ArrowLeft,
@@ -26,7 +27,15 @@ import type { BrowserChat } from './useChatBrowser'
 import { samePage } from './chatBrowser'
 import './preview.css'
 
-export function PreviewBrowser({ start, chat }: { start: (d: Draft) => void; chat?: BrowserChat }) {
+export function PreviewBrowser({
+  start,
+  chat,
+  handoff,
+}: {
+  start: (d: Draft) => void
+  chat?: BrowserChat
+  handoff?: BrowserHandoff
+}) {
   const [marking, mark] = useState<string>()
   const [page, set] = useState<Preview | null>()
   const [address, setAddress] = useState<
@@ -445,7 +454,11 @@ export function PreviewBrowser({ start, chat }: { start: (d: Draft) => void; cha
             </div>
           </div>
           {!!page.diagnostics?.length && (
-            <PreviewDiagnostics key={'issues-' + page.id} rows={page.diagnostics} />
+            <PreviewDiagnostics
+              key={JSON.stringify([page.id, handoff?.project])}
+              handoff={handoff}
+              rows={page.diagnostics}
+            />
           )}
           <PreviewActivity key={page.id} page={page} />
         </>

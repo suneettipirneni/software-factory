@@ -1,10 +1,11 @@
-// Opt-in. Uses one signed-in read-only Codex turn (two with --resume), an isolated database and a loopback test page.
+// Opt-in. Uses one signed-in read-only Codex turn (two with --resume or --team), an isolated database and a loopback test page.
 const { createServer } = require('node:http')
 const { once } = require('node:events')
 const { join } = require('node:path')
 const { mkdtempSync, mkdirSync, realpathSync, rmSync, writeFileSync } = require('node:fs')
 const { tmpdir } = require('node:os')
-const diagnostics = process.argv.includes('--diagnostics')
+const team = process.argv.includes('--team')
+const diagnostics = team || process.argv.includes('--diagnostics')
 const resume = process.argv.includes('--resume')
 const { chromium, _electron, expect } = require('@playwright/test')
 const assert = require('node:assert/strict')
@@ -63,7 +64,7 @@ const assert = require('node:assert/strict')
     const diagnosticRequest = diagnostics
       ? ' After clicking, call factory_browser with action diagnostics, and include the failed HTTP status code in your reply.'
       : ''
-    if (resume)
+    if (resume && !team)
       p.on('request', (r) => {
         if (r.url().endsWith('/api/start')) {
           const data = r.postDataJSON()
@@ -71,7 +72,7 @@ const assert = require('node:assert/strict')
         }
       })
     p.on('pageerror', (e) => console.log('error', e.message.slice(0, 200)))
-    if (resume) {
+    if (resume && !team) {
       await p.getByLabel('New session', { exact: true }).first().click()
       await p.getByLabel('Session title').fill('Cart interaction')
       await p
@@ -85,7 +86,59 @@ const assert = require('node:assert/strict')
     await p.getByRole('button', { name: 'Open', exact: true }).click()
     await p.waitForSelector('.preview-screen img')
     await p.screenshot({ path: join(dir, 'before.png') })
-    if (resume) {
+    if (team) {
+      const starts = []
+      p.on('request', (r) => {
+        if (r.url().endsWith('/api/start')) starts.push(r.postDataJSON())
+      })
+      const screen = p.getByLabel('Interactive local preview')
+      const rect = await screen.boundingBox()
+      await screen.click({ position: { x: rect.width * 0.143, y: rect.height * 0.25 } })
+      await p.getByRole('button', { name: 'Browser diagnostics' }).click()
+      await p.getByRole('checkbox', { name: /Select GET fetch · HTTP 503/ }).click()
+      await p.screenshot({ path: join(dir, 'selection.png') })
+      await p.getByRole('button', { name: 'Draft in #engineering' }).click()
+      const editor = p.getByLabel('Team message', { exact: true })
+      await expect(editor).toHaveText(/@Tester @Reviewer[\s\S]*HTTP 503/)
+      const body = await editor.textContent()
+      await editor.fill(
+        body +
+          ' The cart showed Added to cart even though the stock lookup failed. Use only this evidence. No tools. Give a concise proposal in two sentences.',
+      )
+      await expect(editor).toHaveText(
+        /^@Tester @Reviewer[\s\S]*HTTP 503[\s\S]*stock lookup failed[\s\S]*/,
+      )
+      assert.equal(starts.length, 0)
+      await p.screenshot({ path: join(dir, 'draft.png') })
+      await p.getByRole('button', { name: 'Ask both' }).click()
+      const replies = p.locator('.team-message.reply')
+      await expect(replies).toHaveCount(2, { timeout: 180000 })
+      await expect(replies.nth(1)).toContainText('Reviewer')
+      await expect(replies.nth(0)).toContainText('Tester')
+      await expect(replies.filter({ hasText: /without a response/ })).toHaveCount(0)
+      assert.equal(starts.length, 2)
+      for (const turn of starts) {
+        assert.equal(turn.access, 'read-only')
+        assert.equal(turn.browser, undefined)
+        assert.match(turn.prompt, /HTTP 503/)
+        assert.doesNotMatch(turn.prompt, /Console error/)
+      }
+      assert.match(starts[1].prompt, /Tester: /)
+      assert.equal(starts[0].session.handoff.discussion, starts[1].session.handoff.discussion)
+      await p.screenshot({ path: join(dir, 'team.png') })
+      writeFileSync(
+        join(dir, 'JOURNAL.md'),
+        [
+          '# Browser to Team',
+          new Date().toISOString(),
+          '[Chosen issue](selection.png) · [Operator draft](draft.png) · [Team discussion](team.png)',
+          'Two read-only turns in the same thread. Both received the HTTP 503. Neither received the console error or a browser grant.',
+        ].join('\n\n'),
+      )
+      console.log('Verified two read-only discussion turns')
+      return
+    }
+    if (resume && !team) {
       await p.getByRole('button', { name: 'Annotate' }).click()
       const rect = await p.locator('.preview-markup').boundingBox()
       const x = rect.x + rect.width * 0.143,

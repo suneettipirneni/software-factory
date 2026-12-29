@@ -622,7 +622,36 @@ export default function App() {
                       connection={connection?.project === target ? connection : undefined}
                     />
                   ) : view === 'Browser' ? (
-                    <PreviewBrowser start={start} chat={browserChat} />
+                    <PreviewBrowser
+                      start={start}
+                      chat={browserChat}
+                      handoff={
+                        connection?.project === target && library.repo === target
+                          ? {
+                              project: target,
+                              stage: (channel, report) => {
+                                if (
+                                  team.live?.root.repo === target &&
+                                  team.live.root.channel === channel
+                                ) {
+                                  toast.error(
+                                    'Finish the active discussion before adding a new topic.',
+                                  )
+                                  return
+                                }
+                                if (
+                                  !team.stageIssues(target, channel, report, library.list('Agents'))
+                                )
+                                  return
+                                inbox.visit({ channel })
+                                // Keep the inspector mounted so unsent annotations survive the round trip.
+                                if (selected) setView('Team')
+                                else navigate('Team')
+                              },
+                            }
+                          : undefined
+                      }
+                    />
                   ) : view === 'Codebase' ? (
                     <Codebase
                       project={connection?.project}

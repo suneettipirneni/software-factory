@@ -1,4 +1,6 @@
-import { useState } from 'react'
+import { Checkbox } from '@/components/ui/checkbox'
+import { issueLimit, issueSelection, issueReport, type BrowserHandoff } from '../team/browserBrief'
+import { useReducer, useState } from 'react'
 import { AlertTriangle, Globe, Braces, Terminal } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import {
@@ -15,7 +17,16 @@ import type { BrowserDiagnostic } from '../../shared/browser'
 const icons = { network: Globe, exception: Braces, console: Terminal }
 const filters = { all: 'All', network: 'Network', exception: 'Exceptions', console: 'Console' }
 type Filter = keyof typeof filters
-export function PreviewDiagnostics({ rows }: { rows: BrowserDiagnostic[] }) {
+export function PreviewDiagnostics({
+  rows,
+  handoff,
+}: {
+  rows: BrowserDiagnostic[]
+  handoff?: BrowserHandoff
+}) {
+  const [selection, dispatch] = useReducer(issueSelection, { phase: 'empty' })
+  const selected = selection.phase === 'selected' ? selection.rows : []
+  const report = issueReport(selection, rows)
   const [filter, select] = useState<Filter>('all')
   const visible = rows.filter((row) => filter === 'all' || row.kind === filter).reverse()
   const total = rows.reduce((sum, row) => sum + row.count, 0)
@@ -45,7 +56,12 @@ export function PreviewDiagnostics({ rows }: { rows: BrowserDiagnostic[] }) {
                 size="xs"
                 variant={filter === key ? 'secondary' : 'ghost'}
                 aria-pressed={filter === key}
-                onClick={() => select(key)}
+                onClick={() => {
+                  if (filter !== key) {
+                    dispatch({ type: 'clear' })
+                    select(key)
+                  }
+                }}
               >
                 {filters[key]}
               </Button>
@@ -58,11 +74,20 @@ export function PreviewDiagnostics({ rows }: { rows: BrowserDiagnostic[] }) {
           >
             {visible.map((row) => {
               const Icon = icons[row.kind]
+              const checked = selected.some((issue) => issue.id === row.id)
               return (
                 <li
                   key={row.id}
                   className="flex flex-wrap items-center gap-x-2 gap-y-1 border-t border-border/50 py-1.5"
                 >
+                  {handoff && (
+                    <Checkbox
+                      checked={checked}
+                      disabled={!checked && selected.length >= issueLimit}
+                      aria-label={'Select ' + row.summary + ' · ' + row.id}
+                      onCheckedChange={() => dispatch({ type: 'toggle', row })}
+                    />
+                  )}
                   <time
                     className="font-mono text-[11px] text-muted-foreground"
                     dateTime={new Date(row.at).toISOString()}
@@ -81,6 +106,34 @@ export function PreviewDiagnostics({ rows }: { rows: BrowserDiagnostic[] }) {
           </ol>
           {!visible.length && (
             <p className="py-2 text-xs text-muted-foreground">No matching issues.</p>
+          )}
+          {handoff && report.phase !== 'empty' && (
+            <div className="flex flex-wrap items-center gap-1 py-1">
+              {report.phase === 'stale' ? (
+                <span className="text-xs text-amber-400" role="alert">
+                  Issues changed. Clear and select again.
+                </span>
+              ) : (
+                <>
+                  <span className="mr-auto text-xs text-muted-foreground">
+                    {selected.length}/{issueLimit} selected
+                  </span>
+                  {(['engineering', 'review'] as const).map((channel) => (
+                    <Button
+                      key={channel}
+                      size="xs"
+                      variant="secondary"
+                      onClick={() => handoff.stage(channel, report.report)}
+                    >
+                      Draft in #{channel}
+                    </Button>
+                  ))}
+                </>
+              )}
+              <Button size="xs" variant="ghost" onClick={() => dispatch({ type: 'clear' })}>
+                Clear selection
+              </Button>
+            </div>
           )}
           <p className="pt-1 text-[11px] text-muted-foreground">
             Latest 40 groups since opening this preview. Messages and URLs omitted.

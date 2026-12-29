@@ -144,6 +144,7 @@ Implement each group, test it against these criteria, correct failures and recor
 - [x] R117. Guide proactive investigation and verification within existing permissions and surface actionable decisions in Team.
 - [x] R118. Attach an isolated local browser to a new or resumed session for one turn with point and region comments.
 - [x] R119. Let operators and authorized agents inspect browser failures while keeping raw console and network payloads out of diagnostics.
+- [x] R120. Carry selected local browser observations into an editable, project-scoped Team draft and support an explicit two-agent investigation.
 
 See [release evidence and limits](docs/VERIFICATION.md) for the scope of testing.
 
@@ -769,6 +770,12 @@ Open the source thread, select the exact delivery and choose **Require check**. 
 1. Trigger a local interaction that changes a visible label but also causes a failing request. Filter Network, Console and Exceptions in Browser diagnostics.
 2. In a shared chat turn, request a diagnostic read. Check the visible state and HTTP status independently. Diagnostics must never replay the action.
 3. Revoke control and reject further agent reads. Replacing the preview must clear its diagnostic history.
+
+### F123 · Triage a browser failure together · R120
+
+1. In the connected project, select a failing request and exclude unrelated console entries. A changed, ambiguous or expired issue needs fresh selection. Changing filters clears selection.
+2. Draft in #review with existing text and confirm the text survives. Draft in an empty #engineering channel and review the suggested Tester and Reviewer. Missing or ambiguous profiles leave the question unaddressed.
+3. Add reproduction details and ask both agents. Verify a single thread, two read-only turns, the first answer reaching the second speaker and no browser grants. Drafting alone never starts a turn.
 
 ## Deliberate exclusions
 

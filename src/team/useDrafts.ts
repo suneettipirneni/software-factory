@@ -1,3 +1,5 @@
+import { browserDraft, type IssueChannel } from './browserBrief'
+import type { RecordItem } from '../../shared/contracts'
 import { useEffect, useReducer, useRef, useState } from 'react'
 import { toast } from 'sonner'
 import type { TeamDraft } from '../../shared/contracts'
@@ -48,6 +50,17 @@ export function useDrafts() {
     if (sending.current.has(draft.id)) return false
     return commit({ type: 'address', draft, answerTo })
   }
+  function stageIssues(repo: string, channel: IssueChannel, report: string, agents: RecordItem[]) {
+    const target = { repo, channel }
+    const id = draftId(target)
+    if (sending.current.has(id)) {
+      toast.error('Finish saving the previous message first.')
+      return false
+    }
+    const prior = rows.current.find((row) => row.id === id)?.body ?? ''
+    const body = browserDraft(repo, channel, agents, report, prior)
+    return prior === body || commit({ type: 'edit', target, body })
+  }
   function stageBrief(brief: SourceBrief) {
     const target = { repo: brief.project, channel: 'engineering' }
     const id = draftId(target)
@@ -94,6 +107,7 @@ export function useDrafts() {
     drafts,
     pending,
     receipt,
+    stageIssues,
     stageBrief,
     editDraft,
     addressDraft,
