@@ -3,7 +3,8 @@
 const { _electron, expect } = require('@playwright/test')
 const { join, resolve } = require('node:path')
 const { pathToFileURL } = require('node:url')
-const { readdirSync, existsSync } = require('node:fs')
+const { execFileSync } = require('node:child_process')
+const { readdirSync, existsSync, mkdirSync, symlinkSync } = require('node:fs')
 const { DatabaseSync } = require('node:sqlite')
 const assert = require('node:assert/strict')
 
@@ -32,12 +33,27 @@ function jobs(root) {
 module.exports = async function checkDesktop({ temp, project, out, log }) {
   const before = jobs(temp)
   assert.equal(before.filter((jobs) => jobs.length === 0).length, 1)
+  // Test the same Git that prepared and reviewed the fixture. Finder's
+  // system PATH can otherwise switch to an older Apple Git after restart.
+  // Only expose Git, keeping Codex and other user tools out of the test.
+  const bin = join(temp, 'tools')
+  mkdirSync(bin)
+  const git = execFileSync('/usr/bin/which', ['git'], { encoding: 'utf8' }).trim()
+  symlinkSync(git, join(bin, 'git'))
+  const PATH = bin + ':/usr/bin:/bin:/usr/sbin:/sbin'
+  log(
+    execFileSync('git', ['--attr-source=HEAD', '--version'], {
+      cwd: project,
+      env: { PATH },
+      encoding: 'utf8',
+    }).trim(),
+  )
   const app = await _electron.launch({
     executablePath: resolve('release/mac-arm64/Factory.app/Contents/MacOS/Factory'),
     cwd: project,
     args: ['--user-data-dir=' + join(temp, 'profile'), '--noerrdialogs'],
     env: {
-      PATH: '/usr/bin:/bin:/usr/sbin:/sbin',
+      PATH,
       HOME: temp,
       TMPDIR: temp + '/',
       CODEX_HOME: join(temp, 'codex'),
@@ -110,6 +126,12 @@ module.exports = async function checkDesktop({ temp, project, out, log }) {
     log('[Desktop returned to the source Team thread and original receipt](22-desktop-source.png)')
     assert.deepEqual(errors, [])
   } catch (error) {
+    const comparison = await page
+      ?.locator('.branch-review')
+      .first()
+      .textContent({ timeout: 1000 })
+      .catch(() => null)
+    if (comparison) log('Branch review at failure · ' + comparison.slice(0, 500))
     await page?.screenshot({ path: join(out, 'failure.png') }).catch(() => {})
     throw error
   } finally {
