@@ -13,6 +13,10 @@ export function checkCommand(raw: string) {
   // Skip quoted arguments when identifying shell sequencing. For "a && b"
   // both exits are required, while "a ; b" only establishes the exit of b.
   const structure = command.replace(/'[^']*'|"[^"]*"/g, (text) => 'x'.repeat(text.length))
+  // A background list reports dispatch, not the worker's exit. Keep ordinary
+  // descriptor redirects and the foreground && chain eligible.
+  if (structure.replace(/&&|&>>?|[<>]&[0-9-]+/g, '').includes('&')) return false
+  if (/(?:^|[;\n])\s*(?:if|for|while|until|case)\b/.test(structure)) return false
   const start = Math.max(structure.lastIndexOf(';'), structure.lastIndexOf('\n')) + 1
   const chain = structure.slice(start)
   if (chain.includes('||')) return false
@@ -37,14 +41,15 @@ function isCheck(command: string) {
     )
   )
     return false
-  if (
-    /^(?:git\s+(?:status|log|show|branch|rev-parse)|git\s+diff(?!.*--check))(?:\s|$)/.test(
-      executable,
-    )
-  )
+  if (/(?:^|\s)(?:--version|--help|--listTests|--list|--dry-run|-h)(?:\s|$)/.test(executable))
     return false
+  if (/^git\s/.test(executable)) {
+    // Reading repository metadata or printing a patch is not verification.
+    return /^git\s+(?:(?:-C|-c)\s+\S+\s+)*(?:diff\b.*\s--check(?:\s|$)|fsck\b|apply\b.*\s--check(?:\s|$))/.test(
+      executable.split(/\s+--\s+/)[0],
+    )
+  }
   if (/^(?:node|python3?|npm|pnpm|yarn|bun)\s+-v$/.test(executable)) return false
-  if (/(?:^|\s)(?:--version|--help|--listTests|--list|--dry-run|-h)$/.test(executable)) return false
   if (
     /^(?:node|python3?|ruby)\s+-(?:e|c|p)\s+['"]?\s*(?:console\.log\(|print\(|pass\b|process\.exit\(0\)|0\b|true\b)/.test(
       executable,
@@ -56,9 +61,18 @@ function isCheck(command: string) {
 
 export function failedSuite(output: string) {
   const lines = output.slice(-6000).replace(/\u001b\[[0-9;]*m/g, '')
-  return /^(?:[ \t]*(?:ℹ|#)\s+fail\s+[1-9]\d*\s*$|[ \t]*(?:Tests?\s*:?\s+|=+\s*)?[1-9]\d* failed\b)/im.test(
-    lines,
-  )
+  return lines.split(/\r?\n/).some((raw) => {
+    const line = raw.trim()
+    if (/^(?:ℹ|#)\s+fail\s+[1-9]\d*$/i.test(line)) return true
+    if (/^test result: FAILED\./i.test(line)) return true
+    if (/^FAILED \((?:failures|errors|unexpected successes)=[1-9]\d*/.test(line)) return true
+    if (/^FAIL\s+\S+\s+\d+(?:\.\d+)?s$/.test(line)) return true
+    if (/^Tests run: \d+,/.test(line)) return /(?:Failures|Errors): [1-9]\d*/.test(line)
+    // pytest and Jest can put a passing count ahead of failures.
+    return /^(?:Tests?\s*:?\s+|=+\s*)?(?:\d+ (?:passed|skipped|xfailed|xpassed|warnings?|deselected|todo),\s*)*[1-9]\d* (?:failed|errors?)\b/i.test(
+      line,
+    )
+  })
 }
 
 export function emptySuite(output: string) {

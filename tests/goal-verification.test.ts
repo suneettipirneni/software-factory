@@ -193,3 +193,53 @@ test('a green shell exit cannot hide a reported test failure or stale journal', 
   )
   assert.equal(interrupted.verification?.state, 'failed')
 })
+
+test('a detached or skipped command cannot qualify a tester even when the shell succeeds', () => {
+  for (const command of [
+    'pnpm test &',
+    "/bin/zsh -lc 'pnpm test >/dev/null 2>&1 & echo started'",
+    'pnpm test & wait',
+    'npm test --dry-run --silent',
+    'git rev-parse HEAD',
+    'git ls-files',
+    'git diff -- --check',
+    'git diff --check --help',
+    'git show HEAD',
+    'git -C app status --porcelain',
+    'if false; then npm test; fi',
+  ]) {
+    const second = completed(1, [cmd(command)])
+    assert.equal(review([first, second]).status, 'exhausted', command)
+  }
+  for (const command of [
+    'pnpm test 2>&1',
+    'pnpm test &>test.log',
+    'pytest -k "red & green"',
+    "test -f 'a&b' && npm test",
+  ])
+    assert.equal(review([first, completed(1, [cmd(command)])]).status, 'review', command)
+})
+
+test('runner failure summaries veto a masked exit code, including after another passing check', () => {
+  for (const output of [
+    'test result: FAILED. 2 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out',
+    '=== 2 passed, 1 failed in 0.11s ===',
+    '=== 2 passed, 1 error in 0.04s ===',
+    'Ran 3 tests in 0.01s\n\nFAILED (errors=1)',
+    'Tests run: 3, Failures: 0, Errors: 1, Skipped: 0',
+    'FAIL\texample.org/module\t0.302s',
+    'Tests: 2 passed, 1 failed, 3 total',
+  ]) {
+    const second = completed(1, [cmd('node --check src/index.js'), cmd('make test', output)])
+    assert.equal(second.verification?.state, 'failed', output)
+    assert.equal(review([first, second]).status, 'exhausted', output)
+  }
+  for (const output of [
+    'test result: ok. 1 passed; 0 failed; 0 ignored',
+    'Tests run: 3, Failures: 0, Errors: 0, Skipped: 0',
+    'Tests: 3 passed, 3 total',
+    'example: 1 failed attempt then retry',
+  ]) {
+    assert.equal(completed(1, [cmd('make test', output)]).verification?.state, 'checked', output)
+  }
+})
