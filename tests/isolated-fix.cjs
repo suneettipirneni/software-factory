@@ -507,7 +507,8 @@ module.exports = async function fix({
         '```',
       ].join('\n'),
     )
-    await composer.press('Enter')
+    // Enter requests an agent response. This keyboard fixture only posts a code sample.
+    await button('Post').click()
     const code = page.getByRole('region', { name: 'Code block' }).last()
     await expect(code).toContainText('An oversized rebate')
     await code.focus()

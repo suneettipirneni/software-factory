@@ -1,3 +1,4 @@
+import { editPost } from './replyStatus'
 import { replyQueue, type PendingReply } from './channelReply'
 import { ciPost, type CiBrief } from './ciDiscussion'
 import { githubPost, type GitHubBrief } from './githubDiscussion'
@@ -25,7 +26,7 @@ import type { TeamDraft, TeamPost } from '../../shared/contracts'
 import { stop } from '../tasks/codex'
 import { checkpoint, recoverDiscussion, restoreTurn, replyPost, saveTurn } from './recovery'
 import { persist, stored, flushWrites } from '../workspace/storage'
-import type { useTasks } from '../tasks/useTasks'
+import { PendingSession, type useTasks } from '../tasks/useTasks'
 
 export function useTeam(store: ReturnType<typeof useTasks>) {
   useSteeringReceipts(store.tasks)
@@ -35,6 +36,9 @@ export function useTeam(store: ReturnType<typeof useTasks>) {
   const [state, update] = useState<DiscussionState>(initial.state)
   // Async admissions and clicks can race ahead of the next render.
   const active = useRef(state)
+  // A response can disappear after the runner starts. Keep the original
+  // session number, prompt and dispatch ID together until acknowledged.
+  const receipts = useRef(new Map<string, PendingSession>())
   const live = liveDiscussion(state)
   const [queued, renderQueue] = useState<PendingReply[]>([])
   const queue = useRef(queued)
@@ -71,8 +75,9 @@ export function useTeam(store: ReturnType<typeof useTasks>) {
     save([...latest.current, row])
     return row
   }
-  function change(id: string, patch: Partial<TeamPost>) {
-    save(latest.current.map((p) => (p.id === id ? { ...p, ...patch } : p)))
+  function change(post: TeamPost, patch: Parameters<typeof editPost>[2]) {
+    const updated = editPost(latest.current, post, patch)
+    if (updated !== latest.current) save(updated)
   }
   function note(root: TeamPost, body: string) {
     post({
@@ -84,6 +89,7 @@ export function useTeam(store: ReturnType<typeof useTasks>) {
     })
   }
   async function launch(turn: DiscussionTurn) {
+    const retry = turn.attempt && receipts.current.get(turn.attempt)
     try {
       // Journal the intent and previous reply before spending another turn.
       await flushWrites()
@@ -93,9 +99,13 @@ export function useTeam(store: ReturnType<typeof useTasks>) {
         return
       }
       if (now.phase !== 'starting' || now.turn !== turn) return
-      const task = await store.create(turnRequest(turn, latest.current, store.tasks), true)
+      const task = retry
+        ? await retry.retry()
+        : await store.create(turnRequest(turn, latest.current, store.tasks), true)
+      if (turn.attempt) receipts.current.delete(turn.attempt)
       send({ type: 'admitted', turn, task })
     } catch (error) {
+      if (error instanceof PendingSession && turn.attempt) receipts.current.set(turn.attempt, error)
       send({
         type: 'rejected',
         turn,
@@ -107,7 +117,10 @@ export function useTeam(store: ReturnType<typeof useTasks>) {
     const prior = active.current
     let next = transitionDiscussion(prior, event)
     if (next === prior || next.phase === 'idle') return
-    if (next.phase === 'starting') {
+    if (
+      next.phase === 'starting' &&
+      !(event.type === 'resume' && event.turn.attempt && receipts.current.has(event.turn.attempt))
+    ) {
       next = { ...next, turn: { ...next.turn, attempt: crypto.randomUUID() } }
     }
     const { turn } = next
@@ -135,12 +148,12 @@ export function useTeam(store: ReturnType<typeof useTasks>) {
           if (turn.turns + 1 < turn.limit)
             progress = checkpoint(nextTurn(turn, observed), { phase: 'paused' })
         } else {
-          progress = checkpoint(turn, {
-            phase:
-              event.type === 'rejected' || (event.type === 'observed' && !observed)
-                ? 'uncertain'
-                : 'paused',
-          })
+          progress = checkpoint(
+            turn,
+            event.type === 'rejected' || (event.type === 'observed' && !observed)
+              ? { phase: 'uncertain', requestId: receipts.current.get(turn.attempt)?.requestId }
+              : { phase: 'paused' },
+          )
         }
       }
     } catch {
@@ -154,6 +167,9 @@ export function useTeam(store: ReturnType<typeof useTasks>) {
     update(next)
     save(saveTurn(latest.current, turn, progress, reply))
     if ('message' in next) {
+      // The inline receipt is actionable until confirmed. A permanent failure
+      // post would contradict the answer when the original job is recovered.
+      if (progress?.status.phase === 'uncertain' && progress.status.requestId) return
       if (next.phase !== 'finished' || (turn.limit !== 1 && !turn.askedIn))
         note(turn.root, next.message)
       return
@@ -246,13 +262,25 @@ export function useTeam(store: ReturnType<typeof useTasks>) {
     if (topic.repo !== project || !latest.current.includes(topic)) return
     const status = topic.discussion?.status
     if (status?.phase !== 'paused' && status?.phase !== 'uncertain') return
+    if (status.phase === 'uncertain' && status.requestId && !liveDiscussion(active.current)) {
+      const recovered = recoverDiscussion([topic], store.tasks)
+      if (recovered.state.phase === 'reattached') {
+        receipts.current.delete(topic.discussion!.attempt)
+        active.current = recovered.state
+        update(recovered.state)
+        change(topic, { discussion: recovered.posts[0].discussion })
+        return
+      }
+    }
     const turn = restoreTurn(topic)
     if (turn) send({ type: 'resume', turn })
   }
   function dismiss(topic: TeamPost) {
     const phase = topic.discussion?.status.phase
-    if ((phase === 'paused' || phase === 'uncertain') && latest.current.includes(topic))
-      change(topic.id, { discussion: undefined })
+    if ((phase === 'paused' || phase === 'uncertain') && latest.current.includes(topic)) {
+      if (topic.discussion) receipts.current.delete(topic.discussion.attempt)
+      change(topic, { discussion: undefined })
+    }
   }
   function guide(expected: Discussion, draft: TeamDraft) {
     const state = active.current

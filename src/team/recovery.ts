@@ -89,30 +89,51 @@ export function recoverDiscussion(
   tasks: Task[],
 ): { posts: Topic[]; state: DiscussionState } {
   let state: DiscussionState = { phase: 'idle' }
-  const restored = posts.map((p) => {
+  // Observe a known live session first. Older lost acknowledgements must
+  // never displace the active discussion or become new launch requests.
+  function restore(p: Topic): Topic {
     if (!p.discussion) return p
     const turn = restoreTurn(p)
     if (!turn) return { ...p, discussion: undefined }
     const status = p.discussion.status
-    if (!('canceled' in status)) return p
+    if (status.phase === 'paused' || (status.phase === 'uncertain' && !status.requestId)) return p
     const candidates = tasks.filter((t) => matches(turn, t))
     const task = candidates[0]
     if (
-      state.phase !== 'idle' ||
       candidates.length !== 1 ||
       tasks.filter((t) => t.id === task.id).length !== 1 ||
       !task.job ||
+      tasks.filter((t) => t.job === task.job).length !== 1 ||
+      (status.phase === 'uncertain' && status.requestId !== task.job) ||
       (status.phase === 'watching' && (status.current !== task.id || status.job !== task.job))
     ) {
       return { ...p, discussion: checkpoint(turn, { phase: 'uncertain' }) }
     }
+    if (state.phase !== 'idle') {
+      if (status.phase === 'uncertain') return p
+      return { ...p, discussion: checkpoint(turn, { phase: 'uncertain' }) }
+    }
     state = {
-      phase: status.canceled ? 'interrupt-failed' : 'reattached',
+      phase: 'canceled' in status && status.canceled ? 'interrupt-failed' : 'reattached',
       turn,
       current: task.id,
       job: task.job,
     }
-    return p
+    return status.phase === 'uncertain'
+      ? {
+          ...p,
+          discussion: checkpoint(turn, {
+            phase: 'watching',
+            current: task.id,
+            job: task.job,
+            canceled: false,
+          }),
+        }
+      : p
+  }
+  const restored = posts.map((p) => (p.discussion?.status.phase === 'uncertain' ? p : restore(p)))
+  posts.forEach((p, i) => {
+    if (p.discussion?.status.phase === 'uncertain') restored[i] = restore(p)
   })
   return { posts: restored, state }
 }

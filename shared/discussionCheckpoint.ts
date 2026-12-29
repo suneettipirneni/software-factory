@@ -60,7 +60,8 @@ export const discussionCheckpoint = z
     status: z.discriminatedUnion('phase', [
       z.object({ phase: z.literal('admitting'), canceled: z.boolean() }),
       running.extend({ phase: z.literal('watching'), canceled: z.boolean() }),
-      z.object({ phase: z.enum(['paused', 'uncertain']) }),
+      z.object({ phase: z.literal('paused') }),
+      z.object({ phase: z.literal('uncertain'), requestId: z.uuid().optional() }),
     ]),
   })
   .refine((c) => {

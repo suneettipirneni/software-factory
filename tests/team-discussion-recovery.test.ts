@@ -188,3 +188,36 @@ test('a resumed handoff keeps reviewed context and only the directions for its p
     false,
   )
 })
+
+test('lost acknowledgements reattach only to the exact request and never revive paused turns', () => {
+  const requestId = crypto.randomUUID()
+  const lost = { ...root, discussion: checkpoint(turn, { phase: 'uncertain', requestId }) }
+  const admitted = { ...task, job: requestId }
+  assert.equal(recoverDiscussion([lost], [admitted]).state.phase, 'reattached')
+  for (const rows of [
+    [task],
+    [admitted, { ...admitted, id: 12, repo: 'foreign' }],
+    [{ ...admitted, profileId: 'someone else' }],
+  ]) {
+    assert.equal(recoverDiscussion([lost], rows).state.phase, 'idle')
+  }
+  for (const phase of ['paused', 'uncertain'] as const) {
+    const post = { ...root, discussion: checkpoint(turn, { phase }) }
+    assert.equal(recoverDiscussion([post], [admitted]).state.phase, 'idle')
+  }
+})
+
+test('a lost response cannot displace a newer active job or forget its own receipt', () => {
+  const requestId = crypto.randomUUID()
+  const other = { ...turn, root: { ...root, id: 'other' }, attempt: crypto.randomUUID() }
+  const lost = { ...other.root, discussion: checkpoint(other, { phase: 'uncertain', requestId }) }
+  const admitted = { ...task, ...turnRequest(other, []), id: 12, job: requestId }
+  const recovery = recoverDiscussion([lost, topic], [admitted, task])
+  assert.ok(recovery.state.phase === 'reattached')
+  assert.equal(recovery.state.job, task.job)
+  assert.equal(recovery.posts[0], lost)
+  const resumed = recoverDiscussion([lost], [admitted, task])
+  assert.ok(resumed.state.phase === 'reattached')
+  assert.equal(resumed.state.job, requestId)
+  assert.equal(resumed.posts[0].discussion?.status.phase, 'watching')
+})

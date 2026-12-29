@@ -1,3 +1,5 @@
+import { PendingReplies } from './PendingReplies'
+import { pendingReplies } from './replyStatus'
 import { channelReply } from './channelReply'
 import { TypingIndicator } from './TypingIndicator'
 import { waitingQuestion } from '../../shared/loops'
@@ -169,6 +171,7 @@ export function Team({
         ? 'Select the connected project to run a discussion.'
         : undefined
   const posts = inbox.rows
+  const pendingItems = pendingReplies(repo, posts, team.queued)
   const channel = inbox.location?.channel ?? live?.root.channel ?? 'general'
   const parent = inbox.location?.parent
   const [reference, curate] = useState<ReferenceDraft>()
@@ -481,10 +484,9 @@ export function Team({
       control.goals.find((g) => g.repo === repo && g.id === decisionLink.goal)
     const questionFor = steering.questions.get(p)
     const saved = p.discussion
-    const queued = team.queued.find(
-      (q) => q.repo === p.repo && q.id === p.id && q.attempt === saved?.attempt,
-    )
-    const paused = saved?.status.phase === 'paused' || saved?.status.phase === 'uncertain'
+    const item = pendingItems.get(p)
+    const queued = item?.phase === 'queued' ? item.request : undefined
+    const paused = item && (item.phase === 'paused' || item.phase === 'uncertain')
     const finding = p.finding
     const fix = finding?.fix
     const automated = !!p.guidance || !!p.work || !!p.issue || !!p.reply
@@ -848,7 +850,7 @@ export function Team({
                     variant="ghost"
                     size="icon-xs"
                     aria-pressed={!!p.pinned}
-                    onClick={() => team.change(p.id, { pinned: !p.pinned })}
+                    onClick={() => team.change(p, { pinned: !p.pinned })}
                   >
                     <Pin />
                     <span className="team-action-label">{p.pinned ? 'Unpin' : 'Pin'}</span>
@@ -861,7 +863,7 @@ export function Team({
                     className="team-reaction"
                     title="Acknowledge"
                     aria-pressed={!!p.reaction}
-                    onClick={() => team.change(p.id, { reaction: !p.reaction })}
+                    onClick={() => team.change(p, { reaction: !p.reaction })}
                   >
                     <ThumbsUp />
                     <span className="team-action-label">
@@ -1123,14 +1125,16 @@ export function Team({
               </Button>
             </div>
           )}
-          {!queued && paused && (
+          {saved && paused && (
             <div className="my-2 flex flex-wrap items-center gap-2 rounded-md border px-2 py-1.5 text-xs">
               <span className="min-w-0 flex-1 basis-44 break-words">
+                {item.name} ·{' '}
                 {saved.status.phase === 'uncertain'
-                  ? 'Launch unconfirmed. Check Sessions before retrying. '
-                  : 'Discussion paused. '}
-                {saved.speakers[saved.turns % saved.speakers.length].agent.name} · Turn{' '}
-                {saved.turns + 1} of {saved.limit} · Read-only
+                  ? 'Unconfirmed. Check Sessions before retrying.'
+                  : saved.limit === 1
+                    ? 'Reply paused'
+                    : 'Discussion paused'}
+                {saved.limit > 1 && ` · Turn ${saved.turns + 1} of ${saved.limit}`} · Read-only
               </span>
               <Button
                 size="xs"
@@ -1138,10 +1142,16 @@ export function Team({
                 disabled={!checkout || !!team.live}
                 onClick={() => {
                   team.resume(p, repo)
-                  navigate(p.channel, p.parent ?? p.id)
+                  inbox.visit(item.location)
                 }}
               >
-                {saved.status.phase === 'uncertain' ? 'Retry discussion' : 'Resume discussion'}
+                {saved.status.phase === 'uncertain'
+                  ? saved.limit === 1
+                    ? 'Retry reply'
+                    : 'Retry discussion'
+                  : saved.limit === 1
+                    ? 'Resume reply'
+                    : 'Resume discussion'}
               </Button>
               <Button size="xs" variant="ghost" onClick={() => team.dismiss(p)}>
                 Dismiss
@@ -1242,6 +1252,12 @@ export function Team({
             Team
           </h3>
           <WaitingForYou key={repo} inbox={inbox} goals={control.goals} open={jump} />
+          <PendingReplies
+            key={'replies:' + repo}
+            items={[...pendingItems.values()]}
+            visit={inbox.visit}
+            focus={inbox.location?.focus}
+          />
           <Following inbox={inbox} />
           {viewFixes && (
             <Button size="sm" variant="ghost" onClick={viewFixes}>

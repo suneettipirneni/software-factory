@@ -139,7 +139,7 @@ test(
       await page.evaluate('window.resolveFinding()')
       await expect(finding.locator('[data-work]')).toHaveText('Resolved')
       await expect(finding).toContainText('Pinned the runtime')
-      await channels.getByRole('button', { name: /general/ }).click()
+      await channels.getByRole('button', { name: /^general/ }).click()
       const message = page.getByLabel('Team message')
       const start = page.getByText('Start discussion', { exact: true })
       const launches = () =>
@@ -152,7 +152,7 @@ test(
             handoff: { previous: number }
           }>
         >
-      const newTopic = () => channels.getByRole('button', { name: /general/ }).click()
+      const newTopic = () => channels.getByRole('button', { name: /^general/ }).click()
       const setup = async (topic: string) => {
         // Starting inside the previous thread would continue that discussion.
         await newTopic()
