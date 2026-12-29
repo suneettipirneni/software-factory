@@ -100,3 +100,14 @@ export function delivery(state: Delivery | undefined, event: DeliveryEvent): Del
   if (state.phase !== 'posting') return state
   return event.type === 'saved' ? undefined : { phase: 'retry', draft: event.draft }
 }
+
+// Only a confirmed journal write earns a receipt. A late timeout must
+// never dismiss the next message's confirmation.
+export function saveReceipt(
+  current: TeamDraft | undefined,
+  event: { type: 'saved' | 'expired'; draft: TeamDraft } | { type: 'edited'; id: string },
+) {
+  if (event.type === 'edited') return current?.id === event.id ? undefined : current
+  if (event.type === 'saved') return event.draft
+  return current === event.draft ? undefined : current
+}

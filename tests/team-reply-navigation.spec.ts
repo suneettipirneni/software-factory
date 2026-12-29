@@ -9,15 +9,36 @@ for (const width of [1440, 320]) {
       id: String(index),
       author: 'Reviewer',
       body: 'Check the parser before release ' + index,
-      created: index + 1,
+      created: index === 15 ? 1e18 : index + 1,
     }))
+    const assignment = { ...team[0], id: 'assignment', parent: '0', assignment: true, task: 42 }
+    const session = {
+      id: 42,
+      repo,
+      source: 'Codex',
+      agent: 'Codex',
+      stage: 'Done',
+      job: 'fixture',
+      title: 'Parser review',
+      branch: 'fixture',
+      createdAt: 1,
+      seconds: 0,
+      entries: [{ kind: 'user', steeringId: 'receipt', text: 'Review the cache first' }],
+    }
+    const errors: string[] = []
+    page.on('pageerror', (error) => errors.push(error.message))
+    page.on('console', (message) => {
+      if (message.type() === 'error') errors.push(message.text())
+    })
     await page.route('**/api/info', async (route) => {
       const response = await route.fetch()
       await route.fulfill({ response, json: { ...(await response.json()), project: repo } })
     })
     await page.route('**/api/state', (route) =>
       route.fulfill({
-        json: route.request().postDataJSON().key ? { revision: '1' } : { team, tasks: [] },
+        json: route.request().postDataJSON().key
+          ? { revision: '1' }
+          : { team: [...team, assignment], tasks: [session] },
       }),
     )
     await page.goto('/')
@@ -25,8 +46,9 @@ for (const width of [1440, 320]) {
     const composer = page.getByLabel('Team message')
     await page.setViewportSize({ width, height: 800 })
     await composer.fill('Channel draft')
-    const row = page.locator('.team-message').nth(6)
-    const reply = row.getByText('Reply', { exact: true })
+    await expect(page.getByText('Time unavailable')).toHaveCount(1)
+    const row = page.locator('.team-message').filter({ hasText: 'before release 6' })
+    const reply = row.getByRole('button', { name: 'Reply', exact: true })
     await reply.focus()
     const top = () => row.evaluate((el) => el.getBoundingClientRect().top)
     const before = await top()
@@ -44,7 +66,26 @@ for (const width of [1440, 320]) {
     await expect(
       page.locator('.team-conversation').evaluate((el) => el.scrollWidth <= el.clientWidth),
     ).resolves.toBe(true)
+    const details = page.getByRole('button', { name: 'Thread details for #general' })
+    await details.click()
+    await expect(page.getByRole('dialog', { name: 'Thread details' })).toContainText(
+      'before release 6',
+    )
+    await page.keyboard.press('Escape')
+    await expect(details).toBeFocused()
     await page.getByTitle('Back to channel').click()
     await expect(reply).toBeFocused()
+    const receipt = page.locator('.team-message').filter({ hasText: 'Review the cache first' })
+    const respond = receipt.getByRole('button', { name: 'Reply', exact: true })
+    await respond.click()
+    await expect(composer).toBeFocused()
+    await composer.fill('Thanks for checking')
+    await composer.press('Enter')
+    await expect(page.locator('.team-post')).toHaveText('Saved')
+    await composer.press('Escape')
+    await expect(respond).toBeFocused()
+    await expect(respond).toBeInViewport()
+    await expect(page.locator('.team-post')).toHaveText('Post')
+    expect(errors).toEqual([])
   })
 }
