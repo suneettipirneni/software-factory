@@ -57,3 +57,34 @@ test('only six earlier answered messages in the same project and DM enter contex
     ['1', '2', '3', '4', '5', '6'],
   )
 })
+
+test('a queued DM includes a late reply to the preceding question but excludes later messages', () => {
+  const earlier: TeamPost = {
+    id: 'first',
+    channel: '@build',
+    repo: 'web',
+    body: 'First question',
+    created: 1,
+    author: 'You',
+  }
+  const queued = { ...earlier, id: 'second', body: 'Follow-up' }
+  const later = { ...earlier, id: 'third', body: 'Future question' }
+  const answer = (p: TeamPost) => ({
+    ...p,
+    id: 'discussion-' + p.id + '-job',
+    author: 'Builder',
+    task: 4,
+    parent: p.id,
+    body: 'Answer to ' + p.body,
+  })
+  const history = directHistory(queued, [
+    earlier,
+    queued,
+    later,
+    answer(later),
+    answer(queued),
+    { ...answer(earlier), repo: 'other' },
+    answer(earlier),
+  ])
+  assert.deepEqual(JSON.parse(history), { question: earlier.body, answer: answer(earlier).body })
+})

@@ -301,11 +301,17 @@ export function Team({
     | NonNullable<ReturnType<typeof existingThread>>
   >({ phase: 'closed' })
   const agents = library.list('Agents')
-  const dm = directChat(channel, repo, agents, !!checkout, !!team.live)
+  const canQueue = !!live && team.canGuide && !live.canceled && !parent
+  const dm = directChat(channel, repo, agents, !!checkout, !!team.live && !canQueue)
   const privateChat = dm.phase !== 'channel'
   const person = 'agent' in dm ? dm.agent : undefined
   const [lead, assign] = useState<string>()
   const scope = posts.filter((p) => p.channel === channel)
+  const interrupted =
+    privateChat &&
+    scope.some(
+      (p) => p.discussion && p.id !== live?.root.id && pendingItems.get(p)?.phase !== 'queued',
+    )
   const savedRoots = new Set(
     team.posts
       .filter((p) => p.repo === repo && p.channel === channel && !p.parent && !p.assignment)
@@ -354,7 +360,7 @@ export function Team({
         ))
   const automatic =
     checkout &&
-    (!team.live || (live && !parent && team.canGuide)) &&
+    (!team.live || canQueue) &&
     !orphan &&
     ask?.phase === 'local' &&
     draft.trim() &&
@@ -436,7 +442,8 @@ export function Team({
   }
   function send(run?: Plan, channelSend = false) {
     if (privateChat) {
-      if (dm.phase !== 'ready' || scope.some((p) => p.discussion)) return
+      if (dm.phase !== 'ready' || interrupted) return
+      channelSend = true
       run = dm.plan
     }
     if (
@@ -1695,9 +1702,9 @@ export function Team({
                 <span role="status">
                   {'reason' in dm
                     ? dm.reason
-                    : scope.some((p) => p.discussion)
+                    : interrupted
                       ? 'Resume or dismiss the interrupted chat first.'
-                      : 'Send to ' + person?.name + ' · Read only'}
+                      : (canQueue ? 'Queue for ' : 'Send to ') + person?.name + ' · Read only'}
                 </span>
               </div>
             )}
@@ -1734,8 +1741,8 @@ export function Team({
                 !privateChat && !orphan && checkout && !team.live ? { repo, agents } : undefined
               }
               postOnly={!!waitingForAnswer || ask?.phase === 'ready'}
-              direct={privateChat}
-              blocked={privateChat && (dm.phase !== 'ready' || scope.some((p) => !!p.discussion))}
+              direct={privateChat ? (canQueue ? 'queue' : 'send') : undefined}
+              blocked={privateChat && (dm.phase !== 'ready' || interrupted)}
               key={'composer:' + key}
               composer={composer}
               catalog={{

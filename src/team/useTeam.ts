@@ -214,7 +214,8 @@ export function useTeam(store: ReturnType<typeof useTasks>) {
     if (
       root.parent ||
       plan.limit !== 1 ||
-      plan.askedIn !== root.channel ||
+      (plan.askedIn !== root.channel && !root.channel.startsWith('@')) ||
+      (active.current.phase !== 'starting' && active.current.phase !== 'running') ||
       root.repo !== running.root.repo
     )
       return false

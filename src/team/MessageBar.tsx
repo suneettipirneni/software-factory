@@ -40,7 +40,7 @@ type Props = {
   recipients?: { repo: string; agents: RecordItem[] }
   postOnly?: boolean
   automatic?: { queued: boolean; name: string; send: () => void }
-  direct?: boolean
+  direct?: 'queue' | 'send'
   blocked?: boolean
   catalog: Catalog
   composer: RefObject<HTMLDivElement | null>
@@ -219,7 +219,9 @@ export function MessageBar({
           automatic
             ? 'Post without an agent reply'
             : direct
-              ? 'Send to agent (Enter)'
+              ? direct === 'queue'
+                ? 'Queue for agent (Enter)'
+                : 'Send to agent (Enter)'
               : 'Post a message locally (Enter)'
         }
         disabled={!draft.trim() || orphan || locked || blocked}
@@ -232,7 +234,17 @@ export function MessageBar({
         ) : !automatic ? (
           <Send />
         ) : null}
-        {saving ? 'Saving' : saved ? 'Saved' : direct ? 'Send' : postOnly ? 'Post only' : 'Post'}
+        {saving
+          ? 'Saving'
+          : saved
+            ? 'Saved'
+            : direct === 'queue'
+              ? 'Queue'
+              : direct
+                ? 'Send'
+                : postOnly
+                  ? 'Post only'
+                  : 'Post'}
       </Button>
       {automatic && (
         <Button

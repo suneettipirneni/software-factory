@@ -120,3 +120,54 @@ test('a handoff opens a quoted direct draft without auto-sending or overwriting 
   await expect(field).toHaveText('Keep my question')
   expect(launches).toBe(0)
 })
+
+test('queued direct follow-ups wait for the answer and never cross agents', async ({ page }) => {
+  const prompts: string[] = []
+  let release!: () => void
+  const gate = new Promise<void>((resolve) => {
+    release = resolve
+  })
+  await page.route('**/api/start', async (route) => {
+    prompts.push(route.request().postDataJSON().prompt)
+    if (prompts.length === 1) await gate
+    await route.continue()
+  })
+  await page.goto('/')
+  await page.getByTitle('Team', { exact: true }).click()
+  const enter = (agent: string) => page.getByTitle('Message ' + agent, { exact: true }).click()
+  const field = page.getByLabel('Team message', { exact: true })
+  const send = async (text: string) => {
+    await field.fill(text)
+    await field.press('Enter')
+    await expect(field).toHaveText('')
+  }
+  await enter('Builder')
+  try {
+    await send('Inspect the tax parser')
+    await expect.poll(() => prompts.length).toBe(1)
+    await expect(page.getByRole('status', { name: 'Builder is typing' })).toBeVisible()
+    await send('How do we test that?')
+    await expect(page.getByText('Reply queued · Builder')).toBeVisible()
+    await enter('Reviewer')
+    await send('Review the pricing plan')
+    await expect(page.getByText('Reply queued · Reviewer')).toBeVisible()
+    await send('Withdraw this message')
+    await page.getByRole('button', { name: 'Cancel reply' }).last().click()
+    await expect(page.getByRole('button', { name: 'Cancel reply' })).toHaveCount(1)
+    expect(prompts).toHaveLength(1)
+    if (process.env.FACTORY_EVIDENCE)
+      await page.screenshot({ path: process.env.FACTORY_EVIDENCE + '/queued-dms.png' })
+  } finally {
+    release()
+  }
+  await expect(page.getByText('Factory ready', { exact: true })).toBeVisible({ timeout: 20000 })
+  expect(prompts).toHaveLength(3)
+  expect(prompts[1]).toContain('Inspect the tax parser')
+  expect(prompts[1]).toContain('**Factory** ready')
+  expect(prompts[1]).toContain('How do we test that?')
+  expect(prompts[1]).not.toContain('pricing plan')
+  expect(prompts[2]).toContain('Review the pricing plan')
+  expect(prompts[2]).not.toMatch(/tax parser|Withdraw|test that/)
+  await enter('Builder')
+  await expect(page.getByText('Factory ready', { exact: true })).toHaveCount(2)
+})

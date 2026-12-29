@@ -59,8 +59,10 @@ export function directHistory(root: TeamPost, posts: TeamPost[]) {
   if (index < 1) return ''
   const pairs = new Map<string, TeamPost>()
   const lines: string[] = []
-  for (const p of rows.slice(0, index)) {
-    if (!p.parent && p.author === 'You' && !p.assignment) {
+  // A queued question may precede the previous answer in the journal.
+  // Bound the questions by send order, then join only their own replies.
+  for (const [i, p] of rows.entries()) {
+    if (i < index && !p.parent && p.author === 'You' && !p.assignment) {
       pairs.set(p.id, p)
       continue
     }

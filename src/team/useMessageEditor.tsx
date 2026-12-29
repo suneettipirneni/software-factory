@@ -169,6 +169,30 @@ export function useMessageEditor({
             )
           }}
           onBlur={() => dispatch({ type: 'close' })}
+          onKeyDownCapture={(event) => {
+            // Slate skips its editable keyboard handler in read-only mode.
+            // Keep navigation on the overflowing draft while a save is pending.
+            if (!locked || event.altKey || event.shiftKey || event.metaKey || event.ctrlKey) return
+            const field = event.currentTarget
+            if (field.scrollHeight <= field.clientHeight) return
+            switch (event.key) {
+              case 'Home':
+                field.scrollTop = 0
+                break
+              case 'End':
+                field.scrollTop = field.scrollHeight
+                break
+              case 'PageUp':
+                field.scrollTop -= field.clientHeight
+                break
+              case 'PageDown':
+                field.scrollTop += field.clientHeight
+                break
+              default:
+                return
+            }
+            event.preventDefault()
+          }}
           onKeyDown={(event) => {
             if (event.nativeEvent.isComposing || ReactEditor.isComposing(editor)) return
             // A single Slate leaf can contain many lines and decorated mentions.
