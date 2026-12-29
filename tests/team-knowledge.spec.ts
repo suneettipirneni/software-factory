@@ -84,7 +84,7 @@ test('save only chosen visible Team excerpts as a project reference, then revise
   expect(records()[0].body).toBe(
     'You · #general · 2026-12-01 00:00 UTC\nCart rollout\n\nLin · #general · 2026-12-01 00:01 UTC · SF-91\nConfirm totals before launch.',
   )
-  await expect(page.getByLabel('Team message')).toHaveValue('Do not save this unsent draft')
+  await expect(page.getByLabel('Team message')).toHaveText('Do not save this unsent draft')
   await page.reload()
   await page.getByTitle('Knowledge', { exact: true }).click()
   await page.getByTitle('Manage Cart verification').click()

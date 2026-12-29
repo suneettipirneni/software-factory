@@ -158,7 +158,7 @@ export function Team({
   const { pane, compact } = useCompactActions()
   const conversation = useRef<StickToBottomContext>(null)
   const reducedMotion = useReducedMotion()
-  const composer = useRef<HTMLTextAreaElement>(null)
+  const composer = useRef<HTMLDivElement>(null)
   const destination = { repo, channel, parent }
   const key = draftId(destination)
   const rowDraft = team.drafts.find((d) => d.id === key)
@@ -1079,8 +1079,13 @@ export function Team({
             )}
             {unavailable && <p className="px-3 text-xs text-muted-foreground">{unavailable}</p>}
             <MessageBar
-              key={key}
+              key={'composer-' + key}
               composer={composer}
+              catalog={{
+                profiles: [...new Set(agents.map((agent) => agent.name))],
+                channels,
+                locations: rowDraft?.locations ?? [],
+              }}
               draft={draft}
               edit={set}
               send={() => send()}

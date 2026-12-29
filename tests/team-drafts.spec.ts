@@ -32,14 +32,14 @@ test('channel and reply drafts survive reload, reopen separately and clear only 
   await page.getByRole('button', { name: 'Create channel' }).click()
   await composer.fill(topic)
   await post.click()
-  await expect(composer).toHaveValue('')
+  await expect(composer).toHaveText('')
   await composer.fill(note)
   await page
     .locator('.team-message')
     .filter({ hasText: topic })
     .getByText('Reply', { exact: true })
     .click()
-  await expect(composer).toHaveValue('')
+  await expect(composer).toHaveText('')
   const both = saved(page, (rows) => rows.filter((d) => d.channel === channel).length === 2)
   await composer.fill(reply)
   await both
@@ -51,7 +51,7 @@ test('channel and reply drafts survive reload, reopen separately and clear only 
   await expect(entry(note)).toBeVisible()
   await entry(reply).getByRole('button', { name: 'Open draft' }).click()
   await expect(page.locator('.team-location')).toContainText('Thread')
-  await expect(composer).toHaveValue(reply)
+  await expect(composer).toHaveText(reply)
   await expect(page.locator('.team-message')).toHaveCount(1)
   const sent = saved(
     page,
@@ -64,7 +64,7 @@ test('channel and reply drafts survive reload, reopen separately and clear only 
   await entry(note).getByTitle('Discard draft').click()
   await list.getByRole('button', { name: 'Keep editing' }).click()
   await entry(note).getByRole('button', { name: 'Open draft' }).click()
-  await expect(composer).toHaveValue(note)
+  await expect(composer).toHaveText(note)
   await drafts.click()
   await entry(note).getByTitle('Discard draft').click()
   const removed = saved(page, (rows) => !rows.some((d) => d.channel === channel))
