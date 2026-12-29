@@ -1,4 +1,5 @@
-import { ArrowUpRight, CornerDownRight } from 'lucide-react'
+import { ArrowUpRight, CornerDownRight, ChevronDown, MessagesSquare } from 'lucide-react'
+import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible'
 import { Button } from '@/components/ui/button'
 import { Portrait } from '../workspace/Crew'
 import { sessionCode } from '../../shared/sessionCode'
@@ -55,5 +56,58 @@ export function QuotedNote({ note, open }: Props & { note: Update }) {
       <strong>{note.author}</strong>
       <span className="truncate">{note.body}</span>
     </button>
+  )
+}
+
+export function NoteReplies({ replies, open }: Props & { replies?: Update[] }) {
+  if (!replies?.length) return null
+  const [first] = replies
+  if (replies.length === 1)
+    return (
+      <Button
+        variant="ghost"
+        size="xs"
+        className="note-jump"
+        title={first.body}
+        onClick={() => open(first)}
+      >
+        <CornerDownRight />
+        <span className="truncate">Reply from {first.author}</span>
+        <ArrowUpRight />
+      </Button>
+    )
+  const names = [...new Set(replies.map((r) => r.author))]
+  return (
+    <Collapsible className="note-answers">
+      <CollapsibleTrigger asChild>
+        <Button variant="ghost" size="xs" className="note-jump">
+          <MessagesSquare />
+          {replies.length} replies{' '}
+          <span className="truncate text-muted-foreground">{names.join(', ')}</span>
+          <ChevronDown />
+        </Button>
+      </CollapsibleTrigger>
+      <CollapsibleContent>
+        <div className="ml-2 grid min-w-0 grid-cols-1 border-l pl-1">
+          {replies.map((reply) => (
+            <Button
+              variant="ghost"
+              size="xs"
+              key={reply.id}
+              className="note-answer"
+              onClick={() => open(reply)}
+            >
+              {names.length > 1 ? (
+                <strong className="max-w-[35%] shrink-0 truncate">{reply.author}</strong>
+              ) : (
+                <CornerDownRight />
+              )}
+              <span className="truncate text-muted-foreground">{reply.body}</span>
+              <ArrowUpRight />
+            </Button>
+          ))}
+        </div>
+      </CollapsibleContent>
+    </Collapsible>
   )
 }

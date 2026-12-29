@@ -195,3 +195,33 @@
   width: 12px;
   height: 12px;
 }
+.team-page .team-message :is(.note-jump, .note-answer)[data-slot] {
+  max-width: 100%;
+  min-width: 0;
+  justify-content: flex-start;
+  padding-inline: 5px;
+  gap: 5px;
+  font-size: 12px;
+  font-weight: 500;
+}
+.team-page .team-message .note-jump[data-slot] {
+  color: var(--lilac);
+  margin-top: 3px;
+  margin-left: -4px;
+}
+.team-page .note-jump svg,
+.team-page .note-answer svg {
+  width: 13px;
+  height: 13px;
+}
+.team-page .note-answers .note-jump[aria-expanded='true'] svg:last-child {
+  transform: rotate(180deg);
+}
+@media (prefers-reduced-motion: no-preference) {
+  .team-page .note-jump svg:last-child {
+    transition: transform 150ms ease;
+  }
+  .team-page .note-jump:not([aria-expanded]):hover svg:last-child {
+    transform: translate(1px, -1px);
+  }
+}

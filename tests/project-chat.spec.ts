@@ -84,11 +84,12 @@ test('project chat follows live work and opens quoted handoffs in the right thre
     const response = await route.fetch()
     await route.fulfill({ response, json: { ...(await response.json()), project: repo } })
   })
+  let snapshot: unknown[] = tasks
   await page.route('**/api/state', (route) =>
     route.fulfill({
       json: route.request().postDataJSON().key
         ? { revision: '1' }
-        : { tasks, team: [{ ...message, repo, channel: source.channel }] },
+        : { tasks: snapshot, team: [{ ...message, repo, channel: source.channel }] },
     }),
   )
   const guides: unknown[] = []
@@ -162,4 +163,40 @@ test('project chat follows live work and opens quoted handoffs in the right thre
   await quote.click()
   await expect(page.getByTitle('Back to channel')).toBeVisible()
   await expect(page.locator('[data-jump=true]')).toContainText('leftover balance')
+  await page.getByRole('button', { name: 'Reply from Eli', exact: true }).click()
+  await expect(page.locator('[data-jump=true]')).toContainText('A partial payment works.')
+  await expect(page.locator('[data-jump=true]')).toBeFocused()
+
+  // A second response to the same question must stay individually accessible.
+  const body = 'The final cent is preserved too.'
+  const followUp = {
+    kind: 'status',
+    text: body,
+    teamUpdate: {
+      kind: 'finding',
+      body,
+      job: tasks[1].job,
+      repo,
+      author: 'Eli',
+      source: 101,
+      id: randomUUID(),
+      created: created + 1200,
+      replyTo: ids[0],
+    },
+  }
+  snapshot = tasks.map((t) => (t.id === 101 ? { ...t, entries: [...t.entries, followUp] } : t))
+  await page.setViewportSize({ width: 320, height: 770 })
+  await page.reload()
+  await page.getByRole('button', { name: 'Open navigation' }).click()
+  await page.getByTitle('Team', { exact: true }).filter({ visible: true }).click()
+  const options = page.locator('.note-answers')
+  await options.getByRole('button', { name: /2 replies/ }).click()
+  await expect(options.locator('.note-answer')).toHaveCount(2)
+  await expect
+    .poll(() => page.locator('.team-conversation').evaluate((e) => e.scrollWidth - e.clientWidth))
+    .toBeLessThan(2)
+  if (process.env.FACTORY_EVIDENCE)
+    await page.screenshot({ path: join(process.env.FACTORY_EVIDENCE, 'multiple-answers.png') })
+  await options.getByRole('button', { name: /final cent/ }).click()
+  await expect(page.locator('[data-jump=true]')).toContainText(body)
 })

@@ -38,6 +38,42 @@ function log(text) {
   appendFileSync(join(out, 'JOURNAL.md'), line + '\n\n')
   console.log(line)
 }
+// Summarize routing without storing raw prompts in the evidence bundle.
+function auditConversation(steps) {
+  const authors = new Map()
+  for (const step of steps) {
+    const shown = step.prompt
+      .split('\n')
+      .filter((line) => line.startsWith('{"from":') && line.includes('"replyId":'))
+      .map((line) => JSON.parse(line))
+    const visible = new Set(shown.map((row) => row.replyId))
+    for (const row of shown) {
+      assert.equal(authors.get(row.replyId), row.from)
+      if (row.replyTo) assert.ok(visible.has(row.replyTo))
+    }
+    const updates = step.teamUpdates ?? []
+    const replies = []
+    for (const note of updates) {
+      if (note.replyTo) {
+        assert.ok(visible.has(note.replyTo))
+        replies.push(authors.get(note.replyTo))
+      }
+      authors.set(note.id, note.author)
+    }
+    const links = shown.filter((row) => row.replyTo).length
+    log(
+      step.role +
+        ' · Notes received ' +
+        shown.length +
+        ' · Reply links ' +
+        links +
+        ' · Notes sent ' +
+        updates.length +
+        '.' +
+        (replies.length ? ' Replied to ' + replies.join(', ') + '.' : ''),
+    )
+  }
+}
 const execute = (name, ...args) =>
   execFileSync(name, args, {
     cwd,
@@ -342,6 +378,7 @@ async function main() {
   assert.equal(goal.decisions[1].proposal, revised.goal.proposal.id)
   assert.equal(git('branch', '--show-current').trim(), 'delivery/discounts')
   log('The only write turn used the exact revised prompt and proposal ID. All four jobs completed.')
+  auditConversation(goal.steps)
   if (signed) {
     // Compare with the original commit before running the checkout's tests.
     assert.equal(git('rev-parse', 'HEAD').trim(), baseline)

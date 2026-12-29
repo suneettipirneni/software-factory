@@ -1,3 +1,4 @@
+import { teamContext } from '../server/codex/teamContext.ts'
 import { publisher } from '../server/codex/team.ts'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
@@ -267,4 +268,70 @@ test('agents can reply across stages only to notes actually in their scoped brie
   assert.equal(post('reply', { ...reply, replyTo: older.id }).success, true)
   assert.equal(posted.length, 1)
   assert.equal(posted[0].replyTo, older.id)
+})
+
+test('the next assignment can follow two distinct answers with identical text through journal replay', () => {
+  const lead = turn(),
+    builder = { ...turn(102), agent: 'Lee' },
+    tester = { ...turn(103), agent: 'Sam' }
+  const first = note(lead, 'Can we ship?'),
+    second = note(builder, 'Can we ship?')
+  const answers = [first, second].map((parent) => ({
+    ...note(tester, 'Yes, the check passed.'),
+    replyTo: parent.id,
+  }))
+  for (const [step, updates] of [
+    [lead, [first]],
+    [builder, [second]],
+    [tester, answers],
+  ] as const)
+    results({ outcome: 'completed', events: [...updates.map(event), report, end] }, step, 'ledger')
+  assert.deepEqual(tester.teamUpdates, answers)
+  const targets: string[] = []
+  const prompt = briefing(goal([lead, builder, tester]), targets)
+  assert.deepEqual(new Set(targets), new Set([first.id, second.id, ...answers.map((n) => n.id)]))
+  for (const answer of answers) {
+    const line = prompt.split('\n').find((row) => row.includes('"replyId":"' + answer.id + '"'))
+    assert.ok(line)
+    assert.equal(JSON.parse(line).replyTo, answer.replyTo)
+  }
+  const other = briefing(goal([builder, tester]))
+  assert.ok(!other.includes(first.id))
+  assert.ok(other.includes(second.id))
+})
+
+test('briefings drop ambiguous or forward references and never authorize an omitted parent', () => {
+  const a = turn(),
+    b = turn(102),
+    c = turn(103)
+  const parent = note(a, 'First'),
+    answer = { ...note(b, 'Next'), replyTo: parent.id }
+  for (const [step, msg] of [
+    [a, parent],
+    [b, answer],
+    [c, { ...note(c), id: parent.id }],
+  ] as const) {
+    results({ outcome: 'completed', events: [event(msg), end] }, step, 'ledger')
+  }
+  const ids: string[] = []
+  const summary = teamContext(goal([a, b, c]), 3200, ids)
+  assert.deepEqual(ids, [answer.id])
+  assert.ok(!summary.includes(parent.id))
+  assert.ok(!teamContext(goal([b, a]), 3200, []).includes('"replyTo"'))
+  const full = teamContext(goal([a, b]), 3200, [])
+  assert.ok(full.includes('"replyTo"'))
+  for (let budget = 0; budget <= full.length; budget++) {
+    const shown: string[] = []
+    const text = teamContext(goal([a, b]), budget, shown)
+    assert.ok(text.length <= budget)
+    const rows = text
+      .split('\n')
+      .slice(1)
+      .map((line) => JSON.parse(line))
+    assert.deepEqual(
+      rows.map((row) => row.replyId),
+      shown,
+    )
+    for (const row of rows) if (row.replyTo) assert.ok(shown.includes(row.replyTo))
+  }
 })

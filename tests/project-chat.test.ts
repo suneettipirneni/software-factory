@@ -42,6 +42,9 @@ test('project chat only links unique earlier messages in the same project and th
   const feed = projectChat('cart', [root, a, b])
   assert.deepEqual(feed.mirrors, [a, b])
   assert.equal(feed.quotes.get(b), a)
+  assert.deepEqual(feed.answers.get(a), [b])
+  const c = note('c', 12, 'a')
+  assert.deepEqual(projectChat('cart', [root, a, b, c]).answers.get(a), [b, c])
   assert.equal(projectChat('other', [root, a, b]).mirrors.length, 0)
   for (const rows of [
     [root, a, a, b],
@@ -53,6 +56,7 @@ test('project chat only links unique earlier messages in the same project and th
     [root, a, note('b', 10, 'a')],
   ]) {
     assert.equal(projectChat('cart', rows).quotes.size, 0)
+    assert.equal(projectChat('cart', rows).answers.size, 0)
   }
 })
 test('public conversation is bounded and excludes unrelated posts and legacy notes', () => {

@@ -99,3 +99,26 @@ test('only the prior successful assignment on this topic can contribute notes to
     assert.ok(!turnRequest(next, [post], [{ ...previous, ...change }]).prompt.includes(input.body))
   assert.ok(!turnRequest(next, [], [previous]).prompt.includes(input.body))
 })
+
+test('retries bind to the original kind and recipient even when the text is identical', () => {
+  const parents = [crypto.randomUUID(), crypto.randomUUID()]
+  const notes: TeamUpdate[] = []
+  const post = publisher(origin, job, (value) => !!notes.push(value), parents)
+  const first = { ...input, replyTo: parents[0] }
+  const second = { ...input, replyTo: parents[1] }
+  assert.ok(post('a', first).success)
+  assert.equal(post('a', second).success, false)
+  assert.equal(post('a', { ...first, kind: 'blocker' }).success, false)
+  assert.ok(post('retry', first).success)
+  assert.equal(post('retry', second).success, false)
+  assert.ok(post('b', second).success)
+  assert.ok(post('c', { ...first, kind: 'blocker' }).success)
+  assert.deepEqual(
+    notes.map((n) => [n.replyTo, n.kind]),
+    [
+      [parents[0], 'finding'],
+      [parents[1], 'finding'],
+      [parents[0], 'blocker'],
+    ],
+  )
+})

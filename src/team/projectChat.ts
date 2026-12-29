@@ -54,6 +54,7 @@ export function projectChat(repo: string, posts: Update[], open?: Update) {
   }
   const threadNotes = new Set<Update>()
   const quotes = new Map<Update, Update>()
+  const answers = new Map<Update, Update[]>()
   const mirrors: Update[] = []
   for (const post of notes.values()) {
     if (post?.reply?.type !== 'note' || !post.parent) continue
@@ -68,8 +69,12 @@ export function projectChat(repo: string, posts: Update[], open?: Update) {
       prev.parent === post.parent &&
       prev.created <= post.created &&
       prev.task !== post.task
-    )
+    ) {
       quotes.set(post, prev)
+      const rows = answers.get(prev) ?? []
+      rows.push(post)
+      answers.set(prev, rows)
+    }
     if (
       post.channel === 'goals' &&
       (root.work?.goal || root.builder) &&
@@ -97,6 +102,7 @@ export function projectChat(repo: string, posts: Update[], open?: Update) {
         assignments.get(p.work.job)?.task === p.work.id,
     ),
     quotes,
+    answers,
     threadNotes,
     deliveries,
     mirrors: mirrors.slice(-60),

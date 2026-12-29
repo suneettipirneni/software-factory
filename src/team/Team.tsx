@@ -5,7 +5,7 @@ import { channelAsk } from './channelAsk'
 import { directChat, directChannel } from './directChat'
 import { discussionQuotes } from './discussionQuotes'
 import { projectChat } from './projectChat'
-import { OnShift, QuotedNote } from './LiveCrew'
+import { OnShift, QuotedNote, NoteReplies } from './LiveCrew'
 import { MessageActions, useCompactActions } from './MessageActions'
 import type { StickToBottomContext } from 'use-stick-to-bottom'
 import { useReducedMotion } from 'motion/react'
@@ -809,6 +809,7 @@ export function Team({
               {p.body}
             </MessageResponse>
           )}
+          <NoteReplies replies={chat.answers.get(p)} open={jump} />
           {p.repo === repo && openSource && !!p.locations?.length && (
             <div className="flex flex-wrap gap-1 py-1">
               {p.locations.map((ref) => (
