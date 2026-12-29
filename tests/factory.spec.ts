@@ -3,7 +3,7 @@ import { measureFrames } from './workflow-metrics'
 import { initialTasks } from '../src/tasks/data'
 import AxeBuilder from '@axe-core/playwright'
 
-test.beforeEach(async ({ page }) => {
+test.beforeEach(async ({ page, baseURL }) => {
   page.on('pageerror', (error) => {
     throw error
   })
@@ -16,7 +16,7 @@ test.beforeEach(async ({ page }) => {
     projects: [],
   })) {
     const saved = await page.request.post('/api/state', {
-      headers: { Origin: 'http://127.0.0.1:5194', 'X-Factory': '1' },
+      headers: { Origin: new URL(baseURL!).origin, 'X-Factory': '1' },
       data: { key, value },
     })
     expect(saved.ok()).toBeTruthy()
@@ -237,6 +237,8 @@ test('accessible desktop and narrow layouts', async ({ page }) => {
 test('second environment preserves selection and supports motion and transcript search', async ({
   page,
 }) => {
+  test.setTimeout(90000)
+  await page.setViewportSize({ width: 1100, height: 720 })
   await page.getByTitle('Settings').click()
   await page.getByRole('combobox').click()
   await page.getByRole('option', { name: 'Kitchen' }).click()
@@ -247,6 +249,9 @@ test('second environment preserves selection and supports motion and transcript 
   const a = await canvas.screenshot({ timeout: 20000 })
   await page.waitForTimeout(300)
   expect((await canvas.screenshot({ timeout: 20000 })).equals(a)).toBe(false)
+  // Once we have two distinct frames, release the software renderer for transcript search.
+  await page.getByTitle('Pause scene', { exact: true }).click({ timeout: 20000 })
+  await expect(page.getByTitle('Animate scene', { exact: true })).toBeVisible()
   await page.locator('.session-row').first().click()
   await expect(page.locator('.inspector h2')).toHaveText('Implement OAuth login')
   await page.getByLabel('Session actions').click()

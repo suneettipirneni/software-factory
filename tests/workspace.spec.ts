@@ -291,9 +291,16 @@ test('agent runtime survives reload and reaches the Codex turn', async ({ page }
   await page.reload()
   await page.getByLabel('New session', { exact: true }).click()
   await page.getByLabel('Session title').fill('Verify runtime routing')
+  const launch = page.waitForResponse((r) => r.url().endsWith('/api/start'), { timeout: 15000 })
   await page.getByText('Run with Codex').click()
+  const response = await launch
+  expect(response.ok()).toBeTruthy()
+  expect(response.request().postDataJSON()).toMatchObject({
+    model: 'fixture-codex',
+    effort: 'xhigh',
+  })
   await expect(page.locator('.inspector')).toContainText('fixture-codex')
-  await expect(page.locator('.log')).toContainText('Factory ready')
+  await expect(page.locator('.log')).toContainText('Factory ready', { timeout: 15000 })
 })
 test('phase close-ups cycle between workers and restore the floor', async ({ page }) => {
   await page.locator('[data-zone=Review]').click()

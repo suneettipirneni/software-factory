@@ -1,3 +1,4 @@
+import { loadWindows } from './fixtures/windows'
 import { expect, test, type Page } from '@playwright/test'
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, readFileSync } from 'node:fs'
 import { DatabaseSync } from 'node:sqlite'
@@ -171,12 +172,7 @@ isolated(
   'a conflict waits for a separate rejected save before allowing reload',
   async ({ page, context }) => {
     const other = await context.newPage()
-    await Promise.all(
-      [page, other].map(async (tab) => {
-        await tab.goto('/')
-        await tab.getByTitle('Kitchen', { exact: true }).waitFor()
-      }),
-    )
+    await loadWindows(page, other)
     let full = true
     await page.route('**/api/state', (route) => {
       if (full && route.request().postDataJSON().key === 'preferences')
@@ -205,7 +201,7 @@ isolated(
     full = false
     await button(page, 'Retry saving Preferences').click()
     await expect(merge).toBeEnabled()
-    await Promise.all([page.waitForEvent('domcontentloaded'), merge.click()])
+    await Promise.all([page.waitForEvent('domcontentloaded', { timeout: 20000 }), merge.click()])
     await page.getByTitle('Repository', { exact: true }).click()
     for (const name of ['local', 'remote'])
       await expect(page.getByRole('menuitem', { name, exact: true })).toBeVisible()

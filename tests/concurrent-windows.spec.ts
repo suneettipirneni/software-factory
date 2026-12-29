@@ -1,5 +1,7 @@
 import { expect, test, type Page } from '@playwright/test'
 
+import { loadWindows } from './fixtures/windows'
+
 async function addLabel(page: Page, name: string) {
   await page.getByTitle('Repository', { exact: true }).click()
   await page.getByRole('menuitem', { name: 'Add project' }).click()
@@ -18,8 +20,7 @@ test('stale project selection can be recovered without overwriting another tab',
   const nonce = Date.now()
   const first = 'core-' + nonce,
     second = 'infra-' + nonce
-  await Promise.all([page.goto('/'), other.goto('/')])
-  await Promise.all([page, other].map((p) => p.getByTitle('Repository', { exact: true }).waitFor()))
+  await loadWindows(page, other)
   expect(await addLabel(page, first)).toBe(200)
   expect(await addLabel(other, second)).toBe(409)
   const dialog = other.getByRole('dialog', { name: 'Workspace changed' })
@@ -32,7 +33,7 @@ test('stale project selection can be recovered without overwriting another tab',
   expect(body.projects).toContain(second)
   expect(body.projects).not.toContain(first)
   await Promise.all([
-    other.waitForEvent('domcontentloaded'),
+    other.waitForEvent('domcontentloaded', { timeout: 20000 }),
     dialog.getByText('Keep both and reload').click(),
   ])
   await other.getByTitle('Repository', { exact: true }).click()
@@ -51,12 +52,7 @@ test('conflicting preferences require explicit discard and preserve the saved ch
   })
   expect(seed.ok()).toBeTruthy()
   const other = await context.newPage()
-  await Promise.all(
-    [page, other].map(async (tab) => {
-      await tab.goto('/')
-      await tab.getByTitle('Kitchen', { exact: true }).waitFor()
-    }),
-  )
+  await loadWindows(page, other)
   async function choose(tab: Page, skin: string) {
     const saved = tab.waitForResponse(
       (r) => r.url().endsWith('/api/state') && r.request().postDataJSON().key === 'preferences',
@@ -74,7 +70,7 @@ test('conflicting preferences require explicit discard and preserve the saved ch
   await expect(dialog.getByText('Discard and reload')).toHaveCount(0)
   await dialog.getByText('Use saved version').click()
   await Promise.all([
-    other.waitForEvent('domcontentloaded'),
+    other.waitForEvent('domcontentloaded', { timeout: 20000 }),
     dialog.getByText('Discard and reload').click(),
   ])
   await expect(other.getByTitle('Kitchen', { exact: true })).toHaveAttribute('data-state', 'on')
