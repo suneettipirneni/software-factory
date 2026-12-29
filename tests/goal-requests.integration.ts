@@ -209,3 +209,27 @@ test('an uncommitted creation can retry once after a negative durable read', (t)
   assert.equal(w.start()[0].id, goal.id)
   assert.equal(w.jobs.length, 1)
 })
+
+test('guidance from Team requires the original saved thread and the current assignment', (t) => {
+  const w = fixture(t)
+  const [goal] = w.start()
+  const from = { repo: 'local', channel: 'engineering', root: 'root' }
+  const action = {
+    action: 'guide',
+    id: goal.id,
+    job: goal.steps[0].job,
+    guidance: 'Check discounts',
+    from,
+  }
+  for (const mismatch of [{ repo: 'elsewhere' }, { channel: 'general' }, { root: 'other' }])
+    assert.throws(() => w.handle({ ...action, from: { ...from, ...mismatch } }), /Team thread/)
+  assert.throws(() => w.handle({ ...action, job: 'stale' }), /no longer active/)
+  w.posts[0].body = 'Changed'
+  assert.throws(() => w.handle(action))
+  assert.deepEqual(goal.feedback, [])
+  w.posts[0].body = 'Ship this'
+  w.handle(action)
+  assert.deepEqual(w.db.goals()[0].feedback, [action.guidance])
+  assert.throws(() => w.handle(action), /already sent/)
+  assert.equal(w.jobs.length, 1)
+})

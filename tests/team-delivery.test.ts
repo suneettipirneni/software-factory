@@ -2,6 +2,7 @@ import type { Task } from '../src/tasks/types.ts'
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import type { Goal } from '../shared/loops.ts'
+import { projectChat } from '../src/team/projectChat.ts'
 import { buildFeed, notices } from '../src/team/feed.ts'
 import { threadSelection, threadSnapshot } from '../src/goals/teamBrief.ts'
 
@@ -194,6 +195,22 @@ test('source handoffs show only the latest note from the exact agent assignment'
       },
     ],
   }
+  const leadTask: Task = { ...task, id: 11, job: 'j1', profile: 'Maya', entries: [] }
+  function projected(saved = posts, rows = [leadTask, task]) {
+    const feed = buildFeed('store', saved, rows, [running])
+    return [
+      ...projectChat(
+        'store',
+        feed,
+        feed.find((p) => p.id === root.id),
+      ).threadNotes,
+    ].map((p) => p.body)
+  }
+  assert.deepEqual(projected(), ['First', 'Testing'])
+  assert.deepEqual(projected([...posts, selected]), [])
+  assert.deepEqual(projected([root, { ...selected, body: 'edited' }]), [])
+  assert.deepEqual(projected(posts, [leadTask, { ...task, job: 'different' }]), [])
+  assert.deepEqual(projected(posts, [leadTask, { ...task, goal: 'different' }]), [])
   function handoffs(task: Task) {
     return buildFeed('store', posts, [task], [running]).find((row) => row.delivery)!.delivery!
       .handoffs

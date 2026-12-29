@@ -13,12 +13,13 @@ import type { Task } from '../tasks/types'
 import type { deliveryUpdate } from './deliveryUpdate'
 
 type Props = {
+  expandedNotes: Set<import('./feed').Update>
   update: ReturnType<typeof deliveryUpdate>
   open: () => void
   thread?: () => void
   show: (task: Task, tab: string) => void
 }
-export function DeliveryReply({ update, open, thread, show }: Props) {
+export function DeliveryReply({ update, open, thread, show, expandedNotes }: Props) {
   const { title, label, detail, phase, task, completed, total, checked, testers, cycle } = update
   const latest = update.handoffs.at(-1)
   const live = phase === 'working' && task?.following ? currentWork(task) : undefined
@@ -47,14 +48,17 @@ export function DeliveryReply({ update, open, thread, show }: Props) {
       <div className="text-xs wrap-anywhere">
         {live ? live.label + ' · ' + live.elapsed : detail}
       </div>
-      {latest?.note && (
-        <p className="line-clamp-3 text-xs wrap-anywhere">
-          <strong>
-            {latest.author} · {latest.note.kind}
-          </strong>{' '}
-          {latest.note.body}
-        </p>
-      )}
+      {latest?.note &&
+        !Array.from(expandedNotes).some(
+          (p) => p.reply?.type === 'note' && p.reply.update.id === latest.note?.id,
+        ) && (
+          <p className="line-clamp-3 text-xs wrap-anywhere">
+            <strong>
+              {latest.author} · {latest.note.kind}
+            </strong>{' '}
+            {latest.note.body}
+          </p>
+        )}
       {!!update.handoffs.length && (
         <Trace>
           <TraceCollapsible>

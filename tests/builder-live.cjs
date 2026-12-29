@@ -20,6 +20,7 @@ const { startFactory } = require('../server/service.ts')
 const signed = process.argv.includes('--signed-in')
 const fromTeam = process.argv.includes('--from-team')
 const resumeDraft = process.argv.includes('--resume-draft')
+const threadGuidance = 'Mention the excess discount result in your handoff to the Tester.'
 const observation = 'A 500 cent discount on a 200 cent basket shows a negative total.'
 const excluded = 'Unrelated marketing discussion to leave out of the delivery.'
 const receipt = () =>
@@ -237,6 +238,14 @@ async function main() {
   await button('Start goal').click()
   if (fromTeam) {
     if (resumeDraft) await button('Open source thread').click()
+    if (signed) {
+      await expect(button('Guide next turn')).toBeVisible()
+      await label('Team message').fill(threadGuidance)
+      await button('Guide next turn').click()
+      await expect(label('Team message')).toHaveText('')
+      assert.ok(inspect().goal.feedback.includes(threadGuidance))
+      await shot('01-direction', 'Guide the next turn from the original conversation')
+    }
     await expect(receipt()).toContainText('Builder approval needed', { timeout: 120000 })
     await shot('01-receipt', 'Original Team thread received the pending Builder decision')
     await receipt().getByRole('button', { name: 'Review handoff' }).click()
@@ -254,6 +263,7 @@ async function main() {
       first.goal.source.messages.map((row) => row.body),
       [observation],
     )
+    if (signed) assert.ok(first.goal.proposal.prompt.includes(threadGuidance))
     assert.ok(first.goal.proposal.prompt.includes(observation))
     assert.ok(!first.goal.proposal.prompt.includes(excluded))
   }

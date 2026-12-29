@@ -50,6 +50,13 @@ export const loopRequest = z.discriminatedUnion('action', [
   }),
   z.object({
     action: z.literal('guide'),
+    from: z
+      .strictObject({
+        repo: goalInput.shape.repo,
+        channel: z.string().min(1).max(180),
+        root: z.string().min(1).max(180),
+      })
+      .optional(),
     id: z.string().min(1),
     job: z.string().min(1),
     guidance: z.string().max(4000).trim().min(1),

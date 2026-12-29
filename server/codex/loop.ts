@@ -904,6 +904,12 @@ export function createLoops(
         current.outcome !== 'running'
       )
         throw Error('This turn is no longer active. Refresh the goal before sending guidance.')
+      if (request.from) {
+        const { repo, channel, root } = request.from
+        if (g.repo !== repo || !g.source || g.source.channel !== channel || g.source.root !== root)
+          throw Error('This delivery does not belong to that Team thread.')
+        assertGoalSource(g.source, repo, db.goalPosts?.() ?? [])
+      }
       if (!goalTransition(g, 'guide'))
         throw Error('The final review is running. There is no subsequent turn to guide.')
       if (g.feedback.includes(request.guidance)) throw Error('This guidance was already sent.')

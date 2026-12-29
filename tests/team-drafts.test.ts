@@ -128,6 +128,9 @@ test('a matching persisted message warns only for the same destination and curre
   const draft = edit([], thread, 'possible duplicate')[0]
   const post = { ...thread, id: 'post', body: draft.body, author: 'You', created: draft.updated }
   assert.equal(possiblePost(draft, [post]), true)
+  const guided = { ...post, body: 'Guidance after SF-120 → Tester\n\n' + draft.body }
+  assert.equal(possiblePost(draft, [guided]), true)
+  assert.equal(possiblePost(draft, [{ ...guided, body: guided.body + ' edit' }]), false)
   for (const patch of [
     { created: 1 },
     { author: 'Quinn' },

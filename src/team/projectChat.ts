@@ -2,7 +2,7 @@ import type { Update } from './feed.ts'
 
 // Mirror journal messages, never assignments or ordinary posts. Keep their
 // original destination so opening one can only reply in the source thread.
-export function projectChat(repo: string, posts: Update[]) {
+export function projectChat(repo: string, posts: Update[], open?: Update) {
   const roots = new Map<string, Update | null>()
   const notes = new Map<string, Update | null>()
   const live: Update[] = []
@@ -29,6 +29,30 @@ export function projectChat(repo: string, posts: Update[]) {
       continue
     notes.set(n.id, notes.has(n.id) ? null : post)
   }
+  // Delivery receipts are generated only while the saved source still matches.
+  // Project journal rows by identity so they never become ordinary thread input.
+  const deliveries =
+    open && roots.get(open.id) === open
+      ? posts
+          .filter(
+            (p) =>
+              p.repo === repo && p.channel === open.channel && p.parent === open.id && p.delivery,
+          )
+          .map((p) => p.delivery!)
+      : []
+  const assignments = new Map<string, { goal: string; author: string; task: number } | null>()
+  for (const delivery of deliveries) {
+    for (const turn of delivery.handoffs) {
+      if (!turn.task) continue
+      assignments.set(
+        turn.job,
+        assignments.has(turn.job)
+          ? null
+          : { goal: delivery.goal, author: turn.author, task: turn.task.id },
+      )
+    }
+  }
+  const threadNotes = new Set<Update>()
   const quotes = new Map<Update, Update>()
   const mirrors: Update[] = []
   for (const post of notes.values()) {
@@ -50,12 +74,32 @@ export function projectChat(repo: string, posts: Update[]) {
       post.channel === 'goals' &&
       (root.work?.goal || root.builder) &&
       post.reply.state !== 'history'
-    )
+    ) {
       mirrors.push(post)
+      const assignment = assignments.get(n.job)
+      if (
+        assignment &&
+        assignment.goal === (root.work?.goal ?? root.builder?.goal) &&
+        assignment.task === n.source &&
+        assignment.author === n.author
+      )
+        threadNotes.add(post)
+    }
   }
+  const sessions = live.filter((p) => roots.get(p.parent ?? p.id)?.channel === p.channel)
+  const activeTasks = new Set(deliveries.filter((d) => d.phase === 'working').map((d) => d.task))
   return {
+    threadLive: sessions.filter(
+      (p) =>
+        p.work &&
+        activeTasks.has(p.work) &&
+        p.work.job &&
+        assignments.get(p.work.job)?.task === p.work.id,
+    ),
     quotes,
+    threadNotes,
+    deliveries,
     mirrors: mirrors.slice(-60),
-    live: live.filter((p) => roots.get(p.parent ?? p.id)?.channel === p.channel),
+    live: sessions,
   }
 }

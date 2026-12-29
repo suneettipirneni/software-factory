@@ -28,7 +28,7 @@ import { draftId, possiblePost } from './drafts'
 import { linkedTask } from '../workspace/frictionState'
 import { TeamSteer } from './TeamSteer'
 import { steerTargets } from './sessionReplies'
-import { GoalDirection } from './GoalDirection'
+import { DeliveryDirection, GoalDirection } from './GoalDirection'
 import { activeReview, goalThread } from './builderMessages'
 import { BuilderReview } from '../goals/BuilderReview'
 import type { Inbox } from './Inbox'
@@ -282,12 +282,28 @@ export function Team({
       ? channelAsk(repo, channel, draft, agents, !!checkout, !!team.live)
       : undefined
   const direct = checkout ? steerTargets(open, scope) : []
-  const chat = projectChat(repo, posts)
+  const chat = projectChat(repo, posts, open)
   const relays = discussionQuotes(repo, posts, tasks)
   const timeline =
     channel === 'general' && !parent && !pinned
       ? [...scope, ...chat.mirrors].sort((a, b) => a.created - b.created)
-      : scope
+      : chat.threadNotes.size
+        ? [...scope.filter((p) => !chat.threadNotes.has(p)), ...chat.threadNotes].sort(
+            (a, b) => a.created - b.created,
+          )
+        : scope
+  function recordGuidance(text: string, label: string) {
+    team.post({
+      repo,
+      channel,
+      locations: rowDraft?.locations,
+      parent,
+      author: 'You',
+      body: label + '\n\n' + text,
+    })
+    if (rowDraft && rowDraft.body.trim() === text && team.posting(rowDraft))
+      void team.acknowledge(rowDraft)
+  }
   function jump(post: Update) {
     find('')
     toggle(false)
@@ -296,7 +312,7 @@ export function Team({
   const visible = timeline.filter(
     (p) =>
       !(privateChat && p.author === 'Factory' && p.body === 'Discussion finished after 1 turns.') &&
-      (!open || p.id === parent || p.parent === parent) &&
+      (!open || p.id === parent || p.parent === parent || chat.threadNotes.has(p)) &&
       (!pinned || p.pinned) &&
       [
         p.body,
@@ -379,6 +395,7 @@ export function Team({
         >
           <DeliveryReply
             update={update}
+            expandedNotes={chat.threadNotes}
             show={show}
             open={() => openGoal(update.goal)}
             thread={
@@ -456,7 +473,7 @@ export function Team({
           )
         : []
     const recipient = authors.length === 1 ? authors[0] : undefined
-    const mirror = p.channel !== channel
+    const mirror = p.channel !== channel || chat.threadNotes.has(p)
     const quote = chat.quotes.get(p) ?? relays.get(p)
     const timestamp = new Date(p.created)
     const replies = scope.filter(
@@ -1108,6 +1125,9 @@ export function Team({
                 </div>
               )}
               {visible.map(row)}
+              {open && !filtered && (
+                <OnShift thread rows={chat.threadLive} open={(p) => show(p.work!, 'Transcript')} />
+              )}
               {inDiscussion && !filtered && (
                 <article className="team-message">
                   <div className="portrait">
@@ -1210,24 +1230,23 @@ export function Team({
                 }}
               />
             )}
+            {open && !threadGoal && !privateChat && !direct.length && (
+              <DeliveryDirection
+                key={'deliveries:' + key}
+                control={control}
+                from={{ repo, channel, root: open.id }}
+                ids={chat.deliveries.map((d) => d.goal)}
+                draft={pending ? '' : draft}
+                sent={recordGuidance}
+              />
+            )}
             {open && threadGoal && !direct.length && !threadGoal.proposal && (
               <GoalDirection
                 key={'goal:' + key + ':' + threadGoal.id}
                 control={control}
                 id={threadGoal.id}
                 draft={pending ? '' : draft}
-                sent={(text) => {
-                  team.post({
-                    repo,
-                    channel,
-                    locations: rowDraft?.locations,
-                    parent: open.id,
-                    author: 'You',
-                    body: 'Guidance for the next turn\n\n' + text,
-                  })
-                  if (rowDraft && rowDraft.body.trim() === text && team.posting(rowDraft))
-                    void team.acknowledge(rowDraft)
-                }}
+                sent={recordGuidance}
               />
             )}
             {possibleDuplicate && (

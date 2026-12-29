@@ -51,7 +51,15 @@ test('project chat follows live work and opens quoted handoffs in the right thre
             ],
     }
   })
+  const message = {
+    id: 'planning',
+    author: 'You',
+    body: 'Add split payments',
+    created: created - 1000,
+  }
+  const source = { channel: 'general', root: message.id, selected: message.id, messages: [message] }
   const row = {
+    source,
     id: goal,
     repo,
     steps: tasks.map((t) => ({
@@ -78,10 +86,17 @@ test('project chat follows live work and opens quoted handoffs in the right thre
   })
   await page.route('**/api/state', (route) =>
     route.fulfill({
-      json: route.request().postDataJSON().key ? { revision: '1' } : { tasks, team: [] },
+      json: route.request().postDataJSON().key
+        ? { revision: '1' }
+        : { tasks, team: [{ ...message, repo, channel: source.channel }] },
     }),
   )
-  await page.route('**/api/goals', (route) => route.fulfill({ json: [row] }))
+  const guides: unknown[] = []
+  await page.route('**/api/goals', (route) => {
+    const action = route.request().postDataJSON()
+    if (action.action === 'guide') guides.push(action)
+    return route.fulfill({ json: [row] })
+  })
   await page.route('**/api/events', () => {})
   await page.goto('/')
   await page.getByTitle('Team', { exact: true }).click()
@@ -99,6 +114,51 @@ test('project chat follows live work and opens quoted handoffs in the right thre
         path: join(process.env.FACTORY_EVIDENCE, 'project-chat-' + width + '.png'),
       })
   }
+  await page.setViewportSize({ width: 1100, height: 850 })
+  await page
+    .locator('.team-message')
+    .filter({ hasText: message.body })
+    .getByRole('button', { name: /Reply|replies|1 reply/i })
+    .first()
+    .click()
+  await expect(page.getByRole('combobox', { name: 'Delivery to guide' })).toContainText('Sam')
+  await expect(quote).toContainText('leftover balance')
+  const active = page.getByRole('region', { name: 'Active delivery sessions' })
+  await expect(active).toContainText('node --test cart.test.mjs')
+  const field = page.getByLabel('Team message', { exact: true })
+  const guidance = 'Please check an empty gift card too.'
+  await page.setViewportSize({ width: 320, height: 770 })
+  await field.fill(guidance)
+  const composer = page.locator('.team-composer')
+  await expect.poll(() => composer.evaluate((e) => e.scrollWidth - e.clientWidth)).toBeLessThan(2)
+  if (process.env.FACTORY_EVIDENCE)
+    await page.screenshot({ path: join(process.env.FACTORY_EVIDENCE, 'source-narrow.png') })
+  await page.setViewportSize({ width: 1100, height: 850 })
+  if (process.env.FACTORY_EVIDENCE)
+    await page.screenshot({ path: join(process.env.FACTORY_EVIDENCE, 'source-chat.png') })
+  await page.getByRole('button', { name: 'Guide next turn' }).click()
+  await expect(field).toHaveText('')
+  expect(guides).toEqual([
+    {
+      action: 'guide',
+      id: goal,
+      job: tasks[2].job,
+      from: { repo, channel: 'general', root: message.id },
+      guidance,
+    },
+  ])
+  await expect(page.getByText(/Guidance after SF-102 → Reviewer/)).toBeVisible()
+  await field.fill('Retain draft on turn change')
+  row.steps[2] = { ...row.steps[2], agent: 'Alex', job: randomUUID(), id: 103 }
+  await expect(page.getByText('Turn changed')).toBeVisible()
+  await expect(active).toContainText('Alex')
+  await expect(active).not.toContainText('Sam')
+  await expect(page.getByRole('button', { name: 'Guide next turn' })).toHaveCount(0)
+  await expect(field).toContainText('Retain draft')
+  await page.getByRole('combobox', { name: 'Delivery to guide' }).click()
+  await page.getByRole('option', { name: /Alex/ }).click()
+  await expect(page.getByRole('button', { name: 'Guide next turn' })).toBeEnabled()
+  expect(guides).toHaveLength(1)
   await quote.click()
   await expect(page.getByTitle('Back to channel')).toBeVisible()
   await expect(page.locator('[data-jump=true]')).toContainText('leftover balance')

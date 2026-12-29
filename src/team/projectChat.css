@@ -154,3 +154,28 @@
 .team-page [data-chat] [data-streamdown='paragraph'] {
   max-width: 76ch;
 }
+.team-page .on-shift[data-thread] {
+  background: transparent;
+  border: 0;
+  padding-block: 4px 8px;
+}
+.team-page .on-shift[data-thread] button[data-slot] {
+  flex-basis: min(360px, 100%);
+  background: var(--muted);
+}
+.team-page .on-shift[data-thread] button[data-slot]:hover {
+  background: var(--accent);
+}
+@media (prefers-reduced-motion: no-preference) {
+  .on-shift[data-thread] .shift-avatar i {
+    animation: delivery-presence 1.8s ease-in-out infinite alternate;
+  }
+  @keyframes delivery-presence {
+    from {
+      opacity: 0.55;
+    }
+    to {
+      opacity: 1;
+    }
+  }
+}

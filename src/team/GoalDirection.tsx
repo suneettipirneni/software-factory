@@ -1,18 +1,28 @@
 import { goalTransition } from '../../shared/loops'
+import { sessionCode } from '../../shared/sessionCode'
 import { standard } from '../../shared/pipelines'
 import { useReducer, useState } from 'react'
 import { Signpost } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import type { useGoals } from '../goals/useGoals'
+import {
+  Select,
+  SelectTrigger,
+  SelectContent,
+  SelectItem,
+  SelectValue,
+} from '@/components/ui/select'
+import { recipientTransition, type Recipient } from './sessionReplies'
 import { steer } from './feed'
 
 type Props = {
   control: ReturnType<typeof useGoals>
   id: string
+  from?: { repo: string; channel: string; root: string }
   draft: string
-  sent: (text: string) => void
+  sent: (text: string, label: string) => void
 }
-export function GoalDirection({ control, id, draft, sent }: Props) {
+export function GoalDirection({ control, id, draft, sent, from }: Props) {
   const [status, dispatch] = useReducer(steer, { state: 'idle' })
   const goal = control.goals.find((g) => g.id === id)
   const step = goal?.steps.at(-1)
@@ -36,14 +46,15 @@ export function GoalDirection({ control, id, draft, sent }: Props) {
         </Button>
       </div>
     )
+  const label = 'Guidance after ' + sessionCode(step.id) + ' → ' + recipient.replace(/\s+/g, ' ')
   const text = draft.trim()
   const pending = status.state === 'sending'
   async function guide(job: string) {
     if (!text || pending) return
     dispatch({ type: 'send', job, text })
-    const ok = await control.load({ action: 'guide', id, job, guidance: text })
+    const ok = await control.load({ action: 'guide', id, job, guidance: text, from })
     dispatch({ type: ok ? 'accept' : 'reject', job })
-    if (ok) sent(text)
+    if (ok) sent(text, label)
   }
   return (
     <div className="team-direction">
@@ -65,5 +76,71 @@ export function GoalDirection({ control, id, draft, sent }: Props) {
         {pending ? 'Sending…' : 'Guide next turn'}
       </Button>
     </div>
+  )
+}
+
+// Binding is to one running job. A new turn, even in the same delivery,
+// requires an explicit choice before the draft can steer that turn.
+export function DeliveryDirection({
+  ids,
+  from,
+  control,
+  draft,
+  sent,
+}: Omit<Props, 'id' | 'from'> & { ids: string[]; from: NonNullable<Props['from']> }) {
+  const candidates = control.goals.flatMap((g) => {
+    const step = g.steps.at(-1)
+    if (!step || g.repo !== from.repo || !ids.includes(g.id) || !goalTransition(g, 'guide'))
+      return []
+    return [{ goal: g, step }]
+  })
+  const jobs = candidates.map((c) => c.step.job)
+  const [prior, select] = useState<Recipient>({ phase: draft ? 'choose' : 'initial' })
+  const state = recipientTransition(prior, { type: 'observe', jobs })
+  if (state !== prior) select(state)
+  const active =
+    state.phase === 'selected' ? candidates.find((c) => c.step.job === state.job) : undefined
+  if (!jobs.length)
+    return state.phase === 'lost' && draft ? (
+      <div className="team-direction" role="status">
+        Turn ended. Your draft stays in Team.
+      </div>
+    ) : null
+  return (
+    <>
+      <div className="team-direction">
+        <span className="shrink-0">{state.phase === 'lost' ? 'Turn changed' : 'Delivery'}</span>
+        <Select
+          disabled={control.busy}
+          value={active?.step.job ?? ''}
+          onValueChange={(job) => select(recipientTransition(state, { type: 'select', job, jobs }))}
+        >
+          <SelectTrigger
+            size="sm"
+            aria-label="Delivery to guide"
+            className="min-w-0 flex-1 overflow-hidden [&_[data-slot=select-value]]:truncate"
+          >
+            <SelectValue placeholder="Choose a turn to guide" />
+          </SelectTrigger>
+          <SelectContent className="max-w-[90vw]">
+            {candidates.map(({ step, goal }) => (
+              <SelectItem key={step.job} value={step.job}>
+                {goal.title} · {step.agent || step.role} · {sessionCode(step.id)}
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
+      </div>
+      {active && (
+        <GoalDirection
+          key={active.step.job}
+          from={from}
+          control={control}
+          id={active.goal.id}
+          draft={draft}
+          sent={sent}
+        />
+      )}
+    </>
   )
 }

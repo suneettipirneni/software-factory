@@ -22,7 +22,9 @@ export function possiblePost(draft: TeamDraft, posts: TeamPost[]) {
       p.parent === draft.parent &&
       p.created >= draft.updated &&
       (p.body === draft.body.trim() ||
-        p.body === 'Guidance for the next turn\n\n' + draft.body.trim()),
+        p.body === 'Guidance for the next turn\n\n' + draft.body.trim() ||
+        (/^Guidance after SF-S?\d+ → [^\n]+\n\n/.test(p.body) &&
+          p.body.slice(p.body.indexOf('\n\n') + 2) === draft.body.trim())),
   )
 }
 
