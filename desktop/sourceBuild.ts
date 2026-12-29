@@ -1,11 +1,18 @@
 import { execFile } from 'node:child_process'
-import { existsSync, lstatSync, mkdirSync, mkdtempSync, renameSync, rmSync } from 'node:fs'
-import { mkdtemp, rm } from 'node:fs/promises'
+import * as fs from 'node:fs'
+import { createRequire } from 'node:module'
 import { homedir, tmpdir } from 'node:os'
 import { basename, dirname, join } from 'node:path'
 import { promisify } from 'node:util'
 import { factorySource, validRevision, type buildSteps } from '../shared/appUpdate.ts'
 
+// Electron's patched fs treats .asar files as folders, leaving the archive
+// behind during recursive removal. Work on physical bundles throughout.
+const disk: typeof fs = process.versions.electron
+  ? createRequire(process.execPath)('original-fs')
+  : fs
+const { existsSync, lstatSync, mkdirSync, mkdtempSync, renameSync, rmSync } = disk
+const { mkdtemp, rm } = disk.promises
 const run = promisify(execFile)
 type Step = (typeof buildSteps)[number]
 type Command = (program: string, args: string[]) => Promise<string>
@@ -39,12 +46,6 @@ function bundle(path: string) {
     throw Error('Invalid Factory app.')
   for (const file of ['MacOS/Factory', 'Resources/app.asar', 'Info.plist']) {
     const asset = join(path, 'Contents', file)
-    // Electron mounts app.asar as a directory. Verify the entry point there.
-    if (file === 'Resources/app.asar' && process.versions.electron) {
-      if (!lstatSync(join(asset, 'desktop/main.cjs')).isFile())
-        throw Error('Missing Factory entry point.')
-      continue
-    }
     const stat = lstatSync(asset)
     if (!stat.isFile() || !stat.size || (file === 'MacOS/Factory' && !(stat.mode & 0o111)))
       throw Error('Incomplete Factory app.')
