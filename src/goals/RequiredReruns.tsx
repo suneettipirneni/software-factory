@@ -16,7 +16,8 @@ export function RequiredReruns({ goal, tasks, inspect }: Props) {
     const step = steps[0]
     const task =
       steps.length === 1 &&
-      (step.role === 'Tester' || (label === 'Failure' && step.role === 'Builder')) &&
+      (step.role === 'Tester' ||
+        (label === 'Failure' && (step.role === 'Builder' || step.role === 'Reviewer'))) &&
       step.job === attempt.job &&
       step.id === attempt.id &&
       transcriptFor(goal, step, tasks)

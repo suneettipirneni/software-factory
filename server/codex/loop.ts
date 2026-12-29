@@ -214,7 +214,9 @@ export function results(job: Pick<Job, 'outcome' | 'events'>, step: Step, repo?:
   const observations: Observation[] = []
   // Red deliberately collects a failure. The TDD gate owns its Green and
   // Refactor checks and the flow's optional independent rerun.
-  const builder = step.role === 'Builder' && g?.pipeline?.steps[step.slot ?? 0]?.stage !== 'Red'
+  const discovers =
+    step.role === 'Reviewer' ||
+    (step.role === 'Builder' && g?.pipeline?.steps[step.slot ?? 0]?.stage !== 'Red')
   const required = new Map<string, string[]>()
   if (g && step.role === 'Tester') {
     for (const suite of pendingSuites(g)) {
@@ -277,9 +279,9 @@ export function results(job: Pick<Job, 'outcome' | 'events'>, step: Step, repo?:
       const command = typeof item.command === 'string' ? item.command.trim() : ''
       const qualifies = command && checkCommand(command)
       const reportedFailure = failedSuite(output)
-      if ((step.role === 'Tester' || builder) && qualifies) {
+      if ((step.role === 'Tester' || discovers) && qualifies) {
         const failed = failedTool(item) || reportedFailure
-        if (failed ? suiteCommand(command) || reportedFailure : !builder && !emptySuite(output)) {
+        if (failed ? suiteCommand(command) || reportedFailure : !discovers && !emptySuite(output)) {
           const result = suiteResult(command, output, failed, excerpt, required.get(command))
           ;(step.suites ??= []).push(result)
         }

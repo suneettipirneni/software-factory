@@ -101,8 +101,8 @@ export function DeliveryReply({ history, update, open, thread, show, expandedNot
                       ? task
                       : undefined
                   }
-                  const session = lookup(last)
-                  const rerun = incomplete && lookup(incomplete)
+                  const session = lookup(row.failure)
+                  const rerun = cleared ? lookup(row.pass) : incomplete && lookup(incomplete)
                   return (
                     <li
                       key={JSON.stringify([row.failure.job, last.job, incomplete?.job])}
@@ -135,13 +135,13 @@ export function DeliveryReply({ history, update, open, thread, show, expandedNot
                       )}
                       {session && (
                         <Button size="xs" variant="ghost" onClick={() => show(session, 'Commands')}>
-                          {cleared ? 'View rerun' : 'View failure'}
+                          View failure
                           <ArrowUpRight aria-hidden />
                         </Button>
                       )}
                       {rerun && (
                         <Button size="xs" variant="ghost" onClick={() => show(rerun, 'Commands')}>
-                          Incomplete rerun · Cycle {incomplete?.cycle}
+                          {cleared ? 'View rerun' : 'Incomplete rerun · Cycle ' + incomplete?.cycle}
                           <ArrowUpRight aria-hidden />
                         </Button>
                       )}

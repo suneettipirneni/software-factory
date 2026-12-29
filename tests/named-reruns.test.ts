@@ -210,3 +210,53 @@ test('Builder failures need independent verification even after a green local re
   assert.equal(retry.failure.job, 'build')
   assert.equal(retry.phase, 'cleared')
 })
+
+test('a regression found during review returns to Builder and must pass in a later Tester job', () => {
+  const g = goal()
+  run(g, '✔ normal', 0)
+  const review: Step = {
+    id: 2,
+    job: 'review-1',
+    role: 'Reviewer',
+    cycle: 1,
+    agent: 'Ada',
+    started: 2,
+    prompt: '',
+    commands: [],
+    failed: 0,
+    files: [],
+  }
+  const command = 'node --test cart.test.mjs'
+  const events = [
+    {
+      type: 'command_execution',
+      command,
+      aggregated_output: '✖ negative discount\n-10 !== 0\nℹ fail 1',
+      exit_code: 1,
+      status: 'completed',
+    },
+    ...Array.from({ length: 6 }, () => ({
+      type: 'command_execution',
+      command: 'ls',
+      exit_code: 0,
+      status: 'completed',
+    })),
+    { type: 'agent_message', text: 'VERDICT: PASS' },
+  ].map((item) => JSON.stringify({ type: 'item.completed', item }))
+  results({ events, outcome: 'completed' }, review, g.repo, g)
+  assert.match(verificationProblem(g, review) ?? '', /Reviewer/)
+  g.steps.push(review)
+  g.cycle++
+  const resumed: Goal = JSON.parse(JSON.stringify(g))
+  run(resumed, '✔ normal', 0)
+  assert.match(verdict(resumed) ?? '', /negative discount/)
+  const prompt = briefing({ ...resumed, next: 'Builder' })
+  assert.match(prompt, /Failed suite · "node --test cart.test.mjs".*Ada/)
+  assert.match(prompt, /-10 !== 0/)
+  resumed.cycle++
+  run(resumed, '✔ negative discount', 0)
+  assert.equal(verdict(resumed), undefined)
+  const retry = suiteRetries(resumed)[0]
+  assert.equal(retry.phase, 'cleared')
+  assert.equal(retry.failure.job, review.job)
+})
