@@ -60,6 +60,9 @@
   overflow: hidden;
   font-weight: 400;
 }
+.delegation-toggle[aria-expanded='true'] > bdi {
+  display: none;
+}
 .delegation-toggle svg {
   transition: transform 155ms ease;
 }

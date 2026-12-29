@@ -8,6 +8,7 @@ import {
 } from '@/components/ui/dropdown-menu'
 import { recipientTransition, type Recipient } from './sessionReplies'
 import { ChevronDown, Signpost } from 'lucide-react'
+import { Collapsible, CollapsibleTrigger, CollapsibleContent } from '@/components/ui/collapsible'
 import { Button } from '@/components/ui/button'
 import { Spinner } from '@/components/ui/spinner'
 import { sessionCode } from '../../shared/sessionCode'
@@ -19,6 +20,18 @@ type Props = { draft: string; sent: (text: string) => void }
 
 function label(t: Task) {
   return (t.profile || 'Codex') + ' · ' + sessionCode(t.id)
+}
+
+function RecipientName({ task }: { task: Task }) {
+  return (
+    <>
+      <bdi className="truncate">{task.profile || 'Codex'}</bdi>
+      <span aria-hidden>·</span>
+      <span className="shrink-0 font-mono text-[11px]" data-session-code>
+        {sessionCode(task.id)}
+      </span>
+    </>
+  )
 }
 
 export function TeamSteer({ tasks, ...props }: Props & { tasks: Task[] }) {
@@ -48,11 +61,11 @@ export function TeamSteer({ tasks, ...props }: Props & { tasks: Task[] }) {
               title={task?.title}
               disabled={!!pending}
             >
-              <span className="truncate">{task ? label(task) : 'Choose session'}</span>
+              {task ? <RecipientName task={task} /> : 'Choose session'}
               <ChevronDown />
             </Button>
           </DropdownMenuTrigger>
-          <DropdownMenuContent align="start" side="top" className="max-w-[min(22rem,90vw)]">
+          <DropdownMenuContent align="start" side="top" className="w-[min(22rem,90vw)]">
             <DropdownMenuRadioGroup
               value={task?.job ?? ''}
               onValueChange={(job) =>
@@ -65,9 +78,13 @@ export function TeamSteer({ tasks, ...props }: Props & { tasks: Task[] }) {
                   value={t.job!}
                   textValue={label(t) + ' ' + t.title}
                 >
-                  <span className="grid min-w-0 text-xs">
-                    <span className="truncate font-medium">{label(t)}</span>
-                    <span className="truncate text-muted-foreground">{t.title}</span>
+                  <span className="grid min-w-0 flex-1 text-xs">
+                    <span className="flex items-baseline gap-1 font-medium">
+                      <RecipientName task={t} />
+                    </span>
+                    <bdi className="line-clamp-2 wrap-anywhere text-muted-foreground">
+                      {t.title}
+                    </bdi>
                   </span>
                 </DropdownMenuRadioItem>
               ))}
@@ -134,9 +151,25 @@ function Send({ task, draft, sent, showName }: Props & { task: Task; showName: b
         {waiting && !other ? 'Sending…' : retry ? 'Retry guidance' : 'Steer session'}
       </Button>
       {retry && (
-        <span className="min-w-0 basis-full truncate" title={pending.text}>
-          Retry sends “{pending.text}”
-        </span>
+        <Collapsible className="min-w-0 basis-full">
+          <CollapsibleTrigger asChild>
+            <Button type="button" variant="ghost" size="xs" className="group w-full justify-start">
+              <ChevronDown className="-rotate-90 motion-safe:transition-transform group-aria-expanded:rotate-0" />
+              Original guidance
+              <span className="truncate font-normal text-muted-foreground group-aria-expanded:hidden">
+                {pending.text}
+              </span>
+            </Button>
+          </CollapsibleTrigger>
+          <CollapsibleContent>
+            <blockquote
+              tabIndex={0}
+              className="my-1 max-h-[18dvh] overflow-auto border-l-2 px-2 whitespace-pre-wrap wrap-anywhere text-foreground"
+            >
+              {pending.text}
+            </blockquote>
+          </CollapsibleContent>
+        </Collapsible>
       )}
     </>
   )

@@ -205,7 +205,35 @@ test('two Builders in one thread receive independently addressed guidance with s
   await selector.click()
   const choice = page.getByRole('menuitemradio', { name: /Inspect tests/ })
   const code = (await choice.innerText()).match(/SF-\d+/)![0]
+  async function verifyMenu() {
+    const ids = page.getByRole('menuitemradio').locator('[data-session-code]')
+    await expect(ids).toHaveCount(2)
+    for (const el of await page
+      .getByRole('menuitemradio')
+      .locator('[data-session-code], bdi')
+      .all()) {
+      expect(
+        await el.evaluate((node) => {
+          const box = node.getBoundingClientRect()
+          const menu = node.closest('[role=menu]')!.getBoundingClientRect()
+          return (
+            box.width > 0 &&
+            box.left >= Math.max(0, menu.left) &&
+            box.right <= Math.min(innerWidth, menu.right) &&
+            node.scrollWidth <= node.clientWidth + 1 &&
+            node.scrollHeight <= node.clientHeight + 1
+          )
+        }),
+      ).toBe(true)
+    }
+  }
+  await verifyMenu()
   await check(page, '07-recipient')
+  await page.keyboard.press('Escape')
+  await page.setViewportSize({ width: 320, height: 815 })
+  await selector.click()
+  await verifyMenu()
+  await check(page, '07b-recipient-320')
   await choice.click()
   await expect(selector).toContainText(code)
   await page.route(
@@ -220,7 +248,8 @@ test('two Builders in one thread receive independently addressed guidance with s
   await steer.click()
   await expect(selector).toBeDisabled()
   await expect(button(page, 'Retry guidance')).toBeVisible()
-  await page.setViewportSize({ width: 320, height: 815 })
+  await page.getByRole('button', { name: /Original guidance/ }).click()
+  await expect(page.locator('.team-direction blockquote')).toHaveText('Check the cache key format.')
   await check(page, '08-uncertain-320')
   await composer.fill('Complete now')
   await button(page, 'Retry guidance').click()
