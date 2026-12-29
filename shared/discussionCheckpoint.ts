@@ -47,6 +47,7 @@ export const discussionCheckpoint = z
     channel: id,
     root: id,
     team: id.optional(),
+    history: z.string().max(24000).optional(),
     thread: threadBrief.optional(),
     askedIn: z.string().regex(validChannel).optional(),
     speakers: z.array(speaker).min(1).max(10),

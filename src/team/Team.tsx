@@ -81,6 +81,7 @@ import {
 } from '@/components/ai-elements/conversation'
 import { MessageResponse } from '@/components/ai-elements/message'
 import { Dialog } from '../ui'
+import { DiscussionDirection } from './DiscussionDirection'
 import { DiscussionSetup } from './DiscussionSetup'
 import { existingThread, speaker, type Plan } from './discussion'
 import type { TeamPost, Connection } from '../../shared/contracts'
@@ -331,7 +332,7 @@ export function Team({
   )
   const active = live?.root.channel === channel
   const inDiscussion = active && (!open || open.id === (live.root.parent ?? live.root.id))
-  const guiding = inDiscussion && !live.canceled && live.turns + 1 < live.limit
+  const guiding = inDiscussion && team.canGuide && !live.canceled && live.turns + 1 < live.limit
   const filtered = !!search || pinned
   function navigate(name: string, id?: string) {
     inbox.visit({ channel: name, parent: id })
@@ -357,10 +358,7 @@ export function Team({
       repo,
       body: draft.trim(),
       locations: rowDraft.locations,
-      parent: run
-        ? run.thread?.parent
-        : parent || (active ? (live.root.parent ?? live.root.id) : undefined),
-      guideFor: !run && guiding && live.thread ? live.root.id : undefined,
+      parent: run ? run.thread?.parent : parent,
     })
     if (run) {
       team.discuss(root, run)
@@ -488,6 +486,14 @@ export function Team({
         </p>
       )
     const prior = visible[index - 1]
+    const discussion =
+      !mirror &&
+      task?.handoff?.discussion &&
+      p.parent &&
+      (p.reply?.type === 'note'
+        ? p.reply.update.job === task.job
+        : p.id === 'discussion-' + task.handoff.discussion + '-' + task.job)
+    const attached = !!root && !filtered && (prior?.id === root.id || prior?.parent === root.id)
     const heading =
       mirror &&
       (prior?.channel !== p.channel ||
@@ -502,7 +508,7 @@ export function Team({
         data-chat-receipt={
           !mirror && (p.reply?.type === 'note' || p.id.startsWith('discussion-')) ? p.id : undefined
         }
-        data-chat={p.reply?.type === 'note' || undefined}
+        data-chat={p.reply?.type === 'note' || discussion || undefined}
         className={'team-message ' + (p.parent && !open && !mirror && !privateChat ? 'reply' : '')}
       >
         <div className="portrait" data-person={p.author}>
@@ -534,7 +540,13 @@ export function Team({
                   {finding.priority}
                 </Badge>
               ) : (
+                !discussion &&
                 p.task && <Badge variant="secondary">{task?.source || 'Session'}</Badge>
+              )}
+              {p.guideRecipient && (
+                <Badge variant="outline" className="max-w-full truncate">
+                  Guidance → {p.guideRecipient}
+                </Badge>
               )}
               {p.phase && <span data-work={p.phase}>{p.phase}</span>}
               <time
@@ -553,6 +565,18 @@ export function Team({
                     })}
               </time>
 
+              {discussion && task && (
+                <Button
+                  variant="ghost"
+                  size="xs"
+                  className="chat-session"
+                  title={'Open transcript for ' + p.author}
+                  onClick={() => show(task, 'Transcript')}
+                >
+                  <FileCode2 />
+                  {p.reply ? 'Transcript' : 'Open'} {sessionCode(task.id)}
+                </Button>
+              )}
               {p.pinned && <Pin size={12} aria-label="Pinned" />}
               {p.reaction && <ThumbsUp size={12} aria-label="Acknowledged" />}
             </div>
@@ -744,7 +768,7 @@ export function Team({
             </div>
           </header>
           {quote && <QuotedNote note={quote} open={jump} />}
-          {!quote && !mirror && root && (
+          {!quote && !mirror && root && !attached && (
             <Button
               size="xs"
               variant="ghost"
@@ -847,7 +871,7 @@ export function Team({
             {finding?.progress === 'unavailable' && (
               <span className="text-xs text-muted-foreground">Follow-up unavailable</span>
             )}
-            {task && !mirror && (
+            {task && !mirror && !discussion && (
               <Button size="xs" variant="ghost" onClick={() => show(task, 'Transcript')}>
                 {p.reply ? 'Transcript' : 'Open'} {sessionCode(task.id)}
               </Button>
@@ -1186,7 +1210,8 @@ export function Team({
                 <Button
                   size="xs"
                   variant="ghost"
-                  className="min-w-0"
+                  className="min-w-0 flex-1 justify-start overflow-hidden"
+                  title={live.root.body}
                   onClick={() =>
                     navigate(
                       live.root.channel,
@@ -1195,10 +1220,16 @@ export function Team({
                     )
                   }
                 >
+                  {live.limit > 1 && (
+                    <span className="shrink-0 tabular-nums">
+                      {live.turns + 1}/{live.limit}
+                    </span>
+                  )}
                   <span className="truncate">
-                    {live.team || live.speakers.map((m) => m.agent.name).join(' ↔ ')}
-                  </span>{' '}
-                  {live.limit === 1 ? 'is replying…' : live.turns + 1 + '/' + live.limit}
+                    {live.limit === 1
+                      ? speaker(live).agent.name + ' is replying…'
+                      : live.team || live.root.body.slice(0, 90)}
+                  </span>
                 </Button>
                 <Button
                   size="xs"
@@ -1216,6 +1247,15 @@ export function Team({
                         : 'Stop discussion'}
                 </Button>
               </div>
+            )}
+            {guiding && !orphan && (
+              <DiscussionDirection
+                key={key}
+                live={live}
+                draft={draft}
+                pending={!!pending}
+                send={() => rowDraft && team.guide(live, rowDraft)}
+              />
             )}
             {checkout && open && (
               <TeamSteer
@@ -1312,15 +1352,12 @@ export function Team({
               compact={compact}
               status={pending?.phase ?? (savedHere ? 'saved' : 'ready')}
               orphan={orphan}
-              guiding={!!guiding}
               placeholder={
                 privateChat
                   ? 'Message ' + (person?.name || 'agent') + '…'
-                  : guiding
-                    ? 'Guide the next turn…'
-                    : open
-                      ? 'Reply or @mention an agent…'
-                      : 'Message #' + channel + ' or @mention an agent…'
+                  : open
+                    ? 'Reply or @mention an agent…'
+                    : 'Message #' + channel + ' or @mention an agent…'
               }
               discuss={
                 privateChat || team.live || !checkout || orphan || pending

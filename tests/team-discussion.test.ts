@@ -103,15 +103,22 @@ test('unresolved IDs, even after a shorter cutoff, and a single unique profile b
 test('only scoped thread replies reach the next speaker and a short budget closes before skipped members', () => {
   const d = { ...discussion(2), turns: 1, previous: 22 }
   const reply = { ...root, parent: root.id, id: 'guide', body: 'Focus on regressions' }
-  const prompt = turnRequest(d, [
-    reply,
-    ...[
-      { repo: 'elsewhere' },
-      { channel: 'elsewhere' },
-      { parent: 'unrelated' },
-      { author: 'Factory' },
-    ].map((p) => ({ ...reply, ...p, body: 'foreign' })),
-  ]).prompt
+  const history = existingThread(
+    root,
+    [
+      root,
+      reply,
+      ...[
+        { repo: 'elsewhere' },
+        { channel: 'elsewhere' },
+        { parent: 'unrelated' },
+        { author: 'Factory' },
+      ].map((p) => ({ ...reply, ...p, body: 'foreign' })),
+    ],
+    root.repo,
+    root.channel,
+  )!.context
+  const prompt = turnRequest({ ...d, history }, [{ ...reply, body: 'foreign' }]).prompt
   assert.match(prompt, /Focus on regressions/)
   assert.match(prompt, /Turn 2 of 2/)
   assert.doesNotMatch(prompt, /foreign|Jin/)

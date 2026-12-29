@@ -12,6 +12,7 @@ import type { Task } from '../tasks/types.ts'
 
 export type Speaker = { agent: RecordItem; assignments: Pipeline['steps'] }
 export type Plan = {
+  history?: string
   thread?: ThreadBrief
   askedIn?: string
   repo?: string
@@ -204,6 +205,18 @@ export function liveDiscussion(state: DiscussionState): Discussion | undefined {
   return { ...state.turn, canceled: state.phase === 'canceling-start' }
 }
 
+// Snapshot only the initial reviewed context and answers from this run.
+// Later ordinary posts in the same channel or thread are never implicit instructions.
+export function nextTurn(turn: DiscussionTurn, task: Task): DiscussionTurn {
+  const history = turn.thread
+    ? undefined
+    : [turn.history, speaker(turn).agent.name + ': ' + response(task)]
+        .filter(Boolean)
+        .join('\n\n')
+        .slice(-24000)
+  return { ...turn, history, turns: turn.turns + 1, previous: task.id }
+}
+
 // Ignored events return the same object. The hook performs side effects exactly
 // once on entry to a different state, even with duplicate task notifications.
 export function transitionDiscussion(
@@ -309,7 +322,7 @@ export function transitionDiscussion(
         message: 'Discussion finished after ' + (turn.turns + 1) + ' turns.',
       }
     case 'continue':
-      const following = { ...turn, turns: turn.turns + 1, previous: task.id }
+      const following = nextTurn(turn, task)
       if (state.phase === 'reattached')
         return {
           phase: 'paused',
@@ -487,7 +500,14 @@ export function turnRequest(
       response(prior.previous) !== prior.reply.body)
   )
     throw Error('The previous answer changed. Check this thread before asking again.')
-  const context = d.thread ? threadRelay(root, posts, prior?.reply) : discussionContext(root, posts)
+  const history =
+    d.thread || d.history === undefined
+      ? prior
+        ? prior.reply.author + ': ' + prior.reply.body
+        : ''
+      : d.history
+  const directions = threadRelay(root, posts, prior?.previous.handoff?.attempt, agent.name)
+  const context = [history, directions].filter(Boolean).join('\n\n').slice(-24000)
   const brief = [
     'Handoff from ' + handoff.from + ' to ' + agent.name + ' in #' + root.channel + '.',
     'You are ' +

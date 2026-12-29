@@ -58,3 +58,47 @@ test('channel mentions stay local until explicitly asked, then the two replies u
   await relay.click()
   await expect(page.locator('[data-jump=true]')).toContainText('Builder')
 })
+
+test('an ordinary channel post stays in the channel while a targeted note reaches the next speaker', async ({
+  page,
+}) => {
+  const calls: string[] = []
+  let admit!: () => void
+  const gate = new Promise<void>((resolve) => {
+    admit = resolve
+  })
+  await page.route('**/api/start', async (route) => {
+    calls.push(route.request().postDataJSON().prompt)
+    if (calls.length === 1) await gate
+    await route.continue()
+  })
+  await page.goto('/')
+  await page.getByTitle('Team', { exact: true }).click()
+  await page.setViewportSize({ width: 320, height: 820 })
+  const field = page.getByLabel('Team message', { exact: true })
+  await field.fill('@Builder @Reviewer What should we check?')
+  await page.getByRole('button', { name: 'Ask both' }).click()
+  try {
+    await expect.poll(() => calls.length).toBe(1)
+    await expect(field).toHaveText('')
+    await field.fill('Unrelated release reminder')
+    await field.press('Enter')
+    await expect(field).toHaveText('')
+    const local = page.locator('.team-message').filter({ hasText: 'Unrelated release reminder' })
+    await expect(local).not.toHaveClass(/reply/)
+    await field.fill('Include tax rounding')
+    const guide = page.getByRole('button', { name: 'Guide Reviewer', exact: true })
+    await expect(guide).toBeInViewport()
+    if (process.env.FACTORY_EVIDENCE)
+      await page.screenshot({ path: process.env.FACTORY_EVIDENCE + '/guide-channel.png' })
+    await guide.click()
+    await expect(field).toHaveText('')
+    await expect(page.getByText('Guidance → Reviewer')).toBeVisible()
+  } finally {
+    admit()
+  }
+  await expect.poll(() => calls.length, { timeout: 15000 }).toBe(2)
+  expect(calls[1]).toContain('Include tax rounding')
+  expect(calls[1]).toContain('Builder: **Factory** ready')
+  expect(calls.join('')).not.toContain('Unrelated release reminder')
+})

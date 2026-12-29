@@ -44,7 +44,6 @@ type Props = {
   back?: () => void
   discuss?: () => void
   placeholder: string
-  guiding: boolean
   compact: boolean
   orphan: boolean
   status: 'posting' | 'retry' | 'saved' | 'ready'
@@ -61,7 +60,6 @@ export function MessageBar({
   back,
   discuss,
   placeholder,
-  guiding,
   compact,
   orphan,
   status,
@@ -172,13 +170,7 @@ export function MessageBar({
         size="sm"
         className="team-post"
         data-saved={saved || undefined}
-        title={
-          direct
-            ? 'Send to agent (Enter)'
-            : guiding
-              ? 'Guide the next turn'
-              : 'Post a message locally (Enter)'
-        }
+        title={direct ? 'Send to agent (Enter)' : 'Post a message locally (Enter)'}
         disabled={!draft.trim() || orphan || locked || blocked}
         onClick={send}
       >

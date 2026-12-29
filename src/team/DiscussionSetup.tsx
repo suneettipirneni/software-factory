@@ -178,8 +178,9 @@ export function DiscussionSetup({
       {error && <FieldError>{error}</FieldError>}
       <p className="text-xs text-muted-foreground">
         Each turn uses your Codex account with read-only access to{' '}
-        <span className="break-all font-mono">{checkout}</span>. Thread replies guide the next
-        speaker. After reload, you choose whether to resume further turns.
+        <span className="break-all font-mono">{checkout}</span>. Use Guide to send context to the
+        named next speaker. Post keeps replies local. After reload, you choose whether to resume
+        further turns.
       </p>
       <Button disabled={!plan || !topic.trim() || !checkout} onClick={() => plan && run(plan)}>
         <Check />

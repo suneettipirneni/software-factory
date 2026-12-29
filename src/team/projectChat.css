@@ -179,3 +179,19 @@
     }
   }
 }
+.team-page .team-byline .chat-session[data-slot] {
+  margin: 0;
+  height: 20px;
+  padding-inline: 4px;
+  gap: 4px;
+  color: var(--muted-foreground);
+  font-weight: 450;
+  font-size: 11px;
+}
+.team-page .team-byline .chat-session[data-slot]:is(:hover, :focus-visible) {
+  color: var(--foreground);
+}
+.team-page .team-byline .chat-session svg {
+  width: 12px;
+  height: 12px;
+}

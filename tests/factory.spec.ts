@@ -472,7 +472,7 @@ test('specialists converse across pages and link the sender in their transcripts
   await page.getByRole('option', { name: '2', exact: true }).click()
   await page.getByText('Run 2 read-only turns').click()
   await page.getByLabel('Team message').fill('Focus on accessibility')
-  await page.getByText('Post', { exact: true }).click()
+  await page.getByRole('button', { name: 'Guide Reviewer', exact: true }).click()
   await page.getByTitle('Sessions', { exact: true }).click()
   await expect(page.getByText(/Reviewer · Agree/)).toBeVisible({ timeout: 15000 })
   await page.getByTitle('Team', { exact: true }).click()

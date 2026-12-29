@@ -174,13 +174,25 @@ test(
       assert.deepEqual(await launches(), [])
       await choose('Turn limit', '3')
       await run.click()
-      await message.fill('Verify accessibility')
+      await message.fill('Unrelated local reply')
       await page.getByText('Post', { exact: true }).click()
+      await expect(message).toHaveText('')
+      await message.fill('Verify accessibility')
+      await page.getByRole('button', { name: 'Guide Builder', exact: true }).click()
       for (let id = 1; id <= 3; id++) {
         await expect.poll(async () => (await launches()).length).toBe(id)
         await page.evaluate('window.admit()')
         await expect(page.getByText(new RegExp('Waiting for Codex .*SF-' + id))).toBeVisible()
+        if (id === 1) await message.fill('Keep draft through speaker change')
         await page.evaluate('window.finish()')
+        if (id === 1) {
+          await expect(page.getByText('Turn changed. Draft kept.')).toBeVisible()
+          await expect(message).toHaveText('Keep draft through speaker change')
+          await expect(page.getByRole('button', { name: 'Guide Reviewer' })).toHaveCount(0)
+          await page.getByRole('button', { name: 'Select Reviewer' }).click()
+          await expect(page.getByRole('button', { name: 'Guide Reviewer' })).toBeEnabled()
+          await message.fill('')
+        }
       }
       await expect(page.getByText('Discussion finished after 3 turns.')).toBeVisible()
       const calls = await launches()
@@ -194,6 +206,9 @@ test(
       )
       assert.ok(calls.every((r) => r.live && r.access === 'read-only'))
       assert.match(calls[1].prompt, /Verify accessibility/)
+      assert.match(calls[2].prompt, /Answer 1[\s\S]*Answer 2/)
+      assert.doesNotMatch(calls[2].prompt, /Verify accessibility|Keep draft through speaker change/)
+      assert.ok(calls.every((r) => !r.prompt.includes('Unrelated local reply')))
       await page.getByText('Open SF-2', { exact: true }).click()
       assert.equal(await page.evaluate('window.opened'), 2)
       for (const late of [true, false]) {

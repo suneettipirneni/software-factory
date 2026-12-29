@@ -50,21 +50,28 @@ export function threadHistory(brief: ThreadBrief) {
     .join('\n')
 }
 
-// A follow-up's journal identity is the question. All rendered messages
-// stay siblings under the original thread, even through retries and reloads.
-export function threadRelay(question: TeamPost, posts: TeamPost[], previous?: TeamPost) {
-  if (!question.parent || previous === undefined) return ''
+// A discussion can be restarted on the same root. Only the previous
+// assignment's unique attempt authorizes delivery to this specific speaker.
+export function threadRelay(
+  question: TeamPost,
+  posts: TeamPost[],
+  attempt: string | undefined,
+  recipient: string,
+) {
+  if (!attempt) return ''
   return posts
     .filter(
       (p) =>
         p.repo === question.repo &&
         p.channel === question.channel &&
-        p.parent === question.parent &&
-        (p === previous || (p.author === 'You' && p.guideFor === question.id)),
+        p.parent === (question.parent ?? question.id) &&
+        p.author === 'You' &&
+        p.guideFor === question.id &&
+        p.guideAttempt === attempt &&
+        p.guideRecipient === recipient,
     )
-    .map((p) => p.author + ': ' + p.body)
+    .map((p) => 'Operator guidance for this turn: ' + p.body)
     .join('\n\n')
-    .slice(-24000)
 }
 
 type Selection =

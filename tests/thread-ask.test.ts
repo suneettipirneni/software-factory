@@ -139,7 +139,30 @@ test('relaunch keeps the exact chosen excerpts, previous answer and targeted gui
     saved,
     reply,
     { ...question, id: 'later', body: 'Private' },
-    { ...question, id: 'guide', body: 'Include cents', guideFor: question.id },
+    {
+      ...question,
+      id: 'guide',
+      body: 'Include cents',
+      guideFor: question.id,
+      guideRecipient: 'Reviewer',
+      guideAttempt: turn.attempt,
+    },
+    {
+      ...question,
+      id: 'old',
+      body: 'Private',
+      guideFor: question.id,
+      guideRecipient: 'Reviewer',
+      guideAttempt: crypto.randomUUID(),
+    },
+    {
+      ...question,
+      id: 'other',
+      body: 'Private',
+      guideFor: question.id,
+      guideRecipient: 'Builder',
+      guideAttempt: turn.attempt,
+    },
   ]
   const second = turnRequest(restored, posts, [job])
   for (const request of [first, second]) {

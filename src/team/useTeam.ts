@@ -6,6 +6,9 @@ import { useDrafts } from './useDrafts'
 import { useSteeringReceipts } from '../transcript/useSteering'
 import {
   liveDiscussion,
+  nextTurn,
+  speaker,
+  type Discussion,
   existingThread,
   response,
   turnRequest,
@@ -17,7 +20,7 @@ import {
 } from './discussion'
 import { useState, useRef, useEffect } from 'react'
 import { toast } from 'sonner'
-import type { TeamPost } from '../../shared/contracts'
+import type { TeamDraft, TeamPost } from '../../shared/contracts'
 import { stop } from '../tasks/codex'
 import { checkpoint, recoverDiscussion, restoreTurn, replyPost, saveTurn } from './recovery'
 import { persist, stored, flushWrites } from '../workspace/storage'
@@ -120,10 +123,7 @@ export function useTeam(store: ReturnType<typeof useTasks>) {
       } else if (next.phase !== 'finished' && turn.attempt) {
         if (observed?.outcome === 'completed' && response(observed) && next.phase === 'stopped') {
           if (turn.turns + 1 < turn.limit)
-            progress = checkpoint(
-              { ...turn, turns: turn.turns + 1, previous: observed.id },
-              { phase: 'paused' },
-            )
+            progress = checkpoint(nextTurn(turn, observed), { phase: 'paused' })
         } else {
           progress = checkpoint(turn, {
             phase:
@@ -173,7 +173,8 @@ export function useTeam(store: ReturnType<typeof useTasks>) {
       toast.error('This thread changed. Review it again before starting.')
       return false
     }
-    send({ type: 'start', root, plan })
+    const history = !plan.thread && plan.limit > 1 ? current.context : undefined
+    send({ type: 'start', root, plan: { ...plan, history } })
     return true
   }
   function resume(topic: TeamPost, project: string) {
@@ -187,6 +188,48 @@ export function useTeam(store: ReturnType<typeof useTasks>) {
     const phase = topic.discussion?.status.phase
     if ((phase === 'paused' || phase === 'uncertain') && latest.current.includes(topic))
       change(topic.id, { discussion: undefined })
+  }
+  function guide(expected: Discussion, draft: TeamDraft) {
+    const state = active.current
+    const current = liveDiscussion(state)
+    const root = current?.root
+    if (
+      !current ||
+      !root ||
+      !current.attempt ||
+      current.attempt !== expected.attempt ||
+      current.turns !== expected.turns ||
+      root !== expected.root ||
+      (state.phase !== 'starting' && state.phase !== 'running') ||
+      current.turns + 1 >= current.limit ||
+      draft.repo !== root.repo ||
+      draft.channel !== root.channel ||
+      (draft.parent && draft.parent !== (root.parent ?? root.id)) ||
+      !draft.body.trim()
+    ) {
+      toast.error('That turn has ended. Your draft is still here.')
+      return
+    }
+    const prior = latest.current.filter(
+      (p) => p.repo === draft.repo && p.guideAttempt === current.attempt,
+    )
+    if (prior.reduce((size, p) => size + p.body.length + 40, draft.body.trim().length) > 4000) {
+      toast.error('Keep guidance for one turn within 4,000 characters.')
+      return
+    }
+    if (!drafts.posting(draft)) return
+    post({
+      repo: root.repo,
+      channel: root.channel,
+      parent: root.parent ?? root.id,
+      author: 'You',
+      body: draft.body.trim(),
+      locations: draft.locations,
+      guideFor: root.id,
+      guideAttempt: current.attempt,
+      guideRecipient: speaker(current, 1).agent.name,
+    })
+    void drafts.acknowledge(draft)
   }
   function cancel() {
     if (live) send({ type: 'cancel', root: live.root })
@@ -210,6 +253,8 @@ export function useTeam(store: ReturnType<typeof useTasks>) {
     shareBranch,
     change,
     discuss,
+    guide,
+    canGuide: state.phase === 'starting' || state.phase === 'running',
     retryStop: state.phase === 'interrupt-failed',
     resume,
     dismiss,

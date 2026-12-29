@@ -133,3 +133,58 @@ test('restored replies are posted exactly once with attribution and wait for ope
   const running = step(resumed, { type: 'admitted', turn: next, task: final })
   assert.equal(step(running, { type: 'observed', turn: next, task: final }).phase, 'finished')
 })
+
+test('a resumed handoff keeps reviewed context and only the directions for its previous attempt', () => {
+  const first = { ...turn, history: 'You: Include keyboard navigation' }
+  const original = {
+    ...root,
+    discussion: checkpoint(first, {
+      phase: 'watching',
+      current: task.id,
+      job: task.job!,
+      canceled: false,
+    }),
+  }
+  const direction = teamPost.parse({
+    ...root,
+    parent: root.id,
+    id: 'direction',
+    body: 'Try shift-tab',
+    guideFor: root.id,
+    guideRecipient: 'Bert',
+    guideAttempt: turn.attempt,
+  })
+  const rows = [
+    original,
+    direction,
+    { ...direction, id: 'stale', guideAttempt: crypto.randomUUID(), body: 'stale instruction' },
+    { ...direction, id: 'foreign', repo: 'foreign', body: 'foreign instruction' },
+    { ...direction, id: 'other', guideRecipient: 'Ada', body: 'wrong recipient' },
+    { ...root, parent: root.id, id: 'later', body: 'unrelated comment' },
+  ]
+  const { state } = recoverDiscussion(rows, [complete])
+  assert.ok(state.phase === 'reattached')
+  const paused = step(state, { type: 'observed', turn: state.turn, task: complete })
+  assert.ok(paused.phase === 'paused')
+  const posts = saveTurn(
+    rows,
+    paused.turn,
+    checkpoint(paused.turn, { phase: 'paused' }),
+    replyPost(state.turn, complete),
+  )
+  const restored = restoreTurn(posts[0])!
+  const request = turnRequest({ ...restored, attempt: crypto.randomUUID() }, posts, [complete])
+  assert.match(
+    request.prompt,
+    /Include keyboard navigation[\s\S]*Ada: Test first[\s\S]*Try shift-tab/,
+  )
+  assert.doesNotMatch(
+    request.prompt,
+    /stale instruction|foreign instruction|wrong recipient|unrelated comment/,
+  )
+  assert.equal(request.prompt.split('Try shift-tab').length, 2)
+  assert.equal(
+    discussionCheckpoint.safeParse({ ...posts[0].discussion, history: 'x'.repeat(24001) }).success,
+    false,
+  )
+})
