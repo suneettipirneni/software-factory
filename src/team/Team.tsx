@@ -1,3 +1,7 @@
+import { MessageActions, useCompactActions } from './MessageActions'
+import type { StickToBottomContext } from 'use-stick-to-bottom'
+import { useReducedMotion } from 'motion/react'
+import { replyNavigation, type ReplyNavigation } from './replyNavigation'
 import { delegate } from './delegate'
 import { toast } from 'sonner'
 import { CiSource } from './CiSource'
@@ -32,6 +36,8 @@ import { useLayoutEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import {
   BookPlus,
+  Check,
+  ChevronDown,
   GitBranch,
   Target,
   Bell,
@@ -57,6 +63,8 @@ import {
   ThumbsUp,
 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
+import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
+import { Spinner } from '@/components/ui/spinner'
 import { Badge } from '@/components/ui/badge'
 import { Input } from '@/components/ui/input'
 import { Textarea } from '@/components/ui/textarea'
@@ -150,11 +158,16 @@ export function Team({
     (t) =>
       t.repo === repo && t.stage !== 'Done' && t.stage !== 'Queued' && t.source !== 'Transcript',
   )
+  const { pane, compact } = useCompactActions()
+  const conversation = useRef<StickToBottomContext>(null)
+  const reducedMotion = useReducedMotion()
   const composer = useRef<HTMLTextAreaElement>(null)
   const destination = { repo, channel, parent }
   const key = draftId(destination)
   const rowDraft = team.drafts.find((d) => d.id === key)
   const pending = team.pending.get(key)
+  const saving = pending?.phase === 'posting'
+  const savedHere = !rowDraft && team.receipt?.id === key
   const possibleDuplicate = rowDraft && !pending && possiblePost(rowDraft, posts)
   const draft = rowDraft?.body ?? ''
   function set(message: string) {
@@ -180,16 +193,56 @@ export function Team({
   const [headerJump, setHeaderJump] = useState<HTMLSpanElement | null>(null)
   const [pinned, toggle] = useState(false)
   const target = useRef<HTMLElement>(null)
+  const navigation = useRef<ReplyNavigation>({ phase: 'idle' })
+  function replyTo(message: Update, button: HTMLElement) {
+    const location = { channel, parent: message.parent || message.id }
+    navigation.current = replyNavigation(navigation.current, {
+      type: 'open',
+      repo,
+      location,
+      source: message.id,
+      top: button.closest('article')!.getBoundingClientRect().top,
+    })
+    inbox.visit(location)
+  }
+  function backToChannel() {
+    const state = navigation.current
+    const focus =
+      state.phase === 'reading' && scope.some((p) => p.id === state.source) ? state.source : parent
+    const location = { channel, focus }
+    navigation.current = replyNavigation(state, { type: 'back', repo, location })
+    inbox.visit(location)
+  }
   useLayoutEffect(() => {
     find('')
     toggle(false)
-    if (!inbox.location?.focus) return
+    const request = navigation.current
+    const location = inbox.location
+    const next = replyNavigation(request, { type: 'arrive', repo, location })
+    navigation.current = next
+    if (request.phase === 'opening' && next.phase === 'reading') {
+      composer.current?.focus({ preventScroll: true })
+    }
+    if (!location?.focus) return
     const frame = requestAnimationFrame(() => {
-      target.current?.scrollIntoView({ block: 'center' })
-      if (target.current?.hasAttribute('tabindex')) target.current.focus({ preventScroll: true })
+      const row = target.current
+      if (!row) return
+      const view = conversation.current?.scrollRef.current
+      if (
+        view &&
+        request.phase === 'returning' &&
+        request.repo === repo &&
+        location === request.location
+      ) {
+        view.scrollTop += row.getBoundingClientRect().top - request.top
+        row.querySelector<HTMLButtonElement>('[data-reply]')?.focus({ preventScroll: true })
+      } else {
+        row.scrollIntoView({ block: 'center' })
+        if (row.hasAttribute('tabindex')) row.focus({ preventScroll: true })
+      }
     })
     return () => cancelAnimationFrame(frame)
-  }, [inbox.location])
+  }, [repo, inbox.location])
   const [adding, add] = useState(false)
   const [setup, plan] = useState<
     { phase: 'closed' | 'compose' } | NonNullable<ReturnType<typeof existingThread>>
@@ -353,6 +406,7 @@ export function Team({
         </article>
       )
     }
+    const timestamp = new Date(p.created)
     const replies = scope.filter(
       (x) => x.parent === p.id && (x.author !== 'Factory' || x.reply || x.builder || x.delivery),
     )
@@ -379,44 +433,182 @@ export function Team({
           )}
         </div>
         <div className="min-w-0 flex-1">
-          <header>
-            <strong>{p.author}</strong>
-            {p.reply ? (
-              <Badge
-                variant="secondary"
-                data-note={p.reply.type === 'note' ? p.reply.update.kind : 'steering'}
+          <header className="team-message-heading">
+            <div className="team-byline">
+              <strong>{p.author}</strong>
+              {p.reply ? (
+                <Badge
+                  variant="secondary"
+                  data-note={p.reply.type === 'note' ? p.reply.update.kind : 'steering'}
+                >
+                  {p.reply.type === 'steering'
+                    ? 'Guidance sent' + (task ? ' → ' + sessionCode(task.id) : '')
+                    : p.reply.update.kind}
+                </Badge>
+              ) : finding ? (
+                <Badge variant={finding.priority === 'Urgent' ? 'destructive' : 'secondary'}>
+                  {finding.priority}
+                </Badge>
+              ) : (
+                p.task && <Badge variant="secondary">{task?.source || 'Session'}</Badge>
+              )}
+              {p.phase && <span data-work={p.phase}>{p.phase}</span>}
+              <time
+                title={
+                  Number.isFinite(timestamp.getTime()) ? timestamp.toLocaleString() : undefined
+                }
+                dateTime={timestamp.toJSON() ?? undefined}
               >
-                {p.reply.type === 'steering'
-                  ? 'Guidance sent' + (task ? ' → ' + sessionCode(task.id) : '')
-                  : p.reply.update.kind}
-              </Badge>
-            ) : finding ? (
-              <Badge variant={finding.priority === 'Urgent' ? 'destructive' : 'secondary'}>
-                {finding.priority}
-              </Badge>
-            ) : (
-              p.task && <Badge variant="secondary">{task?.source || 'Session'}</Badge>
-            )}
-            {p.phase && <span data-work={p.phase}>{p.phase}</span>}
-            <time>
-              {new Date(p.created).toLocaleString([], {
-                month: 'short',
-                day: 'numeric',
-                hour: 'numeric',
-                minute: '2-digit',
-              })}
-            </time>
-            {!automated && (
-              <Button
-                title={p.pinned ? 'Unpin message' : 'Pin message'}
-                variant="ghost"
-                size="icon-xs"
-                aria-pressed={!!p.pinned}
-                onClick={() => team.change(p.id, { pinned: !p.pinned })}
-              >
-                <Pin />
-              </Button>
-            )}
+                {!Number.isFinite(timestamp.getTime())
+                  ? 'Time unavailable'
+                  : timestamp.toLocaleString([], {
+                      month: 'short',
+                      day: 'numeric',
+                      hour: 'numeric',
+                      minute: '2-digit',
+                    })}
+              </time>
+
+              {p.pinned && <Pin size={12} aria-label="Pinned" />}
+              {p.reaction && <ThumbsUp size={12} aria-label="Acknowledged" />}
+            </div>
+            <div className="team-row-actions" data-compact={compact || undefined}>
+              <MessageActions compact={compact}>
+                {!automated && (
+                  <Button
+                    title={p.pinned ? 'Unpin message' : 'Pin message'}
+                    variant="ghost"
+                    size="icon-xs"
+                    aria-pressed={!!p.pinned}
+                    onClick={() => team.change(p.id, { pinned: !p.pinned })}
+                  >
+                    <Pin />
+                    <span className="team-action-label">{p.pinned ? 'Unpin' : 'Pin'}</span>
+                  </Button>
+                )}
+                {!automated && (
+                  <Button
+                    size="xs"
+                    variant="ghost"
+                    className="team-reaction"
+                    title="Acknowledge"
+                    aria-pressed={!!p.reaction}
+                    onClick={() => team.change(p.id, { reaction: !p.reaction })}
+                  >
+                    <ThumbsUp />
+                    <span className="team-action-label">
+                      {p.reaction ? 'Acknowledged' : 'Acknowledge'}
+                    </span>
+                  </Button>
+                )}
+                {!automated && !!eligible.length && (
+                  <Button
+                    size="xs"
+                    variant="ghost"
+                    title="Create acceptance check"
+                    onClick={() => review(p)}
+                  >
+                    <ClipboardCheck />
+                    <span className="team-action-label">Check</span>
+                  </Button>
+                )}
+                <Button
+                  size="xs"
+                  variant="ghost"
+                  title="Delegate with thread context"
+                  onClick={() => {
+                    try {
+                      start(delegate(p, posts, team.posts))
+                    } catch {
+                      toast.error('Reopen the original Team message before delegating.')
+                    }
+                  }}
+                >
+                  <ArrowUpRight />
+                  <span className="team-action-label">Delegate</span>
+                </Button>
+                {checkout &&
+                  !automated &&
+                  !p.parent &&
+                  !saved &&
+                  p.author === 'You' &&
+                  savedRoots.has(p.id) && (
+                    <Button
+                      size="xs"
+                      variant="ghost"
+                      title="Discuss thread"
+                      disabled={!!team.live}
+                      onClick={() => {
+                        const thread = existingThread(p, team.posts, repo, channel)
+                        if (thread) plan(thread)
+                      }}
+                    >
+                      <MessagesSquare />
+                      <span className="team-action-label">Discuss thread</span>
+                    </Button>
+                  )}
+                {checkout && !automated && savedRoots.has(p.parent ?? p.id) && (
+                  <Button
+                    size="xs"
+                    variant="ghost"
+                    title="Create delivery goal from thread"
+                    onClick={() => propose(threadSelection(p, team.posts))}
+                  >
+                    <Target data-icon="inline-start" />
+                    <span className="team-action-label">Plan goal</span>
+                  </Button>
+                )}
+                {canReference(p) && (
+                  <Button
+                    variant="ghost"
+                    size="icon-xs"
+                    title="Save to Knowledge"
+                    aria-label="Save to Knowledge"
+                    onClick={() => curate(referenceDraft(p, visible, crypto.randomUUID()))}
+                  >
+                    <BookPlus />
+                    <span className="team-action-label">Save to Knowledge</span>
+                  </Button>
+                )}
+                {!p.parent && (
+                  <Button
+                    size="xs"
+                    variant="ghost"
+                    aria-pressed={!!thread}
+                    title={thread ? 'Unfollow thread' : 'Follow thread'}
+                    onClick={() => inbox.follow(p, !thread)}
+                  >
+                    {thread ? <BellRing /> : <Bell />}
+                    <span className="team-action-label">{thread ? 'Following' : 'Follow'}</span>
+                  </Button>
+                )}
+              </MessageActions>
+              {!!thread?.unread.length && (
+                <Button
+                  size="xs"
+                  variant="secondary"
+                  onClick={() => inbox.visit({ channel, parent: p.id, focus: thread.unread[0].id })}
+                >
+                  {thread.unread.length} unread
+                </Button>
+              )}
+              {!open && (
+                <Button
+                  size="xs"
+                  variant="ghost"
+                  data-reply=""
+                  title="Reply to thread"
+                  onClick={(event) => replyTo(p, event.currentTarget)}
+                >
+                  <MessageCircle />
+                  {replies.length ? (
+                    replies.length + (replies.length === 1 ? ' reply' : ' replies')
+                  ) : (
+                    <span className="team-reply-label">Reply</span>
+                  )}
+                </Button>
+              )}
+            </div>
           </header>
           {root && (
             <Button
@@ -509,7 +701,7 @@ export function Team({
               {finding.resolution}
             </div>
           )}
-          <div className="team-tools">
+          <div className="team-tools team-links">
             {finding?.owner && (
               <span className="truncate text-xs text-muted-foreground">{finding.owner}</span>
             )}
@@ -538,114 +730,6 @@ export function Team({
                 onClick={() => show(task, p.phase === 'Review' ? 'Review' : 'Commands')}
               >
                 {p.phase === 'Review' ? 'Review delivery' : 'Investigate'}
-              </Button>
-            )}
-            {!automated && (
-              <Button
-                size="xs"
-                variant="ghost"
-                title="Acknowledge"
-                aria-pressed={!!p.reaction}
-                onClick={() => team.change(p.id, { reaction: !p.reaction })}
-              >
-                <ThumbsUp />
-                {p.reaction ? '1' : ''}
-              </Button>
-            )}
-            {!automated && !!eligible.length && (
-              <Button
-                size="xs"
-                variant="ghost"
-                title="Create acceptance check"
-                onClick={() => review(p)}
-              >
-                <ClipboardCheck />
-                Check
-              </Button>
-            )}
-            <Button
-              size="xs"
-              variant="ghost"
-              title="Delegate with thread context"
-              onClick={() => {
-                try {
-                  start(delegate(p, posts, team.posts))
-                } catch {
-                  toast.error('Reopen the original Team message before delegating.')
-                }
-              }}
-            >
-              <ArrowUpRight />
-              Delegate
-            </Button>
-            {checkout &&
-              !automated &&
-              !p.parent &&
-              !saved &&
-              p.author === 'You' &&
-              savedRoots.has(p.id) && (
-                <Button
-                  size="xs"
-                  variant="ghost"
-                  disabled={!!team.live}
-                  onClick={() => {
-                    const thread = existingThread(p, team.posts, repo, channel)
-                    if (thread) plan(thread)
-                  }}
-                >
-                  <MessagesSquare />
-                  Discuss thread
-                </Button>
-              )}
-            {checkout && !automated && savedRoots.has(p.parent ?? p.id) && (
-              <Button
-                size="xs"
-                variant="ghost"
-                title="Create delivery goal from thread"
-                onClick={() => propose(threadSelection(p, team.posts))}
-              >
-                <Target data-icon="inline-start" />
-                Plan goal
-              </Button>
-            )}
-            {canReference(p) && (
-              <Button
-                variant="ghost"
-                size="icon-xs"
-                title="Save to Knowledge"
-                aria-label="Save to Knowledge"
-                onClick={() => curate(referenceDraft(p, visible, crypto.randomUUID()))}
-              >
-                <BookPlus />
-              </Button>
-            )}
-            {!p.parent && (
-              <Button
-                size="xs"
-                variant="ghost"
-                aria-pressed={!!thread}
-                title={thread ? 'Unfollow thread' : 'Follow thread'}
-                onClick={() => inbox.follow(p, !thread)}
-              >
-                {thread ? <BellRing /> : <Bell />}
-                {thread ? 'Following' : 'Follow'}
-              </Button>
-            )}
-            {!!thread?.unread.length && (
-              <Button
-                size="xs"
-                variant="secondary"
-                onClick={() => inbox.visit({ channel, parent: p.id, focus: thread.unread[0].id })}
-              >
-                {thread.unread.length} unread
-              </Button>
-            )}
-            {!open && (
-              <Button size="xs" variant="ghost" onClick={() => navigate(channel, p.parent || p.id)}>
-                <MessageCircle />
-                {replies.length
-                  ? replies.length + (replies.length === 1 ? ' reply' : ' replies')
-                  : 'Reply'}
               </Button>
             )}
           </div>
@@ -718,22 +802,61 @@ export function Team({
             </Button>
           ))}
         </aside>
-        <section className="team-conversation">
+        <section className="team-conversation" ref={pane}>
           <header>
             {open && (
               <Button
                 variant="ghost"
                 size="icon-sm"
                 title="Back to channel"
-                onClick={() => navigate(channel)}
+                onClick={backToChannel}
               >
                 <ArrowLeft />
               </Button>
             )}
             <div className="team-location">
               <h3 title={'#' + channel}>
-                {open ? 'Thread · #' : '#'}
-                {channel}
+                {open ? (
+                  <Popover key={key}>
+                    <PopoverTrigger asChild>
+                      <Button
+                        size="xs"
+                        variant="ghost"
+                        aria-label={'Thread · #' + channel + ', show details'}
+                        className="team-topic max-w-full px-0 text-[inherit]"
+                      >
+                        <span className="truncate">Thread · #{channel}</span>
+                        <ChevronDown />
+                      </Button>
+                    </PopoverTrigger>
+                    <PopoverContent
+                      aria-label="Thread details"
+                      align="start"
+                      collisionPadding={10}
+                      className="max-w-[calc(100vw-20px)] motion-reduce:animate-none"
+                    >
+                      <div className="flex items-center gap-2 text-xs">
+                        <strong className="truncate">{open.author}</strong>
+                        <time className="shrink-0 text-muted-foreground">
+                          {Number.isFinite(new Date(open.created).getTime())
+                            ? new Date(open.created).toLocaleString()
+                            : 'Time unavailable'}
+                        </time>
+                      </div>
+                      <p
+                        tabIndex={0}
+                        className="max-h-[min(36dvh,16rem)] overflow-auto whitespace-pre-wrap wrap-anywhere"
+                      >
+                        {open.body}
+                      </p>
+                      <small className="text-muted-foreground">
+                        Esc in the composer returns to #{channel}
+                      </small>
+                    </PopoverContent>
+                  </Popover>
+                ) : (
+                  '#' + channel
+                )}
               </h3>
               <small title={repo}>{repo}</small>
             </div>
@@ -790,6 +913,8 @@ export function Team({
             </div>
           )}
           <Conversation
+            contextRef={conversation}
+            resize={reducedMotion ? 'instant' : 'smooth'}
             key={JSON.stringify([channel, parent, search, pinned, inbox.location?.focus])}
             initial={inbox.location?.focus ? false : 'instant'}
             className="min-h-0"
@@ -941,7 +1066,7 @@ export function Team({
               ref={composer}
               aria-label="Team message"
               readOnly={!!pending}
-              aria-busy={pending?.phase === 'posting'}
+              aria-busy={saving}
               value={draft}
               onChange={(e) => set(e.target.value)}
               maxLength={9000}
@@ -949,7 +1074,12 @@ export function Team({
                 guiding ? 'Guide the next turn…' : open ? 'Reply to thread…' : 'Message #' + channel
               }
               onKeyDown={(e) => {
-                if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
+                if (e.nativeEvent.isComposing) return
+                if (e.key === 'Escape' && open) {
+                  e.preventDefault()
+                  backToChannel()
+                }
+                if (e.key === 'Enter' && !e.shiftKey) {
                   e.preventDefault()
                   send()
                 }
@@ -989,14 +1119,27 @@ export function Team({
                 <MessagesSquare />
                 Start discussion
               </Button>
+              <span className="team-send-hint">Enter to post · Shift + Enter for a new line</span>
+              <span role="status" className="sr-only">
+                {saving ? 'Saving message' : savedHere ? 'Message saved' : ''}
+              </span>
               <Button
                 size="sm"
+                aria-label="Post"
+                className="team-post"
+                data-saved={savedHere || undefined}
                 title={guiding ? 'Guide the next turn' : 'Post a message locally'}
                 disabled={!draft.trim() || orphan || !!pending}
                 onClick={() => send()}
               >
-                <Send />
-                Post
+                {saving ? (
+                  <Spinner className="motion-reduce:animate-none" />
+                ) : savedHere ? (
+                  <Check />
+                ) : (
+                  <Send />
+                )}
+                {saving ? 'Saving' : savedHere ? 'Saved' : 'Post'}
               </Button>
             </div>
           </div>

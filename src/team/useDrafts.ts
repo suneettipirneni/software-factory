@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react'
+import { useEffect, useReducer, useRef, useState } from 'react'
 import { toast } from 'sonner'
 import type { TeamDraft } from '../../shared/contracts'
 import { stored, persist, flushWrites } from '../workspace/storage'
@@ -6,6 +6,7 @@ import {
   delivery,
   draftId,
   loadDrafts,
+  saveReceipt,
   updateDrafts,
   type Delivery,
   type DeliveryEvent,
@@ -18,6 +19,12 @@ export function useDrafts() {
   const rows = useRef(drafts)
   const [pending, refresh] = useState(new Map<string, Delivery>())
   const sending = useRef(pending)
+  const [receipt, notify] = useReducer(saveReceipt, undefined)
+  useEffect(() => {
+    if (!receipt) return
+    const timer = window.setTimeout(() => notify({ type: 'expired', draft: receipt }), 1800)
+    return () => window.clearTimeout(timer)
+  }, [receipt])
   function commit(event: Parameters<typeof updateDrafts>[1]) {
     const result = updateDrafts(rows.current, event, Date.now())
     if (result.phase === 'rejected') {
@@ -25,6 +32,7 @@ export function useDrafts() {
       return false
     }
     if (result.phase === 'changed') {
+      if (event.type === 'edit') notify({ type: 'edited', id: draftId(event.target) })
       rows.current = result.rows
       render(result.rows)
       persist('teamDrafts', result.rows)
@@ -67,7 +75,8 @@ export function useDrafts() {
       transition({ type: 'failed', draft })
       return
     }
-    if (transition({ type: 'saved', draft })) commit({ type: 'posted', draft })
+    if (transition({ type: 'saved', draft }) && commit({ type: 'posted', draft }))
+      notify({ type: 'saved', draft })
   }
   function posting(draft: TeamDraft) {
     if (!rows.current.includes(draft) || !transition({ type: 'post', draft })) return false
@@ -79,6 +88,7 @@ export function useDrafts() {
   return {
     drafts,
     pending,
+    receipt,
     stageBrief,
     editDraft,
     posting,

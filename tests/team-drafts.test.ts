@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import { stateChange, type TeamDraft } from '../shared/contracts.ts'
 import {
   possiblePost,
+  saveReceipt,
   delivery,
   draftId,
   draftParent,
@@ -136,4 +137,17 @@ test('a matching persisted message warns only for the same destination and curre
   ]) {
     assert.equal(possiblePost(draft, [{ ...post, ...patch }]), false)
   }
+})
+
+test('save confirmations expire only for the matching snapshot and clear on editing', () => {
+  const first = edit([], channel, 'one')[0]
+  const second = edit([], channel, 'two')[0]
+  const receipt = saveReceipt(saveReceipt(undefined, { type: 'saved', draft: first }), {
+    type: 'saved',
+    draft: second,
+  })
+  assert.equal(saveReceipt(receipt, { type: 'expired', draft: first }), second)
+  assert.equal(saveReceipt(receipt, { type: 'edited', id: draftId(thread) }), second)
+  assert.equal(saveReceipt(receipt, { type: 'edited', id: second.id }), undefined)
+  assert.equal(saveReceipt(receipt, { type: 'expired', draft: second }), undefined)
 })
