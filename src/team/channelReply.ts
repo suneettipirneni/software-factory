@@ -63,6 +63,34 @@ export function channelReply(
   }
 }
 
+// Plain goal posts are local. Only an explicit reply to a verified note
+// or discussion answer can start a separate, read-only conversation.
+export function goalReply(
+  repo: string,
+  parent: string,
+  quote: string,
+  agents: RecordItem[],
+  context: ThreadContext,
+  recipients: ReadonlyMap<string, string>,
+  availability: 'ready' | 'offline' | 'busy' | 'missing',
+): Route | undefined {
+  if (!quote.startsWith('team-update-') && !quote.startsWith('discussion-')) return
+  if (context.phase === 'unavailable') return context
+  if (availability === 'offline')
+    return { phase: 'unavailable', reason: 'Open this checkout to ask the agent.' }
+  if (availability === 'busy')
+    return { phase: 'unavailable', reason: 'Wait for the current Team conversation to finish.' }
+  const { brief } = context
+  if (
+    availability === 'missing' ||
+    brief.parent !== parent ||
+    brief.focus !== quote ||
+    brief.messages.filter((m) => m.id === quote).length !== 1
+  )
+    return { phase: 'unavailable', reason: 'Reopen the goal thread and select the message again.' }
+  return channelReply(repo, 'goals', agents, context, recipients)
+}
+
 // A paused checkpoint survives restart. Only the window that received the
 // operator's send gesture holds authority to start it automatically.
 export type PendingReply = {

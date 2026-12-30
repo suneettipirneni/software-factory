@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import type { RecordItem, TeamPost } from '../shared/contracts.ts'
-import { channelReply, replyQueue } from '../src/team/channelReply.ts'
+import { channelReply, goalReply, replyQueue } from '../src/team/channelReply.ts'
 import { threadContext, quoteReply, selection } from '../src/team/threadAsk.ts'
 import { updateDrafts } from '../src/team/drafts.ts'
 
@@ -116,4 +116,51 @@ test('a saved answer follows its verified profile through renames and never fall
       'unavailable',
     )
   }
+})
+
+test('only a verified quote routes a read-only question in its original goal thread', () => {
+  const parent = { ...root, channel: 'goals' }
+  const note = { ...answer, channel: 'goals', id: 'team-update-1', author: 'Old name' }
+  const context = threadContext('web', 'goals', parent.id, [parent, note], quoteReply(note))
+  assert.equal(context.phase, 'ready')
+  const recipients = new Map([[note.id, 'build']])
+  const route = goalReply('web', parent.id, note.id, agents, context, recipients, 'ready')
+  assert.equal(route?.phase, 'ready')
+  assert.equal(route.name, 'build profile')
+  assert.equal(route.plan.limit, 1)
+  assert.equal(route.plan.thread?.focus, note.id)
+  assert.equal(route.plan.thread?.parent, parent.id)
+  for (const state of ['busy', 'offline', 'missing'] as const)
+    assert.equal(
+      goalReply('web', parent.id, note.id, agents, context, recipients, state)?.phase,
+      'unavailable',
+    )
+  for (const [repo, id, target] of [
+    ['other', parent.id, note.id],
+    ['web', 'stale', note.id],
+    ['web', parent.id, 'discussion-wrong'],
+  ])
+    assert.equal(
+      goalReply(repo, id, target, agents, context, recipients, 'ready')?.phase,
+      'unavailable',
+    )
+  assert.equal(
+    goalReply('web', parent.id, 'manual', agents, context, recipients, 'ready'),
+    undefined,
+  )
+  assert.equal(
+    goalReply('web', parent.id, note.id, agents, context, new Map(), 'ready')?.phase,
+    'unavailable',
+  )
+  const stale = threadContext(
+    'web',
+    'goals',
+    parent.id,
+    [parent, { ...note, body: 'changed' }],
+    quoteReply(note),
+  )
+  assert.equal(
+    goalReply('web', parent.id, note.id, agents, stale, recipients, 'ready')?.phase,
+    'unavailable',
+  )
 })

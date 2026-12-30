@@ -1,5 +1,13 @@
 # Factory verification · 28 December 2026
 
+## 30 December 2026 · Ask the author of a goal handoff
+
+A 1440 × 900 Chromium run opened Team → #goals in a copy of the eight-assignment queue journal. I quoted a Builder handoff and asked why an older completion could not delete a replacement delivery after `forget`. The browser intercepted the launch and allowed only one read-only turn for profile `build` with the selected quote and question. The signed-in CLI used a test launcher in the disposable project. The UI showed Builder typing. The model read the numbered source and cited the promise identity guard on line 12 of `queue.mjs`, correctly explaining both fulfillment and rejection. SQLite recorded nine jobs, the new one completed with a null thread, and the goal JSON remained byte-identical. This exercised one real answer, without testing OAuth or measuring response quality across models.
+
+The first screenshot exposed an answer clipped by the composer. A long fixture reproduced a 209 px gap at the bottom. After the viewport fix, both that fixture and a local replay of the recorded answer finished within 1 px of the bottom. The recorded answer ended at y=726, above the viewport edge at y=737 and the composer at y=744. Local evidence in the disposable run directory includes `reply-live-{draft,typing,answer}.png` and `reply-recorded-answer.png`. No private journal or login files are committed.
+
+932 unit tests passed. Eight channel reply scenarios passed on Chromium. After limiting viewport correction to open threads, both runs of the four navigation and goal thread scenarios passed, including exact channel position, keyboard focus, scrolling back, the typing indicator and Post only.
+
 ## 30 December 2026 · Session completion and optional cycle limits
 
 The runner replayed a failed check across restart and follow-ups in a temporary home. The first attempt using the sandbox's normal home failed at launch. A temporary home passed. A standalone read-only reply stayed resumable after completion and an explicit reopen returned it to review. The checked edit fixture completed after a verification pass. An unresolved patch and an incomplete plan remained visible.

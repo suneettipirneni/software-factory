@@ -144,7 +144,13 @@ export function GoalDirection({
     )
   }
   if (!goalTransition(goal, 'guide') && !question && !stalled && !extension)
-    return <div className="team-direction">{teamGoalNote(goal)} · Replies stay in Team.</div>
+    return (
+      <div className="team-direction">
+        {from
+          ? teamGoalNote(goal)
+          : 'Reply to an agent’s message to ask a question. Plain posts stay in Team.'}
+      </div>
+    )
   const recipient = extension
     ? 'final review'
     : stalled

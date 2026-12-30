@@ -1,3 +1,4 @@
+import { FollowReplies } from './FollowReplies'
 import { channelReplies, goalMessages } from './goalMessages'
 import { threadProgress } from './threadProgress'
 import { ThreadProgress } from './ThreadProgressPanel'
@@ -18,7 +19,7 @@ import { RecentAnswers } from './RecentAnswers'
 import { recentAnswers } from './answerPicker'
 import { PendingReplies } from './PendingReplies'
 import { pendingReplies } from './replyStatus'
-import { channelReply } from './channelReply'
+import { channelReply, goalReply } from './channelReply'
 import { ReplyActivity, TypingIndicator } from './TypingIndicator'
 import { waitingQuestion } from '../../shared/loops'
 import { PromoteGuide } from './PromoteGuide'
@@ -443,25 +444,58 @@ export function Team({
       : link.phase === 'linked' && link.answer.parent
         ? threadContext(repo, channel, link.answer.parent, posts, suggested, relays.parents)
         : undefined
-  const automatic =
-    checkout &&
-    (!team.live || (canQueue && (!parent || savedRoots.has(parent)))) &&
-    !orphan &&
+  const conversational =
     ask?.phase === 'local' &&
     draft.trim() &&
     !draft.trimStart().startsWith('@') &&
     !rowDraft?.answerTo &&
+    !waitingForAnswer &&
+    !possibleDuplicate
+  const quotedGoal =
+    channel === 'goals' &&
+    parent &&
+    replyingTo &&
+    context &&
+    (threadGoal || open?.work?.goal || open?.builder?.goal) &&
+    conversational &&
+    !steering.pending &&
+    !steering.held &&
+    steering.mode.phase !== 'answering' &&
+    !scope.some(
+      (p) =>
+        p.id === replyingTo.id && p.reply?.type === 'note' && p.reply.update.kind === 'blocker',
+    )
+      ? goalReply(
+          repo,
+          parent,
+          replyingTo.id,
+          agents,
+          context,
+          relays.recipients,
+          !progress || progress.goal !== threadGoal
+            ? 'missing'
+            : !checkout
+              ? 'offline'
+              : team.live
+                ? 'busy'
+                : 'ready',
+        )
+      : undefined
+  const automatic =
+    quotedGoal ??
+    (checkout &&
+    (!team.live || (canQueue && (!parent || savedRoots.has(parent)))) &&
+    !orphan &&
+    conversational &&
     !direct.length &&
     !threadGoal &&
     !open?.work &&
     !scope.some((p) => p.id === replyingTo?.id && p.reply?.type === 'steering') &&
-    !(open && chat.deliveries.length) &&
-    !waitingForAnswer &&
-    !possibleDuplicate
+    !(open && chat.deliveries.length)
       ? waitingTarget
         ? pendingFollowUp(waitingTarget, repo, channel, agents, posts, relays.parents)
         : channelReply(repo, channel, agents, context ?? followContext, relays.recipients)
-      : undefined
+      : undefined)
   const shift = shiftMessages(chat.live, posts, inbox.actions)
   const timeline =
     channel === 'general' && !parent && !pinned
@@ -1976,6 +2010,7 @@ export function Team({
                     </article>
                   )}
                 </ConversationContent>
+                {open && !filtered && <FollowReplies />}
                 {!parent && !filtered && <ChannelReadMarker inbox={inbox} channel={channel} />}
                 {open && !filtered && <ThreadReadMarker inbox={inbox} root={open} />}
                 {/* Keep the jump control clear of approval and reply actions, even on a phone. */}
@@ -2035,7 +2070,7 @@ export function Team({
                     send={() => rowDraft && team.guide(live, rowDraft)}
                   />
                 )}
-                {open && (checkout || steering.held) && (
+                {open && !quotedGoal && (checkout || steering.held) && (
                   <TeamSteer
                     key={'steer:' + key}
                     control={steering}
@@ -2066,6 +2101,7 @@ export function Team({
                 )}
                 {open &&
                   threadGoal &&
+                  !quotedGoal &&
                   !rowDraft?.answerTo &&
                   !direct.length &&
                   !threadGoal.proposal && (
@@ -2141,6 +2177,11 @@ export function Team({
                     clear={clearContinuation}
                   />
                 )}
+                {quotedGoal?.phase === 'ready' && (
+                  <div className="px-2 text-xs text-muted-foreground" role="status">
+                    Read-only reply · No change to the goal
+                  </div>
+                )}
                 {replyingTo && !pending && (
                   <ReplyTarget
                     thread={automatic?.phase === 'ready' ? automatic.plan.thread : undefined}
@@ -2204,7 +2245,9 @@ export function Team({
                   recipients={
                     !privateChat && !orphan && checkout && !team.live ? { repo, agents } : undefined
                   }
-                  postOnly={holdSend || !!waitingForAnswer || ask?.phase === 'ready'}
+                  postOnly={
+                    holdSend || !!quotedGoal || !!waitingForAnswer || ask?.phase === 'ready'
+                  }
                   direct={privateChat ? (canQueue ? 'queue' : 'send') : undefined}
                   blocked={privateChat && (dm.phase !== 'ready' || interrupted)}
                   key={'composer:' + key}
