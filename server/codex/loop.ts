@@ -1,3 +1,4 @@
+import { acceptanceTrend } from './acceptanceTrend.ts'
 import { canRepeat } from '../../shared/cycleLimit.ts'
 import { deniedInlineProbe, probeRecheck } from './probeRecheck.ts'
 import { hasOpenMilestones } from './workPlan.ts'
@@ -51,7 +52,7 @@ import {
   suiteCoverage,
   failedSuite,
   testerAttempts,
-  verificationProblem,
+  verificationResult,
   rerunProblem,
 } from './verification.ts'
 import { randomInt, randomUUID } from 'node:crypto'
@@ -656,7 +657,7 @@ function nextCycle(g: Goal) {
 }
 
 function reviewDecision(g: Goal, step: Step) {
-  const problem = verificationProblem(g, step)
+  const { phase, problem } = verificationResult(g, step)
   if (g.pipeline?.flow?.kind === 'climb') return trialDecision(g, problem)
   if (!problem)
     return {
@@ -686,6 +687,17 @@ function reviewDecision(g: Goal, step: Step) {
         g.cycle +
         '. Inspect the output, fix the blocker or suggest a different approach before resuming.',
     } as const
+  if (phase === 'acceptance') {
+    const trend = acceptanceTrend(g, step)
+    step.acceptanceRetry = trend.phase
+    if (trend.phase === 'stall')
+      return {
+        event: 'stall',
+        kind: 'acceptance',
+        evidence: trend.evidence,
+        note: 'Three reviews found the same unmet criteria without a new Builder edit. Add guidance or resolve the blocker before resuming.',
+      } as const
+  }
   return { event: 'advance', note: 'Revising. ' + problem } as const
 }
 
@@ -814,7 +826,12 @@ export function advance(g: Goal, step: Step) {
       }
     g.note = decision.note
     if (decision.event === 'advance') nextCycle(g)
-    if (decision.event === 'stall') g.stall = { job: step.job, evidence: decision.evidence }
+    if (decision.event === 'stall')
+      g.stall = {
+        job: step.job,
+        evidence: decision.evidence,
+        ...('kind' in decision ? { kind: decision.kind } : {}),
+      }
   } else if (g.pipeline) {
     g.slot = (g.slot ?? 0) + 1
     g.next = g.pipeline.steps[g.slot].role

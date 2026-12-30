@@ -147,6 +147,7 @@ export type Step = {
   baseline?:
     { phase: 'missing' | 'unmatched' } | { phase: 'matched'; command: number; exit: number }
   blockerId?: string
+  acceptanceRetry?: 'continue' | 'pivot' | 'stall'
   criteria?: import('./rechecks.ts').Criterion[]
   suites?: import('./rechecks.ts').SuiteResult[]
   // Only complete numbered gaps included in this exact dispatched brief.
@@ -235,7 +236,7 @@ export type Goal = GoalInput & {
   note: string
   feedback: string[]
   guides?: GoalGuide[]
-  stall?: { job: string; evidence: string }
+  stall?: { job: string; evidence: string; kind?: 'acceptance' }
   slot?: number
   next: Role
   cycle: number

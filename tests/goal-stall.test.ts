@@ -430,3 +430,94 @@ test('open-ended goals can proceed past cycle five without losing stall and stop
   assert.equal(goalTransition(g, 'extend-cycle'), undefined)
   assert.equal(goalTransition(g, 'stop'), 'stopped')
 })
+
+function repeatedReview() {
+  const g = setup()
+  g.steps = []
+  g.cycle = 1
+  g.budget = null
+  const review = (cycle: number) => ({
+    ...step(cycle, 3),
+    summary: 'CHECK 1 FAIL Subtotal goes negative.\nVERDICT: REVISE',
+    criteria: [{ state: 'missing' as const }],
+  })
+  for (let cycle = 1; cycle <= 3; cycle++) {
+    g.slot = 3
+    g.next = 'Reviewer'
+    g.steps.push(step(cycle, 0), step(cycle, 1), step(cycle, 2), {
+      ...review(cycle),
+      outcome: undefined,
+      summary: undefined,
+    })
+    if (cycle < 3) {
+      assert.ok(advance(g, review(cycle)))
+      assert.equal(g.steps.at(-1)?.acceptanceRetry, cycle === 1 ? 'continue' : 'pivot')
+    }
+  }
+  g.steps[8].recheck = { reviewJob: g.steps[7].job, numbers: [1], offset: 0 }
+  return { g, review: review(3) }
+}
+
+test('an unchanged failed acceptance report stalls once after a different approach was requested', () => {
+  const { g, review } = repeatedReview()
+  assert.ok(advance(g, review))
+  assert.equal(goalPhase(g), 'paused')
+  assert.equal(g.stall?.kind, 'acceptance')
+  assert.match(g.stall!.evidence, /SF-13 → SF-23 → SF-33/)
+  assert.match(g.stall!.evidence, /Criterion 1 · Subtotal goes negative/)
+  assert.equal(advance(g, review), false)
+  assert.equal(goalTransition(g, 'dispatch'), undefined)
+})
+
+test('acceptance stalls respect edits, operator guidance, evidence changes and incomplete records', () => {
+  const changes: Record<string, (g: Goal, review: Step) => void> = {
+    edit: (g) => {
+      g.steps[8].files = ['price.mjs']
+    },
+    guidance: (g) => {
+      g.feedback.push('Use the latest discount fixture')
+    },
+    fresh: (_, s) => {
+      s.summary = 'CHECK 1 FAIL Total is now nonnegative but rounds incorrectly.\nVERDICT: REVISE'
+    },
+    missing: (_, s) => {
+      s.summary = 'VERDICT: REVISE'
+    },
+    legacy: (g) => {
+      delete g.steps[3].acceptanceRetry
+    },
+    wrongJob: (g) => {
+      g.steps[7].job = g.steps[3].job
+    },
+    failedTest: (g) => {
+      g.steps[9] = step(3, 1, failure)
+    },
+    missingReceipt: (g) => {
+      delete g.steps[8].recheck
+    },
+    wrongCriterion: (g) => {
+      g.steps[8].recheck!.numbers = [2]
+    },
+    skippedPivot: (g) => {
+      g.steps[7].acceptanceRetry = 'continue'
+    },
+  }
+  for (const [name, change] of Object.entries(changes)) {
+    const { g, review } = repeatedReview()
+    change(g, review)
+    assert.ok(advance(g, review), name)
+    assert.equal(g.cycle, 4, name)
+    assert.equal(g.stall, undefined, name)
+  }
+})
+
+test('a capped acceptance retry exhausts on its last cycle and a successful review wins', () => {
+  for (const pass of [false, true]) {
+    const { g, review } = repeatedReview()
+    g.budget = 3
+    if (pass) review.summary = 'CHECK 1 PASS Subtotal is zero.\nVERDICT: PASS'
+    assert.ok(advance(g, review))
+    assert.equal(g.status, pass ? 'review' : 'exhausted')
+    assert.equal(g.stall, undefined)
+  }
+})

@@ -2,6 +2,7 @@ import type { Goal } from '../../shared/loops.ts'
 import { suiteRetries } from '../../shared/rechecks.ts'
 
 export function stallLabel(goal: Goal) {
+  if (goal.stall?.kind === 'acceptance') return 'Repeated acceptance gap'
   return goal.verificationRetry?.cycle === goal.cycle
     ? 'Read-only recheck failed'
     : 'Repeated failure'

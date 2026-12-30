@@ -159,7 +159,9 @@ export function Goals({
   const stallTitle =
     goal?.verificationRetry && goal.verificationRetry.cycle === goal.cycle
       ? 'Read-only recheck failed'
-      : 'Repeated check failure'
+      : goal?.stall?.kind === 'acceptance'
+        ? 'Repeated acceptance gap'
+        : 'Repeated check failure'
   const stall = phase === 'paused' ? goal.stall : undefined
   const decision = delivery?.decision || (delivery?.stage === 'Done' ? 'Archived' : undefined)
   const revising = delivery?.decision === 'Changes requested'

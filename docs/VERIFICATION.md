@@ -1,5 +1,11 @@
 # Factory verification · 28 December 2026
 
+## 30 December 2026 · Repeated acceptance gaps
+
+A disposable Chromium workspace ran the standard read-only pipeline with no cycle maximum. The scripted Tester passed while the Reviewer failed the empty-cart requirement on three consecutive passes. The third Builder prompt requested a different approach. After reload, Goals showed the three Reviewer session IDs, failed criterion 2, and a pause after ten turns. Guidance on the zero subtotal led to review in cycle four. Reproduce with the unchanged acceptance case in `tests/stalled-goal.spec.ts`. Setting `FACTORY_EVIDENCE` captures `acceptance-pivot.png`. This confirms orchestration and prompt delivery. A model can still rephrase a finding or ignore the suggested strategy.
+
+The build and 937 unit tests passed. All seven stalled-goal browser cases passed. A separate toolbar test timed out after clicking Start goal while the unit suite was running. Both new-work cases passed twice in isolation with unchanged timeouts. The cause of the slow navigation remains unconfirmed.
+
 ## 30 December 2026 · From a session to a delivery goal
 
 In isolated Chromium with the fixture runner, a completed refund investigation opened an editable goal. Workspace shortcuts left the editor intact. After saving, reloading and reopening the draft, the new success criterion remained and Builder edits were off. The only launch request was the original session. The toolbar at 1100 and 1440 px, keyboard shortcut and workspace search all exposed the team workflow.

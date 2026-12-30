@@ -274,3 +274,42 @@ test('No maximum survives reload and pauses for repeated failures', async ({ pag
   })
   await expect(page.getByText('Cycle 3 · No maximum', { exact: true })).toBeVisible()
 })
+
+test('green tests with an unchanged acceptance gap prompt a pivot, then pause until guidance', async ({
+  page,
+}) => {
+  await page.goto('/')
+  const open = () => page.getByTitle('Goals', { exact: true }).click()
+  const click = (name: string) => page.getByRole('button', { name, exact: true }).click()
+  await open()
+  await click('New goal')
+  await click('Use standard delivery')
+  await page.getByLabel('Goal title').fill('Enforce criterion retries')
+  await page.getByLabel('Desired result').fill('Repeat empty cart gap')
+  await page.getByLabel('Success criteria').fill('Exact pricing\nEmpty cart supported')
+  await page.getByRole('combobox', { name: 'Maximum cycles' }).click()
+  await page.getByRole('option', { name: 'No maximum' }).click()
+  const paused = page.waitForResponse(
+    async (r) =>
+      r.url().endsWith('/api/goals') && r.ok() && (await r.json())[0]?.status === 'paused',
+  )
+  await click('Start goal')
+  const [goal] = await (await paused).json()
+  expect(goal.cycle).toBe(3)
+  expect(
+    goal.steps.find((s: { cycle: number; role: string }) => s.cycle === 3 && s.role === 'Builder')
+      .prompt,
+  ).toContain('Change approach.')
+  await page.reload()
+  await open()
+  const failure = page.getByLabel('Repeated acceptance gap')
+  await expect(failure).toContainText('Criterion 2 · Handle the empty cart.')
+  if (process.env.FACTORY_EVIDENCE)
+    await page.screenshot({ path: process.env.FACTORY_EVIDENCE + '/acceptance-pivot.png' })
+  await page.getByLabel('Additional guidance').fill('Try a zero subtotal before discounts.')
+  await click('Resume with cycle 4')
+  await expect(page.getByRole('button', { name: 'Review delivery' })).toBeVisible({
+    timeout: 16000,
+  })
+  await expect(failure).toHaveCount(0)
+})

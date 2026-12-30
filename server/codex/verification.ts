@@ -194,6 +194,17 @@ function independentJob(g: Goal, step: Step) {
 }
 
 export function verificationProblem(g: Goal, reviewer: Step) {
+  return verificationResult(g, reviewer).problem
+}
+
+export function verificationResult(g: Goal, reviewer: Step) {
+  const issue = assessReview(g, reviewer)
+  if (!issue) return { phase: 'verified', problem: undefined } as const
+  if (typeof issue === 'string') return { phase: 'incomplete', problem: issue } as const
+  return issue
+}
+
+function assessReview(g: Goal, reviewer: Step) {
   const factory = !!g.factoryFlow
   if (factory) {
     if (!supportsFactoryFlow(g.pipeline)) return 'Unsupported Factory pipeline'
@@ -239,12 +250,14 @@ export function verificationProblem(g: Goal, reviewer: Step) {
   )
   if (gap !== undefined && gap >= 0) {
     const row = reviewer.criteria![gap]
-    return (
-      'Criterion ' +
-      (gap + 1) +
-      ' · ' +
-      (row?.state === 'fail' ? row.evidence : 'Missing acceptance evidence')
-    )
+    return {
+      phase: row?.state === 'fail' ? 'acceptance' : 'incomplete',
+      problem:
+        'Criterion ' +
+        (gap + 1) +
+        ' · ' +
+        (row?.state === 'fail' ? row.evidence : 'Missing acceptance evidence'),
+    } as const
   }
   const lines = reviewer.summary!.trimEnd().split('\n')
   if (lines.slice(0, -1).some((line) => /^\s*VERDICT:/i.test(line)))
