@@ -1,15 +1,24 @@
 import { sessionCode } from '../../shared/sessionCode'
-import { ChevronDown, MessageCircleQuestion, RotateCcw, ShieldCheck } from 'lucide-react'
+import {
+  ClipboardCheck,
+  FileSearch,
+  ChevronDown,
+  MessageCircleQuestion,
+  RotateCcw,
+  ShieldCheck,
+} from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Collapsible, CollapsibleTrigger, CollapsibleContent } from '@/components/ui/collapsible'
 import { Tooltip, TooltipTrigger, TooltipContent } from '@/components/ui/tooltip'
-import type { Goal } from '../../shared/loops'
 import type { Inbox } from './Inbox'
 import type { Update } from './feed'
-import { waitingRequests } from './waiting'
+import type { Waiting } from './waiting'
 import './waiting.css'
 
 const requests = {
+  review: { icon: ClipboardCheck, label: 'Review' },
+  retry: { icon: RotateCcw, label: 'Retry' },
+  inspect: { icon: FileSearch, label: 'Inspect' },
   answer: { icon: MessageCircleQuestion, label: 'Question' },
   approval: { icon: ShieldCheck, label: 'Approval' },
   resume: { icon: RotateCcw, label: 'Retry' },
@@ -17,14 +26,13 @@ const requests = {
 }
 export function WaitingForYou({
   inbox,
-  goals,
+  items,
   open,
 }: {
   inbox: Inbox
-  goals: Goal[]
+  items: Waiting[]
   open: (post: Update) => void
 }) {
-  const items = waitingRequests(inbox.repo, inbox.rows, inbox.actions, goals)
   if (!items.length) return null
   return (
     <Collapsible defaultOpen className="team-waiting" role="region" aria-label="Waiting on you">

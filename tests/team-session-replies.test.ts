@@ -481,3 +481,70 @@ test('a completed goal question is routed to the exact journal message only unti
   const changed = { ...goal.steps[0], teamUpdates: [{ ...noteRow, body: 'other' }] }
   assert.deepEqual(pending([{ ...goal, steps: [changed] }]), [])
 })
+
+test('Team offers only the current, unsnoozed delivery or cancelled assignment', () => {
+  for (const role of ['Reviewer', 'Tester', 'Builder'] as const) {
+    const final = role === 'Reviewer'
+    const outcome = final ? 'completed' : 'stopped'
+    const work: Task = {
+      ...task,
+      following: false,
+      goal: 'g',
+      goalRole: role,
+      goalCycle: 1,
+      stage: 'Review',
+      outcome,
+    }
+    const goal = {
+      id: 'g',
+      title: 'Price',
+      repo,
+      cycle: 1,
+      slot: 0,
+      next: role,
+      write: true,
+      status: final ? 'review' : 'blocked',
+      visualReview: true,
+      steps: [
+        {
+          id: 2,
+          job: 'second',
+          role,
+          cycle: 1,
+          slot: 0,
+          outcome,
+          cancellation: final ? undefined : 'cancelled',
+        },
+      ],
+    } as Goal
+    function digest(t: Task = work, g: Goal = goal) {
+      const rows = buildFeed(repo, [], [t], [g])
+      const actions = attentionQueue(repo, rows, [t], [g], 5)
+      return waitingRequests(repo, rows, actions, [g])
+    }
+    const items = digest()
+    assert.deepEqual(
+      items.map((i) => i.kind),
+      [final ? 'review' : role === 'Builder' ? 'inspect' : 'retry'],
+    )
+    if (final) assert.equal(items[0].detail, 'Check visual proof')
+    for (const patch of [
+      { goalCycle: 2 },
+      { following: true },
+      { stage: 'Done' },
+      { snooze: 6 },
+      { decision: 'Approved' },
+      { job: 'other' },
+    ])
+      assert.deepEqual(digest({ ...work, ...patch } as Task), [])
+    assert.deepEqual(digest(work, { ...goal, status: 'stopped' }), [])
+    assert.deepEqual(digest(work, { ...goal, steps: [...goal.steps, ...goal.steps] }), [])
+    assert.deepEqual(digest(work, { ...goal, cycle: 2 }), [])
+    if (!final) assert.deepEqual(digest(work, { ...goal, slot: 1 }), [])
+    if (!final)
+      assert.deepEqual(
+        digest(work, { ...goal, steps: [{ ...goal.steps[0], cancellation: undefined }] }),
+        [],
+      )
+  }
+})

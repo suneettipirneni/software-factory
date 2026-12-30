@@ -1,5 +1,11 @@
 # Factory verification · 28 December 2026
 
+## 30 December 2026 · Review and retry from Team
+
+Chromium fixtures routed a visual review from **Waiting on you** to the final Reviewer in cycle two. The first capture showed the expanded file list extending below the thread viewport. The final capture, `team-final-review.png`, shows the Builder image and report with **Review delivery** above the composer. Both files were present before opening the image. Approval remained disabled until the operator supplied visual evidence. Approval cleared the request, and reopening the decision restored it after reload.
+
+Separate runs cancelled Behavior and retried it from each thread. Drafts stayed with their original conversations. Unit cases rejected stale cycles, duplicate steps, changed slots, completed decisions and snoozed tasks. These runs used a fixture runner. They do not measure live model behavior.
+
 ## 30 December 2026 · Interrupting a single assignment
 
 Signed-in Codex run `signed-review-lOq779` took 174 seconds in a disposable checkout. The Lead reproduced a negative balance and the Builder changed only `total.mjs`. I interrupted Behavior and retried it with guidance. Seven jobs filled six assignments in one cycle. The replacement reran the named failure. All three Tester checks and both criteria passed, the Reviewer approved locally and both tests passed separately on the host. Replaying the saved journal reproduced the approval evidence and attributed the retry to the operator.

@@ -1,17 +1,17 @@
-import { goalTransition, waitingQuestion, type Goal } from '../../shared/loops.ts'
+import { goalPhase, goalTransition, waitingQuestion, type Goal } from '../../shared/loops.ts'
 import type { Attention } from './attention.ts'
 import { activeReview, goalThread } from './builderMessages.ts'
 import type { Update } from './feed.ts'
 
 export type Waiting = {
-  kind: 'answer' | 'approval' | 'resume' | 'extend'
+  kind: 'answer' | 'approval' | 'resume' | 'extend' | 'review' | 'retry' | 'inspect'
   title: string
   detail: string
   post: Update
 }
 
 // Needs you owns snoozes, priority and replacement. This subset only links
-// requests an operator can act on in the conversation itself.
+// requests with a specific action on the original message.
 export function waitingRequests(repo: string, rows: Update[], actions: Attention[], goals: Goal[]) {
   if (!actions.length) return []
   const posts = new Map<string, Update | null>()
@@ -31,7 +31,7 @@ export function waitingRequests(repo: string, rows: Update[], actions: Attention
     if (goal.repo === repo) projects.set(goal.id, projects.has(goal.id) ? null : goal)
 
   const waiting: Waiting[] = []
-  for (const { post, kind } of actions) {
+  for (const { post, kind, reason } of actions) {
     if (post.repo !== repo || posts.get(post.id) !== post) continue
     const root = posts.get(post.parent ?? post.id)
     if (!root || root.parent || root.channel !== post.channel) continue
@@ -86,8 +86,58 @@ export function waitingRequests(repo: string, rows: Update[], actions: Attention
       continue
     }
     const step = goal.steps.at(-1)
-    if (kind !== 'Blocker' || !step || step.job !== post.work?.job || step.id !== post.work.id)
-      continue
+    const task = post.work
+    if (!step || !task || step.job !== task.job || step.id !== task.id) continue
+    // Only surface a terminal assignment once both the goal and its transcript agree.
+    if (
+      task.source === 'Codex' &&
+      !task.side &&
+      step.cycle === goal.cycle &&
+      task.goal === goal.id &&
+      task.id === post.task &&
+      task.goalRole === step.role &&
+      task.goalCycle === step.cycle &&
+      !task.following &&
+      task.stage === 'Review'
+    ) {
+      if (
+        kind === 'Decision' &&
+        goalPhase(goal) === 'review' &&
+        step.role === 'Reviewer' &&
+        step.outcome === 'completed' &&
+        task.outcome === 'completed' &&
+        !task.decision &&
+        !goal.steps.slice(0, -1).some((s) => s.id === step.id || s.job === step.job)
+      ) {
+        waiting.push({
+          kind: 'review',
+          title: goal.title,
+          detail: goal.visualReview ? 'Check visual proof' : reason,
+          post,
+        })
+        continue
+      }
+      if (
+        kind === 'Blocker' &&
+        goalPhase(goal) === 'blocked' &&
+        step.cancellation === 'cancelled' &&
+        step.outcome === 'stopped' &&
+        task.outcome === 'stopped' &&
+        goalTransition(goal, 'resume')
+      ) {
+        const inspect = step.role === 'Builder' && goal.write
+        waiting.push({
+          kind: inspect ? 'inspect' : 'retry',
+          title: goal.title,
+          detail: inspect
+            ? 'Check partial Builder edits in Goals'
+            : 'Cancelled · ' + (step.agent || step.role),
+          post,
+        })
+        continue
+      }
+    }
+    if (kind !== 'Blocker') continue
     const question = waitingQuestion(goal)
     if (question) {
       const note = posts.get('team-update-' + question.id)

@@ -339,16 +339,19 @@ export function waitingQuestion(g: Goal) {
 }
 
 export function goalTransition(g: Goal, event: GoalEvent) {
-  if (event === 'cancel-turn') {
-    const step = pendingStep(g)
+  const lastTurn = g.steps.at(-1)
+  if (event === 'cancel-turn' || (event === 'resume' && lastTurn?.cancellation)) {
     if (
-      !step ||
-      step.cancellation ||
-      step.cycle !== g.cycle ||
-      step.role !== g.next ||
-      step.slot !== g.slot
+      !lastTurn ||
+      lastTurn.cycle !== g.cycle ||
+      lastTurn.role !== g.next ||
+      lastTurn.slot !== g.slot ||
+      g.steps.slice(0, -1).some((s) => s.job === lastTurn.job || s.id === lastTurn.id)
     )
       return
+    if (event === 'cancel-turn') {
+      if (!pendingStep(g) || lastTurn.cancellation) return
+    } else if (lastTurn.cancellation !== 'cancelled' || lastTurn.outcome !== 'stopped') return
   }
   if (event === 'extend-cycle') {
     const last = g.steps.at(-1)

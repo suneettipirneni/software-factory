@@ -16,6 +16,7 @@ import { waitingQuestion } from '../../shared/loops'
 import { PromoteGuide } from './PromoteGuide'
 import { MessageTime } from './MessageTime'
 import { ExchangePreview } from './ExchangePreview'
+import { waitingRequests } from './waiting'
 import { WaitingForYou } from './WaitingForYou'
 import { DecisionHistory } from '../goals/DecisionHistory'
 import { CheckHistory } from './CheckHistory'
@@ -181,6 +182,8 @@ export function Team({
         ? 'Select the connected project to run a discussion.'
         : undefined
   const posts = inbox.rows
+  const waiting = waitingRequests(repo, posts, inbox.actions, control.goals)
+  const requests = new Map(waiting.map((item) => [item.post, item.kind]))
   const pendingItems = pendingReplies(repo, posts, team.queued)
   const channel = inbox.location?.channel ?? live?.root.channel ?? 'general'
   const parent = inbox.location?.parent
@@ -617,6 +620,11 @@ export function Team({
     const thread = inbox.following.get(threadKey(p.channel, p.id))
     const focused = p.id === inbox.location?.focus
     const summary = p.reviewSummary
+    const requestKind = !filtered && open && p.channel === channel ? requests.get(p) : undefined
+    const finalReview =
+      requestKind === 'review' && threadGoal && threadGoal.id === p.work?.goal
+        ? threadGoal
+        : undefined
     const mirror = p.channel !== channel || chat.threadNotes.has(p)
     const prior = visible[index - 1]
     const nested = !!p.parent && !privateChat && !mirror
@@ -1215,9 +1223,19 @@ export function Team({
               {p.guidance?.displayText ?? p.guidance?.text ?? p.body}
             </MessageResponse>
           )}
-          {p.work && p.work.repo === repo && !mirror && (
-            <ArtifactList compact key={p.work.job} items={turnArtifacts(p.work)} />
-          )}
+          {p.work &&
+            p.work.repo === repo &&
+            !mirror &&
+            (finalReview ? (
+              <div className="scroll-fade-y max-h-44 overflow-y-auto empty:hidden">
+                <ArtifactList
+                  key={p.work.job}
+                  items={cycleArtifacts(finalReview, finalReview.cycle, tasks)}
+                />
+              </div>
+            ) : (
+              <ArtifactList compact key={p.work.job} items={turnArtifacts(p.work)} />
+            ))}
           {p.guidance?.offer && open && !mirror && !filtered && (
             <PromoteGuide
               key={p.guidance.offer.request.job}
@@ -1372,14 +1390,28 @@ export function Team({
                 View friction
               </Button>
             )}
-            {!p.issue && task && (p.phase === 'Review' || p.phase === 'Blocked') && (
-              <Button
-                variant="secondary"
-                size="xs"
-                onClick={() => show(task, p.phase === 'Review' ? 'Review' : 'Commands')}
-              >
-                {p.phase === 'Review' ? 'Review delivery' : 'Investigate'}
+            {requestKind === 'retry' && checkout && threadGoal && threadGoal.id === p.work?.goal ? (
+              <TurnControl goal={threadGoal} control={control} />
+            ) : requestKind === 'inspect' && threadGoal && threadGoal.id === p.work?.goal ? (
+              <Button size="xs" variant="secondary" onClick={() => openGoal(threadGoal.id)}>
+                Inspect Builder edits
               </Button>
+            ) : finalReview && task ? (
+              <Button size="xs" onClick={() => show(task, 'Review')}>
+                Review delivery
+              </Button>
+            ) : (
+              !p.issue &&
+              task &&
+              (p.phase === 'Review' || p.phase === 'Blocked') && (
+                <Button
+                  variant="secondary"
+                  size="xs"
+                  onClick={() => show(task, p.phase === 'Review' ? 'Review' : 'Commands')}
+                >
+                  {p.phase === 'Review' ? 'Review delivery' : 'Investigate'}
+                </Button>
+              )
             )}
           </div>
         </div>
@@ -1407,7 +1439,7 @@ export function Team({
             <MessagesSquare />
             Team
           </h3>
-          <WaitingForYou key={repo} inbox={inbox} goals={control.goals} open={jump} />
+          <WaitingForYou key={repo} inbox={inbox} items={waiting} open={jump} />
           <PendingReplies
             key={'replies:' + repo}
             items={[...pendingItems.values()]}
