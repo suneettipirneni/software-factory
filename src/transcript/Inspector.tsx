@@ -1,3 +1,4 @@
+import type { TranscriptJump } from '../team/transcriptJump'
 import { browserContext, localLink, linkInPrompt } from '../workspace/chatBrowser'
 import type { BrowserChat } from '../workspace/useChatBrowser'
 import { assignmentFor } from '../goals/assignment'
@@ -13,7 +14,7 @@ import { canRetry } from '../tasks/retryDelivery'
 import { Dialog } from '../ui'
 import { blockers } from '../../shared/deliveries'
 import { motion } from 'motion/react'
-import { useMemo, useEffect, useCallback, lazy, Suspense, useState } from 'react'
+import { useLayoutEffect, useMemo, useEffect, useCallback, lazy, Suspense, useState } from 'react'
 import {
   CornerUpRight,
   Globe,
@@ -102,6 +103,7 @@ export function Inspector({
   duplicate,
   saveBook,
   initialTab,
+  jump,
   friction,
   wide,
   setWide,
@@ -146,6 +148,7 @@ export function Inspector({
   duplicate: () => void
   saveBook: () => void
   initialTab: string
+  jump?: TranscriptJump
   friction: () => void
 }) {
   const [tab, setTab] = useState(initialTab)
@@ -155,6 +158,14 @@ export function Inspector({
   })
   const [search, setSearch] = useState(false)
   const [query, setQuery] = useState('')
+  const [handled, setHandled] = useState<TranscriptJump>()
+  const pendingJump = jump && jump !== handled ? jump : undefined
+  useLayoutEffect(() => {
+    if (!pendingJump) return
+    setSearch(false)
+    setQuery('')
+    setTab('Transcript')
+  }, [pendingJump])
 
   const [text, write] = useState(() => drafts.get(task.id) || '')
   const setText = useCallback(
@@ -543,6 +554,8 @@ export function Inspector({
             </div>
           )}
           <Log
+            jump={!query ? pendingJump : undefined}
+            handled={setHandled}
             tasks={tasks}
             assignment={assignmentFor(task, goals, tasks)}
             reviewBrief={

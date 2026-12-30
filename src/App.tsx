@@ -1,3 +1,4 @@
+import type { TranscriptJump } from './team/transcriptJump'
 import { ChangingText } from '@/components/ui/changing-text'
 import type { CiTopic } from '../shared/ciTopic'
 import type { GitHubTopic } from '../shared/githubTopic'
@@ -160,6 +161,7 @@ export default function App() {
   const [reviewQueue, setReviewQueue] = useState<number[]>()
   const [id, setId] = useState<number>()
   const [skin, setSkin] = useState<Skin>(() => stored<Skin[]>('preferences', [])[0] || 'Factory')
+  const [jump, setJump] = useState<TranscriptJump>()
   const [initialTab, setTab] = useState('Transcript')
   const issues = useFriction(repo)
   const target = repo === 'All projects' ? connection?.project || 'Local project' : repo
@@ -249,7 +251,8 @@ export default function App() {
     setId(undefined)
     close()
   }
-  function show(task: Task, tab = 'Transcript') {
+  function show(task: Task, tab = 'Transcript', post?: TranscriptJump['post']) {
+    setJump(post ? { post, job: task.job } : undefined)
     setWide(false)
     setTab(tab)
     if (repo !== 'All projects' && task.repo !== repo) setRepo(task.repo)
@@ -535,6 +538,7 @@ export default function App() {
                         setWide={setWide}
                         key={selected.id + initialTab}
                         initialTab={initialTab}
+                        jump={jump}
                         friction={() => {
                           issues.draft(selected)
                           navigate('Friction')

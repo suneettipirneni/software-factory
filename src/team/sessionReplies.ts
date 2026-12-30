@@ -62,6 +62,7 @@ export function sessionReplies(
     replies.push({
       ...source,
       id,
+      entryIndex: pin.index,
       author: pin.author,
       created: pin.created,
       body: long
@@ -133,6 +134,7 @@ export function sessionReplies(
         author: 'You',
         body: entry.text,
         created: Number.isFinite(time) ? time : (task.createdAt ?? 0),
+        entryIndex: index,
         reply: receipt,
       })
       continue
@@ -163,6 +165,7 @@ export function sessionReplies(
     const row: Update = {
       ...source,
       id,
+      entryIndex: index < task.entries.length ? index : undefined,
       author: note.author,
       body: note.body,
       created: note.created,

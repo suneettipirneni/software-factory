@@ -165,3 +165,79 @@ test('a long standalone answer expands in place and can be found past its previe
   await search.clear()
   await expect(button).toHaveAttribute('aria-expanded', 'false')
 })
+
+test('a Team finding opens its exact older turn and can return to the live tail', async ({
+  page,
+}) => {
+  const repo = 'local/cart'
+  const job = randomUUID()
+  const created = Date.now() - 60000
+  const body = 'Found the failed retry.'
+  const note = {
+    author: 'Lee',
+    repo,
+    job,
+    source: 103,
+    created: created + 1,
+    kind: 'finding',
+    body,
+    id: randomUUID(),
+  }
+  const entries = Array.from({ length: 225 }, (_, i) =>
+    i === 20
+      ? { kind: 'status', text: body, teamUpdate: note }
+      : {
+          kind: 'assistant',
+          text: i === 224 ? 'Current answer' : i % 10 === 0 ? body : 'Checkpoint ' + i,
+        },
+  )
+  await page.route('**/api/info', async (r) => {
+    const response = await r.fetch()
+    await r.fulfill({ response, json: { ...(await response.json()), project: repo } })
+  })
+  await page.route('**/api/state', (r) =>
+    r.fulfill({
+      json: r.request().postDataJSON().key
+        ? { revision: '1' }
+        : {
+            tasks: [
+              {
+                id: 103,
+                job,
+                repo,
+                createdAt: created,
+                source: 'Codex',
+                agent: 'Codex',
+                profile: 'Lee',
+                branch: 'main',
+                title: 'Check retries',
+                stage: 'Review',
+                outcome: 'completed',
+                seconds: 30,
+                following: false,
+                entries,
+              },
+            ],
+          },
+    }),
+  )
+  await page.setViewportSize({ width: 1580, height: 900 })
+  await page.goto('/')
+  await page.getByTitle('Team', { exact: true }).click()
+  await page
+    .locator('.team-channels')
+    .getByRole('button', { name: /^engineering/i })
+    .click()
+  const post = page.locator('[data-message-id="team-update-' + note.id + '"]')
+  await post.getByRole('button', { name: /^Transcript SF-/ }).click()
+  const log = page.locator('.inspector .log')
+  const target = log.locator('.turn:focus [data-kind="finding"]')
+  await expect(target).toContainText(body)
+  await expect(target).toBeInViewport()
+  await expect(log.locator('.turn')).toHaveCount(80)
+  await expect(log).not.toContainText('Current answer')
+  if (process.env.FACTORY_EVIDENCE)
+    await page.screenshot({ path: join(process.env.FACTORY_EVIDENCE, 'finding-jump.png') })
+  await log.getByRole('button', { name: 'Latest' }).click()
+  await expect(log.getByText('Current answer', { exact: true })).toBeInViewport()
+})

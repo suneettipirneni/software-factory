@@ -62,5 +62,18 @@ test('closing the sender before launch acknowledgement keeps the original sessio
   await expect(reopened.locator('.team-timeline')).not.toContainText('Check again')
   if (process.env.FACTORY_EVIDENCE)
     await reopened.screenshot({ path: process.env.FACTORY_EVIDENCE + '/standalone-history.png' })
+  const focused = log.locator('.turn:focus')
+  const jump = async (index: number, expected: string) => {
+    await replies
+      .nth(index)
+      .getByRole('button', { name: /^Transcript SF-/ })
+      .click()
+    await expect(focused).toContainText(expected)
+    await expect(focused).toBeInViewport()
+  }
+  await jump(0, 'Factory ready')
+  await reopened.getByRole('tab', { name: 'Commands', exact: true }).click()
+  await jump(1, 'Factory resumed')
+  await jump(0, 'Factory ready')
   expect(launches).toHaveLength(2)
 })

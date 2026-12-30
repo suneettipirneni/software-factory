@@ -843,3 +843,10 @@
 .patch-note [data-slot='badge'] {
   color: #efbc77;
 }
+
+.log .turn:focus {
+  outline: 1px solid color-mix(in srgb, var(--primary) 42%, transparent);
+  outline-offset: 4px;
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--primary) 7%, transparent);
+}

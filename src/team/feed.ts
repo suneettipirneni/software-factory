@@ -15,6 +15,7 @@ import { taskName } from '../tasks/identity.ts'
 
 export type Location = { channel: string; parent?: string; focus?: string; fix?: { id: string } }
 export type Update = TeamPost & {
+  entryIndex?: number
   sessionResult?: string
   reviewSummary?: { goal: string; label: string }
   guidance?: GuideDisplay

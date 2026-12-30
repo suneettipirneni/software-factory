@@ -159,7 +159,7 @@ type Props = {
   library: Library
   repo: string
   tasks: Task[]
-  show: (t: Task, tab?: string) => void
+  show: (t: Task, tab?: string, post?: Update) => void
   connection?: Connection
 }
 export function Team({
@@ -993,7 +993,7 @@ export function Team({
                   size="xs"
                   className="chat-session"
                   title={'Open transcript for ' + p.author}
-                  onClick={() => show(task, 'Transcript')}
+                  onClick={() => show(task, 'Transcript', p.reply || discussion ? p : undefined)}
                 >
                   <FileCode2 />
                   {p.reply ? 'Transcript' : 'Open'} {sessionCode(task.id)}
@@ -1059,7 +1059,7 @@ export function Team({
                     variant="ghost"
                     size="icon-xs"
                     title="Open transcript"
-                    onClick={() => show(task, 'Transcript')}
+                    onClick={() => show(task, 'Transcript', p.reply || discussion ? p : undefined)}
                   >
                     <FileCode2 />
                     <span className="team-action-label">Transcript {sessionCode(task.id)}</span>
@@ -1484,7 +1484,11 @@ export function Team({
               </Button>
             )}
             {task && !mirror && !discussion && (
-              <Button size="xs" variant="ghost" onClick={() => show(task, 'Transcript')}>
+              <Button
+                size="xs"
+                variant="ghost"
+                onClick={() => show(task, 'Transcript', p.reply || discussion ? p : undefined)}
+              >
                 {p.reply ? 'Transcript' : 'Open'}{' '}
                 {questionFor ? (
                   <span className="sr-only">{sessionCode(task.id)}</span>

@@ -1,5 +1,11 @@
 # Factory verification · 28 December 2026
 
+## 30 December 2026 · Team reply navigation
+
+Seven Chromium fixture checks passed across `team-anchor`, `direct-chat` and `admission`. Opening a Team finding in a 225-entry session focused the correct occurrence of repeated text and rendered 80 entries. **Latest** returned to the current conversation. The recovery test switched tabs and reopened both answers after a follow-up. The direct chat test opened the selected agent's answer after reload. Local screenshot evidence is in `message-navigation/finding-jump.png`.
+
+All 890 unit tests passed. Missing or ambiguous entries open the session with a notice. These checks used local fixtures without a live model.
+
 ## 30 December 2026 · Standalone answers without Team notes
 
 The local fixture in `tests/admission.spec.ts` closes the sender before it can receive the launch response. After recovery it sends a follow-up, reloads and opens the original thread. The screenshot `message-navigation/standalone-history.png` shows two separate results under one assignment. Neither the assignment nor the overview repeats the answers. The private follow-up prompt stays in the transcript. The session supplies one completion notice.

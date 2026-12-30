@@ -1,3 +1,7 @@
+import { latestWindow, moveWindow } from './messageWindow'
+import { locateReply, type TranscriptJump } from '../team/transcriptJump'
+import type { StickToBottomContext } from 'use-stick-to-bottom'
+import { toast } from 'sonner'
 import { StageAssignment } from '../goals/StageAssignment'
 import { ArtifactFile } from './ArtifactFile'
 import { Handoff } from './Handoff'
@@ -6,7 +10,7 @@ import { DelegationCard } from '../team/DelegationCard'
 import type { TeamUpdate } from '../../shared/teamUpdate'
 import { taskRole } from '../tasks/identity'
 import { Portrait } from '../workspace/Crew'
-import { memo, useEffect, useRef, useState } from 'react'
+import { memo, useLayoutEffect, useEffect, useRef, useState } from 'react'
 import { useReducedMotion } from 'motion/react'
 import {
   ArrowRightLeft,
@@ -261,6 +265,8 @@ const Turn = memo(function Turn({
   )
 })
 export function Log({
+  jump,
+  handled,
   tasks,
   assignment,
   reviewBrief,
@@ -271,6 +277,8 @@ export function Log({
   openTask,
   discussTask,
 }: {
+  jump?: TranscriptJump
+  handled?: (jump: TranscriptJump) => void
   tasks?: Task[]
   assignment?: Assignment
   reviewBrief?: React.ReactNode
@@ -282,7 +290,10 @@ export function Log({
   quote?: (text: string) => void
 }) {
   const reduce = useReducedMotion()
-  const [start, setStart] = useState(() => Math.max(0, task.entries.length - 80))
+  const [view, setView] = useState(() => latestWindow(task.entries.length))
+  const conversation = useRef<StickToBottomContext>(null)
+  const destination = jump && locateReply(task, jump)
+  const indexToFocus = destination?.phase === 'found' ? destination.index : undefined
   const initial = useRef(task.entries.length)
   const needle = query.toLowerCase()
   const entries = needle
@@ -292,16 +303,55 @@ export function Log({
         return (text + ' ' + (e.detail || '')).toLowerCase().includes(needle)
       })
     : task.entries
-  const begin = Math.min(start, Math.max(0, entries.length - 80))
+  const length = entries.length
+  const current =
+    indexToFocus === undefined
+      ? view
+      : moveWindow(view, length, { type: 'jump', index: indexToFocus })
+  const begin = Math.min(current.start, latestWindow(length).start)
+  const end = current.phase === 'history' ? Math.min(current.end, length) : length
+  const historical = end < length
+  const tailFrame = useRef<number | undefined>(undefined)
+  useLayoutEffect(() => {
+    if (!jump) return
+    if (tailFrame.current !== undefined) cancelAnimationFrame(tailFrame.current)
+    const frame = requestAnimationFrame(() => {
+      const context = conversation.current
+      const scroll = context?.scrollRef.current
+      // Motion retains its ref on mounted turns, including a second jump
+      // in the same inspector. Resolve the currently marked turn in this log.
+      const node = scroll?.querySelector<HTMLElement>('[data-jump-target]')
+      if (indexToFocus === undefined || !node || !context || !scroll) {
+        toast.info('The original message is unavailable. Showing the session transcript.')
+      } else {
+        setView((previous) => moveWindow(previous, length, { type: 'jump', index: indexToFocus }))
+        node.tabIndex = -1
+        node.addEventListener('blur', () => node.removeAttribute('tabindex'), { once: true })
+        context.stopScroll()
+        node.focus({ preventScroll: true })
+        const box = node.getBoundingClientRect()
+        const offset = Math.max(24, (scroll.clientHeight - box.height) / 2)
+        scroll.scrollTop += box.top - scroll.getBoundingClientRect().top - offset
+      }
+      handled?.(jump)
+    })
+    return () => cancelAnimationFrame(frame)
+  }, [jump, handled, indexToFocus, length])
+
   const blocks: { index: number; entries: Entry[] }[] = []
-  for (let i = begin; i < entries.length; i++) {
+  for (let i = begin; i < end; i++) {
     const e = entries[i]
     const last = blocks.at(-1)
     if (e.kind === 'tool' && last?.entries[0].kind === 'tool') last.entries.push(e)
     else blocks.push({ index: i, entries: [e] })
   }
   return (
-    <Conversation className="log" initial="instant" resize={reduce ? 'instant' : 'smooth'}>
+    <Conversation
+      contextRef={conversation}
+      className="log"
+      initial={indexToFocus === undefined ? 'instant' : false}
+      resize={reduce ? 'instant' : 'smooth'}
+    >
       <ConversationContent className="gap-4">
         {task.delegation && task.delegation.repo === task.repo && !query && (
           <DelegationCard
@@ -315,7 +365,12 @@ export function Log({
         )}
         {!query && reviewBrief}
         {begin > 0 && (
-          <Button variant="outline" onClick={() => setStart(Math.max(begin - 80, 0))}>
+          <Button
+            variant="outline"
+            onClick={() =>
+              setView(moveWindow({ ...current, start: begin }, length, { type: 'older' }))
+            }
+          >
             Show older messages
           </Button>
         )}
@@ -324,6 +379,7 @@ export function Log({
           const incoming = !query && index >= initial.current
           return (
             <motion.div
+              data-jump-target={index === indexToFocus || undefined}
               className={'turn turn-' + entry.kind}
               key={entry.teamUpdate?.id ?? index}
               initial={incoming && !reduce ? { opacity: 0, y: 5 } : false}
@@ -356,9 +412,32 @@ export function Log({
           )
         })}
         {query && !entries.length && <p>No matching messages.</p>}
-        {!query && !entries.at(-1)?.reconnecting && <RunStatus task={task} />}
+        {historical && (
+          <Button
+            variant="outline"
+            onClick={() => setView(moveWindow(current, length, { type: 'newer' }))}
+          >
+            Show newer messages
+          </Button>
+        )}
+        {!historical && !query && !entries.at(-1)?.reconnecting && <RunStatus task={task} />}
       </ConversationContent>
-      <ConversationScrollButton aria-label="Latest" title="Latest" />
+      {historical ? (
+        <Button
+          size="sm"
+          className="absolute bottom-4 left-1/2 -translate-x-1/2 rounded-full shadow-sm"
+          onClick={() => {
+            setView(latestWindow(length))
+            tailFrame.current = requestAnimationFrame(
+              () => void conversation.current?.scrollToBottom('instant'),
+            )
+          }}
+        >
+          Latest
+        </Button>
+      ) : (
+        <ConversationScrollButton aria-label="Latest" title="Latest" />
+      )}
     </Conversation>
   )
 }
