@@ -1,4 +1,11 @@
-import { proofTransition, literalOutput, priorProbes, workProof, proofBrief } from './workProof.ts'
+import {
+  repeatedProbe,
+  proofTransition,
+  literalOutput,
+  priorProbes,
+  workProof,
+  proofBrief,
+} from './workProof.ts'
 import {
   pendingRevision,
   recheckMatches,
@@ -281,6 +288,7 @@ export function results(job: Pick<Job, 'outcome' | 'events'>, step: Step, repo?:
   // Carry discovery gaps through retries and restart. A different Tester
   // slot, a cancelled job or a prose verdict cannot close one.
   const probes = g?.proofPolicy && step.role !== 'Lead' ? priorProbes(g, step) : undefined
+  let repeated = false
   const tracksDiscovery = step.role === 'Tester' || (step.role === 'Reviewer' && g?.factoryFlow)
   const prior =
     tracksDiscovery &&
@@ -388,10 +396,14 @@ export function results(job: Pick<Job, 'outcome' | 'events'>, step: Step, repo?:
         proof = discoveryGap(command.slice(0, 120), pending)
       } else if (
         qualifies &&
-        (!probes || workProof(command, coverage === 'executed', probes)) &&
         (proof.state !== 'empty' ||
           (coverage === 'executed' && !proof.earlier.has(item.type + ':' + item.id)))
       ) {
+        if (probes) {
+          const assessment = workProof(command, coverage === 'executed', probes)
+          if (assessment === 'repeated') repeated = true
+          if (assessment !== 'distinct') continue
+        }
         if (tracksDiscovery && proof.state === 'empty')
           step.discovery = { state: 'restored', command: command.slice(0, 120) }
         proof = { state: 'checked', command: command.slice(0, 120) }
@@ -424,9 +436,11 @@ export function results(job: Pick<Job, 'outcome' | 'events'>, step: Step, repo?:
             reason:
               proof.state === 'empty'
                 ? proof.reason
-                : probes
-                  ? 'Run a distinct test or assertion for the assigned risk.'
-                  : 'No qualifying check was run',
+                : repeated
+                  ? repeatedProbe
+                  : probes
+                    ? 'Run a distinct test or assertion for the assigned risk.'
+                    : 'No qualifying check was run',
           }
   if (g && required.size && step.verification?.state === 'checked') {
     // Replay the completed reservation before publishing the Tester result.

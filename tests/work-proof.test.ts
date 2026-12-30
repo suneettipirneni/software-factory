@@ -27,11 +27,39 @@ test('independent specialist checks must exercise a distinct target', () => {
     'npm run check-format',
     'node -p 1',
   ])
-    assert.equal(workProof(cmd, false, previous), false)
+    assert.notEqual(workProof(cmd, false, previous), 'distinct')
   for (const cmd of [
     'pnpm test --filter cart',
     'python -c "assert 2==2"',
     'node --test tax.test.mjs',
   ])
-    assert.ok(workProof(cmd, false, previous))
+    assert.equal(workProof(cmd, false, previous), 'distinct')
+})
+
+test('presentation changes and shell wrappers cannot manufacture independent checks', () => {
+  for (const cmd of [
+    'pnpm test && npm run build',
+    'pnpm test # boundaries',
+    'pnpm  test',
+    'pnpm run test',
+    'pnpm test --reporter=verbose',
+    'CI=1 pnpm test',
+    'pnpm test 2>&1',
+    '/opt/bin/pnpm test --silent',
+    'pnpm test > /tmp/result',
+    'pnpm test -- --verbose',
+  ]) {
+    assert.equal(workProof(cmd, true, new Set(['pnpm test'])), 'repeated', cmd)
+  }
+  for (const cmd of [
+    'node -p "require(\'node:assert\')"',
+    'node -e "require(\'node:assert\')"',
+    'test -f inventory.test.mjs',
+    'node -p "1" # pnpm test',
+    `node --input-type=module -e "import assert from 'node:assert'"`,
+    'python -c "import unittest"',
+    'pnpm exec eslint pytest',
+  ]) {
+    assert.equal(workProof(cmd, false, new Set()), 'missing', cmd)
+  }
 })

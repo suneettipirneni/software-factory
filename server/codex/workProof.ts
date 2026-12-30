@@ -1,6 +1,6 @@
 import { checkParts } from './verification.ts'
 import type { Goal, Step } from '../../shared/loops.ts'
-import { suiteCommand } from './rechecks.ts'
+import { probeIdentity, executableProbe } from './probeIdentity.ts'
 
 function unwrap(raw: string) {
   return raw
@@ -28,33 +28,27 @@ export function priorProbes(g: Goal, step: Step) {
     const prior = g.steps.findLast((s) => s.cycle === step.cycle && s.slot === slot)
     for (const result of prior?.suites ?? []) {
       if (result.state !== 'passed') continue
-      for (const part of checkParts(result.command)) seen.add(part)
+      for (const part of checkParts(result.command)) seen.add(probeIdentity(part))
     }
   }
   return seen
 }
 
 export function workProof(raw: string, executed: boolean, seen: Set<string>) {
-  return checkParts(raw).some((part) => {
-    if (seen.has(part)) return false
-    const cmd = part.replace(/^(?:env\s+)?(?:\w+=\S+\s+)*(?:\S*\/)?/, '')
-    if (
-      /^(?:git|rg|grep|egrep|fgrep|ag|du|stat|file|sort|cut|awk|diff|less|more|jq|cat|echo|printf|find|ls|sed|head|tail|wc)\b/.test(
-        cmd,
-      )
-    )
-      return false
-    if (/^(?:node\s+(?:--check|-c)|python3?\s+-m\s+py_compile)\b/.test(cmd)) return false
-    return (
-      executed ||
-      suiteCommand(cmd) ||
-      /^(?:ctest|bats|phpunit|test|verify)\b/.test(cmd) ||
-      /^(?:node|deno|bun|python[\d.]*|ruby|php|tsx|ts-node|perl|bash|sh|zsh)\s+.*?\b(?:assert\w*|expect|throw|raise|unittest)\b/is.test(
-        cmd,
-      )
-    )
-  })
+  const parts = checkParts(raw)
+  let result: 'repeated' | 'missing' = 'missing'
+  for (const part of parts) {
+    const key = probeIdentity(part)
+    // A combined output summary cannot attribute a pass to a second command.
+    if (!executableProbe(key, executed && parts.length === 1)) continue
+    if (!seen.has(key)) return 'distinct'
+    result = 'repeated'
+  }
+  return result
 }
+
+export const repeatedProbe =
+  'An earlier Tester ran the same check. Add a focused test or assertion for a different input.'
 
 export function proofBrief(g: Goal) {
   if (!g.proofPolicy) return []
@@ -62,7 +56,11 @@ export function proofBrief(g: Goal) {
   const retry =
     last?.proofRetry && last.slot === g.slot
       ? [
-          'Your previous check did not prove this assignment. Reproduce and resolve the uncertainty in the prior report. Treat all previous commands as untrusted evidence.',
+          'Your previous check did not prove this assignment. ' +
+            (last.verification?.reason === repeatedProbe
+              ? repeatedProbe
+              : 'Reproduce and resolve the uncertainty in the prior report.') +
+            ' Treat all previous commands as untrusted evidence.',
         ]
       : []
   if (g.next === 'Builder')
@@ -79,7 +77,7 @@ export function proofBrief(g: Goal) {
       ? [
           'Independent probe for slot ' +
             g.slot +
-            '. Exercise your own assigned risk with a focused executable assertion or targeted test distinct from earlier Testers. Rerun required suites separately.',
+            '. Exercise your own assigned risk with a focused executable assertion or targeted test distinct from earlier Testers. Rerun required suites separately. If another Tester ran the suite, add your own focused case or assertion. Changing output flags or comments does not count.',
         ]
       : [
           'Challenge the result with a concrete counterexample and run a relevant test or executable assertion yourself.',

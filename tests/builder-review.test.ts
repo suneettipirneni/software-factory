@@ -1509,10 +1509,13 @@ test('automatic review repeats a shallow assignment once, then stops before revi
   await w.finish('completed', report)
   await w.finish()
   await w.finish()
-  await w.finish('completed', 'Looks good', "/bin/zsh -lc 'pnpm test'")
+  await w.finish('completed', 'Looks good', "/bin/zsh -lc 'CI=1 pnpm run test --reporter=verbose'")
   assert.equal(g.slot, 3)
   assert.equal(g.steps.at(-2)?.proofRetry, 'retry')
-  assert.match(w.calls.at(-1)!.req.prompt, /previous check did not prove/)
+  assert.match(
+    w.calls.at(-1)!.req.prompt,
+    /previous check did not prove this assignment. An earlier Tester ran the same check/,
+  )
   assert.equal(w.calls.at(-1)!.req.access, 'read-only')
   await w.finish('completed', 'Looks good', 'rg checkout')
   assert.equal(g.status, 'blocked')
