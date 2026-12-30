@@ -1,5 +1,5 @@
 .team-builder {
-  padding: 8px 12px;
+  padding: 6px 10px;
   border-bottom: 1px solid var(--border);
   font-size: 12px;
   color: var(--muted-foreground);
@@ -35,6 +35,12 @@
   color: var(--primary);
 }
 .team-builder > .team-builder-line + * {
-  margin-top: 8px;
+  margin-top: 4px;
   color: var(--foreground);
+}
+
+.team-builder[data-builder='approval'] .builder-handoff {
+  padding: 2px 4px;
+  background: transparent;
+  border: 0;
 }

@@ -863,3 +863,38 @@ test('a saved instruction can become mandatory during review without rewriting p
   )
   assert.equal(restored.status, 'review')
 })
+
+const report =
+  '## Intent\nBound prices\n## Baseline\nNegative total\n## Work split\n- Builder clamps total\n## Proof\nRun pnpm test\n## Risk\nDiscount boundary'
+
+test('reviewed plan retries read-only once, stops and resumes with a pinned plan', async (t) => {
+  const w = setup(t)
+  const g = w.start({ factoryFlow: 'intent-v1', pipeline: freezeTeam(standard, []) })
+  await w.finish('completed', '## Intent\nJust start')
+  assert.equal(w.calls.length, 2)
+  assert.match(w.calls[1].checkpoint.steps.at(-1)!.prompt!, /Correct these sections/)
+  await w.finish('completed', report + 'x'.repeat(2500))
+  assert.equal(g.status, 'blocked')
+  assert.equal(g.proposal, undefined)
+  assert.equal(w.calls.length, 2)
+  w.resume(g)
+  await w.finish('completed', report)
+  assert.ok(w.calls.every((c) => c.req.access === 'read-only'))
+  assert.ok(w.db.goals()[0].proposal?.prompt.includes(report))
+  w.decide(g)
+  assert.equal(w.calls[3].req.access, 'workspace-write')
+  await w.finish()
+  await w.finish()
+  assert.match(w.calls.at(-1)!.checkpoint.steps.at(-1)!.prompt!, /independent executable/)
+  await w.finish('completed', 'CHECK 1 PASS exercised boundary\nVERDICT: PASS')
+  assert.equal(g.status, 'review')
+})
+test('factory planning rejects missing independent stages or approval before saving', (t) => {
+  const w = setup(t)
+  assert.throws(() => w.start({ factoryFlow: 'intent-v1' }), /Factory planning/)
+  assert.throws(
+    () => w.start({ factoryFlow: 'intent-v1', pipeline: undefined, reviewBuilders: false }),
+    /Factory planning/,
+  )
+  assert.equal(w.db.goals().length, 0)
+})

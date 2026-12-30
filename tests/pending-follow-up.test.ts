@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import type { Task } from '../src/tasks/types.ts'
-import { continuation } from '../src/team/continuation.ts'
+import { continuation, captureContinuation, restoreContinuation } from '../src/team/continuation.ts'
 import { pendingFollowUp, resolveFollowUp } from '../src/team/pendingFollowUp.ts'
 import { turnRequest } from '../src/team/discussion.ts'
 import { checkpoint, restoreTurn, replyPost } from '../src/team/recovery.ts'
@@ -185,4 +185,28 @@ test('the third question gets both verified exchanges and no unrelated comments'
     /unavailable/,
   )
   assert.throws(() => resolveFollowUp(next, rows, [secondTask]), /unavailable/)
+})
+
+test('a waiting draft only reconnects to the original completed attempt', () => {
+  const draft = {
+    id: 'draft',
+    repo: 'web',
+    channel: 'general',
+    updated: 18,
+    body: 'Why?',
+    continuation: captureContinuation(begin),
+  }
+  const restore = (current: typeof live | undefined, tasks: Task[]) =>
+    restoreContinuation(
+      draft,
+      current,
+      tasks,
+      new Map([[answer, root]]),
+      new Map([[answer.id, agent.id]]),
+    )
+  assert.equal(restore(live, []).phase, 'waiting')
+  assert.equal(restore(undefined, []).phase, 'unavailable')
+  assert.equal(restore(undefined, [task]).phase, 'linked')
+  assert.equal(restore(undefined, [task, task]).phase, 'unavailable')
+  assert.equal(restore(undefined, [{ ...task, id: 2 }]).phase, 'unavailable')
 })

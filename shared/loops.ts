@@ -14,6 +14,7 @@ export const goalInput = z
     budget: z.number().int().min(1).max(5),
     write: z.boolean(),
     reviewBuilders: z.boolean().optional(),
+    factoryFlow: z.literal('intent-v1').optional(),
     pipeline: snapshot.optional(),
     source: goalSource.optional(),
     repair: repairContext.optional(),
@@ -159,6 +160,7 @@ export type Step = {
   summary?: string
   evidence?: string[]
   teamUpdates?: import('./teamUpdate.ts').TeamUpdate[]
+  planning?: 'retry' | 'blocked' | 'ready'
   verification?: { state: 'checked' | 'missing' | 'failed' | 'incomplete'; reason: string }
   commands: string[]
   failed: number
@@ -383,7 +385,11 @@ export function goalProgress(goal: Goal) {
   for (const step of goal.steps) assignments.set(step.cycle + ':' + (step.slot ?? step.role), step)
   const current = [...assignments.values()]
   const completed = current.filter(
-    (s) => !s.blockerId && s.outcome === 'completed' && s.summary?.trim(),
+    (s) =>
+      (!s.planning || s.planning === 'ready') &&
+      !s.blockerId &&
+      s.outcome === 'completed' &&
+      s.summary?.trim(),
   )
   const testers = goal.pipeline?.steps.filter((s) => s.role === 'Tester').length ?? 1
   const outstanding = new Set(pendingSuites(goal).map((suite) => suite.slot))

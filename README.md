@@ -1,6 +1,6 @@
 # Software Factory
 
-A single-operator workspace for local Codex sessions. Use the browser or Electron to run a task, coordinate roles, inspect the transcript and review evidence. Start with the [requirements](REQUIREMENTS.md), [workflow catalogue](docs/FEATURES.md) or [verification notes](docs/VERIFICATION.md).
+A single-operator workspace for local Codex sessions. Use the browser or Electron to run a task, coordinate roles, inspect the transcript and review evidence. Start with the [requirements](REQUIREMENTS.md), [reviewed delivery](docs/FACTORY_FLOW.md), [workflow catalogue](docs/FEATURES.md) or [verification notes](docs/VERIFICATION.md).
 
 ## Install Factory
 

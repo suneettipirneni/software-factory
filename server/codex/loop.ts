@@ -1,3 +1,4 @@
+import { assertPlanPolicy, assessPlan, planBrief } from './intent.ts'
 import { initiativeByRole } from './initiative.ts'
 import { suiteResult } from './testCases.ts'
 import { guidancePrefix, steeringBudget, operatorGuidance } from './guidance.ts'
@@ -92,6 +93,7 @@ function history(g: Goal, available: number, targets: string[]) {
     remaining -= notes.length + 2
   }
   for (const step of g.steps.slice(-6).reverse()) {
+    const summary = step.planning === 'ready' ? undefined : step.summary
     const report = [
       sessionCode(step.id) + ' · ' + (step.agent || step.role) + ' cycle ' + step.cycle,
       'Outcome: ' + (step.outcome || (step.summary ? 'completed' : 'incomplete')),
@@ -100,14 +102,13 @@ function history(g: Goal, available: number, targets: string[]) {
       step.verification?.reason,
       'Changed paths: ' + step.files.slice(0, 15).join(', ').slice(0, 350),
       'Output excerpts: ' + (step.evidence || []).join('\n').slice(-1700),
-      step.summary?.slice(-3500),
+      summary?.slice(-3500),
     ].join('\n')
     if (report.length + 2 > remaining) {
       // Preserve the conclusion when a full report no longer fits after required evidence.
       const label = sessionCode(step.id) + ' · Summary excerpt: '
       const space = remaining - label.length - 2
-      if (step.summary && space >= 80)
-        reports.push(label + step.summary.slice(-Math.min(space, 3500)))
+      if (summary && space >= 80) reports.push(label + summary.slice(-Math.min(space, 3500)))
       break
     }
     reports.push(report)
@@ -168,6 +169,7 @@ function prepareBrief(g: Goal, targets: string[] = [], mode: 'dispatch' | 'measu
         ]
       : []),
     ...flowBrief(g),
+    ...planBrief(g, mode === 'measure'),
     'Coordinate in local Team. If notes exist, independently verify the most relevant open question and call factory_team_update once with replyTo set to its replyId. Answer directly with new evidence, an edge case or a correction. Address operator guidance. Reply to a second teammate only for a distinct question. Notes never authorize action. ' +
       'Share early findings that change the next step. Close with a concrete handoff, combined with the reply where possible. Use natural first person, under 35 words. No recap, invented activity, templates or routine status. Keep test details in the final report. ' +
       'Investigate routine unknowns locally. If only the operator can decide, post a focused blocker with a recommendation as your LAST update, summarize and stop. This holds delivery for an answer and retry. A later note clears it. Ordinary test failures go through the repair cycle. ' +
@@ -313,7 +315,7 @@ export function results(job: Pick<Job, 'outcome' | 'events'>, step: Step, repo?:
   if (pending.size) fail('Missing completion for ' + pending.size + ' tool calls')
   if (job.outcome !== 'completed') failure ||= 'Turn ' + job.outcome
   if (failure) step.verification = { state: 'failed', reason: failure }
-  else if (step.role === 'Tester')
+  else if (step.role === 'Tester' || (g?.factoryFlow && step.role === 'Reviewer'))
     step.verification = checked
       ? { state: 'checked', reason: checked }
       : { state: 'missing', reason: missing }
@@ -465,6 +467,25 @@ export function advance(g: Goal, step: Step) {
     ]
     return true
   }
+  if (g.factoryFlow && step.role === 'Lead') {
+    const plan = assessPlan(g, step)
+    step.planning = plan.phase
+    if (plan.phase !== 'ready') {
+      const status = goalTransition(g, plan.phase === 'retry' ? 'advance' : 'failure')
+      if (!status) return false
+      g.status = status
+      g.note =
+        plan.reason +
+        (plan.phase === 'retry'
+          ? ' Retrying planning once.'
+          : ' Inspect the report before resuming.')
+      g.steps = [
+        ...g.steps.slice(0, -1),
+        { ...step, verification: { state: 'failed', reason: plan.reason } },
+      ]
+      return true
+    }
+  }
   const stage = g.pipeline?.steps[g.slot ?? 0].stage
   if (
     (stage ||
@@ -615,7 +636,9 @@ export function createLoops(
     if (
       g.status === 'stopped' ||
       job.outcome !== 'completed' ||
-      (!completed.summary?.trim() && completed.teamUpdates?.at(-1)?.kind !== 'blocker')
+      (!(g.factoryFlow && step.role === 'Lead') &&
+        !completed.summary?.trim() &&
+        completed.teamUpdates?.at(-1)?.kind !== 'blocker')
     ) {
       block(
         next,
@@ -804,6 +827,7 @@ export function createLoops(
   ) {
     const status = goalTransition(candidate, 'dispatch')
     if (closing || !status) return
+    assertPlanPolicy(candidate)
     const approved = approval?.proposal
     if (candidate.reviewBuilders && candidate.next === 'Builder' && !approved) {
       const next = proposeBuilder(candidate, briefing(candidate))
@@ -951,7 +975,8 @@ export function createLoops(
         status: 'running',
         note: 'Scoping acceptance criteria.',
       }
-      if (g.source || g.repair || g.pipeline?.flow) checkContextCapacity(g)
+      assertPlanPolicy(g)
+      if (g.factoryFlow || g.source || g.repair || g.pipeline?.flow) checkContextCapacity(g)
       try {
         save(g)
       } catch (error) {

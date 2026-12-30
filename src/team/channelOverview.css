@@ -29,23 +29,23 @@
   flex-direction: column;
 }
 .channel-overview > button[data-slot] {
-  height: 46px;
+  height: 38px;
   flex: none;
   border-radius: 0;
   border-bottom: 1px solid var(--border);
-  padding-inline: 16px;
+  padding-inline: 12px;
 }
 .channel-overview button.channel-summary[data-slot] {
   display: grid;
-  grid-template-columns: 30px minmax(0, 1fr);
+  grid-template-columns: 26px minmax(0, 1fr);
   align-items: start;
   text-align: left;
-  padding: 10px 16px;
+  padding: 7px 12px;
   width: 100%;
   height: auto;
   border-radius: 0;
-  font-size: 14px;
-  line-height: 20px;
+  font-size: 13px;
+  line-height: 18px;
   font-weight: 400;
   white-space: normal;
 }
@@ -55,8 +55,8 @@
   white-space: nowrap;
 }
 .channel-overview .channel-summary[aria-current] {
-  background: #b399ff16;
-  box-shadow: inset 3px 0 #b69cec;
+  background: color-mix(in srgb, var(--primary) 7%, transparent);
+  box-shadow: inset 2px 0 var(--primary);
 }
 .team-page .team-channels button[aria-current='page'] {
   background: #b99af92b;

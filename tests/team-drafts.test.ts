@@ -246,3 +246,77 @@ test('resume requires the exact unanswered question in the original thread', () 
     assert.equal(draftAnswer({ ...draft, ...patch }, questions, idle).phase, 'unavailable')
   }
 })
+
+const question = { id: 'root', author: 'You', created: 5, body: 'What changed?' }
+const quote = { id: 'answer', author: 'Builder', created: 6, body: 'Parser' }
+const linked = { phase: 'linked', profile: 'build', quote, parent: question.id } as const
+const waiting = { phase: 'waiting', profile: 'build', attempt: randomUUID(), question } as const
+const follow = { type: 'edit', target: channel, body: 'Why?' } as const
+
+test('channel continuation survives transport and edits until explicitly cleared or detached', () => {
+  for (const continuation of [linked, waiting, { ...waiting, parent: 'earlier' }]) {
+    const initial = updateDrafts([], { ...follow, continuation }, 1)
+    assert.equal(initial.phase, 'changed')
+    const wire = JSON.parse(JSON.stringify({ key: 'teamDrafts', value: initial.rows }))
+    const saved = stateChange.parse(wire)
+    assert.ok(saved.key === 'teamDrafts')
+    const rows = edit(loadDrafts(saved.value), channel, 'Why did this change?')
+    const draft = rows[0]
+    assert.deepEqual(draft.continuation, continuation)
+    assert.equal(edit(rows, { ...channel, repo: 'other' }, 'Why?')[0].continuation, undefined)
+    for (const event of [
+      { ...follow, continuation: null },
+      { type: 'address', draft },
+    ] as const) {
+      const cleared = updateDrafts(rows, event, 2)
+      assert.equal(cleared.phase, 'changed')
+      assert.equal(cleared.rows[0].continuation, undefined)
+    }
+    const orphan = { ...draft, ...thread, id: draftId(thread) }
+    const moved = updateDrafts([orphan], { type: 'move', draft: orphan }, 2)
+    assert.equal(moved.phase, 'changed')
+    assert.equal(moved.rows[0].continuation, undefined)
+  }
+})
+
+test('changing a continuation invalidates late actions even with identical text', () => {
+  const original = updateDrafts([], { ...follow, continuation: waiting }, 10)
+  assert.equal(original.phase, 'changed')
+  const next = updateDrafts(original.rows, { ...follow, continuation: linked }, 10)
+  assert.equal(next.phase, 'changed')
+  assert.equal(next.rows[0].updated, 11)
+  for (const type of ['posted', 'discard', 'address'] as const)
+    assert.equal(updateDrafts(next.rows, { type, draft: original.rows[0] }, 11).phase, 'rejected')
+  assert.deepEqual(next.rows[0].continuation, linked)
+  assert.equal(planMerge('teamDrafts', [], original.rows, next.rows).phase, 'manual')
+})
+
+test('continuations reject conflicting destinations and malformed snapshots before persistence', () => {
+  const draft = edit([], channel, 'Why?')[0]
+  for (const patch of [
+    { parent: 'reply' },
+    { parent: '' },
+    { channel: '@build' },
+    { channel: 'not public' },
+    { quoted: quote },
+    { answerTo },
+    { continuation: { ...linked, phase: 'unknown' } },
+    { continuation: { ...linked, parent: undefined } },
+    { continuation: { ...linked, profile: '' } },
+    { continuation: { ...linked, quote: { ...quote, body: 'a'.repeat(1801) } } },
+    { continuation: { ...waiting, attempt: 'invalid' } },
+    { continuation: { ...waiting, quote } },
+    { continuation: { ...waiting, question: { ...question, extra: true } } },
+  ]) {
+    const row = { ...draft, continuation: linked, ...patch }
+    assert.equal(stateChange.safeParse({ key: 'teamDrafts', value: [row] }).success, false)
+    const event = {
+      ...follow,
+      target: row,
+      continuation: row.continuation as TeamDraft['continuation'],
+      quoted: row.quoted,
+      answerTo: row.answerTo,
+    }
+    assert.equal(updateDrafts([], event, 1).phase, 'rejected')
+  }
+})

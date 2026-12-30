@@ -1,3 +1,4 @@
+import { parseIntent } from '../../shared/intent.ts'
 import { stepEvidence } from './handoffView.ts'
 import { assignmentOrigin } from '../goals/assignment.ts'
 import { retryTrace, teamGoalNote } from './retryTrace.ts'
@@ -101,9 +102,16 @@ export function deliveryUpdate(goal: Goal, tasks: Task[], notes: Map<string, Tea
     : phase === 'working'
       ? agent + ' working'
       : status
+  const plan =
+    goal.factoryFlow && phase === 'approval'
+      ? parseIntent(goal.steps.findLast((s) => s.role === 'Lead')?.summary)
+      : undefined
   const detail =
     phase === 'approval'
-      ? agent +
+      ? (plan?.phase === 'ready'
+          ? 'Plan · ' + plan.tasks.length + (plan.tasks.length === 1 ? ' step' : ' steps') + ' · '
+          : '') +
+        agent +
         (goal.proposal!.access === 'workspace-write'
           ? ' can edit this checkout after approval'
           : ' will have read-only access')

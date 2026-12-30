@@ -47,34 +47,36 @@ export function useBuilderCheckout(proposal?: BuilderProposal) {
     view: (
       <section
         aria-label="Builder checkout"
-        className="flex min-w-0 items-start gap-2 rounded-md border bg-muted/30 px-2 py-1.5 text-xs"
+        className="flex min-w-0 items-start gap-1.5 rounded-md bg-muted/30 px-1.5 py-1 text-xs"
       >
         {git ? (
           <GitBranch className="mt-1 size-3.5 shrink-0" />
         ) : (
           <Folder className="mt-1 size-3.5 shrink-0" />
         )}
-        <div className="min-w-0 flex-1 leading-5 [overflow-wrap:anywhere]" aria-live="polite">
+        <div className="min-w-0 flex-1 leading-4 [overflow-wrap:anywhere]" aria-live="polite">
           {preview ? (
             <>
               <div className="font-mono text-[11px]">{preview.directory}</div>
               {git ? (
                 <>
-                  <div>
-                    {git.branch} · {git.head ?? 'No commits'}
-                  </div>
-                  <div className={dirty ? 'text-amber-300' : 'text-muted-foreground'}>
-                    {dirty
-                      ? [
-                          git.staged + ' staged',
-                          git.unstaged + ' unstaged',
-                          git.untracked + ' untracked',
-                          git.conflicts && git.conflicts + ' conflicts',
-                          git.omitted && git.omitted + ' omitted',
-                        ]
-                          .filter(Boolean)
-                          .join(' · ')
-                      : 'Clean working tree'}
+                  <div className="flex flex-wrap gap-x-2">
+                    <span>
+                      {git.branch} · {git.head ?? 'No commits'}
+                    </span>
+                    <span className={dirty ? 'text-amber-300' : 'text-muted-foreground'}>
+                      {dirty
+                        ? [
+                            git.staged + ' staged',
+                            git.unstaged + ' unstaged',
+                            git.untracked + ' untracked',
+                            git.conflicts && git.conflicts + ' conflicts',
+                            git.omitted && git.omitted + ' omitted',
+                          ]
+                            .filter(Boolean)
+                            .join(' · ')
+                        : 'Clean working tree'}
+                    </span>
                   </div>
                   {dirty && (
                     <div className="text-muted-foreground">

@@ -1,3 +1,5 @@
+import { parseIntent } from '../../shared/intent'
+import { IntentReview } from './IntentReview'
 import { useReducer, useRef, useState } from 'react'
 import { ArrowRight, Check, ChevronRight, Copy, PencilLine, ShieldCheck } from 'lucide-react'
 import { MessageResponse } from '@/components/ai-elements/message'
@@ -208,6 +210,8 @@ function Handoff({
   const [guidance, setGuidance] = useState('')
   const inFlight = useRef(false)
   const previous = goal.steps.find((step) => step.id === proposal.from)
+  const plan =
+    goal.factoryFlow && previous?.role === 'Lead' ? parseIntent(previous.summary) : undefined
   const sender =
     previous?.agent ||
     previous?.role ||
@@ -289,15 +293,19 @@ function Handoff({
         <span>{proposal.model || 'Codex default'}</span>
         <span>{proposal.effort} effort</span>
       </div>
-      <BuilderReport
-        sender={sender}
-        body={
-          previous?.summary ||
-          (proposal.from == null
-            ? goal.instructions
-            : 'See the full prompt for the previous report.')
-        }
-      />
+      {plan?.phase === 'ready' ? (
+        <IntentReview plan={plan} />
+      ) : (
+        <BuilderReport
+          sender={sender}
+          body={
+            previous?.summary ||
+            (proposal.from == null
+              ? goal.instructions
+              : 'See the full prompt for the previous report.')
+          }
+        />
+      )}
       {revised && last.guidance && (
         <div className="builder-guidance" role="status">
           <strong>Updated guidance</strong>

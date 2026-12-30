@@ -1,7 +1,7 @@
 import { ChannelOverview } from './ChannelOverview'
 import { ChangingText } from '@/components/ui/changing-text'
 import { pendingFollowUp } from './pendingFollowUp'
-import { continues, continuation, followUp } from './continuation'
+import { captureContinuation, restoreContinuation } from './continuation'
 import { RecentAnswers } from './RecentAnswers'
 import { recentAnswers } from './answerPicker'
 import { PendingReplies } from './PendingReplies'
@@ -61,7 +61,7 @@ import { TeamKnowledge } from './TeamKnowledge'
 import { canReference, referenceDraft, type ReferenceDraft } from './knowledgeDraft'
 import { Decision } from './Decision'
 import { Portrait } from '../workspace/Crew'
-import { Fragment, useReducer, useLayoutEffect, useRef, useState } from 'react'
+import { Fragment, useLayoutEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import {
   BookPlus,
@@ -208,10 +208,34 @@ export function Team({
   const savedHere = !rowDraft && team.receipt?.id === key
   const possibleDuplicate = rowDraft && !pending && possiblePost(rowDraft, posts)
   const draft = rowDraft?.body ?? ''
-  const [link, updateLink] = useReducer(continuation, { phase: 'fresh' })
+  function clearContinuation() {
+    if (team.editDraft(destination, draft, undefined, undefined, null)) composer.current?.focus()
+  }
   const askButton = useRef<HTMLButtonElement>(null)
   function set(message: string) {
-    const edited = team.editDraft(
+    const link =
+      !parent && !privateChat && !draft.trim() && message.trim()
+        ? captureContinuation({
+            type: 'begin',
+            key,
+            latest,
+            now: Date.now(),
+            live:
+              !parent &&
+              !search &&
+              !pinned &&
+              canQueue &&
+              live?.root.channel === channel &&
+              (scope.at(-1)?.id === live.root.id ||
+                (live.after &&
+                  scope.some(
+                    (row) => row.id === live.root.id && row.quoted?.id === scope.at(-1)?.id,
+                  )))
+                ? live
+                : undefined,
+          })
+        : undefined
+    return team.editDraft(
       destination,
       message,
       steering.pending
@@ -220,26 +244,8 @@ export function Team({
           ? steering.question
           : undefined,
       replyingTo,
+      link,
     )
-    if (edited && !draft.trim() && message.trim())
-      updateLink({
-        type: 'begin',
-        key,
-        latest,
-        now: Date.now(),
-        live:
-          !parent &&
-          !search &&
-          !pinned &&
-          canQueue &&
-          live?.root.channel === channel &&
-          (scope.at(-1)?.id === live.root.id ||
-            (live.after &&
-              scope.some((row) => row.id === live.root.id && row.quoted?.id === scope.at(-1)?.id)))
-            ? live
-            : undefined,
-      })
-    return edited
   }
   const channelsRef = useRef<HTMLElement>(null)
   // The sidebar becomes a horizontal strip when the editor narrows.
@@ -399,13 +405,19 @@ export function Team({
     !search && !pinned && !live && recent[0] && recent[0].answer === scope.at(-1)
       ? recent[0]
       : undefined
-  const waitingTarget =
-    link.phase === 'waiting' && link.key === key && continues(draft) ? link : undefined
-  const suggested = followUp(link, key, draft, latest)
-  const followContext =
-    suggested && latest?.answer.parent
-      ? threadContext(repo, channel, latest.answer.parent, posts, suggested, relays.parents)
-      : undefined
+  const link = restoreContinuation(rowDraft, live, tasks, relays.parents, relays.recipients)
+  const waitingTarget = link.phase === 'waiting' ? link.target : undefined
+  const suggested = link.phase === 'linked' ? quoteReply(link.answer) : undefined
+  const followContext: ThreadContext | undefined =
+    link.phase === 'unavailable'
+      ? {
+          phase: 'unavailable',
+          reason:
+            'The original reply could not be verified. Clear the reply target to start a new topic.',
+        }
+      : link.phase === 'linked' && link.answer.parent
+        ? threadContext(repo, channel, link.answer.parent, posts, suggested, relays.parents)
+        : undefined
   const automatic =
     checkout &&
     (!team.live || (canQueue && (!parent || savedRoots.has(parent)))) &&
@@ -543,10 +555,10 @@ export function Team({
       quoted:
         rowDraft.quoted ??
         (run?.thread?.focus === suggested?.id && run?.thread ? suggested : undefined),
+      contextIds: run?.thread && !run.after ? run.thread.messages.map((m) => m.id) : undefined,
       parent: run ? run.thread?.parent : parent,
     })
     sentHere.current = { key, id: root.id }
-    updateLink({ type: 'clear' })
     selectReply(undefined)
     if (rowDraft.answerTo) steering.select({ phase: 'idle' })
     if (run) {
@@ -661,40 +673,42 @@ export function Team({
           ref={focused ? target : undefined}
           data-jump={focused || undefined}
         >
-          <div className="team-builder-line">
-            <Route aria-hidden="true" />
-            <div className="min-w-0 flex-1">
-              <strong>{p.body.split('\n')[0]}</strong>
-              {!review && p.builder.phase !== 'thread' && (
-                <div>
-                  {p.builder.handoff} · {p.builder.access} · Cycle {p.builder.cycle}
-                </div>
+          {!review && (
+            <div className="team-builder-line">
+              <Route aria-hidden="true" />
+              <div className="min-w-0 flex-1">
+                <strong>{p.body.split('\n')[0]}</strong>
+                {p.builder.phase !== 'thread' && (
+                  <div>
+                    {p.builder.handoff} · {p.builder.access} · Cycle {p.builder.cycle}
+                  </div>
+                )}
+              </div>
+              <time title={date.toLocaleString()}>
+                {date.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}
+              </time>
+              {!p.parent && (
+                <Button
+                  size="icon-xs"
+                  variant="ghost"
+                  aria-pressed={!!thread}
+                  title={thread ? 'Unfollow thread' : 'Follow thread'}
+                  onClick={() => inbox.follow(p, !thread)}
+                >
+                  {thread ? <BellRing /> : <Bell />}
+                </Button>
+              )}
+              {!open && (
+                <Button
+                  size="xs"
+                  variant={request ? 'secondary' : 'ghost'}
+                  onClick={() => inbox.visit({ channel, parent: root, focus: p.id })}
+                >
+                  {request ? 'Review handoff' : 'Open thread'}
+                </Button>
               )}
             </div>
-            <time title={date.toLocaleString()}>
-              {date.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}
-            </time>
-            {!p.parent && (
-              <Button
-                size="icon-xs"
-                variant="ghost"
-                aria-pressed={!!thread}
-                title={thread ? 'Unfollow thread' : 'Follow thread'}
-                onClick={() => inbox.follow(p, !thread)}
-              >
-                {thread ? <BellRing /> : <Bell />}
-              </Button>
-            )}
-            {!open && (
-              <Button
-                size="xs"
-                variant={request ? 'secondary' : 'ghost'}
-                onClick={() => inbox.visit({ channel, parent: root, focus: p.id })}
-              >
-                {request ? 'Review handoff' : 'Open thread'}
-              </Button>
-            )}
-          </div>
+          )}
           {review && <BuilderReview key={review.proposal?.id} goal={review} control={control} />}
         </article>
       )
@@ -1876,22 +1890,19 @@ export function Team({
                     thread={automatic?.phase === 'ready' ? automatic.plan.thread : undefined}
                     quote={waitingTarget.question}
                     after={automatic.phase === 'ready' ? automatic.name : 'earlier reply'}
-                    clear={() => {
-                      updateLink({ type: 'clear' })
-                      composer.current?.focus()
-                    }}
+                    clear={clearContinuation}
                   />
                 )}
-                {suggested && automatic?.phase === 'ready' && latest && (
+                {link.phase === 'unavailable' && automatic && (
+                  <ReplyTarget quote={link.quote} clear={clearContinuation} />
+                )}
+                {suggested && automatic && link.phase === 'linked' && (
                   <ReplyTarget
                     thread={automatic?.phase === 'ready' ? automatic.plan.thread : undefined}
                     quote={suggested}
-                    recipient={automatic.name}
-                    jump={() => jump(latest.answer)}
-                    clear={() => {
-                      updateLink({ type: 'clear' })
-                      composer.current?.focus()
-                    }}
+                    recipient={automatic.phase === 'ready' ? automatic.name : undefined}
+                    jump={() => jump(link.answer)}
+                    clear={clearContinuation}
                   />
                 )}
                 {replyingTo && !pending && (

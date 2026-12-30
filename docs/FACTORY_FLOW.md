@@ -1,0 +1,21 @@
+# Reviewed delivery
+
+Start in Team, select **Plan goal**, choose the messages or excerpts that matter, then enter one observable requirement per check. Select the standard team and enable **Review Builder handoffs**. Allow workspace edits only if you want the Builder to change files. Saving the draft starts no jobs.
+
+## What the harness enforces
+
+1. **Plan.** A read-only Lead reports intent, current behavior, one to six proposed tasks, proof and risk. An empty, malformed or oversized completed report gets one read-only retry in the same slot. Another miss blocks for operator intervention. A failed process or an explicit blocker takes the existing recovery or question path.
+2. **Decide.** Review the proposed split, baseline, risk, target checkout, access and exact prompt. Request a revision, reject, or approve one Builder turn. The plan is untrusted context. Its bullets cannot create jobs, change the frozen roster, or grant permissions.
+3. **Build and challenge.** Later assignments receive the plan even after older reports roll out of context. The Builder is asked to reproduce the issue and guard against recurrence. Tester and Reviewer each need their own current-cycle job with a successful executable check. The Reviewer must supply evidence for every requirement and a passing verdict. A prose claim alone cannot pass.
+4. **Correct.** Failed tests, missing evidence and unresolved criteria return to a fresh Builder decision within the cycle budget. Named failures require named passes. Repeated failures can pause for guidance. Exhaustion requires an operator decision. Use Team to answer blockers or require an additional check.
+5. **Review.** Success opens human review. Check the diff, command logs and relevance of the evidence. There is no automatic merge or publication.
+
+New reviewed deliveries with Lead → Builder(s) → Tester(s) → Reviewer and separate agent IDs across roles use the saved `intent-v1` policy. Existing running goals, API clients that omit the policy, ungated deliveries, TDD and optimization pipelines keep their own rules.
+
+## Scope
+
+The [seven-layer workflow](https://x.com/0xcodez/status/2137946611636490336) informed the split between planning, execution and proof. This implementation runs serially in the selected local checkout. Proposed tasks are advisory. The harness checks report structure and command evidence. It cannot establish that a check covers the right behavior, prove an invariant mathematically or guarantee a screenshot represents the final change. Use separate worktrees for concurrent work and retain operator review for critical changes.
+
+## Reproduce
+
+Run `pnpm test`, then `pnpm build` and `node --experimental-strip-types tests/builder-live.cjs --from-team --resume-draft` for the local fixture. Adding `--signed-in --require-check` consumes real Codex usage in a temporary Git checkout. The script prints the evidence directory. Its signed-in scenario checks a failing discount calculation, draft recovery, approval invalidation on branch change, the exact write prompt, three tests and an extra one-cent boundary condition.

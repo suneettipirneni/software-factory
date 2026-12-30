@@ -345,14 +345,12 @@ async function main() {
   assert.equal(first.jobs[0].access, 'read-only')
   assert.equal(first.goal.proposal.from, first.goal.steps[0].id)
   await expect(page.getByTitle('Needs review', { exact: true }).locator('small')).toHaveCount(0)
-  if (!signed) {
-    await expect(
-      panel().locator('.builder-report :is(strong,[data-streamdown=strong])').first(),
-    ).toHaveText('Lead handoff')
-    await expect(
-      panel().locator('.builder-report :is(code,[data-streamdown=inline-code])').first(),
-    ).toHaveText('price.mjs')
-  }
+  assert.equal(first.goal.factoryFlow, 'intent-v1')
+  const plan = panel().getByRole('region', { name: 'Proposed delivery plan' })
+  await expect(plan).toBeVisible()
+  await shot('02-compact', 'Review the assignment and permissions before opening the plan')
+  await plan.getByRole('button', { name: /Plan and proof/ }).click()
+  await expect(plan.getByText('Current behavior', { exact: true })).toBeVisible()
   await shot('02-proposal', 'Lead completed, Builder held before dispatch')
   await button('Full prompt').click()
   assert.equal(await label('Full Builder prompt').textContent(), first.goal.proposal.prompt)

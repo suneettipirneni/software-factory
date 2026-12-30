@@ -1,3 +1,4 @@
+import { supportsFactoryFlow } from '../../shared/factoryFlow'
 import { FlowSummary } from './Flow'
 import { useRef, useState } from 'react'
 import { useGoalLaunch } from './useGoalLaunch'
@@ -124,6 +125,7 @@ export function GoalComposer({
   const [reviewChoice, setReviewChoice] = useState<boolean | undefined>(original?.reviewBuilders)
   const gated = !!original?.repair && write
   const reviewBuilders = hasBuilder && (gated || (reviewChoice ?? write))
+  const planned = reviewBuilders && supportsFactoryFlow(pipeline)
   const [budget, limit] = useState(String(original?.budget ?? pipeline?.cycles ?? 2))
   const current = control.goals.find((g) => g.status === 'running')
   const uncertain = launch.phase === 'uncertain'
@@ -151,6 +153,7 @@ export function GoalComposer({
       budget: Number(budget),
       write: hasBuilder && write,
       reviewBuilders,
+      ...(planned && { factoryFlow: 'intent-v1' as const }),
       repair: original?.repair,
       source,
     })
@@ -334,6 +337,8 @@ export function GoalComposer({
                       ? 'Pause before every Builder turn, including retries. Review the exact prompt, request changes or end the goal.'
                       : 'Builders start automatically, including on retries.'}{' '}
                   {write && 'Only Builders can edit files.'}
+                  {planned &&
+                    ' The Lead proposes a plan first. Tester and Reviewer must each run a check.'}
                 </p>
               </div>
             )}

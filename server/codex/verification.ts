@@ -1,4 +1,5 @@
 import { acceptanceChecks, pendingSuites } from '../../shared/rechecks.ts'
+import { supportsFactoryFlow } from '../../shared/factoryFlow.ts'
 import type { Goal, Step } from '../../shared/loops.ts'
 
 // Only a check whose exit status reaches the shell can qualify. The Reviewer
@@ -105,7 +106,31 @@ function problem(step: Step) {
   }
 }
 
+function independentJob(g: Goal, step: Step) {
+  if (!step.job?.trim()) return 'missing job ID'
+  // The completed Reviewer is a copy of the final reservation during advance.
+  const matches = g.steps.filter((s) => s.cycle === g.cycle && s.job === step.job)
+  const [record] = matches
+  if (!record) return
+  if (
+    matches.length > 1 ||
+    record.role !== step.role ||
+    record.id !== step.id ||
+    record.slot !== step.slot ||
+    (step.role === 'Reviewer' && record !== g.steps.at(-1))
+  )
+    return 'reused another job'
+}
+
 export function verificationProblem(g: Goal, reviewer: Step) {
+  const factory = g.factoryFlow === 'intent-v1'
+  if (factory) {
+    if (!supportsFactoryFlow(g.pipeline)) return 'Unsupported Factory pipeline'
+    if (reviewer.role !== 'Reviewer' || reviewer.cycle !== g.cycle)
+      return 'Reviewer has no attempt in this cycle'
+    const conflict = independentJob(g, reviewer)
+    if (conflict) return 'Reviewer · ' + conflict
+  }
   const tests = testerAttempts(g)
   if (!tests.length) return 'No Tester assigned'
   const prior = new Set(g.steps.filter((s) => s.cycle !== g.cycle).map((s) => s.job))
@@ -117,6 +142,10 @@ export function verificationProblem(g: Goal, reviewer: Step) {
       (index + 1) +
       (tester?.agent && tester.agent !== 'Tester' ? ' (' + tester.agent + ')' : '')
     if (!tester) return name + ' has no attempt in this cycle'
+    if (factory) {
+      const conflict = independentJob(g, tester)
+      if (conflict) return name + ' · ' + conflict
+    }
     if (prior.has(tester.job)) return name + ' reused a prior cycle job'
     if (jobs.has(tester.job)) return name + ' reused another job'
     jobs.add(tester.job)
@@ -127,19 +156,23 @@ export function verificationProblem(g: Goal, reviewer: Step) {
   if (pending.length) return rerunProblem(pending[0])
   const issue = problem(reviewer)
   if (issue) return 'Reviewer · ' + issue
+  if (factory && reviewer.verification?.state !== 'checked')
+    return 'Reviewer · ' + (reviewer.verification?.reason || 'missing executable check')
   if (
-    (reviewer.criteria || g.guides?.some((r) => r.revision || r.required)) &&
+    (factory || reviewer.criteria || g.guides?.some((r) => r.revision || r.required)) &&
     reviewer.criteria?.length !== acceptanceChecks(g).length
   )
     return 'Incomplete acceptance evidence'
-  const gap = reviewer.criteria?.findIndex((c) => c.state !== 'pass')
+  const gap = reviewer.criteria?.findIndex(
+    (c) => c?.state !== 'pass' || (factory && !c.evidence?.trim()),
+  )
   if (gap !== undefined && gap >= 0) {
     const row = reviewer.criteria![gap]
     return (
       'Criterion ' +
       (gap + 1) +
       ' · ' +
-      (row.state === 'fail' ? row.evidence : 'Missing acceptance evidence')
+      (row?.state === 'fail' ? row.evidence : 'Missing acceptance evidence')
     )
   }
   const lines = reviewer.summary!.trimEnd().split('\n')

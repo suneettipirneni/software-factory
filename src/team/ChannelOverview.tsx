@@ -78,11 +78,13 @@ export function ChannelOverview({
                     </strong>
                     <MessageTime timestamp={new Date(row.created)} />
                   </span>
-                  <span className="line-clamp-3 whitespace-pre-line wrap-anywhere text-foreground/85">
-                    {row.body}
+                  <span className="line-clamp-2 whitespace-normal wrap-anywhere text-foreground/85">
+                    {row.github
+                      ? row.github.repo + ' #' + row.github.number + ' · ' + row.github.title
+                      : row.body}
                   </span>
                   {last && (
-                    <span className="mt-1 flex items-center gap-1.5 text-xs text-primary">
+                    <span className="flex items-center gap-1.5 text-xs text-primary">
                       <MessageSquare className="size-3" />
                       {thread.length} {thread.length === 1 ? 'reply' : 'replies'}
                       <span className="truncate text-muted-foreground">

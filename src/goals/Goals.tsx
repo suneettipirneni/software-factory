@@ -236,6 +236,7 @@ export function Goals({
                   {goal.pipeline && goal.pipeline.name + ' · '}
                   {goal.repo} · {goal.write ? 'Builder can edit' : 'Read only'}
                   {goal.reviewBuilders && ' · Review each Builder turn'}
+                  {goal.factoryFlow && ' · Independent verification'}
                 </small>
               </header>
               <div className="flex flex-wrap items-center justify-between gap-2">

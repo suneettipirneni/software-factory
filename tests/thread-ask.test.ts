@@ -3,7 +3,7 @@ import test from 'node:test'
 import { teamPost, type TeamPost } from '../shared/contracts.ts'
 import { threadBrief } from '../shared/discussionCheckpoint.ts'
 import { channelAsk } from '../src/team/channelAsk.ts'
-import { threadContext, selection } from '../src/team/threadAsk.ts'
+import { threadContext, selection, quoteReply } from '../src/team/threadAsk.ts'
 import { checkpoint, recoverDiscussion, restoreTurn, replyPost } from '../src/team/recovery.ts'
 import { existingThread, turnRequest } from '../src/team/discussion.ts'
 import { discussionQuotes } from '../src/team/discussionQuotes.ts'
@@ -198,4 +198,34 @@ test('relaunch keeps the exact chosen excerpts, previous answer and targeted gui
   const quotes = discussionQuotes('cart', [...posts, final], [job, review])
   assert.equal(quotes.get(reply), saved)
   assert.equal(quotes.get(final), reply)
+})
+
+test('a focused follow-up cannot restore ancestors excluded at an earlier handoff', () => {
+  const excluded = { ...question, id: 'tester', body: 'Private diagnosis' }
+  const note = { ...question, id: 'note', author: 'Tester', body: 'Regression found' }
+  const request = teamPost.parse({
+    ...question,
+    quoted: quoteReply(note),
+    contextIds: [original.id, note.id],
+  })
+  const result = { ...note, id: 'result', author: 'Builder', body: 'Checked' }
+  const parents = new Map<TeamPost, TeamPost>([
+    [note, excluded],
+    [result, request],
+  ])
+  for (const focus of [request, result]) {
+    const view = threadContext(
+      'cart',
+      'general',
+      'plan',
+      [original, excluded, note, request, result],
+      focus,
+      parents,
+    )
+    assert.equal(view.phase, 'ready')
+    assert.deepEqual(
+      view.brief.messages.map((m) => m.id),
+      focus === request ? ['plan', 'note', 'question'] : ['plan', 'note', 'question', 'result'],
+    )
+  }
 })

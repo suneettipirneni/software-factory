@@ -1,4 +1,4 @@
-import type { TeamDraft, TeamPost } from '../../shared/contracts.ts'
+import { teamDraft, type TeamDraft, type TeamPost } from '../../shared/contracts.ts'
 import { locationText } from './sourceBrief.ts'
 
 export type Destination = Pick<TeamDraft, 'repo' | 'channel' | 'parent'>
@@ -48,6 +48,7 @@ type Action =
       locations?: string[]
       answerTo?: DraftAnswer | null
       quoted?: TeamDraft['quoted'] | null
+      continuation?: TeamDraft['continuation'] | null
     }
   | { type: 'address'; draft: TeamDraft; answerTo?: DraftAnswer }
   | { type: 'discard' | 'posted' | 'move'; draft: TeamDraft }
@@ -102,7 +103,20 @@ export function updateDrafts(rows: TeamDraft[], event: Action, now: number): Dra
         ? current?.quoted
         : event.quoted
       : undefined
-  const row = {
+  // Only text edits carry a channel target forward. Moving or addressing
+  // a draft changes its destination and drops any previous routing hint.
+  let continuation: TeamDraft['continuation']
+  if (event.type === 'edit') {
+    continuation =
+      event.continuation === undefined ? current?.continuation : (event.continuation ?? undefined)
+    if (continuation && event.quoted)
+      return {
+        phase: 'rejected',
+        reason: 'Clear the channel reply target before quoting a message.',
+      }
+  }
+  const row: TeamDraft = {
+    ...(continuation !== undefined ? { continuation } : {}),
     ...(quoted ? { quoted } : {}),
     ...(answerTo ? { answerTo } : {}),
     id: next,
@@ -113,6 +127,8 @@ export function updateDrafts(rows: TeamDraft[], event: Action, now: number): Dra
     locations,
     updated: Math.max(now, (current?.updated ?? -1) + 1),
   }
+  if (continuation !== undefined && !teamDraft.safeParse(row).success)
+    return { phase: 'rejected', reason: 'Reopen the channel to continue this conversation.' }
   return { phase: 'changed', rows: [row, ...rest] }
 }
 

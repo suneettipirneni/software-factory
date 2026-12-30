@@ -108,7 +108,17 @@ export function useTeam(store: ReturnType<typeof useTasks>) {
           row.channel !== turn.root.channel
         )
           throw Error('The queued question changed. Reopen the thread before sending.')
-        save(latest.current.map((p) => (p === row ? { ...p, quoted: resolved.root.quoted } : p)))
+        save(
+          latest.current.map((p) =>
+            p === row
+              ? {
+                  ...p,
+                  quoted: resolved.root.quoted,
+                  contextIds: resolved.thread?.messages.map((m) => m.id),
+                }
+              : p,
+          ),
+        )
       }
       // Journal the intent and previous reply before spending another turn.
       await flushWrites()

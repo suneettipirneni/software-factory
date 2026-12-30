@@ -5,6 +5,7 @@ import { delegation } from './delegation.ts'
 import { ciInvestigation } from './ciInvestigation.ts'
 import { ciTopic } from './ciTopic.ts'
 import { branchTopic } from './branchTopic.ts'
+import { validChannel } from './branchDiscussion.ts'
 import { noticeOrigin } from './friction.ts'
 import { teamUpdate } from './teamUpdate.ts'
 import { pipeline, roles } from './pipelines.ts'
@@ -257,6 +258,7 @@ export const teamPost = z
     author: z.string(),
     body: z.string(),
     created: z.number(),
+    contextIds: z.array(z.string().min(1).max(300)).max(7).optional(),
     quoted: quotedReply.optional(),
     parent: z.string().optional(),
     task: z.number().optional(),
@@ -284,8 +286,25 @@ const teamFollow = z
   .strict()
   .refine((row) => row.id === JSON.stringify([row.repo, row.channel, row.root]))
 export type TeamFollow = z.infer<typeof teamFollow>
+const continuationId = z.string().min(1).max(300)
+const draftContinuation = z.discriminatedUnion('phase', [
+  z.strictObject({
+    phase: z.literal('linked'),
+    profile: continuationId,
+    quote: quotedReply,
+    parent: continuationId,
+  }),
+  z.strictObject({
+    phase: z.literal('waiting'),
+    profile: continuationId,
+    attempt: z.uuid(),
+    parent: continuationId.optional(),
+    question: quotedReply,
+  }),
+])
 export const teamDraft = z
   .object({
+    continuation: draftContinuation.optional(),
     id: z.string().min(1),
     repo: z.string().min(1),
     channel: z.string().min(1),
@@ -298,6 +317,11 @@ export const teamDraft = z
   })
   .strict()
   .refine((row) => !row.answerTo || (!!row.parent && row.repo === row.answerTo.repo))
+  .refine(
+    (row) =>
+      !row.continuation ||
+      (row.parent === undefined && validChannel.test(row.channel) && !row.quoted && !row.answerTo),
+  )
 export type TeamDraft = z.infer<typeof teamDraft>
 
 const sessionView = z.object({

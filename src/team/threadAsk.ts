@@ -62,12 +62,17 @@ export function threadContext(
   // Keep the question behind a short answer (e.g. “yes”) without
   // including newer conversations that happened to land in this thread.
   if (quote) {
+    // Every curated question limits the history that later automatic
+    // replies can inherit, including through a quoted agent answer.
+    const selections: string[][] = []
     while (selected.length < 6) {
       const current = selected[0]
       const previous =
         parents?.get(current) ??
         (current.quoted && replies.find((p) => matchesQuote(p, current.quoted!)))
       if (!previous || !replies.includes(previous) || selected.includes(previous)) break
+      if (current.contextIds) selections.push(current.contextIds)
+      if (selections.some((ids) => !ids.includes(previous.id))) break
       selected.unshift(previous)
     }
   }
