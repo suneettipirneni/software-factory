@@ -99,6 +99,35 @@ test('unattended review retries a failed criterion, records once and respects re
         .map((r) => String(r.body)),
   }
   assert.equal(automaticDelivery(prior, goal, [live], journal)?.decision, 'Approved')
+  const { reviewState } = await import('../shared/automaticReview.ts')
+  for (const tamper of [
+    'missing',
+    'wrong checks',
+    'foreign task',
+    'stale cycle',
+    'wrong prompt',
+    'changed plan',
+  ]) {
+    const changed = structuredClone(goal)
+    const behavior = changed.steps.find((s) => s.slot === 2 && s.cycle === changed.cycle)!
+    if (tamper === 'missing') delete behavior.duty
+    if (tamper === 'wrong checks') behavior.duty!.checks = [2]
+    if (tamper === 'foreign task') behavior.duty!.text = 'Unrelated work'
+    if (tamper === 'stale cycle') behavior.cycle--
+    if (tamper === 'wrong prompt') behavior.prompt = changed.steps.at(-2)!.prompt
+    if (tamper === 'changed plan')
+      changed.steps[0].summary = changed.steps[0].summary!.replace(
+        'test the checkout minimum',
+        'test the maximum',
+      )
+    assert.equal(automaticDelivery(prior, changed, [live], journal), undefined, tamper)
+    assert.equal(
+      reviewState(changed, [{ ...live, following: false, stage: 'Review', outcome: 'completed' }])
+        .phase,
+      'manual',
+      tamper,
+    )
+  }
   assert.equal(automaticDelivery(goal, goal, [], journal), undefined)
   assert.equal(automaticDelivery(prior, { ...goal, visualReview: true }, [], journal), undefined)
   for (const patch of [

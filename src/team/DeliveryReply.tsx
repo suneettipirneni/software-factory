@@ -1,3 +1,4 @@
+import { StageAssignment } from '../goals/StageAssignment'
 import '@/components/ui/handoff-edge.css'
 import { HandoffEdge, handoffKind } from '@/components/ui/handoff-edge'
 import { ChangingText } from '@/components/ui/changing-text'
@@ -234,6 +235,9 @@ export function DeliveryReply({ history, update, open, thread, show, expandedNot
                             <span className="text-muted-foreground">Session unavailable</span>
                           )}
                         </div>
+                        {handoff.duty && (
+                          <StageAssignment duty={handoff.duty} checks={update.originalChecks} />
+                        )}
                         {handoff.note && (
                           <span className="scroll-fade-y max-h-24 overflow-y-auto whitespace-pre-wrap">
                             <strong>{handoff.note.kind}</strong> · {handoff.note.body}

@@ -1,3 +1,4 @@
+import { assignmentsMatch } from './workSplit.ts'
 import type { Goal } from './loops.ts'
 import { acceptanceChecks, pendingSuites } from './rechecks.ts'
 import { sessionCode } from './sessionCode.ts'
@@ -15,6 +16,7 @@ export function verifiedEvidence(goal: Goal) {
     goal.factoryFlow !== 'automatic-v1' ||
     goal.status !== 'review' ||
     goal.repair ||
+    !assignmentsMatch(goal) ||
     pendingSuites(goal).length
   )
     return

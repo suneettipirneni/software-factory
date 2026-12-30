@@ -87,6 +87,8 @@ export function assignmentFor(task: Task, goals: Goal[], tasks: Task[]) {
     origin: assignmentOrigin(goal, index),
     evidence: previous ? stepEvidence(previous) : '',
     previous: previous && transcriptFor(goal, previous, tasks)?.id,
+    duty: step.duty,
+    originalChecks: goal.checks,
     objective: goal.instructions,
     checks: acceptanceChecks(goal, step.cycle, index).length,
     role: step.role,

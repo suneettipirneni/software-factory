@@ -1,5 +1,11 @@
 # Factory verification · 28 December 2026
 
+## 30 December 2026 · Assigned work and independent coverage
+
+In signed-in run `signed-review-0f9Zuj`, the read-only Lead ran `node --test total.test.mjs` in a disposable checkout and reproduced the coupon failure. The first plan assigned five distinct tasks. In cycle one the Builder fixed the floor, Behavior reran the failure, Boundaries checked both sides of equality, Regression exercised zero and ordinary coupons, and the Reviewer checked scope and the exported API. Each downstream job posted a Team reply. The service approved locally in 151 seconds. The host rerun passed both tests. After the final assignment check landed, reopening the journal and replaying the recorded jobs through `automaticDelivery` produced identical evidence and the same decision. The live capture is `review.png` in the local run directory.
+
+The SQLite fixture omitted criterion two and then duplicated a Tester owner. Only read-only jobs ran before the goal blocked. After restart and an explicit resume, a corrected plan reached the Builder and kept its assignment in cycle two. Separate replay tests withheld automatic approval for each of six altered records. A Chromium fixture opened Behavior after a revision and showed just its assigned criterion, captured in `stage-assignment.png`. These fixtures test routing and recovery independently of model judgment.
+
 ## 30 December 2026 · Review by exception
 
 Signed-in Codex run `signed-review-Nom1eI` used a disposable checkout. The Lead reproduced a negative balance. The Builder changed the implementation. The Behavior Tester passed the same named case. The Boundaries and Regression Testers and the Reviewer also completed. The service retained the same fingerprint for `total.test.mjs` and approved both criteria locally without an operator click. A separate host rerun passed both tests. The 1440 × 900 Goals capture is in the local run journal as `review.png`.

@@ -164,6 +164,7 @@ export type Step = {
   evidence?: string[]
   artifacts?: import('./artifacts.ts').Artifact[]
   teamUpdates?: import('./teamUpdate.ts').TeamUpdate[]
+  duty?: Duty
   planning?: 'retry' | 'blocked' | 'ready'
   discovery?: { state: 'empty' | 'restored'; command: string }
   verification?: { state: 'checked' | 'missing' | 'failed' | 'incomplete'; reason: string }
@@ -200,7 +201,9 @@ export type TestGuard =
   | { phase: 'held'; reason: 'changed'; path: string }
   | { phase: 'held'; reason: 'unavailable' }
 
+export type Duty = { text: string; checks: number[] }
 export type Goal = GoalInput & {
+  assignmentPolicy?: 'slots-v1'
   testGuard?: TestGuard
   baselinePolicy?: 'observed-v1' | 'observed-v2'
   best?: Measurement

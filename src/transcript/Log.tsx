@@ -1,3 +1,4 @@
+import { StageAssignment } from '../goals/StageAssignment'
 import { ArtifactFile } from './ArtifactFile'
 import { Handoff } from './Handoff'
 import type { Assignment } from '../goals/assignment'
@@ -151,7 +152,11 @@ const Turn = memo(function Turn({
         {assignment.role} · Cycle {assignment.cycle} · {assignment.checks}{' '}
         {assignment.checks === 1 ? 'check' : 'checks'}
       </span>
-      <span className="line-clamp-3">{assignment.objective}</span>
+      {assignment.duty ? (
+        <StageAssignment duty={assignment.duty} checks={assignment.originalChecks} />
+      ) : (
+        <span className="line-clamp-3">{assignment.objective}</span>
+      )}
     </div>
   ) : previewLength ? (
     text.slice(0, previewLength)

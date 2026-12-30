@@ -1,3 +1,4 @@
+import { StageAssignment } from '../goals/StageAssignment'
 import { stageResult } from './handoffResult'
 import { parseIntent } from '../../shared/intent'
 import { IntentReview } from './IntentReview'
@@ -461,6 +462,7 @@ export function Goals({
                         </div>
                       )}
                       <TraceCollapsibleContent>
+                        {s.duty && <StageAssignment duty={s.duty} checks={goal.checks} />}
                         {s.verification && (
                           <p className={issue ? 'text-amber-300' : 'text-muted-foreground'}>
                             {s.verification.reason}

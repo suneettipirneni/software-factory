@@ -55,6 +55,7 @@ export function deliveryUpdate(goal: Goal, tasks: Task[], notes: Map<string, Tea
         : undefined
     const author = step.agent || step.role
     return {
+      duty: step.duty,
       job: step.job,
       role: step.role,
       evidence: stepEvidence(step),
@@ -127,6 +128,7 @@ export function deliveryUpdate(goal: Goal, tasks: Task[], notes: Map<string, Tea
   return {
     goal: goal.id,
     handoffs,
+    originalChecks: goal.checks,
     title: goal.title,
     label,
     detail,

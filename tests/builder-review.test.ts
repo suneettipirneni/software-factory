@@ -865,7 +865,7 @@ test('a saved instruction can become mandatory during review without rewriting p
 })
 
 const report =
-  '## Intent\nBound prices\n## Baseline\nNegative total\nObserved: 12 tests passed\n## Work split\n- Builder clamps total\n## Proof\nRun pnpm test\n## Risk\nDiscount boundary'
+  '## Intent\nBound prices\n## Baseline\nNegative total\nObserved: 12 tests passed\n## Work split\n- Builder: clamp totals\n- Behavior [1]: verify negative cart\n- Boundaries [all]: verify equal amounts\n- Regression [1]: preserve valid coupons\n- Reviewer: challenge checkout floor\n## Proof\nRun pnpm test\n## Risk\nDiscount boundary'
 
 test('reviewed plan retries read-only once, stops and resumes with a pinned plan', async (t) => {
   const w = setup(t)
@@ -1056,4 +1056,52 @@ test('automatic planning retries ungrounded claims read-only and blocks before t
   await w.finish('completed', report)
   assert.equal(restored.steps[2].baseline?.phase, 'matched')
   assert.equal(w.calls[3].req.access, 'workspace-write')
+})
+
+test('automatic assignments reject uncovered checks before edits and bind every slot after restart', async (t) => {
+  const w = setup(t)
+  const g = w.start({
+    factoryFlow: 'automatic-v1',
+    reviewBuilders: false,
+    pipeline: freezeTeam(automaticReview, []),
+    checks: ['Nonnegative', 'Valid coupon'],
+  })
+  await w.finish('completed', report.replace('[all]', '[1]'))
+  assert.equal(g.steps[0].planning, 'retry')
+  assert.match(w.calls[1].req.prompt, /Assign these acceptance checks to a Tester: 2/)
+  await w.finish('completed', report.replace('Boundaries [all]', 'Behavior [2]'))
+  assert.equal(g.status, 'blocked')
+  assert.deepEqual(
+    w.calls.map((c) => c.req.access),
+    ['read-only', 'read-only'],
+  )
+  const goal = w.restart()
+  w.resume(goal)
+  await w.finish('completed', report)
+  for (const [text, checks] of [
+    ['clamp totals', [1, 2]],
+    ['verify negative cart', [1]],
+    ['verify equal amounts', [1, 2]],
+    ['preserve valid coupons', [1]],
+    ['challenge checkout floor', [1, 2]],
+  ] as const) {
+    const step = goal.steps.at(-1)!
+    assert.deepEqual(step.duty, { text, checks })
+    assert.deepEqual(w.db.goals()[0].steps.at(-1)?.duty, step.duty)
+    assert.ok(
+      step.prompt.includes(
+        'Focus on original checks ' +
+          checks.join(', ') +
+          '. Keep all reruns, corrections and cross-checks.\n' +
+          text,
+      ),
+    )
+    if (step.role !== 'Reviewer') await w.finish()
+  }
+  await w.finish(
+    'completed',
+    'CHECK 1 FAIL negative total\nCHECK 2 PASS coupons work\nVERDICT: REVISE',
+  )
+  assert.equal(goal.steps.at(-1)?.cycle, 2)
+  assert.equal(goal.steps.at(-1)?.duty?.text, 'clamp totals')
 })
