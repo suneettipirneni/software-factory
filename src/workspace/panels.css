@@ -41,7 +41,13 @@
   }
 }
 @container (max-width:780px) {
-  .inner-group[data-space='team'],
+  /* Reserve a real row above the nested split for the channel strip.
+     A margin inside the thread leaves its outer panel over the controls. */
+  .inner-group[data-space='team'] {
+    display: grid !important;
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: auto minmax(0, 1fr);
+  }
   .inner-group[data-space='team'] > [data-panel],
   .inner-group[data-space='team'] > [data-panel] > div {
     display: contents !important;
@@ -119,14 +125,6 @@
   }
   .gh-grid .gh-list {
     height: auto;
-  }
-}
-@container (max-width:780px) {
-  .team-page .editor-pane > .team-conversation {
-    height: auto;
-  }
-  .team-page .editor-pane > .team-channels {
-    height: 46px;
   }
 }
 @container (max-width:740px) {

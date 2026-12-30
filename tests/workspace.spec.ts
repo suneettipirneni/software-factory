@@ -264,7 +264,7 @@ test('drag, collapse, restore and reset navigation and nested editor dividers', 
   await expect.poll(() => width('.rail')).toBeGreaterThan(nav + 30)
   await go(page, 'Team')
   const channel = await width('.team-channels')
-  await page.locator('.editor-grip').press('ArrowRight')
+  await page.getByLabel('Resize Channels', { exact: true }).press('ArrowRight')
   await expect.poll(() => width('.team-channels')).toBeGreaterThan(channel + 5)
   await page.setViewportSize({ width: 390, height: 740 })
   await expect(button(page, 'Post')).toBeInViewport({ ratio: 1 })

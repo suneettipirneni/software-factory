@@ -168,8 +168,6 @@
 }
 @container (max-width:780px) {
   .team-page .team-channels {
-    position: absolute;
-    top: 0;
     display: flex;
     width: 100%;
     padding: 5px;
@@ -185,9 +183,6 @@
   .team-page .team-channels .channel-label {
     margin: 0;
     font-size: 0;
-  }
-  .team-page .team-conversation {
-    margin-top: 46px;
   }
   .team-page .team-conversation > header {
     padding: 8px;

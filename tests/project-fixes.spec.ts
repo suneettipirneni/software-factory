@@ -233,3 +233,33 @@ test('dismissing Open during a pending draft save never activates a dormant work
   )
   expect(touches).toEqual([])
 })
+
+test('Channels and the conversation stay reachable across narrow split transitions', async ({
+  page,
+}) => {
+  await page.goto('/')
+  await page.getByTitle('Team', { exact: true }).click()
+  const channel = page.locator('.team-channels')
+  const thread = page.locator('.thread-workspace')
+  const fixes = channel.getByRole('button', { name: 'Project fixes', exact: true })
+  for (const width of [320, 1024, 1440, 640]) {
+    await page.setViewportSize({ width, height: 740 })
+    await expect
+      .poll(
+        async () => {
+          const bar = await channel.boundingBox()
+          const pane = await thread.boundingBox()
+          if (!bar || !pane) return false
+          return pane.y >= bar.y + bar.height - 1 || pane.x >= bar.x + bar.width - 1
+        },
+        { timeout: 3000 },
+      )
+      .toBe(true)
+    await fixes.click({ timeout: 3500 })
+    await expect(page.getByRole('dialog', { name: 'Project fixes' })).toBeVisible()
+    await page.keyboard.press('Escape')
+    await expect(fixes).toBeFocused()
+    if (process.env.FACTORY_EVIDENCE)
+      await page.screenshot({ path: process.env.FACTORY_EVIDENCE + '/team-' + width + '.png' })
+  }
+})
