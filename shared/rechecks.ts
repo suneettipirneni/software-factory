@@ -123,7 +123,10 @@ export function pendingSuites(g: Goal) {
 }
 
 export function latestReview(g: Goal) {
-  return g.steps.findLast((s) => s.role === 'Reviewer' && s.outcome === 'completed' && s.criteria)
+  const review = g.steps.findLast(
+    (s) => s.role === 'Reviewer' && s.outcome === 'completed' && s.criteria,
+  )
+  if (review?.job !== g.verificationRetry?.job) return review
 }
 
 export const teamCheckLimit = 4

@@ -1,3 +1,4 @@
+import { stallLabel } from './retryTrace.ts'
 import { outputHold } from '../../shared/automaticReview.ts'
 import { goalPhase, goalTransition, waitingQuestion, type Goal } from '../../shared/loops.ts'
 import type { Attention } from './attention.ts'
@@ -169,7 +170,7 @@ export function waitingRequests(repo: string, rows: Update[], actions: Attention
       waiting.push({
         kind: 'resume',
         title: goal.title,
-        detail: 'Repeated failure · Guide cycle ' + (goal.cycle + 1),
+        detail: stallLabel(goal) + ' · Guide cycle ' + (goal.cycle + 1),
         post,
       })
     } else if (goalTransition(goal, 'extend-cycle')) {

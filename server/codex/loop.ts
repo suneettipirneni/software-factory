@@ -1,4 +1,4 @@
-import { guardOutputs, readCheckout, type CheckoutRead } from './outputGuard.ts'
+import { capture, guardOutputs, readCheckout, type CheckoutRead } from './outputGuard.ts'
 import type { TestWorkspace } from './fileDigest.ts'
 import { guardReview } from './testGuard.ts'
 import { baselineObservation, baselineSource } from './baseline.ts'
@@ -145,6 +145,11 @@ function prepareBrief(g: Goal, targets: string[] = [], mode: 'dispatch' | 'measu
       ' of ' +
       g.budget +
       '.',
+    ...(g.verificationRetry?.cycle === g.cycle
+      ? [
+          'Read-only recheck after the checkout changed. Run your checks again on the current files. Never rely on the earlier passing report.',
+        ]
+      : []),
     'Objective: ' + g.title,
     g.instructions,
     'Acceptance criteria:',
@@ -511,6 +516,12 @@ function reviewDecision(g: Goal, step: Step) {
     } as const
   if (g.cycle >= g.budget)
     return { event: 'exhausted', note: 'Cycle limit reached. ' + problem } as const
+  if (g.verificationRetry?.cycle === g.cycle)
+    return {
+      event: 'stall',
+      evidence: problem,
+      note: 'Read-only recheck failed. ' + problem + ' Resume to start a new Builder cycle.',
+    } as const
   const evidence = repeatedFailure(g, step)
   if (evidence)
     return {
@@ -902,7 +913,11 @@ export function createLoops(
     if (revision) {
       const saved = db.goals().find((row) => row.id === g.id)
       if (!saved) throw Error('Cannot confirm the saved decision.')
-      if (saved.guides?.some((item) => item.receipt === revision)) Object.assign(g, saved)
+      if (
+        saved.verificationRetry?.job === revision ||
+        saved.guides?.some((item) => item.receipt === revision)
+      )
+        Object.assign(g, saved)
       pendingHandoffs.delete(g)
     }
     const attempted = uncertain.get(g)
@@ -1060,6 +1075,7 @@ export function createLoops(
   function handle(
     body: unknown,
     checkout?: import('../../shared/loops.ts').BuilderDecision['checkout'],
+    retryDigest?: string,
   ) {
     const request = loopRequest.parse(body)
     if (closing) throw Error('Workspace closed.')
@@ -1067,6 +1083,7 @@ export function createLoops(
     if (
       request.action === 'start' ||
       request.action === 'list' ||
+      request.action === 'recheck-delivery' ||
       request.action === 'revise-delivery' ||
       request.action === 'extend-cycle' ||
       request.action === 'retry-stall' ||
@@ -1200,6 +1217,33 @@ export function createLoops(
       }
       checkContextCapacity(next, !retry)
       commitHandoff(g, next, guide.receipt, () => db.saveGoal(next, g))
+      return goals
+    }
+    if (request.action === 'recheck-delivery') {
+      if (!g || !db.reviseGoal) throw Error('Review unavailable.')
+      if (g.verificationRetry?.job === request.job) return goals
+      const status = goalTransition(g, 'recheck-delivery')
+      if (
+        !status ||
+        g.steps.at(-1)?.job !== request.job ||
+        !workspace ||
+        (workspace.checkout && !retryDigest)
+      )
+        throw Error('Review changed or could not be verified. Refresh Goals.')
+      if (goals.some((goal) => goal.status === 'running' || active.has(goal)))
+        throw Error('Wait for the current turn to finish.')
+      workspace.check()
+      const next: Goal = {
+        ...g,
+        status,
+        next: 'Tester',
+        slot: 2,
+        verificationRetry: { job: request.job, cycle: g.cycle },
+        outputGuard: { ...capture(g, workspace), checkout: retryDigest },
+        note: 'Read-only recheck saved. Resume to run the independent checks.',
+      }
+      checkContextCapacity(next)
+      commitHandoff(g, next, request.job, () => db.reviseGoal!(g, next))
       return goals
     }
     if (request.action === 'revise-delivery') {
@@ -1403,6 +1447,17 @@ export function createLoops(
     return goals
   }
   return {
+    async recheck(body: unknown, project: string, guard: () => void, requireRunner: () => void) {
+      const request = loopRequest.parse(body)
+      if (request.action !== 'recheck-delivery') throw Error('Invalid request.')
+      const goal = handle({ action: 'list' }).find((g) => g.id === request.id && g.repo === project)
+      if (!goal) throw Error('Open the original checkout.')
+      if (goal.verificationRetry?.job === request.job) return goals
+      requireRunner()
+      const digest = await workspace?.checkout?.()
+      guard()
+      return handle(request, undefined, digest)
+    },
     handle,
     close: () => {
       closing = true

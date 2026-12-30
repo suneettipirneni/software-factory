@@ -1,4 +1,4 @@
-import { teamGoalNote } from './retryTrace.ts'
+import { stallLabel, teamGoalNote } from './retryTrace.ts'
 import { canGuide } from '../transcript/steeringDelivery.ts'
 import { activeReview } from './builderMessages.ts'
 import { sessionCode } from '../../shared/sessionCode.ts'
@@ -93,7 +93,8 @@ function delivery(task: Task, tasks: Task[], goal?: Goal): Reason | undefined {
             kind: 'Blocker',
             priority: 'High',
             reason:
-              'Repeated failure · Guide cycle ' +
+              stallLabel(goal) +
+              ' · Guide cycle ' +
               (goal.cycle + 1) +
               ' of ' +
               goal.budget +

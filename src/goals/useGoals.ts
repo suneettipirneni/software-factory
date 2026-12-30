@@ -30,6 +30,7 @@ export function useGoals(setTasks: React.Dispatch<React.SetStateAction<Task[]>>)
         action.action === 'extend-cycle' ||
         action.action === 'retry-stall' ||
         action.action === 'answer-blocker' ||
+        action.action === 'recheck-delivery' ||
         action.action === 'revise-delivery' ||
         (action.action === 'start' && action.input.source)
       )
@@ -40,6 +41,7 @@ export function useGoals(setTasks: React.Dispatch<React.SetStateAction<Task[]>>)
         action.action === 'answer-blocker' ||
         action.action === 'guide' ||
         action.action === 'require-check' ||
+        action.action === 'recheck-delivery' ||
         action.action === 'revise-delivery'
           ? await sendGuide(action)
           : action.action === 'cancel-turn'
@@ -119,6 +121,7 @@ async function sendGuide(
         | 'answer-blocker'
         | 'guide'
         | 'require-check'
+        | 'recheck-delivery'
         | 'revise-delivery'
     }
   >,
@@ -133,7 +136,9 @@ async function sendGuide(
   try {
     rows = await request<Goal[]>(
       'goals',
-      action.action !== 'revise-delivery' ? { ...action, receipt } : action,
+      action.action !== 'revise-delivery' && action.action !== 'recheck-delivery'
+        ? { ...action, receipt }
+        : action,
     )
   } catch (error) {
     rows = await request<Goal[]>('goals', { action: 'list' }).catch(() => {
@@ -147,6 +152,7 @@ async function sendGuide(
 
   function confirmed(rows: Goal[]) {
     const goal = rows.find((g) => g.id === action.id)
+    if (action.action === 'recheck-delivery') return goal?.verificationRetry?.job === action.job
     if (action.action === 'revise-delivery')
       return goal?.guides?.some(
         (g) => g.revision && g.job === action.job && goal.feedback[g.index] === action.guidance,

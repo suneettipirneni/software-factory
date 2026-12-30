@@ -7,6 +7,8 @@ import type { Task } from '../tasks/types.ts'
 export function goalTask(goal: Goal, index: number): Task {
   const step = goal.steps[index]
   const previous = goal.steps[index - 1]
+  const retry = goal.verificationRetry
+  const extraTurns = retry && goal.steps.slice(0, index).some((s) => s.job === retry.job) ? 4 : 0
   const agent = goal.pipeline?.steps[step.slot ?? 0]
   return {
     id: step.id,
@@ -47,11 +49,13 @@ export function goalTask(goal: Goal, index: number): Task {
         1 -
         goal.steps.slice(0, index).filter((s) => s.blockerId || s.cancellation === 'cancelled')
           .length,
-      limit: turns(
-        goal.guides?.find((g) => g.extensionFrom !== undefined && g.extensionFrom >= step.cycle)
-          ?.extensionFrom ?? goal.budget,
-        goal.pipeline,
-      ),
+      limit:
+        extraTurns +
+        turns(
+          goal.guides?.find((g) => g.extensionFrom !== undefined && g.extensionFrom >= step.cycle)
+            ?.extensionFrom ?? goal.budget,
+          goal.pipeline,
+        ),
     },
   }
 }

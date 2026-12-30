@@ -1,3 +1,4 @@
+import { canRecheck } from '../shared/automaticReview.ts'
 import { automaticDelivery } from './db/automaticDelivery.ts'
 import { artifactStore } from './db/artifacts.ts'
 import { isDeepStrictEqual } from 'node:util'
@@ -266,8 +267,9 @@ export function openStore(
         const review = reviewRevision(saved, rows[0])
         if (
           rows.length !== 1 ||
-          review.phase !== 'ready' ||
-          review.request.guidance !== next.feedback.at(-1) ||
+          (next.verificationRetry?.job === final.job
+            ? !canRecheck(saved, rows[0])
+            : review.phase !== 'ready' || review.request.guidance !== next.feedback.at(-1)) ||
           job?.outcome !== 'completed' ||
           job.owner?.kind !== 'goal' ||
           job.owner.goal !== saved.id ||

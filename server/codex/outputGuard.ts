@@ -5,7 +5,10 @@ import { fileDigest, type TestWorkspace } from './fileDigest.ts'
 
 // A fresh Builder starts a new verification window. Include paths from
 // earlier attempts, even when the latest correction touches a different file.
-function capture(goal: Goal, workspace?: TestWorkspace): FileGuard {
+export function capture(
+  goal: Goal,
+  workspace?: TestWorkspace,
+): Extract<FileGuard, { files: unknown }> {
   const paths = new Set<string>()
   for (const step of goal.steps) {
     if (step.role !== 'Builder') continue

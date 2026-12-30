@@ -1,5 +1,5 @@
 import { assignmentsMatch } from './workSplit.ts'
-import type { Goal } from './loops.ts'
+import { goalTransition, type Goal } from './loops.ts'
 import { acceptanceChecks, pendingSuites } from './rechecks.ts'
 import { sessionCode } from './sessionCode.ts'
 
@@ -49,6 +49,18 @@ export function verifiedEvidence(goal: Goal) {
     pendingSuites(goal).length
   )
     return
+  const retry = goal.verificationRetry
+  if (retry?.cycle === goal.cycle) {
+    const start = goal.steps.findIndex((s) => s.job === retry.job)
+    if (
+      start < 0 ||
+      [2, 3, 4, 5].some(
+        (slot) =>
+          goal.steps.findLastIndex((s) => s.cycle === goal.cycle && s.slot === slot) <= start,
+      )
+    )
+      return
+  }
   const checks = acceptanceChecks(goal)
   const final = goal.steps.at(-1)
   if (
@@ -106,6 +118,31 @@ export function untouchedReview(task: ReviewTask, checks: { text: string }[]) {
     !task.requires?.length &&
     task.acceptance?.length === checks.length &&
     task.acceptance.every((c, i) => !c.done && !c.post && c.text === checks[i].text)
+  )
+}
+
+export function canRecheck(goal: Goal, task: ReviewTask | undefined) {
+  const last = goal.steps.at(-1)
+  return !!(
+    task &&
+    last &&
+    goalTransition(goal, 'recheck-delivery') &&
+    task.id === last.id &&
+    task.job === last.job &&
+    task.goal === goal.id &&
+    task.repo === goal.repo &&
+    task.goalRole === 'Reviewer' &&
+    task.goalCycle === goal.cycle &&
+    task.source === 'Codex' &&
+    task.stage === 'Review' &&
+    !task.following &&
+    task.outcome === 'completed' &&
+    task.base === 1 &&
+    !task.side &&
+    untouchedReview(
+      task,
+      acceptanceChecks(goal).map((text) => ({ text })),
+    )
   )
 }
 

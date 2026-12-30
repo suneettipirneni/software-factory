@@ -1,6 +1,6 @@
 import { flushSync } from 'react-dom'
-import { reviewRevision, type RevisionRequest } from '../../shared/reviewRevision'
-import { outputHold, reviewState } from '../../shared/automaticReview'
+import { reviewRevision, type DeliveryRequest } from '../../shared/reviewRevision'
+import { canRecheck, outputHold, reviewState } from '../../shared/automaticReview'
 import type { ReviewSignoff } from '../tasks/types'
 import { useReviewClips } from './useReviewClips'
 import { VisualReview } from './VisualReview'
@@ -68,7 +68,7 @@ function ReviewDesk({
   finish,
   go,
 }: {
-  revise?: (request: RevisionRequest) => Promise<boolean>
+  revise?: (request: DeliveryRequest) => Promise<boolean>
   goal?: import('../../shared/loops').Goal
   repairStatus?: React.ReactNode
   repairBlock?: string
@@ -392,6 +392,23 @@ function ReviewDesk({
           {!done && report && goal?.outputGuard?.phase === 'held' && (
             <p role="alert" className="rounded-md bg-amber-500/10 px-3 py-2 text-xs text-amber-500">
               {goal.note}
+              {revise && canRecheck(goal, task) && final && (
+                <span className="mt-2 flex flex-wrap items-center gap-2">
+                  <Button
+                    variant="default"
+                    size="xs"
+                    onClick={async () => {
+                      if (await revise({ action: 'recheck-delivery', id: goal.id, job: final.job }))
+                        openGoals()
+                    }}
+                  >
+                    Recheck &amp; auto-approve
+                  </Button>
+                  <span className="text-muted-foreground">
+                    4 read-only turns · Approves locally only if all pass
+                  </span>
+                </span>
+              )}
               {inspectCheckout && outputHold(goal)?.target === 'checkout' && (
                 <Button
                   className="mt-1 flex"

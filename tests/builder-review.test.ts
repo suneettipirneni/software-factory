@@ -1,3 +1,5 @@
+import { task } from '../shared/contracts.ts'
+import { goalTask } from '../src/goals/goalTask.ts'
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -10,7 +12,7 @@ import { setImmediate as tick } from 'node:timers/promises'
 import { briefing, createLoops } from '../server/codex/loop.ts'
 import { openStore } from '../server/storage.ts'
 import type { Job, Request } from '../server/harness.ts'
-import { goalPhase, type Goal, type GoalInput } from '../shared/loops.ts'
+import { goalProgress, goalPhase, type Goal, type GoalInput } from '../shared/loops.ts'
 import { automaticReview, freezeTeam, standard } from '../shared/pipelines.ts'
 
 function input(builders = 1): GoalInput {
@@ -1262,4 +1264,70 @@ for (const event of ['pause', 'stop', 'restart', 'failure'] as const)
       assert.equal(w.calls.length, 3)
       assert.equal(g.steps.at(-1)?.role, 'Tester')
     }
+  })
+
+for (const outcome of ['pass', 'fail', 'drift', 'lost'] as const)
+  test('read-only delivery recheck · ' + outcome, async (t) => {
+    const cwd = mkdtempSync(join(tmpdir(), 'factory-recheck-'))
+    t.after(() => rmSync(cwd, { recursive: true, force: true }))
+    const w = setup(t, { cwd, check() {} })
+    const g = w.start({
+      factoryFlow: 'automatic-v1',
+      reviewBuilders: false,
+      pipeline: freezeTeam(automaticReview, []),
+    })
+    await w.finish('completed', report)
+    const path = join(cwd, 'price.ts')
+    writeFileSync(path, 'first')
+    w.calls.at(-1)!.job.events.push(
+      JSON.stringify({
+        type: 'item.completed',
+        item: { type: 'file_change', changes: [{ path }] },
+      }),
+    )
+    await w.finish()
+    writeFileSync(path, 'other')
+    for (let i = 0; i < 3; i++) await w.finish()
+    const pass = 'CHECK 1 PASS verified\nVERDICT: PASS'
+    await w.finish('completed', pass)
+    const final = g.steps.at(-1)!
+    const request = { action: 'recheck-delivery', id: g.id, job: final.job }
+    const row = task.parse({
+      ...goalTask(g, g.steps.length - 1),
+      stage: 'Review',
+      following: false,
+      outcome: 'completed',
+    })
+    w.db.save({ key: 'tasks', value: [{ ...row, feedback: 'Stop' }] })
+    assert.throws(() => w.handle(request), /review changed/)
+    w.db.save({ key: 'tasks', value: [row] })
+    assert.throws(() => w.handle({ ...request, job: 'stale' }), /Review changed/)
+    assert.equal(w.calls.length, 6)
+    if (outcome === 'lost') {
+      w.fault.writes = 'after'
+      assert.throws(() => w.handle(request), /lost acknowledgement/)
+      w.fault.writes = 'normal'
+      assert.equal(w.restart().status, 'paused')
+      w.handle(request)
+      assert.equal(w.calls.length, 6)
+      return
+    }
+    w.handle(request)
+    w.handle(request)
+    assert.equal(w.calls.length, 7)
+    assert.equal(goalProgress(g).checked, 0)
+    for (let i = 0; i < 3; i++) await w.finish()
+    if (outcome === 'drift') writeFileSync(path, 'again')
+    await w.finish('completed', outcome === 'fail' ? 'CHECK 1 FAIL broken\nVERDICT: REVISE' : pass)
+    assert.equal(w.calls.length, 10)
+    assert.ok(w.calls.slice(6).every((c) => c.req.access === 'read-only'))
+    assert.equal(g.status, outcome === 'fail' ? 'paused' : 'review')
+    if (outcome === 'fail') assert.match(g.note, /Read-only recheck failed/)
+    assert.equal(!!automaticEvidence(g), outcome === 'pass')
+    if (outcome === 'pass')
+      assert.equal(automaticEvidence({ ...g, steps: g.steps.filter((_, i) => i !== 6) }), undefined)
+    const saved = w.restart()
+    w.handle(request)
+    assert.throws(() => w.handle({ ...request, job: saved.steps.at(-1)!.job }), /Review changed/)
+    assert.equal(w.calls.length, 10)
   })

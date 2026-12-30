@@ -115,7 +115,7 @@ export function Inspector({
   followOnFloor?: () => void
   discussTask: (task: Task) => void
   openSourceMessage?: () => void
-  revise?: (request: import('../../shared/reviewRevision').RevisionRequest) => Promise<boolean>
+  revise?: (request: import('../../shared/reviewRevision').DeliveryRequest) => Promise<boolean>
   goals: import('../../shared/loops').Goal[]
   queue: number[] | undefined
   inspectCheckout?: () => void

@@ -372,6 +372,10 @@ export async function startFactory(
       }
       if (url === '/api/goals') {
         let verified: import('../shared/loops.ts').BuilderDecision['checkout']
+        if (body.action === 'recheck-delivery') {
+          res.end(JSON.stringify(await loops.recheck(body, project, guard, requireRunner)))
+          return
+        }
         if (body.action === 'approve-builder') {
           const goal = waitingBuilder(loops.handle({ action: 'list' }), body.proposal, project)
           if (goal.write) {

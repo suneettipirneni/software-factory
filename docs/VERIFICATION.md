@@ -1,5 +1,11 @@
 # Factory verification · 28 December 2026
 
+## 30 December 2026 · Recheck after an edit
+
+In Chromium, the disposable Git fixture in `tests/checkout-guard.spec.ts` changed the checkout during cycle two. Team opened the held review alongside the diff. **Recheck & auto-approve** submitted the final job ID. Playwright dropped the successful HTTP response. Factory found the saved decision, ran exactly three new Tester jobs and one Reviewer, and showed the locally approved delivery record. The fixture used SQLite and the simulated Codex executable. Local screenshots are `late-checkout.png` and `recheck-passed.png`.
+
+The SQLite harness tests also started with a write-enabled Builder. Every additional turn had read-only access. Failed acceptance paused before another Builder. A second edit held approval again. The tests rejected stale jobs, operator feedback and reuse of earlier Tester evidence. A lost SQLite acknowledgement left the saved recheck paused across restart and replay dispatched no extra job.
+
 ## 30 December 2026 · Shell changes during review
 
 Two disposable Git projects ran the automatic pipeline with SQLite and a fixture Codex process. Neither Builder reported any file events. Stable pre-existing changes retained automatic approval eligibility. Rewriting an already modified file with the same byte count during the second cycle held the passing delivery for review. Additional tests covered branch changes at the same commit, staged and untracked changes, hidden index flags, interrupted reads, external filters, symlinks and a byte-identical index before and after observation.

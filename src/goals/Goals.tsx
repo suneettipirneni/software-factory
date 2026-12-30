@@ -153,6 +153,10 @@ export function Goals({
   const progress = goal && goalProgress(goal)
   const phase = goal && goalPhase(goal)
   const question = goal && waitingQuestion(goal)
+  const stallTitle =
+    goal?.verificationRetry && goal.verificationRetry.cycle === goal.cycle
+      ? 'Read-only recheck failed'
+      : 'Repeated check failure'
   const stall = phase === 'paused' ? goal.stall : undefined
   const decision = delivery?.decision || (delivery?.stage === 'Done' ? 'Archived' : undefined)
   const revising = delivery?.decision === 'Changes requested'
@@ -288,8 +292,12 @@ export function Goals({
                 </strong>
                 <span>
                   <ChangingText>{progress.completed}</ChangingText>{' '}
-                  {progress.completed === 1 ? 'turn' : 'turns'} complete ·{' '}
-                  <ChangingText>{progress.checked}</ChangingText>/
+                  {goal.verificationRetry
+                    ? 'assignments'
+                    : progress.completed === 1
+                      ? 'turn'
+                      : 'turns'}{' '}
+                  complete · <ChangingText>{progress.checked}</ChangingText>/
                   <ChangingText>{progress.testers}</ChangingText> Tester checks
                 </span>
               </div>
@@ -318,9 +326,9 @@ export function Goals({
                 <figure className="goal-stall">
                   <figcaption>
                     <CircleAlert aria-hidden className="size-3.5" />
-                    Repeated check failure
+                    {stallTitle}
                   </figcaption>
-                  <pre aria-label="Repeated check failure" tabIndex={0}>
+                  <pre aria-label={stallTitle} tabIndex={0}>
                     {stall.evidence}
                   </pre>
                 </figure>

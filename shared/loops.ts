@@ -32,6 +32,11 @@ const guideSource = z
 export const loopRequest = z.discriminatedUnion('action', [
   revisionRequest,
   z.strictObject({
+    action: z.literal('recheck-delivery'),
+    id: z.string().min(1),
+    job: z.string().min(1),
+  }),
+  z.strictObject({
     action: z.literal('extend-cycle'),
     budget: z.int().min(1).max(4),
     from: guideSource,
@@ -208,6 +213,7 @@ export type Goal = GoalInput & {
   assignmentPolicy?: 'slots-v1'
   testGuard?: FileGuard
   outputGuard?: FileGuard
+  verificationRetry?: { job: string; cycle: number }
   baselinePolicy?: 'observed-v1' | 'observed-v2'
   best?: Measurement
   misses?: number
@@ -270,6 +276,7 @@ export type GoalEvent =
   | 'retry-stall'
   | 'extend-cycle'
   | 'plateau'
+  | 'recheck-delivery'
   | 'request-changes'
   | 'verified'
   | 'exhausted'
@@ -301,7 +308,7 @@ const transitions: Record<GoalPhase, Partial<Record<GoalEvent, Goal['status']>>>
   recovering: { ...inFlight, 'cancel-turn': 'blocked', advance: 'blocked' },
   blocked: { ...active, answer: 'paused', resume: 'running' },
   stopped: {},
-  review: { 'request-changes': 'paused' },
+  review: { 'request-changes': 'paused', 'recheck-delivery': 'paused' },
   exhausted: { 'extend-cycle': 'paused' },
 }
 
@@ -341,6 +348,21 @@ export function waitingQuestion(g: Goal) {
 
 export function goalTransition(g: Goal, event: GoalEvent) {
   const lastTurn = g.steps.at(-1)
+  if (
+    event === 'recheck-delivery' &&
+    (g.factoryFlow !== 'automatic-v1' ||
+      g.repair ||
+      g.visualReview ||
+      g.verificationRetry ||
+      g.testGuard?.phase !== 'verified' ||
+      g.outputGuard?.phase !== 'held' ||
+      !['changed', 'checkout-changed'].includes(g.outputGuard.reason) ||
+      lastTurn?.role !== 'Reviewer' ||
+      lastTurn.cycle !== g.cycle ||
+      lastTurn.outcome !== 'completed' ||
+      g.pipeline?.steps.map((s) => s.role).join() !== 'Lead,Builder,Tester,Tester,Tester,Reviewer')
+  )
+    return
   if (event === 'cancel-turn' || (event === 'resume' && lastTurn?.cancellation)) {
     if (
       !lastTurn ||
@@ -408,7 +430,13 @@ export function goalTransition(g: Goal, event: GoalEvent) {
       g.proposal.slot !== (g.slot ?? 0))
   )
     return
-  if (event === 'stall' && (step?.role !== 'Reviewer' || g.cycle < 2 || g.cycle >= g.budget)) return
+  if (
+    event === 'stall' &&
+    (step?.role !== 'Reviewer' ||
+      (g.cycle < 2 && g.verificationRetry?.cycle !== g.cycle) ||
+      g.cycle >= g.budget)
+  )
+    return
   if (event === 'guide' && step?.role === 'Reviewer' && step.cycle >= g.budget) return
   if ((event === 'verified' || event === 'exhausted') && step?.role !== 'Reviewer') return
   if (event === 'plateau' && (step?.role !== 'Reviewer' || g.pipeline?.flow?.kind !== 'climb'))
@@ -421,7 +449,12 @@ export function goalTransition(g: Goal, event: GoalEvent) {
 // optional Lead is only run once. A fresh cycle cannot inherit prior checks.
 export function goalProgress(goal: Goal) {
   const assignments = new Map<string, Step>()
-  for (const step of goal.steps) assignments.set(step.cycle + ':' + (step.slot ?? step.role), step)
+  for (const step of goal.steps) {
+    assignments.set(step.cycle + ':' + (step.slot ?? step.role), step)
+    if (step.job === goal.verificationRetry?.job) {
+      for (const slot of [2, 3, 4, 5]) assignments.delete(step.cycle + ':' + slot)
+    }
+  }
   const current = [...assignments.values()]
   const completed = current.filter(
     (s) =>

@@ -37,6 +37,8 @@ export function assignmentOrigin(goal: Goal, index: number): Origin {
   ) {
     return { kind: 'restart', from: 'You' }
   }
+  if (previous.job === goal.verificationRetry?.job && step?.slot === 2)
+    return { kind: 'restart', from: 'You' }
   const events = goal.guides?.filter(
     (g) => g.job === previous.job && (g.retry || g.revision || g.blockerId),
   )

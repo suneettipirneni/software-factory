@@ -1,6 +1,12 @@
 import type { Goal } from '../../shared/loops.ts'
 import { suiteRetries } from '../../shared/rechecks.ts'
 
+export function stallLabel(goal: Goal) {
+  return goal.verificationRetry?.cycle === goal.cycle
+    ? 'Read-only recheck failed'
+    : 'Repeated failure'
+}
+
 // Review notes may embed a shell command, tool error or criterion evidence.
 // Keep the detailed report in Goals even when a later turn has already started.
 export function teamGoalNote(goal: Goal) {
@@ -13,7 +19,7 @@ export function teamGoalNote(goal: Goal) {
     )
   ) {
     if (goal.stall)
-      return 'Repeated failure. Add guidance and choose Resume to start the next cycle.'
+      return stallLabel(goal) + '. Add guidance and choose Resume to start the next cycle.'
     if (goal.status === 'exhausted')
       return 'Cycle limit reached. Open Goals to inspect the remaining checks.'
     return 'Changes requested. The team needs fresh verification.'

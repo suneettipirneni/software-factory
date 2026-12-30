@@ -82,6 +82,39 @@ test('a late checkout change leads from Team to the live diff alongside the pend
     await expect(page.getByRole('button', { name: 'Approve delivery' })).toBeDisabled()
     if (process.env.FACTORY_EVIDENCE)
       await page.screenshot({ path: join(process.env.FACTORY_EVIDENCE, 'late-checkout.png') })
+    const original: Goal = JSON.parse(String(latest.get()?.body))
+    const job = original.steps.at(-1)!.job
+    let dropped = false
+    await page.route('**/api/goals', async (route) => {
+      if (route.request().postDataJSON()?.action !== 'recheck-delivery' || dropped)
+        return route.continue()
+      const response = await route.fetch()
+      if (!response.ok()) return route.fulfill({ response })
+      dropped = true
+      await route.abort()
+    })
+    await click('Recheck & auto-approve')
+    await expect.poll(() => dropped).toBe(true)
+    await expect
+      .poll(() => JSON.parse(String(latest.get()?.body)).status, { timeout: 15000 })
+      .toBe('review')
+    const verified: Goal = JSON.parse(String(latest.get()?.body))
+    expect(verified.verificationRetry?.job).toBe(job)
+    expect(verified.outputGuard?.phase).toBe('verified')
+    expect(verified.steps.slice(original.steps.length).map((s) => s.role)).toEqual([
+      'Tester',
+      'Tester',
+      'Tester',
+      'Reviewer',
+    ])
+    expect(
+      verified.steps.slice(-4).every((s) => s.prompt.includes('Read-only recheck')),
+    ).toBeTruthy()
+    await expect(page.getByRole('button', { name: 'View delivery record' }).first()).toBeVisible({
+      timeout: 15000,
+    })
+    if (process.env.FACTORY_EVIDENCE)
+      await page.screenshot({ path: join(process.env.FACTORY_EVIDENCE, 'recheck-passed.png') })
   } finally {
     db?.close()
     server?.close()

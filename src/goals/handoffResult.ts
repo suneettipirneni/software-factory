@@ -8,6 +8,8 @@ export function handoffResult(step: Step, next?: Step) {
     return { phase: 'interrupted', label: 'Cancelled' } as const
   if (step.blockerId || !step.outcome) return
   const sameCycle = next && next.cycle === step.cycle && next.job !== step.job
+  if (sameCycle && step.role === 'Reviewer' && next.role === 'Tester')
+    return { phase: 'retried', label: 'Superseded' } as const
   if (
     sameCycle &&
     next.role === step.role &&

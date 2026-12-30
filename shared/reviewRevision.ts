@@ -41,6 +41,8 @@ export const revisionRequest = z.strictObject({
   guidance: z.string().min(1).max(4000),
 })
 export type RevisionRequest = z.infer<typeof revisionRequest>
+export type DeliveryRequest =
+  RevisionRequest | { action: 'recheck-delivery'; id: string; job: string }
 type Revision =
   | { phase: 'unavailable'; reason: string }
   | { phase: 'ready'; request: RevisionRequest; threads: number }
