@@ -110,6 +110,7 @@ export async function run(
     repairProof: undefined,
     evidence: undefined,
     failureNote: undefined,
+    visualDecision: undefined,
     acceptance: previous?.acceptance?.map((c) => ({ ...c, done: false })),
     stage: 'Planning' as const,
     entries,

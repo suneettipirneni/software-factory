@@ -1,3 +1,4 @@
+import { visualDecision } from './visualProof.ts'
 import { artifact } from './artifacts.ts'
 import { repairProof } from './repairChanges.ts'
 import { discussionCheckpoint } from './discussionCheckpoint.ts'
@@ -209,6 +210,7 @@ export const task = z
     replaces: z.number().int().optional(),
     dispatchId: z.uuid().optional(),
     requires: z.array(z.number().int()).optional(),
+    visualDecision: visualDecision.optional(),
     reviewAutomation: z.enum(['approved', 'reopened']).optional(),
     decision: z.string().optional(),
     repairProof: repairProof.optional(),

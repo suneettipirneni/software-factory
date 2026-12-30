@@ -39,6 +39,8 @@ export function patchTask(rows: Task[], id: number, patch: Partial<Task>, job?: 
   if ((Object.keys(patch) as (keyof Task)[]).every((key) => task[key] === patch[key])) return rows
   const next = rows.slice()
   next[index] = { ...task, ...patch }
+  if (task.decision === 'Approved' && next[index].decision !== 'Approved')
+    next[index].visualDecision = undefined
   if (task.reviewAutomation === 'approved' && next[index].decision !== 'Approved')
     next[index].reviewAutomation = 'reopened'
   return next

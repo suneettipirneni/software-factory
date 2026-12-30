@@ -67,7 +67,7 @@ import type { Task } from '../tasks/types'
 import type { Connection } from '../../shared/contracts'
 import './goals.css'
 
-type GoalSeed = Pick<Goal, 'title' | 'instructions' | 'checks' | 'source'>
+type GoalSeed = Pick<Goal, 'title' | 'instructions' | 'checks' | 'source' | 'visualReview'>
 type GoalEditor =
   | { phase: 'idle' | 'browsing' }
   | { phase: 'locating'; requestId: string }

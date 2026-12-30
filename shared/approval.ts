@@ -1,3 +1,4 @@
+import { visualProof } from './visualProof.ts'
 import { automaticEvidence } from './automaticReview.ts'
 import { acceptanceChecks } from './rechecks.ts'
 import type { LocalState } from './contracts.ts'
@@ -89,6 +90,7 @@ function proof(t: Row) {
     t.failureNote,
     t.repairProof,
     t.reviewAutomation,
+    t.visualDecision,
   ])
 }
 
@@ -123,6 +125,8 @@ function checkGoal(row: Row, goals: Goal[]) {
     throw Error('Goal checkpoint does not match this delivery.')
   const problem = goalBlocker({ id: row.id, job: row.job, goal: owner.id }, goals)
   if (problem) throw Error(problem)
+  const visual = visualProof(owner, row.visualDecision)
+  if (visual.phase === 'pending') throw Error(visual.message)
   if (row.reviewAutomation === 'approved') {
     const receipt = automaticEvidence(owner)
     if (

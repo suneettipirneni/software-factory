@@ -96,6 +96,7 @@ export type Task = {
   failureNote?: string
   acceptance?: { text: string; done: boolean; post?: string }[]
   evidence?: string
+  visualDecision?: import('../../shared/visualProof').VisualDecision
   reviewAutomation?: 'approved' | 'reopened'
   decision?: string
   repairProof?: import('../../shared/repairChanges').RepairProof

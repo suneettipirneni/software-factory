@@ -43,7 +43,7 @@ type Props = {
   initialTeam?: string
   agents: RecordItem[]
   control: ReturnType<typeof useGoals>
-  seed?: Pick<GoalInput, 'title' | 'instructions' | 'checks' | 'source'>
+  seed?: Pick<GoalInput, 'title' | 'instructions' | 'checks' | 'source' | 'visualReview'>
   thread?: ThreadSelection
   draft?: GoalDraft
   launchEnabled?: boolean
@@ -121,6 +121,7 @@ export function GoalComposer({
   const needsChoice = check.phase !== 'current'
   const hasBuilder =
     !needsChoice && pipeline?.steps.some((step) => step.role === 'Builder') === true
+  const [visualReview, requireVisual] = useState<boolean>(!!initial?.visualReview)
   const [write, allow] = useState(original?.write ?? false)
   const [reviewChoice, setReviewChoice] = useState<boolean | undefined>(original?.reviewBuilders)
   const gated = !!original?.repair && write
@@ -154,6 +155,7 @@ export function GoalComposer({
       budget: Number(budget),
       write: hasBuilder && write,
       reviewBuilders,
+      visualReview: visualReview ? true : undefined,
       factoryFlow: automatic ? 'automatic-v1' : planned ? 'intent-v1' : undefined,
       repair: original?.repair,
       source,
@@ -336,8 +338,11 @@ export function GoalComposer({
                 {automatic ? (
                   <p>
                     Three independent checks cover behavior, boundaries and regressions. A Reviewer
-                    reruns checks and approves locally on success. Failures return to the Builder
-                    within your cycle limit. No merge or push.
+                    reruns checks
+                    {visualReview
+                      ? ' before your visual review'
+                      : ' and approves locally on success'}
+                    . Failures return to the Builder within your cycle limit. No merge or push.
                   </p>
                 ) : (
                   <>
@@ -361,6 +366,20 @@ export function GoalComposer({
                         ' The Lead proposes a plan first. Tester and Reviewer must each run a check.'}
                     </p>
                   </>
+                )}
+                <label>
+                  Review visual proof
+                  <Switch
+                    checked={visualReview}
+                    onCheckedChange={requireVisual}
+                    disabled={frozen}
+                  />
+                </label>
+                {visualReview && (
+                  <p>
+                    Check the Builder’s recording before approval. If capture is unavailable,
+                    document how you verified the result. Read-only runs cannot create recordings.
+                  </p>
                 )}
               </div>
             )}

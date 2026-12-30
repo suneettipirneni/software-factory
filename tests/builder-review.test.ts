@@ -955,6 +955,7 @@ test('automatic pipeline validates all slots and never converts a partial PASS t
   ]) {
     assert.equal(reviewState(g, [{ ...task, ...patch }]).phase, 'manual')
   }
+  assert.equal(reviewState({ ...g, visualReview: true }, [task]).phase, 'manual')
   assert.equal(reviewState(g, [task, task]).phase, 'manual')
   const stale = structuredClone(g)
   stale.steps.at(-2)!.verification = undefined

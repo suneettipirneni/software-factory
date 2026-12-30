@@ -13,6 +13,7 @@ export const goalInput = z
     checks: z.array(z.string().trim().min(1).max(500)).min(1).max(12),
     budget: z.number().int().min(1).max(5),
     write: z.boolean(),
+    visualReview: z.literal(true).optional(),
     reviewBuilders: z.boolean().optional(),
     factoryFlow: z.enum(['intent-v1', 'automatic-v1']).optional(),
     pipeline: snapshot.optional(),

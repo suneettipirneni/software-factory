@@ -8,6 +8,7 @@ export function automaticEvidence(goal: Goal) {
   if (
     goal.factoryFlow !== 'automatic-v1' ||
     goal.status !== 'review' ||
+    goal.visualReview ||
     goal.repair ||
     pendingSuites(goal).length
   )

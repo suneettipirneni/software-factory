@@ -1,3 +1,5 @@
+import { VisualReview } from './VisualReview'
+import { visualProof } from '../../shared/visualProof'
 import { ArtifactList } from './ArtifactList'
 import { cycleArtifacts, turnArtifacts } from './artifactSources'
 import { validReview, reviewNarrative } from '../team/checkAttempts'
@@ -97,7 +99,7 @@ function ReviewDesk({
   async function submit() {
     const current = transitionApproval(attempt.current, {
       type: 'submit',
-      allowed: !repairBlock && decision.phase === 'ready',
+      allowed: !repairBlock && !visualBlock && decision.phase === 'ready',
     })
     if (current === attempt.current) return
     attempt.current = current
@@ -147,7 +149,16 @@ function ReviewDesk({
   const filesForReview =
     report && goal && final ? cycleArtifacts(goal, final.cycle, tasks) : turnArtifacts(task)
   const [log, setLog] = useState<'summary' | 'expanded'>('summary')
+  const visual =
+    goal?.visualReview &&
+    goal.status === 'review' &&
+    final?.id === task.id &&
+    final.job === task.job
+      ? visualProof(goal, task.visualDecision)
+      : undefined
   const decision = reviewDecision(task, failed, waiting, goalBlock)
+  const visualBlock = visual?.phase === 'pending' ? visual.message : undefined
+  const visualSection = useRef<HTMLDivElement>(null)
   const done = decision.phase === 'recorded'
   const ready = decision.phase === 'ready' || decision.phase === 'blocked'
   const queue = discussionQueue(task.comments)
@@ -289,6 +300,15 @@ function ReviewDesk({
           )}
           {repairStatus}
           <ArtifactList items={filesForReview} />
+          {visual && (
+            <div ref={visualSection}>
+              <VisualReview
+                proof={visual}
+                readonly={done}
+                change={(visualDecision) => change({ visualDecision })}
+              />
+            </div>
+          )}
           <div className="review-links">
             {files.size > 0 && (
               <Button
@@ -671,6 +691,15 @@ function ReviewDesk({
                 {pending.message}
                 <ChevronRight />
               </Button>
+            ) : !pending && !repairBlock && visualBlock ? (
+              <Button
+                variant="ghost"
+                size="xs"
+                className="review-blocker"
+                onClick={() => jumpTo(visualSection.current)}
+              >
+                Review visual proof <ChevronRight />
+              </Button>
             ) : (
               <p>{pending?.message ?? repairBlock ?? 'Ready to approve locally.'}</p>
             )}
@@ -704,7 +733,7 @@ function ReviewDesk({
               {draft ? 'Request changes' : 'Add feedback'}
             </Button>
             <Button
-              disabled={saving || !!repairBlock || decision.phase !== 'ready'}
+              disabled={saving || !!repairBlock || !!visualBlock || decision.phase !== 'ready'}
               onClick={submit}
             >
               <Check />

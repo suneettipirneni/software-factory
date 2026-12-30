@@ -213,6 +213,37 @@ test('goal ownership survives stripped identifiers and only the completed final 
   db.saveGoal(goal)
   const approve = (task: Row) => assertApprovalChanges([review(task)], [task], db)
   approve(final)
+  const file = {
+    id: crypto.randomUUID(),
+    job: builder.job!,
+    name: 'cart.webm',
+    bytes: 128,
+    caption: 'Demo',
+    created: 1,
+  }
+  const visual = {
+    ...goal,
+    visualReview: true as const,
+    steps: [{ ...goal.steps[0], artifacts: [file] }, goal.steps[1]],
+  }
+  db.saveGoal(visual)
+  const signed: Row = {
+    ...final,
+    visualDecision: { kind: 'recording', job: builder.job!, file: file.id },
+  }
+  assert.throws(() => approve(final), /Confirm the demo/)
+  approve(signed)
+  db.saveGoal({
+    ...visual,
+    steps: [{ ...visual.steps[0], artifacts: [{ ...file, name: 'cart.png' }] }, visual.steps[1]],
+  })
+  assert.throws(() => approve(signed), /No Builder recording/)
+  assert.throws(
+    () => approve({ ...final, visualDecision: { kind: 'alternative', reason: '  ' } }),
+    /No Builder recording/,
+  )
+  approve({ ...final, visualDecision: { kind: 'alternative', reason: 'Checked the live cart.' } })
+  db.saveGoal(goal)
   assert.throws(() => approve(builder), /intermediate/)
   assert.throws(() => approve({ ...builder, goal: undefined }), /checkpoint/)
   assert.throws(() => approve({ ...final, goal: 'different' }), /checkpoint/)
