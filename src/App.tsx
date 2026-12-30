@@ -90,13 +90,13 @@ export default function App() {
   const connection = runner.info
   const available =
     !!connection && connection.runnerStatus?.phase !== 'unavailable' && !runner.error
-  const sendDemoNote =
+  const sendReviewNote =
     available && !store.control.busy && !store.control.goals.some((g) => g.status === 'running')
-      ? store.sendDemoNote
+      ? store.sendReviewNote
       : undefined
   const demoActions: import('./transcript/CycleArtifacts').DemoActions = {
     approve: (task, proof) => store.approve(task, undefined, proof),
-    send: sendDemoNote,
+    send: sendReviewNote,
   }
   const team = useTeam(store)
   const desk = useLayout()
@@ -502,7 +502,7 @@ export default function App() {
                         }
                         goals={store.control.goals}
                         sendDemoNote={
-                          connection?.project === selected.repo ? sendDemoNote : undefined
+                          connection?.project === selected.repo ? sendReviewNote : undefined
                         }
                         revise={
                           store.control.busy ||
@@ -757,6 +757,7 @@ export default function App() {
                     />
                   ) : view === 'Team' ? (
                     <Team
+                      sendReviewNote={sendReviewNote}
                       demoActions={demoActions}
                       viewFixes={viewFixes}
                       inspectBranch={

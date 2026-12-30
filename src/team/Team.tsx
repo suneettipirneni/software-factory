@@ -1,3 +1,4 @@
+import { threadReviewer, type ThreadReview } from './threadRevision'
 import { ThreadRecheck } from './ThreadRecheck'
 import { TurnControl } from '../goals/TurnControl'
 import { ArtifactFile } from '../transcript/ArtifactFile'
@@ -140,6 +141,7 @@ const starters = [
 ]
 const components = { img: () => null }
 type Props = {
+  sendReviewNote?: ThreadReview['send']
   demoActions?: DemoActions
   viewFixes?: () => void
   openGoal: (id: string) => void
@@ -159,6 +161,7 @@ type Props = {
   connection?: Connection
 }
 export function Team({
+  sendReviewNote,
   demoActions,
   viewFixes,
   inspectGitHub,
@@ -458,7 +461,9 @@ export function Team({
             (a, b) => a.created - b.created,
           )
         : scope
-  function recordGuidance(text: string) {
+  const [revision, followRevision] = useState<{ key: string; job: string }>()
+  function recordGuidance(text: string, job?: string) {
+    if (job) followRevision({ key, job })
     if (rowDraft && rowDraft.body.trim() === text && team.posting(rowDraft))
       void team.acknowledge(rowDraft)
   }
@@ -522,6 +527,21 @@ export function Team({
     </Button>
   )
   const filtered = !!search || pinned
+  const reviewer =
+    threadGoal &&
+    checkout &&
+    !filtered &&
+    !replyingTo &&
+    !rowDraft?.locations?.length &&
+    waiting.some(
+      (item) =>
+        item.kind === 'review' &&
+        item.post.work?.goal === threadGoal.id &&
+        item.post.parent === open?.id,
+    )
+      ? threadReviewer(threadGoal, tasks)
+      : undefined
+
   const tail = useRef<Tail | undefined>(undefined)
   useLayoutEffect(() => {
     const event = arrival(tail.current, key, filtered ? [] : visible)
@@ -548,12 +568,25 @@ export function Team({
   // Incoming replies alone should never take control of the scroll position.
   const sentHere = useRef<{ key: string; id: string } | null>(null)
   useLayoutEffect(() => {
+    if (revision) {
+      if (revision.key !== key || filtered) followRevision(undefined)
+      else if (
+        visible.some(
+          (p) =>
+            p.guidance?.reference?.job === revision.job &&
+            p.guidance.reference.goal === threadGoal?.id,
+        )
+      ) {
+        followRevision(undefined)
+        void conversation.current?.scrollToBottom('instant')
+      }
+    }
     const sent = sentHere.current
     if (!sent) return
     if (sent.key === key && !visible.some((p) => p.id === sent.id)) return
     sentHere.current = null
     if (sent.key === key) void conversation.current?.scrollToBottom('instant')
-  }, [key, visible])
+  }, [key, visible, revision, filtered, threadGoal])
   const missingMention = ask?.phase === 'local' && draft.trimStart().startsWith('@')
   const holdSend = !!(
     missingMention ||
@@ -1965,6 +1998,11 @@ export function Team({
                       key={'goal:' + key + ':' + threadGoal.id}
                       control={control}
                       id={threadGoal.id}
+                      review={
+                        reviewer && sendReviewNote
+                          ? { task: reviewer, send: sendReviewNote }
+                          : undefined
+                      }
                       draft={pending ? '' : draft}
                       locations={rowDraft?.locations}
                       sent={recordGuidance}

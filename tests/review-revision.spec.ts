@@ -146,3 +146,79 @@ test('automatic visual review sends feedback straight to the next cycle once aft
   await expect(desk).toContainText('All 3 checks passed')
   await expect(desk.getByRole('button', { name: 'Approve delivery' })).toBeDisabled()
 })
+
+test('a Team draft becomes a verified correction only through Send to Builder', async ({
+  page,
+}) => {
+  const click = (name: string) => page.getByRole('button', { name, exact: true }).click()
+  await page.goto('/')
+  await page.getByTitle('Goals', { exact: true }).click()
+  await click('New goal')
+  await page.getByLabel('Goal title').fill('Enforce criterion retries')
+  await page.getByLabel('Desired result').fill('Implement cart pricing from Team')
+  await page.getByLabel('Success criteria').fill('Price exact\nEmpty cart supported')
+  await click('Use automatic review')
+  await page.getByRole('switch', { name: 'Review visual proof' }).click()
+  await page.getByLabel('Maximum cycles').click()
+  await page.getByRole('option', { name: '3', exact: true }).click()
+  await click('Start goal')
+  await expect(page.getByRole('button', { name: 'Review delivery', exact: true })).toBeVisible({
+    timeout: 32000,
+  })
+  await page.getByTitle('Team', { exact: true }).click()
+  await page
+    .getByRole('region', { name: 'Waiting on you' })
+    .getByRole('button', { name: /Check visual proof/ })
+    .last()
+    .click()
+  const editor = page.getByLabel('Team message', { exact: true })
+  const button = page.getByRole('button', { name: 'Send to Builder', exact: true })
+  await expect(button).toBeDisabled()
+  const chat = 'I am reviewing the demo.'
+  await editor.fill(chat)
+  await editor.press('Enter')
+  await expect(page.getByRole('log').getByText(chat, { exact: true })).toBeVisible()
+  await expect(button).toBeDisabled()
+  const text = 'Check that a mixed cart handles expired discounts.'
+  await editor.fill(text)
+  await expect(button).toBeEnabled()
+  const newer = 'Keep this unsent draft for later.'
+  let count = 0
+  await page.route('**/api/goals', async (route) => {
+    if (route.request().postDataJSON().action !== 'revise-delivery') return route.continue()
+    count++
+    const response = await route.fetch()
+    if (!response.ok()) return route.fulfill({ response })
+    await editor.fill(newer)
+    await route.abort()
+  })
+  if (process.env.FACTORY_EVIDENCE)
+    await page.screenshot({ path: process.env.FACTORY_EVIDENCE + '/team-correction.png' })
+  const reviewed = page.waitForResponse(
+    async (r) =>
+      r.url().endsWith('/api/goals') &&
+      r.ok() &&
+      (await r.json()).some(
+        (g: { instructions: string; cycle: number; status: string }) =>
+          g.instructions === 'Implement cart pricing from Team' &&
+          g.cycle === 3 &&
+          g.status === 'review',
+      ),
+  )
+  await button.click()
+  const goal = (await (await reviewed).json()).find(
+    (g: { instructions: string }) => g.instructions === 'Implement cart pricing from Team',
+  )
+  expect(count).toBe(1)
+  expect(goal.guides).toHaveLength(1)
+  for (const step of goal.steps.slice(-5)) expect(step.prompt).toContain(text)
+  await expect(editor).toHaveText(newer)
+  await expect(page.getByRole('log').getByText(text, { exact: true })).toHaveCount(1)
+  await expect(page.getByRole('button', { name: /Cycle 3 · 3\/3 checks passed/ })).toBeInViewport({
+    timeout: 5000,
+  })
+  await expect(page.getByRole('button', { name: /Cycle 3 · 3\/3 checks passed/ })).toBeVisible()
+  await expect(button).toHaveCount(0)
+  if (process.env.FACTORY_EVIDENCE)
+    await page.screenshot({ path: process.env.FACTORY_EVIDENCE + '/team-correction-verified.png' })
+})

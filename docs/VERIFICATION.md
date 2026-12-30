@@ -1,5 +1,9 @@
 # Factory verification · 28 December 2026
 
+## 30 December 2026 · Requesting corrections in Team
+
+The Chromium composer case in `tests/review-revision.spec.ts` posted ordinary chat with Enter, then sent a different note to the Builder from an automatic visual review. The test replaced the draft while the response was in flight and dropped the successful response. The journal returned one revision. All five fresh prompts contained the correction, the thread showed the new Reviewer’s 3/3 result in the viewport and the newer draft survived. The original run left the viewport on the previous review. The corrected run follows the submitted handoff. Local screenshots are `team-correction.png` and `team-correction-verified.png`. These checks used a fixture runner and read-only Builder. The visual signoff remained pending.
+
 ## 30 December 2026 · Rechecking from Team
 
 The third Chromium case in `tests/checkout-guard.spec.ts` started the recheck on the original Reviewer message under **Waiting on you**. The thread stayed open through a dropped response, fresh Tester jobs and a third cycle. The first screenshot review caught an old 2/2 pass count beside the new decision. The regression now checks **On hold**, then **Superseded**, and opens the automatically approved delivery through **View latest review**. Local captures are `team-recheck.png` and `team-recheck-approved.png`. The Git checkout and service were real. The agent responses came from the fixture.

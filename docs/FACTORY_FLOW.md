@@ -22,6 +22,10 @@ The running local service records a passing, untouched delivery alongside the fi
 
 ### Human decisions
 
+In **Team → Waiting on you**, open a visual review or checkout recheck. Type a correction in the goal thread. **Enter** posts a normal message. **Send to Builder** requests changes and starts the displayed cycle with the original Builder access. The team receives your note, and the next Reviewer must verify the correction. A restored draft or a change of turn requires you to confirm the recipient first. Text written while the handoff is saving stays in the composer.
+
+This shortcut accepts up to 3,000 characters of plain feedback for an untouched automatic review with a remaining cycle. Clear any reply quote or file references first. For edited reviews, use **Review delivery**. If the request is unconfirmed, check the saved handoff in Goals before trying again.
+
 For an untouched automatic review with visual proof enabled, Factory fills in the passed checks and evidence from the final Reviewer and three independent Testers. Opening the review saves nothing. If there is a single Builder demo, play it from the final Team message, the latest cycle in Goals or the review desk. After playback starts, select the passed check count to see the criteria. **Verify demo & approve locally** records the visual confirmation and approval together without leaving the current page. Use this only after checking the behavior. Closing the viewer leaves approval pending. The full review remains available for individual checks, missing recordings, operator edits and discussion.
 
 If another cycle is available, select **Request changes** while playing the demo. Factory pauses the video and pins the current time. Describe the correction, check the next cycle’s permissions, then choose **Send to Builder**. The Team revision links to that moment in the original recording. The next Builder, Testers and Reviewer receive the timestamp and your note. Describe what you saw in words because the agents receive a text reference to the recording. If dispatch fails after saving, open **Goals → Revision handoff** to check and retry the saved request.

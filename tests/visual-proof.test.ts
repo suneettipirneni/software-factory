@@ -101,49 +101,7 @@ test('check coverage needs exact current criteria and distinct sources for opera
 
 test('inline approval binds the playing demo to one current, untouched, fully loaded delivery', async () => {
   const { demoReview } = await import('../src/transcript/demoReview.ts')
-  const steps: Step[] = [{ ...step, slot: 1 }]
-  for (const slot of [2, 3, 4, 5]) {
-    steps.push({
-      ...step,
-      artifacts: [],
-      slot,
-      id: slot,
-      job: 'job-' + slot,
-      role: slot === 5 ? 'Reviewer' : 'Tester',
-      summary: 'VERDICT: PASS',
-      criteria: [{ state: 'pass', evidence: 'zero total' }],
-      verification: { state: 'checked', reason: 'passed' },
-    })
-  }
-  const delivery: Goal = {
-    ...goal,
-    id: 'delivery',
-    repo: 'shop',
-    factoryFlow: 'automatic-v1',
-    status: 'review',
-    feedback: [],
-    steps,
-  }
-  const rows = steps.map(
-    (s) =>
-      ({
-        id: s.id,
-        job: s.job,
-        goal: delivery.id,
-        repo: delivery.repo,
-        goalRole: s.role,
-        goalCycle: s.cycle,
-        stage: 'Review',
-        outcome: 'completed',
-        source: 'Codex',
-        base: 1,
-        acceptance: [{ text: 'Cart total', done: false }],
-        entries: [
-          { kind: 'user', text: 'check' },
-          ...(s.role === 'Builder' ? [{ kind: 'tool', text: demo.name, artifact: demo }] : []),
-        ],
-      }) as Task,
-  )
+  const { delivery, steps, rows } = reviewFixture()
   const { demoRevision, demoMoment, correctionFor } =
     await import('../src/transcript/demoFeedback.ts')
   const note = {
@@ -268,4 +226,95 @@ test('demo feedback captures one playback position, preserves rejected text and 
   assert.deepEqual(move(sending, { type: 'failed' }), draft)
   assert.deepEqual(move(sending, { type: 'confirmed' }), idle)
   assert.equal(move(draft, { type: 'confirmed' }), draft)
+})
+
+function reviewFixture() {
+  const steps: Step[] = [{ ...step, slot: 1 }]
+  for (const slot of [2, 3, 4, 5]) {
+    steps.push({
+      ...step,
+      artifacts: [],
+      slot,
+      id: slot,
+      job: 'job-' + slot,
+      role: slot === 5 ? 'Reviewer' : 'Tester',
+      summary: 'VERDICT: PASS',
+      criteria: [{ state: 'pass', evidence: 'zero total' }],
+      verification: { state: 'checked', reason: 'passed' },
+    })
+  }
+  const delivery: Goal = {
+    ...goal,
+    id: 'delivery',
+    repo: 'shop',
+    factoryFlow: 'automatic-v1',
+    status: 'review',
+    feedback: [],
+    steps,
+  }
+  const rows = steps.map(
+    (s) =>
+      ({
+        id: s.id,
+        job: s.job,
+        goal: delivery.id,
+        repo: delivery.repo,
+        goalRole: s.role,
+        goalCycle: s.cycle,
+        stage: 'Review',
+        outcome: 'completed',
+        source: 'Codex',
+        base: 1,
+        acceptance: [{ text: 'Cart total', done: false }],
+        entries: [
+          { kind: 'user', text: 'check' },
+          ...(s.role === 'Builder' ? [{ kind: 'tool', text: demo.name, artifact: demo }] : []),
+        ],
+      }) as Task,
+  )
+
+  return { steps, delivery, rows }
+}
+
+test('a Team correction binds to one untouched visual review and respects the current budget', async () => {
+  const { threadRevision } = await import('../src/team/threadRevision.ts')
+  const { delivery, rows } = reviewFixture()
+  const goal = { ...delivery, budget: 3 }
+  const task = rows.at(-1)!
+  const note = { goal, task, text: '  Check tax after discount.  ' }
+  const plan = threadRevision(note, rows)
+  assert.equal(plan?.request.job, task.job)
+  assert.equal(
+    plan?.request.guidance,
+    'Changes requested on SF-5 · Cycle 2\nCheck tax after discount.',
+  )
+  assert.deepEqual(plan?.patch, {
+    feedback: 'Check tax after discount.',
+    decision: 'Changes requested',
+  })
+  for (const change of [
+    { goal: { ...goal, budget: 2 } },
+    { goal: { ...goal, reviewBuilders: true } },
+    { goal: { ...goal, status: 'paused' as const } },
+    { goal: { ...goal, steps: [...goal.steps, goal.steps[4]] } },
+    { goal: { ...goal, repo: 'other' } },
+    { task: { ...task } },
+    { text: ' ' },
+    { text: 'x'.repeat(3001) },
+  ])
+    assert.equal(threadRevision({ ...note, ...change }, rows), undefined)
+  assert.equal(threadRevision(note, [...rows, task]), undefined)
+  for (const patch of [
+    { feedback: 'draft' },
+    { decision: 'Approved' as const },
+    { following: true },
+    { requires: [12] },
+    { goalCycle: 1 },
+  ]) {
+    const changed = { ...task, ...patch }
+    assert.equal(
+      threadRevision({ ...note, task: changed }, [...rows.slice(0, -1), changed]),
+      undefined,
+    )
+  }
 })

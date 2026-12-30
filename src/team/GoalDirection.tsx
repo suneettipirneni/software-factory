@@ -1,3 +1,5 @@
+import { toast } from 'sonner'
+import type { ThreadReview } from './threadRevision'
 import { directionDraft, type DirectionDraft } from './directionDraft'
 import { teamGoalNote } from './retryTrace.ts'
 import { ContinueCycle } from '../goals/ContinueCycle'
@@ -21,21 +23,29 @@ import { recipientTransition, type Recipient } from './sessionReplies'
 import { steer } from './feed'
 
 type Props = {
+  review?: ThreadReview
   control: ReturnType<typeof useGoals>
   id: string
   from?: { repo: string; channel: string; root: string }
   draft: string
   locations?: string[]
-  sent: (text: string) => void
+  sent: (text: string, job?: string) => void
 }
-export function GoalDirection({ control, id, draft, sent, from, locations }: Props) {
+export function GoalDirection({ control, id, draft, sent, from, locations, review }: Props) {
   const [status, dispatch] = useReducer(steer, { state: 'idle' })
   const goal = control.goals.find((g) => g.id === id)
   const step = goal?.steps.at(-1)
   const question = goal && waitingQuestion(goal)
   const stalled = goal && goalTransition(goal, 'retry-stall')
   const extension = goal && goalTransition(goal, 'extend-cycle')
-  const target = JSON.stringify([id, step?.job, question?.id, !!stalled, !!extension])
+  const target = JSON.stringify([
+    id,
+    step?.job,
+    question?.id,
+    !!stalled,
+    !!extension,
+    goal?.status === 'review' ? [goal.cycle, goal.budget, goal.write] : null,
+  ])
   // Source threads already require an explicit delivery selection on restore.
   const [prior, set] = useState<DirectionDraft>({
     phase: from || !draft.trim() ? 'bound' : 'restored',
@@ -69,6 +79,54 @@ export function GoalDirection({ control, id, draft, sent, from, locations }: Pro
         sent={sent}
       />
     )
+  if (review && !from && goal.status === 'review' && step.job === review.task.job) {
+    const text = draft.trim()
+    const bound = binding.phase === 'bound'
+    const sending = status.state === 'sending'
+    const disabled = control.busy || sending || !text || text.length > 3000
+    async function revise() {
+      if (!goal || !step || !review || disabled || !bound) return
+      const job = step.job
+      dispatch({ type: 'send', job, text })
+      try {
+        const ok = await review.send({ goal, task: review.task, text })
+        dispatch({ type: ok ? 'accept' : 'reject', job })
+        if (ok) sent(text, job)
+        else toast.error('Revision unconfirmed. Check the handoff in Goals before retrying.')
+      } catch (error) {
+        dispatch({ type: 'reject', job })
+        toast.error(error instanceof Error ? error.message : 'Could not send the revision.')
+      }
+    }
+    return (
+      <div className="team-direction flex-wrap">
+        <span role="status">
+          {!bound
+            ? 'Check draft for ' + sessionCode(step.id)
+            : text.length > 3000
+              ? 'Shorten feedback to 3,000 characters.'
+              : 'Next Builder'}{' '}
+          · Cycle {goal.cycle + 1} · {goal.write ? 'Workspace write' : 'Read only'}
+        </span>
+        {bound ? (
+          <Button
+            size="xs"
+            variant="secondary"
+            title="Request changes and verify them in a new cycle. Enter posts to Team."
+            disabled={disabled}
+            onClick={revise}
+          >
+            <Signpost />
+            {sending ? 'Sending…' : 'Send to Builder'}
+          </Button>
+        ) : (
+          <Button size="xs" variant="outline" onClick={confirm}>
+            Use for this review
+          </Button>
+        )}
+      </div>
+    )
+  }
   if (!goalTransition(goal, 'guide') && !question && !stalled && !extension)
     return <div className="team-direction">{teamGoalNote(goal)} · Replies stay in Team.</div>
   const recipient = extension

@@ -1,3 +1,4 @@
+import { threadRevision, type ThreadNote } from '../team/threadRevision'
 import { demoRevision, type DemoNote } from '../transcript/demoFeedback'
 import { reviewState } from './automaticReview'
 import type { automaticEvidence } from '../../shared/automaticReview'
@@ -137,9 +138,13 @@ export function useTasks() {
     previous.current = tasks
   }, [tasks])
 
-  async function sendDemoNote(note: DemoNote) {
+  async function sendReviewNote(note: DemoNote | ThreadNote) {
     const goal = control.goals.find((g) => g.id === note.goal.id && g.repo === note.goal.repo)
-    const plan = goal && demoRevision({ ...note, goal }, persisted.current)
+    const plan =
+      goal &&
+      ('file' in note
+        ? demoRevision({ ...note, goal }, persisted.current)
+        : threadRevision({ ...note, goal }, persisted.current))
     if (
       !connected ||
       !plan ||
@@ -578,7 +583,7 @@ export function useTasks() {
     send,
     finish,
     approve,
-    sendDemoNote,
+    sendReviewNote,
     warning,
     setWarning,
   }
