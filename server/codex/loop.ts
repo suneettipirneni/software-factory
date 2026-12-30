@@ -721,6 +721,22 @@ export function createLoops(
       block(g, 'Cannot read the turn journal. Check local storage before resuming.')
       return false
     }
+    if (step.cancellation === 'requested') {
+      // The process can complete during shutdown. Its transcript remains
+      // available, but a cancelled assignment cannot advance the pipeline.
+      completed.cancellation = 'cancelled'
+      completed.outcome = 'stopped'
+      completed.verification = undefined
+      const note =
+        step.role === 'Builder' && g.write
+          ? 'Builder cancelled. Inspect any partial edits before retrying.'
+          : 'Turn cancelled. Retry this assignment to continue.'
+      return checkpoint(g, {
+        ...g,
+        steps: [...g.steps.slice(0, -1), completed],
+        note: g.status === 'stopped' ? g.note : note,
+      })
+    }
     const next = { ...g }
     if (
       g.status === 'stopped' ||
@@ -767,7 +783,7 @@ export function createLoops(
           return 'inspect'
         return 'ready'
       }
-      if (found || db.find?.(step.job)) {
+      if (found || step.cancellation || db.find?.(step.job)) {
         block(
           g,
           'Turn completion is uncertain. Check local storage and restart the service before retrying.',
@@ -789,7 +805,10 @@ export function createLoops(
       const saved = db.goals()
       for (const g of saved) {
         const restarted = goalTransition(g, 'restart')
-        if (!restarted) continue
+        if (!restarted) {
+          if (g.status === 'blocked' && pendingStep(g)?.cancellation === 'requested') recover(g)
+          continue
+        }
         g.status = restarted
         g.note = 'Service restarted. Review the last turn before resuming.'
         if (pendingStep(g)) recover(g)
@@ -1037,9 +1056,14 @@ export function createLoops(
     )
       confirmStart()
     // An unrelated storage fault must not block a pause or stop before the
-    // next turn. Reconcile only the affected goal for these two controls.
+    // next turn. Reconcile only the affected goal for interruption controls.
     for (const goal of goals) {
-      if ((request.action === 'stop' || request.action === 'pause') && goal.id !== request.id)
+      if (
+        (request.action === 'stop' ||
+          request.action === 'pause' ||
+          request.action === 'cancel-turn') &&
+        goal.id !== request.id
+      )
         continue
       reconcileDecision(goal)
     }
@@ -1192,6 +1216,29 @@ export function createLoops(
       commitHandoff(g, next, guide.receipt, () => db.reviseGoal!(g, next))
       return goals
     }
+    if (request.action === 'cancel-turn') {
+      const step = g?.steps.at(-1)
+      if (!g || !step || step.job !== request.job)
+        throw Error('This turn changed. Refresh the goal before cancelling.')
+      if (step.cancellation) return goals
+      const current = active.get(g)
+      const status = goalTransition(g, 'cancel-turn')
+      if (!status || !current || current.done || current.id !== step.job)
+        throw Error('This turn is no longer running.')
+      // Quarantine the slot before stop(), which can synchronously emit an
+      // update. Even a full disk must not leave the worker running.
+      const next: Goal = {
+        ...g,
+        status,
+        note: 'Cancelling the current turn.',
+        steps: [...g.steps.slice(0, -1), { ...step, cancellation: 'requested' }],
+      }
+      Object.assign(g, next)
+      checkpoint(g, next)
+      current.stop()
+      if (pendingStep(g) && current.done) throw Error(g.note)
+      return goals
+    }
     if (g && request.action === 'stop' && pendingStops.has(g)) {
       saveStop(g)
       return goals
@@ -1313,7 +1360,8 @@ export function createLoops(
         throw Error('Wait for the current turn to finish.')
       if (goalPhase(g) === 'recovering' && recover(g) !== 'ready') return goals
       if (waitingQuestion(g)) throw Error('Answer the Team question before retrying.')
-      if (request.job !== g.stall?.job)
+      const last = g.steps.at(-1)
+      if (request.job !== (last?.cancellation === 'cancelled' ? last.job : g.stall?.job))
         throw Error('The paused review changed. Refresh the goal before resuming.')
       const status = goalTransition(g, 'resume')
       if (!status) {

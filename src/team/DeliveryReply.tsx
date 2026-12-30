@@ -20,6 +20,7 @@ import type { Task } from '../tasks/types'
 import type { deliveryUpdate } from './deliveryUpdate'
 
 type Props = {
+  turnControl?: React.ReactNode
   history: React.ReactNode
   expandedNotes: Set<import('./feed').Update>
   update: ReturnType<typeof deliveryUpdate>
@@ -27,7 +28,15 @@ type Props = {
   thread?: () => void
   show: (task: Task, tab: string) => void
 }
-export function DeliveryReply({ history, update, open, thread, show, expandedNotes }: Props) {
+export function DeliveryReply({
+  turnControl,
+  history,
+  update,
+  open,
+  thread,
+  show,
+  expandedNotes,
+}: Props) {
   const { title, label, detail, phase, task, completed, total, checked, testers, cycle } = update
   const latest = update.handoffs.at(-1)
   const live = phase === 'working' && task?.following ? task : undefined
@@ -273,6 +282,7 @@ export function DeliveryReply({ history, update, open, thread, show, expandedNot
             {review ? 'Review delivery' : 'Latest session'}
           </Button>
         )}
+        {turnControl}
         <Button size="xs" variant="ghost" onClick={open}>
           Open goal
           <ArrowUpRight data-icon="inline-end" />

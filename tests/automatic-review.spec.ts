@@ -12,8 +12,15 @@ test('automatic review revises once and records a local decision without operato
   await page.getByLabel('Goal title').fill('Verify cart boundaries')
   await page.getByLabel('Desired result').fill('Enforce criterion retries')
   await page.getByLabel('Success criteria').fill('Price is correct\nEmpty cart works')
-  await page.getByLabel('Team pipeline').click()
-  await page.getByRole('option', { name: 'Automatic review' }).click()
+  const edits = page.getByRole('switch', { name: 'Allow Builder to edit this workspace' })
+  await edits.click()
+  await expect(edits).toBeChecked()
+  await page.getByRole('button', { name: 'Use automatic review' }).click()
+  await expect(edits).not.toBeChecked()
+  await expect(page.getByLabel('Team pipeline')).toHaveText('Automatic review')
+  await expect(page.getByLabel('Success criteria')).toHaveValue(
+    'Price is correct\nEmpty cart works',
+  )
   await expect(page.getByText(/Up to 11 turns/)).toBeVisible()
   await page.getByRole('button', { name: 'Start goal' }).click()
   const approved = page.getByText('Automatically approved locally', { exact: true })

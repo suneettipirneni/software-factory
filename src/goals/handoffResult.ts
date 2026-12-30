@@ -3,6 +3,9 @@ import type { Step } from '../../shared/loops.ts'
 // A failed command remains in the transcript. Its exit status alone does
 // not tell us whether the harness rejected or advanced the assignment.
 export function handoffResult(step: Step, next?: Step) {
+  if (step.cancellation === 'requested') return { phase: 'pending', label: 'Cancelling' } as const
+  if (step.cancellation === 'cancelled')
+    return { phase: 'interrupted', label: 'Cancelled' } as const
   if (step.blockerId || !step.outcome) return
   const sameCycle = next && next.cycle === step.cycle && next.job !== step.job
   if (

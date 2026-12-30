@@ -1,3 +1,4 @@
+import { TurnControl } from './TurnControl'
 import { StageAssignment } from '../goals/StageAssignment'
 import { stageResult } from './handoffResult'
 import { parseIntent } from '../../shared/intent'
@@ -156,6 +157,8 @@ export function Goals({
   const decision = delivery?.decision || (delivery?.stage === 'Done' ? 'Archived' : undefined)
   const revising = delivery?.decision === 'Changes requested'
   const active = goal?.status === 'running'
+  const cancelled = phase === 'blocked' && final?.cancellation === 'cancelled'
+  const retryJob = final?.cancellation ? final.job : stall?.job
   const canResume = goal && (!!goalTransition(goal, 'resume') || phase === 'recovering')
   function form(seed?: GoalSeed) {
     setEditor({ phase: 'editing', kit: seed })
@@ -391,12 +394,17 @@ export function Goals({
                     Pause after turn
                   </Button>
                 )}
-                {canResume && (
+                <TurnControl
+                  goal={goal}
+                  control={control}
+                  editor={{ guidance, clear: () => guide('') }}
+                />
+                {canResume && !cancelled && (
                   <Button
                     size="sm"
                     disabled={busy}
                     onClick={async () => {
-                      if (await load({ action: 'resume', id: goal.id, job: stall?.job, guidance }))
+                      if (await load({ action: 'resume', id: goal.id, job: retryJob, guidance }))
                         guide('')
                     }}
                   >
@@ -438,8 +446,10 @@ export function Goals({
                             <Portrait name={s.role} />
                           </TraceIcon>
                           <TraceTitle>
-                            {s.agent && s.agent !== s.role ? s.agent + ' · ' : ''}
-                            {s.role} · Cycle {s.cycle}
+                            {s.agent && s.agent !== s.role && !s.agent.startsWith(s.role + ' · ')
+                              ? s.agent + ' · ' + s.role
+                              : s.agent || s.role}{' '}
+                            · Cycle {s.cycle}
                           </TraceTitle>
                           <TraceDescription>
                             {questionStatus(goal, s) ||

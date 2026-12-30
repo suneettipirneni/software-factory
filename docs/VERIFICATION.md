@@ -1,5 +1,11 @@
 # Factory verification · 28 December 2026
 
+## 30 December 2026 · Interrupting a single assignment
+
+Signed-in Codex run `signed-review-lOq779` took 174 seconds in a disposable checkout. The Lead reproduced a negative balance and the Builder changed only `total.mjs`. I interrupted Behavior and retried it with guidance. Seven jobs filled six assignments in one cycle. The replacement reran the named failure. All three Tester checks and both criteria passed, the Reviewer approved locally and both tests passed separately on the host. Replaying the saved journal reproduced the approval evidence and attributed the retry to the operator.
+
+The live capture `review.png` showed a stale review badge after approval. Replaying the corrected filing rule against the immutable journal selected only the superseded Tester. Browser fixtures exercise a dropped cancellation response, reload, Team draft preservation and automatic filing. Local captures include `cancel-turn.png`, `cancel-retried.png` and `team-cancel.png`.
+
 ## 30 December 2026 · Assigned work and independent coverage
 
 In signed-in run `signed-review-0f9Zuj`, the read-only Lead ran `node --test total.test.mjs` in a disposable checkout and reproduced the coupon failure. The first plan assigned five distinct tasks. In cycle one the Builder fixed the floor, Behavior reran the failure, Boundaries checked both sides of equality, Regression exercised zero and ordinary coupons, and the Reviewer checked scope and the exported API. Each downstream job posted a Team reply. The service approved locally in 151 seconds. The host rerun passed both tests. After the final assignment check landed, reopening the journal and replaying the recorded jobs through `automaticDelivery` produced identical evidence and the same decision. The live capture is `review.png` in the local run directory.

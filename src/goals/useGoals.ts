@@ -42,7 +42,9 @@ export function useGoals(setTasks: React.Dispatch<React.SetStateAction<Task[]>>)
         action.action === 'require-check' ||
         action.action === 'revise-delivery'
           ? await sendGuide(action)
-          : await request<Goal[]>('goals', action)
+          : action.action === 'cancel-turn'
+            ? await cancelTurn(action)
+            : await request<Goal[]>('goals', action)
       if (n !== revision.current) return false
       set(rows)
       rejectDecision((old) =>
@@ -170,5 +172,22 @@ async function sendGuide(
         g.thread === (from ? 'source' : 'goal') &&
         goal.feedback[g.index] === action.guidance,
     )
+  }
+}
+
+// The job is the idempotency key. After a lost reply read the exact
+// assignment once. Never send a second interrupt against the current slot.
+async function cancelTurn(action: Extract<z.infer<typeof loopRequest>, { action: 'cancel-turn' }>) {
+  try {
+    return await request<Goal[]>('goals', action)
+  } catch (error) {
+    const rows = await request<Goal[]>('goals', { action: 'list' }).catch(() => {
+      throw error
+    })
+    const matches = rows
+      .filter((g) => g.id === action.id)
+      .flatMap((g) => g.steps.filter((s) => s.job === action.job))
+    if (matches.length !== 1 || matches[0].cancellation !== 'cancelled') throw error
+    return rows
   }
 }

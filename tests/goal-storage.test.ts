@@ -311,3 +311,48 @@ test('rejected dispatches drop unused reservations but uncertain admissions are 
   assert.equal(w.calls.length, 1)
   assert.notEqual(w.calls[0].id, g.steps[0].job)
 })
+
+test('a cancelled turn recovers the exact reservation after a failed terminal checkpoint', (t) => {
+  const w = setup(t)
+  const [g] = w.handle(start)
+  const job = w.calls[0]
+  job.stop = () => {
+    w.fault.writes = true
+    w.finish(job)
+  }
+  assert.throws(
+    () => w.handle({ action: 'cancel-turn', id: g.id, job: job.id }),
+    /Checkpoint failed/,
+  )
+  assert.equal(w.db.goals()[0].steps[0].cancellation, 'requested')
+  w.fault.writes = false
+  w.restart()
+  const [restored] = w.handle({ action: 'list' })
+  assert.equal(restored.status, 'blocked')
+  assert.equal(restored.steps[0].cancellation, 'cancelled')
+  assert.equal(restored.steps[0].outcome, 'stopped')
+  assert.equal(w.calls.length, 1)
+  w.handle({ action: 'resume', id: g.id, job: job.id, guidance: '' })
+  assert.equal(w.calls[1].access, 'workspace-write')
+  assert.equal(restored.steps[1].role, 'Builder')
+})
+
+test('cancel interrupts a running worker even when SQLite refuses both checkpoints', (t) => {
+  const w = setup(t)
+  const [g] = w.handle(start)
+  w.fault.writes = true
+  const job = w.calls[0]
+  assert.throws(
+    () => w.handle({ action: 'cancel-turn', id: g.id, job: job.id }),
+    /Checkpoint failed/,
+  )
+  assert.equal(job.outcome, 'stopped')
+  assert.equal(w.denied(), 2)
+  w.fault.writes = false
+  const resume = { action: 'resume', id: g.id, job: job.id, guidance: '' }
+  w.handle(resume)
+  assert.equal(w.calls.length, 1)
+  assert.equal(g.steps[0].cancellation, 'cancelled')
+  w.handle(resume)
+  assert.equal(w.calls.length, 2)
+})

@@ -7,9 +7,11 @@ import type { Task } from '../tasks/types.ts'
 
 type Origin =
   | { kind: 'start' | 'agent'; from: string }
+  | { kind: 'restart'; from: 'You' }
   | { kind: 'answer' | 'retry' | 'revision' | 'extension'; from: 'You'; text: string }
 
 export const directionLabel = {
+  restart: 'Retried by you',
   answer: 'Your decision',
   retry: 'Your retry instructions',
   extension: 'Your instructions for the extra cycle',
@@ -23,6 +25,18 @@ export function assignmentOrigin(goal: Goal, index: number): Origin {
   if (!previous) return { kind: 'start', from: 'You' }
   const fallback: Origin = { kind: 'agent', from: previous.agent || previous.role }
   const step = goal.steps[index]
+  if (
+    previous.cancellation === 'cancelled' &&
+    previous.outcome === 'stopped' &&
+    step &&
+    previous.slot !== undefined &&
+    step.slot === previous.slot &&
+    previous.role === step.role &&
+    previous.cycle === step.cycle &&
+    !goal.steps.some((s, i) => i !== index - 1 && (s.job === previous.job || s.id === previous.id))
+  ) {
+    return { kind: 'restart', from: 'You' }
+  }
   const events = goal.guides?.filter(
     (g) => g.job === previous.job && (g.retry || g.revision || g.blockerId),
   )

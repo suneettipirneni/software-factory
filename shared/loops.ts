@@ -78,6 +78,7 @@ export const loopRequest = z.discriminatedUnion('action', [
     input: goalInput,
   }),
   z.object({ action: z.literal('list') }),
+  z.strictObject({ action: z.literal('cancel-turn'), id: z.string().min(1), job: z.uuid() }),
   z.object({ action: z.literal('pause'), id: z.string() }),
   z.object({ action: z.literal('stop'), id: z.string() }),
   z.object({
@@ -134,6 +135,7 @@ export type GoalGuide = {
 }
 
 export type Step = {
+  cancellation?: 'requested' | 'cancelled'
   baseline?:
     { phase: 'missing' | 'unmatched' } | { phase: 'matched'; command: number; exit: number }
   blockerId?: string
@@ -255,6 +257,7 @@ export type GoalEvent =
   | 'revise'
   | 'reject'
   | 'dispatch'
+  | 'cancel-turn'
   | 'pause'
   | 'resume'
   | 'guide'
@@ -285,10 +288,16 @@ const inFlight = {
 const transitions: Record<GoalPhase, Partial<Record<GoalEvent, Goal['status']>>> = {
   ready: { ...active, dispatch: 'running', pause: 'paused', restart: 'blocked', propose: 'paused' },
   approval: { stop: 'stopped', approve: 'running', revise: 'paused', reject: 'stopped' },
-  working: { ...inFlight, pause: 'paused', guide: 'running', advance: 'running' },
-  pausing: { ...inFlight, advance: 'paused' },
+  working: {
+    ...inFlight,
+    'cancel-turn': 'blocked',
+    pause: 'paused',
+    guide: 'running',
+    advance: 'running',
+  },
+  pausing: { ...inFlight, 'cancel-turn': 'blocked', advance: 'paused' },
   paused: { ...active, resume: 'running', 'retry-stall': 'paused' },
-  recovering: { ...inFlight, advance: 'blocked' },
+  recovering: { ...inFlight, 'cancel-turn': 'blocked', advance: 'blocked' },
   blocked: { ...active, answer: 'paused', resume: 'running' },
   stopped: {},
   review: { 'request-changes': 'paused' },
@@ -330,6 +339,17 @@ export function waitingQuestion(g: Goal) {
 }
 
 export function goalTransition(g: Goal, event: GoalEvent) {
+  if (event === 'cancel-turn') {
+    const step = pendingStep(g)
+    if (
+      !step ||
+      step.cancellation ||
+      step.cycle !== g.cycle ||
+      step.role !== g.next ||
+      step.slot !== g.slot
+    )
+      return
+  }
   if (event === 'extend-cycle') {
     const last = g.steps.at(-1)
     if (

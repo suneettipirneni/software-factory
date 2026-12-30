@@ -137,6 +137,11 @@ export function GoalComposer({
     !busy &&
     !control.busy &&
     (uncertain || (!needsChoice && !current && launchEnabled))
+  function selectPipeline(id: string) {
+    chooseTeam(id)
+    allow(false)
+    setReviewChoice(undefined)
+  }
   function submit(data: FormData, intent: 'start' | 'save') {
     if (intent === 'start' ? !canStart : frozen || needsChoice) return
     if (picker?.editor.phase === 'selecting') {
@@ -260,14 +265,26 @@ export function GoalComposer({
             </Field>
             <div className="flex flex-wrap gap-3">
               <Field className="min-w-0 flex-[2_1_175px] gap-1">
-                <FieldLabel>Team pipeline</FieldLabel>
+                <div className="flex flex-wrap items-center justify-between gap-x-2">
+                  <FieldLabel>Team pipeline</FieldLabel>
+                  {!original?.repair && !needsChoice && team?.id === standard.id && (
+                    <Button
+                      type="button"
+                      size="xs"
+                      variant="link"
+                      className="h-auto px-0"
+                      title="Use three independent checks and local signoff. Switching resets workspace edits to read only."
+                      onClick={() => selectPipeline(automaticReview.id)}
+                    >
+                      <ShieldCheck /> Use automatic review
+                    </Button>
+                  )}
+                </div>
                 <Select
                   value={needsChoice ? '' : team?.id}
                   onValueChange={(id) => {
-                    chooseTeam(id)
+                    selectPipeline(id)
                     limit(String(options.find((t) => t.id === id)?.cycles ?? 2))
-                    allow(false)
-                    setReviewChoice(undefined)
                   }}
                 >
                   <SelectTrigger ref={pipelinePicker} aria-label="Team pipeline" className="w-full">

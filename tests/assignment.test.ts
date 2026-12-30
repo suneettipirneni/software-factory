@@ -133,3 +133,22 @@ test('a historical handoff keeps the next recipient but removes a stale or ambig
     assert.deepEqual(read(...records)?.next, { name: 'Mira', id: undefined })
   }
 })
+
+test('only an unambiguous same-slot retry credits the operator for a cancelled assignment', () => {
+  const { goal, builder } = fixture()
+  goal.steps = [
+    { ...builder, id: 1, slot: 2, job: 'old', outcome: 'stopped', cancellation: 'cancelled' },
+    { ...builder, slot: 2 },
+  ]
+  assert.deepEqual(assignmentOrigin(goal, 1), { kind: 'restart', from: 'You' })
+  for (const change of [
+    { slot: 3 },
+    { cycle: 3 },
+    { job: 'old' },
+    { id: 1 },
+    { role: 'Tester' as const },
+  ]) {
+    goal.steps[1] = { ...builder, slot: 2, ...change }
+    assert.equal(assignmentOrigin(goal, 1).kind, 'agent')
+  }
+})

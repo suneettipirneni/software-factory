@@ -42,7 +42,11 @@ export function goalTask(goal: Goal, index: number): Task {
       previous: previous?.id,
       channel: 'goals',
       topic: goal.title,
-      turn: index + 1 - goal.steps.slice(0, index).filter((s) => s.blockerId).length,
+      turn:
+        index +
+        1 -
+        goal.steps.slice(0, index).filter((s) => s.blockerId || s.cancellation === 'cancelled')
+          .length,
       limit: turns(
         goal.guides?.find((g) => g.extensionFrom !== undefined && g.extensionFrom >= step.cycle)
           ?.extensionFrom ?? goal.budget,

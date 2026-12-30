@@ -1105,3 +1105,61 @@ test('automatic assignments reject uncovered checks before edits and bind every 
   assert.equal(goal.steps.at(-1)?.cycle, 2)
   assert.equal(goal.steps.at(-1)?.duty?.text, 'clamp totals')
 })
+
+test('cancelling a reviewed Builder retires its authorization and retry pins the interrupted job', (t) => {
+  const w = setup(t)
+  const g = w.start()
+  const proposal = g.proposal!.id
+  w.decide(g)
+  const job = w.calls[0].job.id
+  const cancel = { action: 'cancel-turn', id: g.id, job }
+  assert.throws(() => w.handle({ ...cancel, job: crypto.randomUUID() }), /changed/)
+  assert.equal(goalPhase(g), 'working')
+  w.handle({ action: 'pause', id: g.id })
+  w.handle(cancel)
+  w.handle(cancel)
+  assert.equal(goalPhase(g), 'blocked')
+  assert.equal(g.steps[0].cancellation, 'cancelled')
+  assert.match(g.note, /partial edits/)
+  const restored = w.restart()
+  assert.throws(() => w.resume(restored), /changed/)
+  w.handle({ action: 'resume', id: g.id, job, guidance: 'Inspect before editing.' })
+  assert.equal(goalPhase(restored), 'approval')
+  assert.notEqual(restored.proposal?.id, proposal)
+  assert.match(restored.proposal!.prompt, /Inspect before editing/)
+  assert.throws(() => w.decide(restored, 'approve-builder', undefined, proposal))
+  assert.equal(w.calls.length, 1)
+  w.decide(restored)
+  assert.equal(restored.steps[1].slot, restored.steps[0].slot)
+  assert.equal(w.calls.length, 2)
+  assert.throws(() => w.handle(cancel), /changed/)
+  assert.equal(w.calls[1].job.done, false)
+})
+
+test('a final PASS racing cancellation never yields a delivery decision', async (t) => {
+  const w = setup(t)
+  const g = w.start({
+    factoryFlow: 'automatic-v1',
+    reviewBuilders: false,
+    pipeline: freezeTeam(automaticReview, []),
+  })
+  await w.finish('completed', report)
+  for (let i = 0; i < 4; i++) await w.finish()
+  const job = w.calls.at(-1)!.job
+  job.stop = () => {}
+  w.handle({ action: 'cancel-turn', id: g.id, job: job.id })
+  assert.equal(goalPhase(g), 'recovering')
+  assert.throws(() => w.resume(g), /Wait/)
+  await w.finish('completed', 'CHECK 1 PASS verified price\nVERDICT: PASS')
+  assert.equal(goalPhase(g), 'blocked')
+  assert.equal(g.steps.at(-1)?.outcome, 'stopped')
+  assert.equal(g.steps.at(-1)?.cancellation, 'cancelled')
+  assert.equal(w.calls.length, 6)
+  w.handle({ action: 'resume', id: g.id, job: job.id, guidance: '' })
+  assert.equal(g.steps.at(-1)?.role, 'Reviewer')
+  assert.equal(g.cycle, 1)
+  await w.finish('completed', 'CHECK 1 PASS verified price\nVERDICT: PASS')
+  assert.equal(g.status, 'review')
+  const { automaticEvidence } = await import('../shared/automaticReview.ts')
+  assert.ok(automaticEvidence(g))
+})

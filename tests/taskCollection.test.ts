@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import {
   handoffJobs,
+  replacedTurns,
   needsTaskSave,
   patchTask,
   taskClock,
@@ -168,4 +169,57 @@ test('approval replaces the prior delivery in the review inbox, preserving the f
       ['tester', 'complete'],
     ],
   )
+})
+
+test('only superseded cancelled attempts with no operator work can leave the review inbox', () => {
+  const step = {
+    job: 'prior',
+    id: 1,
+    slot: 2,
+    role: 'Tester',
+    cycle: 1,
+    outcome: 'stopped',
+    cancellation: 'cancelled',
+  }
+  const next = { job: 'retry', id: 2, slot: 2, role: 'Tester', cycle: 1 }
+  const task = row({
+    source: 'Codex',
+    id: 1,
+    job: 'prior',
+    goal: 'g',
+    repo: 'shop',
+    goalRole: 'Tester',
+    goalCycle: 1,
+    acceptance: [{ text: 'Check price', done: false }],
+    outcome: 'stopped',
+  })
+  const goal = {
+    repo: 'shop',
+    id: 'g',
+    checks: ['Check price'],
+    steps: [step, next],
+  } as import('../shared/loops.ts').Goal
+  const eligible = replacedTurns([goal])
+  assert.equal(eligible(task), true)
+  for (const edit of [
+    { repo: 'other' },
+    { id: 2 },
+    { goal: 'other' },
+    { feedback: 'keep' },
+    { comments: [{}] },
+    { evidence: 'proof' },
+    { snooze: 1 },
+    { acceptance: [{ text: 'Check price', done: true }] },
+    { acceptance: [{ text: 'New check', done: false }] },
+    { acceptance: [] },
+  ])
+    assert.equal(eligible({ ...task, ...edit } as Task), false)
+  assert.equal(replacedTurns([goal, goal])(task), false)
+  for (const steps of [
+    [step],
+    [step, { ...next, cycle: 2 }],
+    [step, { ...next, slot: 3 }],
+    [{ ...step, cancellation: undefined }, next],
+  ])
+    assert.equal(replacedTurns([{ ...goal, steps } as typeof goal])(task), false)
 })

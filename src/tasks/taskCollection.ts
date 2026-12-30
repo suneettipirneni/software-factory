@@ -1,4 +1,5 @@
 import type { Goal } from '../../shared/loops.ts'
+import { acceptanceChecks } from '../../shared/rechecks.ts'
 import type { Task } from './types.ts'
 
 type Clock = { phase: 'idle' } | { phase: 'sleeping'; until: number } | { phase: 'ticking' }
@@ -89,4 +90,55 @@ export function handoffJobs(goals: Goal[]) {
     for (const step of turns) jobs.set(step.job, goal.id)
   }
   return jobs
+}
+
+// Only retire a cancelled session once the same assignment has a replacement.
+// A stopped goal, a separate follow-up or operator work still needs attention.
+export function replacedTurns(goals: Goal[]) {
+  const replaced = new Map<string, (task: Task) => boolean>()
+  const seen = new Set<string>()
+  for (const goal of goals) {
+    for (const [index, step] of goal.steps.entries()) {
+      if (seen.has(step.job)) {
+        replaced.delete(step.job)
+        continue
+      }
+      seen.add(step.job)
+      const next = goal.steps[index + 1]
+      if (
+        step.cancellation !== 'cancelled' ||
+        step.outcome !== 'stopped' ||
+        step.slot === undefined ||
+        !next ||
+        next.role !== step.role ||
+        next.cycle !== step.cycle ||
+        next.slot !== step.slot ||
+        next.id === step.id ||
+        next.job === step.job
+      )
+        continue
+      const checks = acceptanceChecks(goal, step.cycle, index)
+      replaced.set(
+        step.job,
+        (t) =>
+          t.source === 'Codex' &&
+          t.id === step.id &&
+          t.job === step.job &&
+          t.repo === goal.repo &&
+          t.goal === goal.id &&
+          t.goalRole === step.role &&
+          t.goalCycle === step.cycle &&
+          t.outcome === 'stopped' &&
+          !t.side &&
+          !t.comments?.length &&
+          !t.feedback &&
+          !t.evidence &&
+          !t.failureNote &&
+          !t.snooze &&
+          t.acceptance?.length === checks.length &&
+          t.acceptance.every((c, i) => !c.done && !c.post && c.text === checks[i]),
+      )
+    }
+  }
+  return (t: Task) => !!t.job && !!replaced.get(t.job)?.(t)
 }

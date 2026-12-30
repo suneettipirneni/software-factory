@@ -1,3 +1,4 @@
+import { TurnControl } from '../goals/TurnControl'
 import { ArtifactList } from '../transcript/ArtifactList'
 import { cycleArtifacts, turnArtifacts } from '../transcript/artifactSources'
 import { arrival, type Tail } from './arrival'
@@ -684,6 +685,11 @@ export function Team({
           className="team-delivery min-w-0 rounded-lg border bg-card p-3 text-card-foreground"
         >
           <DeliveryReply
+            turnControl={
+              checkout && goal && update.task?.job && update.task.job === goal.steps.at(-1)?.job ? (
+                <TurnControl goal={goal} control={control} />
+              ) : undefined
+            }
             update={update}
             history={
               goal && (

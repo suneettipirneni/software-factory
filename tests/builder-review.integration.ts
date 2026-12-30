@@ -449,3 +449,38 @@ for (const kind of ['tdd', 'climb'] as const) {
     assert.equal(w.jobs().length, pipeline.steps.length)
   })
 }
+
+test('a real subprocess cancellation preserves upstream work through restart and rejects stale controls', async (t) => {
+  const w = await workspace(t)
+  const { automaticReview, freezeTeam } = await import('../shared/pipelines.ts')
+  const g = await w.start({
+    title: 'Interrupt Behavior',
+    pipeline: freezeTeam(automaticReview, []),
+    factoryFlow: 'automatic-v1',
+    reviewBuilders: false,
+    budget: 2,
+  })
+  for (let i = 0; i < 200 && w.turns().length < 3; i++) await delay(20)
+  const jobs = w.jobs()
+  assert.equal(jobs.length, 3)
+  const job = jobs[2].id
+  const cancel = { action: 'cancel-turn', id: g.id, job }
+  await w.refused({ ...cancel, job: jobs[1].id })
+  await w.request(cancel)
+  const saved = await w.request(cancel)
+  assert.equal(saved.steps.at(-1)?.cancellation, 'cancelled')
+  assert.equal(w.jobs()[2].outcome, 'stopped')
+  const restored = await w.restart()
+  assert.equal(goalPhase(restored), 'blocked')
+  assert.equal(w.jobs().length, 3)
+  const retry = { action: 'resume', id: g.id, job, guidance: 'Continue the price check' }
+  await w.refused({ ...retry, job: jobs[1].id })
+  await w.request(retry)
+  await w.refused(cancel)
+  await w.refused(retry)
+  const done = await w.wait('review')
+  assert.equal(done.steps[3].slot, 2)
+  assert.equal(done.steps[3].cycle, 1)
+  assert.deepEqual(done.steps[3].duty, done.steps[2].duty)
+  assert.equal(done.steps.filter((s) => s.role === 'Lead').length, 1)
+})

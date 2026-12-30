@@ -2,7 +2,14 @@ import { reviewState } from './automaticReview'
 import type { automaticEvidence } from '../../shared/automaticReview'
 import { changeOccurrence, type ScheduleAction } from '../workspace/runHistory'
 import { sessionCode } from '../../shared/sessionCode.ts'
-import { handoffJobs, taskClock, tickTasks, patchTask, needsTaskSave } from './taskCollection'
+import {
+  replacedTurns,
+  handoffJobs,
+  taskClock,
+  tickTasks,
+  patchTask,
+  needsTaskSave,
+} from './taskCollection'
 import { identity } from './identity'
 import { importScheduled } from './scheduled'
 import type { RecordItem, ScheduledTicket } from '../../shared/contracts'
@@ -93,6 +100,7 @@ export function useTasks() {
   }, [clock.phase, wake])
   // Only the delivery needs sign-off. Preserve intermediate transcripts in History
   // and remember filing so a manual reopen or follow-up stays in the inbox.
+  const replaced = useMemo(() => replacedTurns(control.goals), [control.goals])
   const priorTurns = useMemo(() => handoffJobs(control.goals), [control.goals])
   useEffect(() => {
     const ready = new Set(
@@ -103,7 +111,7 @@ export function useTasks() {
           t.base === 1 &&
           t.stage === 'Review' &&
           !t.following &&
-          t.outcome === 'completed' &&
+          (t.outcome === 'completed' || replaced(t)) &&
           !t.decision &&
           (!t.goal || (t.job && priorTurns.get(t.job) === t.goal)),
       ),
@@ -112,7 +120,7 @@ export function useTasks() {
     setTasks((prev) =>
       prev.map((t) => (ready.has(t) ? { ...t, stage: 'Done', handoffFiled: true } : t)),
     )
-  }, [tasks, priorTurns])
+  }, [tasks, priorTurns, replaced])
   const persisted = useRef(tasks)
   persisted.current = tasks
   function deliver(rows: ScheduledTicket[]) {
