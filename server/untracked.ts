@@ -4,7 +4,7 @@ import { lstat, open, realpath } from 'node:fs/promises'
 import { join } from 'node:path'
 
 const maxBytes = 192 * 1024
-const sensitive =
+export const sensitive =
   /(?:^|[\/_. -])(?:env|secrets?|credentials?|private|private[-_]?key|api[-_]?key|tokens?|passwords?|passwd|auth[-_]?tokens?|id_(?:rsa|dsa|ecdsa|ed25519)|pem|p12|pfx|key|keystore|crt|kdbx|jks|der|gpg|asc|ssh|npmrc|netrc)(?:[\/_. -]|$)/i
 const denied = 'Preview unavailable for this path. Choose a regular, non-sensitive text file.'
 const changed = 'The new file changed. Refresh and review it again.'

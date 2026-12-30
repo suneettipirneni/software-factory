@@ -195,7 +195,13 @@ export type BuilderDecision = {
   guidance?: string
   job?: string
 }
+export type TestGuard =
+  | { phase: 'watching' | 'verified'; files: { path: string; digest: string }[] }
+  | { phase: 'held'; reason: 'changed'; path: string }
+  | { phase: 'held'; reason: 'unavailable' }
+
 export type Goal = GoalInput & {
+  testGuard?: TestGuard
   baselinePolicy?: 'observed-v1' | 'observed-v2'
   best?: Measurement
   misses?: number

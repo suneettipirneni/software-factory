@@ -1,3 +1,4 @@
+import { guardReview, type TestWorkspace } from './testGuard.ts'
 import { baselineObservation, baselineSource } from './baseline.ts'
 import { standaloneSuite } from '../../shared/suiteInvocation.ts'
 import { collectSample, sampleBrief } from './workSamples.ts'
@@ -649,6 +650,7 @@ export function createLoops(
   db: Pick<ReturnType<typeof openStore>, 'goals' | 'saveGoal'> &
     Partial<Pick<ReturnType<typeof openStore>, 'find' | 'goalPosts' | 'reviseGoal'>>,
   runner: Pick<Supervisor, 'find' | 'start'>,
+  workspace?: TestWorkspace,
 ) {
   const goals: Goal[] = []
   let catalog: 'unavailable' | 'ready' = 'unavailable'
@@ -736,6 +738,7 @@ export function createLoops(
       block(g, 'Step does not match the checkpoint. Inspect the saved goal before retrying.')
       return false
     }
+    guardReview(next, completed, workspace)
     return checkpoint(g, next)
   }
 
@@ -1049,6 +1052,8 @@ export function createLoops(
       }
       const g: Goal = {
         ...request.input,
+        ...(request.input.factoryFlow === 'automatic-v1' &&
+          !request.input.visualReview && { testGuard: { phase: 'watching' as const, files: [] } }),
         ...(request.input.factoryFlow && { baselinePolicy: 'observed-v2' as const }),
         ...(request.requestId && { requestId: request.requestId }),
         id: randomUUID(),

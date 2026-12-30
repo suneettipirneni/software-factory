@@ -30,7 +30,7 @@ export function workspaceRuntime(
         throw Error('The checkout changed. Reopen the project before starting another run.')
     }
     const runner = supervisor(cwd, binary, storage, preview, check)
-    const loops = createLoops(storage, runner)
+    const loops = createLoops(storage, runner, { cwd, check })
     storage.tick()
     return {
       cwd,

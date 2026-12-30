@@ -133,7 +133,7 @@ export function useTasks() {
   async function approve(
     task: Task,
     repairProof?: Task['repairProof'],
-    receipt?: ReturnType<typeof automaticEvidence> | import('./types').VisualSignoff,
+    receipt?: ReturnType<typeof automaticEvidence> | import('./types').ReviewSignoff,
   ) {
     if (approval.current !== 'idle') throw Error('Another approval is saving.')
     const changed = 'This delivery changed. Review the latest version before approving.'

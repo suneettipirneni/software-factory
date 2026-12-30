@@ -5,7 +5,7 @@ import { sessionCode } from './sessionCode.ts'
 // Only the harness can move a verified goal into review. Reconstruct the
 // receipt from that checkpoint, never from chat text or editable task fields.
 export function automaticEvidence(goal: Goal) {
-  if (goal.visualReview) return
+  if (goal.visualReview || (goal.testGuard && goal.testGuard.phase !== 'verified')) return
   const proof = verifiedEvidence(goal)
   if (proof) return { reviewAutomation: 'approved' as const, ...proof }
 }
@@ -103,6 +103,8 @@ export function reviewState<T extends ReviewTask>(goal: Goal, tasks: T[]) {
     !untouchedReview(task, receipt.acceptance)
   )
     return { phase: 'manual' } as const
+  if (goal.testGuard?.phase === 'held') return { phase: 'inspect', task, receipt } as const
+  if (goal.testGuard?.phase === 'watching') return { phase: 'manual' } as const
   if (goal.visualReview) return { phase: 'visual', task, receipt } as const
   return {
     phase: 'ready',

@@ -130,7 +130,7 @@ export function Inspector({
   scheduleChange: (task: Task, action: ScheduleAction) => void
   approve: (
     proof?: Task['repairProof'],
-    visual?: import('../tasks/types').VisualSignoff,
+    visual?: import('../tasks/types').ReviewSignoff,
   ) => Promise<void>
   finish: (next?: Task, approved?: boolean) => void
   send: (

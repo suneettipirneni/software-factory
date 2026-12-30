@@ -945,6 +945,13 @@ test('automatic pipeline validates all slots and never converts a partial PASS t
     acceptance: [{ text: 'Verify', done: false }],
   } as import('../src/tasks/types.ts').Task
   assert.equal(reviewState(g, [task]).phase, 'ready')
+  const held: Goal = {
+    ...g,
+    testGuard: { phase: 'held', reason: 'changed', path: 'cart.test.mjs' },
+  }
+  assert.equal(reviewState(held, [task]).phase, 'inspect')
+  assert.equal(reviewState(held, [{ ...task, feedback: 'mine' }]).phase, 'manual')
+  assert.equal((await import('../shared/automaticReview.ts')).automaticEvidence(held), undefined)
   assert.equal(reviewState(g, [{ ...task, following: true }]).phase, 'waiting')
   for (const patch of [
     { reviewAutomation: 'reopened' as const },

@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { guardReview, checkTests } from '../server/codex/testGuard.ts'
+import { symlinkSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import test from 'node:test'
@@ -301,4 +302,86 @@ test('only a single literal append to the tested file with named failures can be
   const g = goal()
   run(g, 'No output', 1, appendFailure)
   assert.equal(suiteRetries(g)[0].command, appendFailure)
+})
+
+test('same named passing case with its assertion removed requires human signoff', (t) => {
+  const dir = mkdtempSync(join(tmpdir(), 'factory-assertion-'))
+  t.after(() => rmSync(dir, { recursive: true, force: true }))
+  const g = goal()
+  g.testGuard = { phase: 'watching', files: [] }
+  const workspace = { cwd: dir, check: () => {} }
+  for (const body of ["throw Error('negative price')", '']) {
+    writeFileSync(
+      join(dir, 'cart.test.mjs'),
+      "import test from 'node:test';test('clamp',()=>{" + body + '})',
+    )
+    const p = spawnSync(process.execPath, ['--test', 'cart.test.mjs'], {
+      cwd: dir,
+      encoding: 'utf8',
+      env: {},
+    })
+    assert.equal(p.status, body ? 1 : 0)
+    const step = run(g, p.stdout, p.status!)
+    guardReview(g, step, workspace)
+    if (body) assert.equal(g.testGuard.phase, 'watching')
+  }
+  assert.equal(suiteRetries(g)[0]?.phase, 'cleared')
+  assert.equal(verdict(g), undefined)
+
+  g.status = 'review'
+  guardReview(g, g.steps.at(-1)!, workspace)
+  assert.deepEqual(g.testGuard, { phase: 'held', reason: 'changed', path: 'cart.test.mjs' })
+  assert.match(g.note, /assertions/)
+})
+
+test('original fingerprint survives checkpoint, repeated failure and late changes', (t) => {
+  const dir = mkdtempSync(join(tmpdir(), 'factory-guard-'))
+  t.after(() => rmSync(dir, { recursive: true, force: true }))
+  const file = join(dir, 'cart.test.mjs')
+  const workspace = { cwd: dir, check: () => {} }
+  const g = goal()
+  const red = run(g, '✖ clamp (1ms)\nℹ fail 1', 1)
+  const green = run(g, '✔ clamp (1ms)\nℹ pass 1', 0)
+  writeFileSync(file, 'original')
+  const start = checkTests({ phase: 'watching', files: [] }, red, false, workspace)
+  const pass = checkTests(JSON.parse(JSON.stringify(start)), green, false, workspace)
+  const review = { ...green, role: 'Reviewer' as const, suites: [] }
+  assert.equal(checkTests(pass, review, true, workspace).phase, 'verified')
+  writeFileSync(file, 'modified')
+  const held = checkTests(pass, review, true, workspace)
+  assert.equal(held.phase, 'held')
+  assert.deepEqual(checkTests(start, red, false, workspace), held)
+  writeFileSync(file, 'original')
+  assert.equal(checkTests(held, review, true, workspace), held)
+  assert.equal(
+    checkTests(start, review, true, {
+      cwd: dir,
+      check() {
+        throw Error()
+      },
+    }).phase,
+    'held',
+  )
+})
+
+test('unsupported paths and oversized files route to inspection without exposing contents', (t) => {
+  const dir = mkdtempSync(join(tmpdir(), 'factory-guard-'))
+  t.after(() => rmSync(dir, { recursive: true, force: true }))
+  writeFileSync(join(dir, 'large.js'), Buffer.alloc(524289))
+  symlinkSync('large.js', join(dir, 'link.js'))
+  for (const path of [
+    'large.js',
+    'link.js',
+    '../cart.test.mjs',
+    '/tmp/cart.js',
+    '.env.js',
+    'missing.js',
+  ]) {
+    const red = run(goal(), '✖ clamp (1ms)\nℹ fail 1', 1, 'node --test ' + path)
+    assert.deepEqual(
+      checkTests({ phase: 'watching', files: [] }, red, false, { cwd: dir, check: () => {} }),
+      { phase: 'held', reason: 'unavailable' },
+      path,
+    )
+  }
 })

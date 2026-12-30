@@ -137,7 +137,7 @@ createInterface({input:process.stdin}).on('line',line=>{
   emit({method:'turn/completed',params:{turn:{status:'completed'}}})
   return
  }
- const item={type:'commandExecution',id:'01',command:'pnpm test'}
+ const item={type:'commandExecution',id:'01',command:prompt.includes('Objective: Verify Lead reproduction with missing file')?'node --test price.test.mjs':'pnpm test'}
  emit({method:'turn/started',params:{}})
  emit({method:'item/started',params:{item}})
  if(prompt.includes('Hold this run'))return
@@ -158,7 +158,7 @@ createInterface({input:process.stdin}).on('line',line=>{
  }
  if(baselineGap){
   const tester=prompt.startsWith('Local Factory delivery loop. You are the Tester.')
-  const missing=tester && prompt.includes('Require named passes together') && !prompt.includes('Operator guidance: Restore the case')
+  const missing=tester && item.command==='pnpm test' && prompt.includes('Require named passes together') && !prompt.includes('Operator guidance: Restore the case')
   const aggregatedOutput=missing?'✔ regular coupon (1ms)\n﹣ checkout minimum (1ms) # SKIP\nℹ pass 1':'✔ regular coupon (1ms)\n✔ checkout minimum (1ms)\nℹ pass 2'
   emit({method:'item/completed',params:{item:{...item,aggregatedOutput,exitCode:0}}})
   const text=prompt.startsWith('Local Factory delivery loop. You are the Reviewer.')?criteria+'VERDICT: PASS':'Checked.'

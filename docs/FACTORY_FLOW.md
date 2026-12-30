@@ -22,6 +22,10 @@ If a change is needed, add review notes or leave unresolved patch comments. On a
 
 New reviewed and automatic goals carry recognized standalone test failures from the Lead into the Builder and first Tester briefs. For example, if the Lead reproduces a failed checkout test, the first Tester must rerun that command and show the same case passing. A Builder pass, a different Tester or a renamed or skipped case cannot clear it. Every correction cycle needs fresh Tester evidence for earlier failures. Existing saved goals retain their original rerun policy.
 
+For new automatic goals without visual review, Factory also fingerprints the original test file for a recognized single-file failure like `node --test total.test.mjs`. It compares the bytes at matching rerun checkpoints and final review. If the file changed or could not be checked, the delivery stays in Review. Inspect the assertions and approve once or send feedback to the Builder. Factory prepares the passing checks and evidence and preserves your edits.
+
+This check covers up to eight regular local JS or TS files of at most 512 KiB each. Symlinks, sensitive paths and files outside the checkout cannot be verified. Commands like `pnpm test` still use the existing rerun policy. Checkpoint comparisons cannot detect edits made and reversed inside one turn or changes in imported helpers.
+
 In **Goals → Acceptance evidence**, open **Failure** to see the originating command or **Incomplete rerun** to inspect a skipped case. After the cycle limit, choose **Guide one more cycle** to supply a correction. Team shows the linked attempts without copying command output into the channel.
 
 When a Builder appends a regression and runs it in one command, the Tester must avoid repeating the edit. For a literal single-line `echo` append followed by `&& node --test` on the same file, a named failure can be cleared by a standalone run that passes the same cases. A compound pass cannot substitute for that standalone run. Other setup, filters and environment changes are outside this equivalence rule. The original command remains in the transcript.

@@ -1,5 +1,11 @@
 # Factory verification · 28 December 2026
 
+## 30 December 2026 · Review by exception
+
+Signed-in Codex run `signed-review-Nom1eI` used a disposable checkout. The Lead reproduced a negative balance. The Builder changed the implementation. The Behavior Tester passed the same named case. The Boundaries and Regression Testers and the Reviewer also completed. The service retained the same fingerprint for `total.test.mjs` and approved both criteria locally without an operator click. A separate host rerun passed both tests. The 1440 × 900 Goals capture is in the local run journal as `review.png`.
+
+A separate real Node subprocess regression replaced a throwing test body with an empty body under the same name. The runner reported success, but the changed fingerprint held signoff. A Chromium fixture with a missing file showed the reason and prepared evidence and recorded approval only after a click. This second scenario used simulated agent output. Neither path merged or published code.
+
 ## 30 December 2026 · Independent rerun of a Lead failure
 
 In a signed-in run against a disposable Git checkout the Lead reproduced `no negative balance` with `node --test total.test.mjs`. The Builder corrected the implementation without recording another failed test. The Behavior Tester reran the same command, passed the named case and cleared the obligation. Boundaries, Regression and Reviewer completed the cycle. The service approved locally after six jobs in 154 seconds. Two independent host assertions passed. The live service used the initial implementation. Replaying the six saved journals through the final `observed-v2` policy reproduced the same approval.

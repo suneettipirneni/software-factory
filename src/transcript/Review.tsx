@@ -1,7 +1,7 @@
 import { flushSync } from 'react-dom'
 import { reviewRevision, type RevisionRequest } from '../../shared/reviewRevision'
 import { reviewState } from '../tasks/automaticReview'
-import type { VisualSignoff } from '../tasks/types'
+import type { ReviewSignoff } from '../tasks/types'
 import { useReviewClips } from './useReviewClips'
 import { VisualReview } from './VisualReview'
 import { visualProof } from '../../shared/visualProof'
@@ -79,15 +79,15 @@ function ReviewDesk({
   waiting: number[]
   task: Task
   change: (p: Partial<Task>) => void
-  approve: (visual?: VisualSignoff) => Promise<void>
+  approve: (visual?: ReviewSignoff) => Promise<void>
   finish: (next?: Task) => void
   go: (name: string) => void
 }) {
-  // Project verified checks for an untouched visual review. Merely opening
+  // Project verified checks for an untouched review. Merely opening
   // this page must never save evidence or authorize a decision.
-  const candidate = goal?.visualReview ? reviewState(goal, tasks) : undefined
+  const candidate = goal ? reviewState(goal, tasks) : undefined
   const prepared =
-    candidate?.phase === 'visual' &&
+    (candidate?.phase === 'visual' || candidate?.phase === 'inspect') &&
     candidate.task.job === original.job &&
     candidate.task.id === original.id
       ? candidate.receipt
@@ -116,7 +116,7 @@ function ReviewDesk({
     [],
   )
   const saving = save.phase === 'saving' || save.phase === 'confirmed'
-  async function submit(signoff?: VisualSignoff) {
+  async function submit(signoff?: ReviewSignoff) {
     const current = transitionApproval(attempt.current, {
       type: 'submit',
       allowed: !repairBlock && (!visualBlock || !!signoff) && decision.phase === 'ready',
@@ -125,7 +125,7 @@ function ReviewDesk({
     attempt.current = current
     setSave(current)
     try {
-      await approve(signoff)
+      await approve(signoff ?? (candidate?.phase === 'inspect' ? prepared : undefined))
     } catch (error) {
       if (attempt.current !== current)
         toast.error('Approval was not confirmed. Reopen the delivery to retry.')
@@ -189,7 +189,7 @@ function ReviewDesk({
   const done = decision.phase === 'recorded'
   const ready = decision.phase === 'ready' || decision.phase === 'blocked'
   const compactReview =
-    visualEnabled &&
+    (visualEnabled || candidate?.phase === 'inspect') &&
     goal?.factoryFlow === 'automatic-v1' &&
     decision.phase === 'ready' &&
     !failed &&
@@ -386,10 +386,19 @@ function ReviewDesk({
             </Button>
           )}
           {repairStatus}
+          {!done && report && goal?.testGuard?.phase === 'held' && (
+            <p className="rounded-md bg-amber-500/10 px-3 py-2 text-xs text-amber-500">
+              {goal.note}
+              {goal.testGuard.reason === 'changed' && (
+                <code className="block break-all">{goal.testGuard.path}</code>
+              )}
+            </p>
+          )}
           {prepared && (
             <p className="flex items-center gap-2 text-xs text-muted-foreground">
               <Check className="size-4 text-emerald-400" />
-              All {checks.length} checks passed · Evidence included
+              {checks.length === 1 ? '1 check passed' : 'All ' + checks.length + ' checks passed'} ·
+              Evidence included
             </p>
           )}
           <ArtifactList
