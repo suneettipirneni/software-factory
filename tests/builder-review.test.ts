@@ -955,7 +955,26 @@ test('automatic pipeline validates all slots and never converts a partial PASS t
   ]) {
     assert.equal(reviewState(g, [{ ...task, ...patch }]).phase, 'manual')
   }
-  assert.equal(reviewState({ ...g, visualReview: true }, [task]).phase, 'manual')
+  const visual = { ...g, visualReview: true as const }
+  const prepared = reviewState(visual, [task])
+  assert.equal(prepared.phase, 'visual')
+  if (prepared.phase === 'visual') {
+    assert.equal(prepared.receipt.acceptance[0].done, true)
+    assert.equal('reviewAutomation' in prepared.receipt, false)
+    assert.equal(task.acceptance?.[0].done, false)
+    assert.equal(reviewState(visual, [{ ...task, ...prepared.receipt }]).phase, 'manual')
+  }
+  assert.equal(reviewState(visual, [{ ...task, feedback: 'recheck' }]).phase, 'manual')
+  assert.equal(
+    reviewState(visual, [{ ...task, comments: [{}] as typeof task.comments }]).phase,
+    'manual',
+  )
+  assert.equal(
+    reviewState(visual, [{ ...task, visualDecision: { kind: 'alternative', reason: 'mine' } }])
+      .phase,
+    'manual',
+  )
+  assert.equal((await import('../shared/automaticReview.ts')).automaticEvidence(visual), undefined)
   assert.equal(reviewState(g, [task, task]).phase, 'manual')
   const stale = structuredClone(g)
   stale.steps.at(-2)!.verification = undefined

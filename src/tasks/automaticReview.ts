@@ -1,4 +1,4 @@
-import { automaticEvidence } from '../../shared/automaticReview.ts'
+import { verifiedEvidence } from '../../shared/automaticReview.ts'
 import type { Goal } from '../../shared/loops.ts'
 import type { Task } from './types.ts'
 
@@ -11,7 +11,7 @@ export function reviewState(goal: Goal, tasks: Task[]) {
   if (!task || task.following) return { phase: 'waiting' } as const
   if (task.reviewAutomation === 'approved' && task.decision === 'Approved')
     return { phase: 'recorded' } as const
-  const receipt = automaticEvidence(goal)
+  const receipt = verifiedEvidence(goal)
   if (
     rows.length !== 1 ||
     task.repo !== goal.repo ||
@@ -23,6 +23,7 @@ export function reviewState(goal: Goal, tasks: Task[]) {
     task.outcome !== 'completed' ||
     task.base !== 1 ||
     task.goalRole !== 'Reviewer' ||
+    task.visualDecision ||
     task.reviewAutomation ||
     task.feedback ||
     task.comments?.length ||
@@ -35,5 +36,10 @@ export function reviewState(goal: Goal, tasks: Task[]) {
     task.acceptance.some((c, i) => c.done || c.post || c.text !== receipt.acceptance[i].text)
   )
     return { phase: 'manual' } as const
-  return { phase: 'ready', task, receipt } as const
+  if (goal.visualReview) return { phase: 'visual', task, receipt } as const
+  return {
+    phase: 'ready',
+    task,
+    receipt: { reviewAutomation: 'approved' as const, ...receipt },
+  } as const
 }

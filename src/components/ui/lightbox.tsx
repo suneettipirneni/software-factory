@@ -19,6 +19,7 @@ type Props = {
   caption: string
   media?: Media
   children?: ReactNode
+  afterPlayback?: ReactNode
   videoLabel?: string
   download?: { name: string; label: string }
   gallery?: { index: number; count: number; move: (index: number) => void }
@@ -31,6 +32,7 @@ export function Lightbox({
   media,
   children,
   videoLabel,
+  afterPlayback,
   download,
   gallery,
 }: Props) {
@@ -153,6 +155,7 @@ export function Lightbox({
             controls
             playsInline
             aria-label={videoLabel ?? title}
+            onPlaying={() => setDecode('loaded')}
             src={media.url}
             onError={() => setDecode('failed')}
           />
@@ -197,6 +200,7 @@ export function Lightbox({
             </Button>
           </div>
         )}
+        {media?.kind === 'video' && decode === 'loaded' && afterPlayback}
         {media && download && (
           <Button asChild size="sm" variant="secondary">
             <a href={media.url} download={download.name}>

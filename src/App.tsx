@@ -493,6 +493,12 @@ export default function App() {
                               }
                         }
                         goals={store.control.goals}
+                        revise={
+                          store.control.busy ||
+                          store.control.goals.some((g) => g.status === 'running')
+                            ? undefined
+                            : store.control.load
+                        }
                         queue={reviewQueue}
                         openGoals={() => {
                           navigate('Goals')
@@ -518,7 +524,7 @@ export default function App() {
                         close={() => setId(undefined)}
                         scheduleChange={store.scheduleChange}
                         change={(patch) => store.update(selected.id, patch)}
-                        approve={(proof) => store.approve(selected, proof)}
+                        approve={(proof, visual) => store.approve(selected, proof, visual)}
                         finish={(next, approved) => {
                           if (!approved) store.finish(selected)
                           if (next) show(next, 'Review')

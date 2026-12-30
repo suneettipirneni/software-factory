@@ -10,6 +10,12 @@ Every check needs executable evidence. Missing proof, a failed criterion even al
 
 When Factory is open or reconnects, it records a passing, untouched delivery through the local approval gate. Open **View delivery record** for the evidence or **Reopen for review** to take over. Manual notes, edited checks and review threads leave the decision with you. Nothing merges or publishes. Visual checks depend on browser access and the task. Videos are optional by default.
 
+### Human decisions
+
+For an untouched automatic review with visual proof enabled, Factory fills in the passed checks and evidence from the final Reviewer and three independent Testers. Opening the review saves nothing. If there is a single Builder demo, play it in the lightbox. Once playback starts, **Verify demo & approve locally** records the visual confirmation and approval together. Use this only after checking the behavior. Closing the viewer leaves approval pending. The full review remains available for individual checks, missing recordings, operator edits and discussion.
+
+If a change is needed, add review notes or leave unresolved patch comments. On an eligible automatic review, **Send to Builder** posts the feedback to Team and starts another cycle with the original workspace permissions. The correction becomes a required check for later reviews. Factory verifies the saved feedback and final job before dispatch. If the response is lost, it looks for that exact request before reporting success. A gated Builder, unavailable cycle or concurrent goal keeps the separate handoff path.
+
 ### Independent reruns
 
 When a Builder appends a regression and runs it in one command, the Tester must avoid repeating the edit. For a literal single-line `echo` append followed by `&& node --test` on the same file, a named failure can be cleared by a standalone run that passes the same cases. A compound pass cannot substitute for that standalone run. Other setup, filters and environment changes are outside this equivalence rule. The original command remains in the transcript.

@@ -11,9 +11,11 @@ export function ArtifactList({
   items,
   compact = false,
   context,
+  videoAction,
 }: {
   items: ReturnType<typeof turnArtifacts>
   compact?: boolean
+  videoAction?: import('./ArtifactFile').VideoAction
   context?: string
 }) {
   if (!items.length) return null
@@ -22,6 +24,7 @@ export function ArtifactList({
       {items.map(({ file, source }) => (
         <ArtifactFile
           key={file.job + ':' + file.id}
+          videoAction={videoAction}
           items={items}
           file={file}
           task={source}

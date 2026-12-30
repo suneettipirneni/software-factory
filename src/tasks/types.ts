@@ -30,6 +30,7 @@ export type PatchNote = {
   replies?: { id: string; body: string; created: number }[]
   resolved: boolean
 }
+export type VisualSignoff = Required<Pick<Task, 'acceptance' | 'evidence' | 'visualDecision'>>
 export type Task = {
   automation?: import('../../shared/contracts').AutomationRun
   parent?: number

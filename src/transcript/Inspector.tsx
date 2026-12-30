@@ -83,6 +83,7 @@ export function Inspector({
   discussTask,
   openSourceMessage,
   goals,
+  revise,
   queue,
   openGoals,
   create,
@@ -113,6 +114,7 @@ export function Inspector({
   followOnFloor?: () => void
   discussTask: (task: Task) => void
   openSourceMessage?: () => void
+  revise?: (request: import('../../shared/reviewRevision').RevisionRequest) => Promise<boolean>
   goals: import('../../shared/loops').Goal[]
   queue: number[] | undefined
   openGoals: () => void
@@ -126,7 +128,10 @@ export function Inspector({
   close: () => void
   change: (p: Partial<Task>) => void
   scheduleChange: (task: Task, action: ScheduleAction) => void
-  approve: (proof?: Task['repairProof']) => Promise<void>
+  approve: (
+    proof?: Task['repairProof'],
+    visual?: import('../tasks/types').VisualSignoff,
+  ) => Promise<void>
   finish: (next?: Task, approved?: boolean) => void
   send: (
     task: Task,
@@ -574,6 +579,7 @@ export function Inspector({
         </TabsContent>
         <TabsContent value="Review" className="overflow-auto">
           <Review
+            revise={revise}
             goal={goals.find((g) => g.id === task.goal && g.repo === task.repo)}
             repairStatus={repairStatus}
             locate={(note) => {
@@ -589,9 +595,9 @@ export function Inspector({
             task={reviewTask}
             change={change}
             repairBlock={repair.block}
-            approve={async () => {
+            approve={async (visual) => {
               try {
-                await approve(repair.proof)
+                await approve(repair.proof, visual)
               } catch (error) {
                 repair.reject?.(error instanceof Error ? error.message : 'Approval was not saved.')
                 throw error

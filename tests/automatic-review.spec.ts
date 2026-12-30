@@ -135,18 +135,17 @@ test.describe('recording review', () => {
     const desk = page.locator('.delivery')
     await desk.getByRole('button', { name: /cart.webm/ }).click()
     const video = page.getByRole('dialog').locator('video')
+    const signoff = page.getByRole('button', { name: 'Verify demo & approve locally' })
+    await expect(signoff).toHaveCount(0)
     await video.evaluate(async (el: HTMLVideoElement) => {
       el.muted = true
       await el.play()
     })
     await expect.poll(() => video.evaluate((el: HTMLVideoElement) => el.videoWidth)).toBe(320)
-    await page.keyboard.press('Escape')
-    await desk.getByRole('button', { name: 'I verified all 2 checks' }).click()
-    await desk.getByLabel('Evidence', { exact: true }).fill('Checked the demo.')
-    const approve = desk.getByRole('button', { name: 'Approve delivery' })
-    await expect(approve).toBeDisabled()
-    await desk.getByRole('checkbox', { name: /I reviewed cart.webm/ }).click()
-    await approve.click()
+    await expect(signoff).toBeVisible()
+    if (process.env.FACTORY_EVIDENCE)
+      await page.screenshot({ path: process.env.FACTORY_EVIDENCE + '/demo-signoff.png' })
+    await signoff.click()
     await page.getByRole('button', { name: 'View delivery record' }).click()
     await expect(desk.getByRole('group', { name: 'Visual proof' })).toContainText(
       'Reviewed · cart.webm',
@@ -178,9 +177,13 @@ test('visual proof holds a successful run for an operator and reopening clears t
   await expect(visual).toContainText('No Builder recording')
   if (process.env.FACTORY_EVIDENCE)
     await desk.screenshot({ path: process.env.FACTORY_EVIDENCE + '/visual-proof.png' })
-  await desk.getByRole('checkbox', { name: 'Price is correct' }).click()
-  await desk.getByRole('checkbox', { name: 'Empty cart works' }).click()
-  await desk.getByLabel('Evidence', { exact: true }).fill('Verified in the second cycle.')
+  await expect(desk.getByLabel('Evidence', { exact: true })).toHaveCount(0)
+  await desk.getByRole('button', { name: 'Checks 2/2' }).click()
+  await expect(desk.getByRole('checkbox', { name: 'Price is correct' })).toBeChecked()
+  await expect(desk.getByRole('checkbox', { name: 'Empty cart works' })).toBeChecked()
+  await expect(desk.getByLabel('Evidence', { exact: true })).toHaveValue(
+    /Automatic review · Cycle 2/,
+  )
   const approve = desk.getByRole('button', { name: 'Approve delivery' })
   await expect(approve).toBeDisabled()
   await desk.getByRole('button', { name: 'Review visual proof' }).click()
@@ -226,10 +229,7 @@ test('operator recordings survive reload, stay distinct from Builder files and c
   await page.getByRole('button', { name: 'Review delivery', exact: true }).click({ timeout: 32000 })
   const desk = page.locator('.delivery')
   const proof = desk.getByRole('group', { name: 'Visual proof' })
-  await desk.getByRole('button', { name: 'I verified all 2 checks' }).click()
-  await desk
-    .getByLabel('Evidence', { exact: true })
-    .fill('Compared the subtotal and cleared the cart.')
+  await expect(desk.getByText(/All 2 checks passed/)).toBeVisible()
   await proof.getByRole('button', { name: 'Verify per check' }).click()
   const attach = proof.getByRole('button', { name: 'Attach operator WebM' })
   await expect(attach).toBeEnabled()

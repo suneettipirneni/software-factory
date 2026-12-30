@@ -5,10 +5,15 @@ import { sessionCode } from './sessionCode.ts'
 // Only the harness can move a verified goal into review. Reconstruct the
 // receipt from that checkpoint, never from chat text or editable task fields.
 export function automaticEvidence(goal: Goal) {
+  if (goal.visualReview) return
+  const proof = verifiedEvidence(goal)
+  if (proof) return { reviewAutomation: 'approved' as const, ...proof }
+}
+
+export function verifiedEvidence(goal: Goal) {
   if (
     goal.factoryFlow !== 'automatic-v1' ||
     goal.status !== 'review' ||
-    goal.visualReview ||
     goal.repair ||
     pendingSuites(goal).length
   )
@@ -44,7 +49,6 @@ export function automaticEvidence(goal: Goal) {
     )
   }
   return {
-    reviewAutomation: 'approved' as const,
     acceptance: checks.map((text) => ({ text, done: true })),
     evidence: [
       'Automatic review · Cycle ' + goal.cycle,

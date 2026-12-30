@@ -289,11 +289,11 @@
 .review-results .desk-filter svg {
   color: #ff9e95;
 }
-.delivery-scroll > section[tabindex]:focus {
+.delivery-scroll section[tabindex]:focus {
   outline: none;
   scroll-margin: 0;
 }
-.delivery-scroll > section[tabindex]:focus h3 {
+.delivery-scroll section[tabindex]:focus h3 {
   color: var(--primary);
 }
 .delivery .desk-discussions {

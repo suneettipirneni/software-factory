@@ -88,3 +88,61 @@ test('human feedback goes back to Builder, Tester and Reviewer once after a lost
   await reviewer.click()
   await expect(page.locator('.inspector')).toContainText('SF-' + goal.steps[9].id)
 })
+
+test('automatic visual review sends feedback straight to the next cycle once after a lost response', async ({
+  page,
+}) => {
+  const click = (name: string) => page.getByRole('button', { name, exact: true }).click()
+  await page.goto('/')
+  await page.getByTitle('Goals', { exact: true }).click()
+  await click('New goal')
+  await page.getByLabel('Goal title').fill('Enforce criterion retries')
+  await page.getByLabel('Desired result').fill('Implement cart pricing')
+  await page.getByLabel('Success criteria').fill('Price exact\nEmpty cart supported')
+  await page.getByLabel('Team pipeline').click()
+  await page.getByRole('option', { name: 'Automatic review' }).click()
+  await page.getByRole('switch', { name: 'Review visual proof' }).click()
+  await page.getByLabel('Maximum cycles').click()
+  await page.getByRole('option', { name: '3', exact: true }).click()
+  await click('Start goal')
+  await page.getByRole('button', { name: 'Review delivery', exact: true }).click({ timeout: 32000 })
+  const feedback = 'Also check a mixed cart with an expired discount.'
+  await page.getByLabel('Review notes', { exact: true }).fill(feedback)
+  const desk = page.locator('.delivery')
+  await expect(desk).toContainText('Next cycle · Read only')
+  let requests = 0
+  await page.route('**/api/goals', async (route) => {
+    if (route.request().postDataJSON().action !== 'revise-delivery') return route.continue()
+    requests++
+    const response = await route.fetch()
+    if (!response.ok()) return route.fulfill({ response })
+    await route.abort()
+  })
+  if (process.env.FACTORY_EVIDENCE)
+    await desk.screenshot({ path: process.env.FACTORY_EVIDENCE + '/direct-revision.png' })
+  const reviewed = page.waitForResponse(
+    async (r) =>
+      r.url().endsWith('/api/goals') &&
+      r.ok() &&
+      (await r.json())[0]?.cycle === 3 &&
+      (await r.json())[0]?.status === 'review',
+  )
+  await click('Send to Builder')
+  await expect(page.getByLabel('Acceptance evidence')).toContainText('Review · Cycle 3', {
+    timeout: 20000,
+  })
+  const [goal] = await (await reviewed).json()
+  expect(requests).toBe(1)
+  expect(goal.guides).toHaveLength(1)
+  expect(goal.steps.slice(-5).map((s: { role: string }) => s.role)).toEqual([
+    'Builder',
+    'Tester',
+    'Tester',
+    'Tester',
+    'Reviewer',
+  ])
+  for (const step of goal.steps.slice(-5)) expect(step.prompt).toContain(feedback)
+  await click('Review delivery')
+  await expect(desk).toContainText('All 3 checks passed')
+  await expect(desk.getByRole('button', { name: 'Approve delivery' })).toBeDisabled()
+})
