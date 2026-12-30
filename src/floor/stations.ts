@@ -40,31 +40,39 @@ export function display(
 ) {
   box(p, black, x, y, z, w, h, 0.1, 0.04)
   box(p, 0x0c2941, x, y, z + 0.052, w * 0.9, h * 0.83, 0.01)
-  const n = bars ? 9 : 6
+  // Draw the editor chrome as part of the emissive batch. Small blocks of
+  // indented syntax keep their silhouette at room scale without tiny text.
+  if (!bars) {
+    const ink = light(0x649db6)
+    const accent = light(0xffbe79)
+    const token = (u: number, v: number, width: number, pigment = ink) =>
+      box(p, pigment, x + w * u, y + h * v, z + 0.059, w * width, h * 0.037, 0.005)
+    token(-0.318, 0.33, 0.134, cyan)
+    token(-0.143, 0.33, 0.134)
+    token(0.37, 0.33, 0.05, accent)
+    for (const [i, indent] of [0, 1, 2, 2, 1, 0].entries()) {
+      const line = 0.187 - i * 0.096
+      const offset = indent * 0.066
+      token(-0.376, line, 0.021)
+      token(-0.241 + offset, line, 0.12, i % 3 === 1 ? accent : cyan)
+      const span = [0.27, 0.36, 0.13, 0.29, 0.189, 0.08][i]
+      token(-0.15 + offset + span / 2, line, span)
+    }
+    return
+  }
+  const n = 9
   for (let i = 0; i < n; i++) {
     const a = 0.15 + 0.58 * Math.abs(Math.sin(3.7 * i + 0.49))
-    if (bars)
-      box(
-        p,
-        i % 2 ? cyan : light(0x3c97ff),
-        x + w * (i - 4) * 0.084,
-        y + ((a - 0.75) * h) / 2,
-        z + 0.06,
-        w * 0.054,
-        h * a,
-        0.012,
-      )
-    else
-      box(
-        p,
-        i % 3 ? light(0x6ab8d3) : cyan,
-        x + w * (a / 2 - 0.38),
-        y + h * (2.5 - i) * 0.12,
-        z + 0.06,
-        w * a,
-        h * 0.046,
-        0.012,
-      )
+    box(
+      p,
+      i % 2 ? cyan : light(0x3c97ff),
+      x + w * (i - 4) * 0.084,
+      y + ((a - 0.75) * h) / 2,
+      z + 0.06,
+      w * 0.054,
+      h * a,
+      0.012,
+    )
   }
 }
 export function plant(p: Parent, x: number, z: number) {

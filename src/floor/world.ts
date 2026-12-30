@@ -28,8 +28,8 @@ export function* world(scene: T.Scene, skin: Skin) {
   }
   // Recess the strip between the two bevels of the base.
   for (const side of [-1, 1]) {
-    box(body, light(0x9386e4), 0, -0.3, side * 5.483, 12.96, 0.026, 0.012)
-    box(body, light(0x9386e4), side * 7.004, -0.3, 0, 0.012, 0.026, 9.94)
+    box(body, light(0xcdb695), 0, -0.3, side * 5.483, 12.96, 0.026, 0.012)
+    box(body, light(0xcdb695), side * 7.004, -0.3, 0, 0.012, 0.026, 9.94)
   }
   lightingDetails(body)
   yield

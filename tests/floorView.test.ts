@@ -71,3 +71,10 @@ test('speech avoids compact workload controls even when the scene is crowded', (
     assert.ok(position.bottom - 48 >= 80)
   }
 })
+
+test('speech stays attached to its speaker when the near label blocks one side', () => {
+  const left = bubblePosition(1320, 850, 530, 432, 198, 71, [{ x: 467, y: 312, w: 122, h: 38 }])
+  assert.equal(left.left, 256)
+  const right = bubblePosition(1320, 850, 790, 432, 198, 71, [{ x: 708, y: 312, w: 146, h: 38 }])
+  assert.equal(right.left, 866)
+})

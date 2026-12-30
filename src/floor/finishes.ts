@@ -64,7 +64,7 @@ export function deck(parent: Parent, wood: boolean) {
     new T.MeshStandardMaterial({
       map,
       metalness: wood ? 0.14 : 0.4,
-      roughness: wood ? 0.43 : 0.29,
+      roughness: wood ? 0.43 : 0.4,
     }),
   )
   surface.rotation.x = -Math.PI / 2

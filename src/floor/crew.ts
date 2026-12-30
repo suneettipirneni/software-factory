@@ -1,4 +1,17 @@
-import { box, cyl, oval, group, batch, light, contact, plate, ring, type Parent } from './parts'
+import { visor } from './visor'
+import {
+  box,
+  cyl,
+  oval,
+  group,
+  batch,
+  light,
+  contact,
+  plate,
+  turned,
+  ring,
+  type Parent,
+} from './parts'
 import { steel, black, trim, white, yellow, oak, cyan, type Skin } from './palette'
 export function worker(parent: Parent, color: number, hat: Skin = 'Factory') {
   const root = group(parent)
@@ -11,25 +24,31 @@ export function worker(parent: Parent, color: number, hat: Skin = 'Factory') {
     const arm = group(root, side * 0.335, 0.477, 0)
     arm.name = side === 1 ? 'wave' : 'rest'
     arm.rotation.z = 0.22 * side
-    oval(arm, black, 0, -0.02, 0, 0.198, 0.22, 0.22)
-    oval(arm, color, 0, -0.09, 0, 0.196, 0.288, 0.275)
-    oval(arm, trim, 0, -0.217, 0.026, 0.16, 0.178, 0.188)
+    oval(arm, trim, 0, -0.02, 0, 0.198, 0.22, 0.22, [12, 8])
+    box(arm, color, 0, -0.055, 0, 0.211, 0.208, 0.252, 0.091)
+    cyl(arm, steel, 0, -0.161, 0.025, 0.092, 0.056)
+    cyl(arm, trim, side * 0.105, -0.05, 0, 0.062, 0.015).rotation.z = Math.PI / 2
+    oval(arm, white, -side * 0.057, -0.207, 0.102, 0.078, 0.106, 0.094, [10, 7])
+    oval(arm, white, 0, -0.217, 0.026, 0.182, 0.174, 0.199, [14, 9])
+    batch(arm)
   }
   box(suit, black, 0, 0.391, 0, 0.56, 0.489, 0.444, 0.157)
-  box(suit, color, 0, 0.427, 0.024, 0.583, 0.338, 0.466, 0.144)
+  box(suit, white, 0, 0.427, 0.024, 0.583, 0.338, 0.466, 0.144)
   box(suit, black, 0, 0.43, 0.254, 0.287, 0.141, 0.046, 0.022)
-  box(suit, cyan, 0, 0.432, 0.278, 0.15, 0.042, 0.01)
+  for (const x of [-0.065, 0, 0.065])
+    box(suit, x === 0.065 ? steel : cyan, x, 0.432, 0.278, 0.042, 0.056, 0.01)
+  plate(suit, color, 0, 0.292, 0.016, 0.56, 0.059, 0.45, 0.171)
   cyl(suit, trim, 0, 0.608, 0, 0.173, 0.131)
   const head = group(root, 0, 0.904, 0)
   head.name = 'head'
   head.rotation.x = -0.254
-  box(head, white, 0, 0, 0, 0.885, 0.626, 0.685, 0.206)
-  box(head, steel, 0, 0, 0.196, 0.842, 0.549, 0.342, 0.169)
-  box(head, 0x071321, 0, 0, 0.212, 0.822, 0.527, 0.345, 0.17)
+  box(head, white, 0, 0, 0, 0.889, 0.626, 0.585, 0.206)
+  box(head, steel, 0, 0, 0.152, 0.857, 0.566, 0.352, 0.172)
+
   for (const side of [-1, 1]) {
-    cyl(head, color, side * 0.439, 0, -0.048, 0.177, 0.098).rotation.z = Math.PI / 2
+    cyl(head, color, side * 0.439, 0, -0.048, 0.186, 0.098).rotation.z = Math.PI / 2
     cyl(head, black, side * 0.495, 0, -0.048, 0.122, 0.028).rotation.z = Math.PI / 2
-    cyl(head, cyan, side * 0.512, 0, -0.048, 0.079, 0.012).rotation.z = Math.PI / 2
+    cyl(head, cyan, side * 0.512, 0, -0.048, 0.062, 0.012).rotation.z = Math.PI / 2
   }
   const cap = group(head, 0, -0.785, 0)
   if (hat === 'Kitchen') {
@@ -39,20 +58,43 @@ export function worker(parent: Parent, color: number, hat: Skin = 'Factory') {
     cyl(cap, black, 0, 1.08, 0, 0.3, 0.25)
     cyl(cap, yellow, 0, 1.031, 0, 0.366, 0.043)
   } else if (hat === 'Factory') {
-    oval(cap, color, 0, 1.02, 0, 0.94, 0.469, 0.732)
-    box(cap, color, 0, 1.028, 0.135, 0.94, 0.077, 0.638, 0.038)
-    oval(cap, color, 0, 1.159, 0, 0.137, 0.223, 0.542)
-    box(cap, white, 0, 1.155, 0.279, 0.123, 0.103, 0.048, 0.023)
+    // Pressed crown with a rolled lip and a recessed graphite gasket.
+    turned(cap, color, 0, 1.038, -0.014, [
+      [0, 0],
+      [0.46, 0],
+      [0.465, 0.021],
+      [0.454, 0.055],
+      [0.423, 0.126],
+      [0.366, 0.176],
+      [0.278, 0.209],
+      [0.159, 0.221],
+      [0, 0.224],
+    ]).scale.z = 0.79
+    plate(cap, trim, 0, 1.016, 0.074, 0.963, 0.034, 0.788, 0.295)
+    plate(cap, color, 0, 1.045, 0.074, 0.984, 0.053, 0.81, 0.307)
+    box(cap, trim, 0, 1.134, 0.318, 0.221, 0.125, 0.084, 0.039)
+    box(cap, light(0xffeac0), 0, 1.134, 0.362, 0.163, 0.061, 0.014)
+    for (const side of [-1, 1]) {
+      box(cap, color, side * 0.132, 1.192, -0.01, 0.05, 0.15, 0.38, 0.025)
+      for (let i = 0; i < 3; i++)
+        box(
+          cap,
+          trim,
+          side * 0.313,
+          1.102 + i * 0.023,
+          0.247 - i * 0.011,
+          0.067,
+          0.012,
+          0.024,
+        ).rotation.y = side * 0.65
+    }
   }
   // Rear power pack stays legible when the camera orbits behind the worker.
   box(suit, trim, 0, 0.328, -0.212, 0.324, 0.278, 0.131, 0.035)
   box(suit, cyan, 0, 0.38, -0.281, 0.177, 0.046, 0.017)
   batch(suit)
   batch(head)
-  const eyes = group(head, 0, 0.006, 0.385)
-  eyes.name = 'eyes'
-  for (const side of [-1, 1]) box(eyes, cyan, side * 0.171, 0, 0, 0.076, 0.189, 0.031, 0.015)
-  batch(eyes)
+  visor(head)
   contact(root, 0, 0.028, 0, 1.55, 1.21, 0.97)
   return root
 }

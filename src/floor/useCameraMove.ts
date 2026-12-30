@@ -50,7 +50,7 @@ export function useCameraMove(
       }[action.zone]
       end.set(action.zone === 'Queued' ? 11 : 7.45, Math.PI / 2 - tilt, angle)
     } else if (home) {
-      end.setFromVector3(new Vector3(10, 17, 22.5).setLength(distance))
+      end.setFromVector3(new Vector3(8.4, 18, 22.5).setLength(distance))
     } else {
       end.radius =
         distance /

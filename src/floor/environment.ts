@@ -40,7 +40,7 @@ export function setupLighting(scene: T.Scene, software = false) {
     wash.addColorStop(0, '#a0acbd')
     wash.addColorStop(0.24, '#1e2130')
     wash.addColorStop(0.48, '#0d111b')
-    wash.addColorStop(0.61, '#342856')
+    wash.addColorStop(0.61, '#392f2b')
     wash.addColorStop(0.81, '#090a0d')
     c.fillStyle = wash
     c.fillRect(0, 0, 1024, 512)
@@ -56,7 +56,7 @@ export function setupLighting(scene: T.Scene, software = false) {
     ]) {
       c.shadowBlur = 18
       c.shadowColor = '#bed1ff88'
-      c.fillStyle = x === 694 ? '#b8e7ff' : x === 25 ? '#ccd2ff' : '#fffaff'
+      c.fillStyle = x === 694 ? '#b8e7ff' : x === 25 ? '#ffdbac' : '#fffaff'
       c.fillRect(x, y, w, h)
     }
   })
@@ -65,7 +65,7 @@ export function setupLighting(scene: T.Scene, software = false) {
   scene.environmentIntensity = 1.14
 
   scene.add(new T.HemisphereLight(0xd9e6ff, 0x4d3945, 0.48))
-  const key = new T.DirectionalLight(0xffe6c8, 4.04)
+  const key = new T.DirectionalLight(0xffdeb1, 4.5)
   key.position.set(-6, 9, 5)
   key.castShadow = true
   const resolution = software ? 512 : 1024
@@ -75,10 +75,10 @@ export function setupLighting(scene: T.Scene, software = false) {
   key.shadow.bias = -0.00015
   key.shadow.radius = 4
   scene.add(key)
-  const rim = new T.DirectionalLight(0x9ed5ff, 2.65)
+  const rim = new T.DirectionalLight(0xa5d6ff, 3.2)
   rim.position.set(4, 3, -6)
   scene.add(rim)
-  const fill = new T.DirectionalLight(0xb0adfc, 0.93)
+  const fill = new T.DirectionalLight(0xcfdfff, 0.82)
   fill.position.set(2, 1, 4)
   scene.add(fill)
 }

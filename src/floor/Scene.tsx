@@ -47,9 +47,12 @@ function SetPieces({
   const drawing = useRef(false)
   // Keep Fiber's animation clock running, but never queue more software
   // frames behind a pending first draw.
-  useFrame(() => {
-    if (software && !drawing.current) gl.render(scene, camera)
-  }, software ? 1 : 0)
+  useFrame(
+    () => {
+      if (software && !drawing.current) gl.render(scene, camera)
+    },
+    software ? 1 : 0,
+  )
   const elapsed = useRef(0)
   const [set, setModel] = useState<{ model: T.Scene; animate: (time: number) => void }>()
   const [failure, setFailure] = useState<Error>()
@@ -232,7 +235,7 @@ function Viewport({
   // A modest telephoto perspective maintains readable stations without
   // flattening the highlights across surfaces that point the same way.
   const aspect = Math.max(1, size.width) / Math.max(1, size.height)
-  const fov = T.MathUtils.radToDeg(2 * Math.atan(Math.max(16.45, 19.25 / aspect) / (distance * 2)))
+  const fov = T.MathUtils.radToDeg(2 * Math.atan(Math.max(15.76, 18.85 / aspect) / (distance * 2)))
   useLayoutEffect(() => {
     if (camera instanceof T.PerspectiveCamera) {
       camera.aspect = aspect
@@ -316,7 +319,7 @@ export default function Scene({
       shadows="percentage"
       frameloop={props.motion && !props.covered ? 'always' : 'demand'}
       dpr={[1.25, 2]}
-      camera={{ position: [10, 17, 22.5], fov: 30, near: 0.1, far: 130 }}
+      camera={{ position: [8.4, 18, 22.5], fov: 30, near: 0.1, far: 130 }}
       gl={{ antialias: true, alpha: false }}
     >
       <Viewport props={props} action={action} onZoom={onZoom} ready={ready} />

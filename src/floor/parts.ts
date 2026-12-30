@@ -63,8 +63,9 @@ export function oval(
   w: number,
   h: number,
   d: number,
+  segments: [number, number] = [20, 14],
 ) {
-  const m = mesh(p, new T.SphereGeometry(0.5, 20, 14), c, x, y, z)
+  const m = mesh(p, new T.SphereGeometry(0.5, ...segments), c, x, y, z)
   m.scale.set(w, h, d)
   return m
 }
