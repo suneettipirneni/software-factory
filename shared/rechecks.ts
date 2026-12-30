@@ -1,3 +1,4 @@
+import { failureSuite, standaloneSuite } from './suiteInvocation.ts'
 import { sessionCode } from './sessionCode.ts'
 import type { Goal, GoalGuide } from './loops.ts'
 
@@ -46,7 +47,8 @@ export function suiteRetries(g: Goal) {
       agent: step.agent || step.role,
       id: step.id,
     }
-    for (const { command, state, excerpt, cases, overflow } of step.suites ?? []) {
+    for (const { command: raw, state, excerpt, cases, overflow } of step.suites ?? []) {
+      const command = state === 'failed' ? failureSuite(raw, !!cases?.length) : standaloneSuite(raw)
       const key = slot + ':' + command
       const prior = retries.get(key)
       if (state === 'failed') {

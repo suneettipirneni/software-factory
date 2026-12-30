@@ -1,3 +1,4 @@
+import { standaloneSuite } from '../../shared/suiteInvocation.ts'
 import { collectSample, sampleBrief } from './workSamples.ts'
 import { assertPlanPolicy, assessPlan, planBrief } from './intent.ts'
 import { initiativeByRole } from './initiative.ts'
@@ -332,7 +333,13 @@ export function results(job: Pick<Job, 'outcome' | 'events'>, step: Step, repo?:
         if (
           failed ? suiteCommand(command) || reportedFailure : !discovers && coverage !== 'empty'
         ) {
-          const result = suiteResult(command, output, failed, excerpt, required.get(command))
+          const result = suiteResult(
+            command,
+            output,
+            failed,
+            excerpt,
+            required.get(standaloneSuite(command)),
+          )
           ;(step.suites ??= []).push(result)
         }
       }

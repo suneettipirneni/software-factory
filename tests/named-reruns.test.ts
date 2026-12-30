@@ -260,3 +260,45 @@ test('a regression found during review returns to Builder and must pass in a lat
   assert.equal(retry.phase, 'cleared')
   assert.equal(retry.failure.job, review.job)
 })
+
+const appendFailure = String.raw`/bin/zsh -lc "echo \"test('discount exceeds subtotal',()=>assert.equal(net(200,250),0))\" >> price.test.mjs && node --test price.test.mjs"`
+test('a Builder append is never required to rerun the named Node test', () => {
+  const g = goal()
+  const builder = run(g, '✖ discount exceeds subtotal (1.055ms)\nℹ fail 1', 1, appendFailure)
+  builder.role = 'Builder'
+  assert.equal(builder.commands[0], appendFailure)
+  assert.equal(suiteRetries(g)[0].command, 'node --test price.test.mjs')
+  assert.match(briefing(g), /Failed suite · "node --test price.test.mjs"/)
+  for (const command of [
+    'node --test renamed.mjs',
+    'node --test price.test.mjs --test-only',
+    appendFailure,
+  ]) {
+    run(g, '✔ discount exceeds subtotal', 0, command)
+    assert.equal(suiteRetries(g)[0].phase, 'required')
+  }
+  const resumed: Goal = JSON.parse(JSON.stringify(g))
+  const rerun = "/bin/zsh -lc 'node --test price.test.mjs'"
+  run(resumed, '✔ discount exceeds subtotal # SKIP', 0, rerun)
+  assert.equal(suiteRetries(resumed)[0].phase, 'required')
+  run(resumed, '✔ discount exceeds subtotal (0.15ms)', 0, rerun)
+  assert.equal(suiteRetries(resumed)[0].phase, 'cleared')
+})
+test('only a single literal append to the tested file with named failures can be separated', () => {
+  for (const cmd of [
+    appendFailure.replace('echo', 'echo $VALUE'),
+    appendFailure.replace('echo', 'cd src && echo'),
+    appendFailure.replace('>> price', '>> other'),
+    appendFailure.replace(' && node', ' && false && node'),
+    appendFailure.replace(' && node', ' ; node'),
+    appendFailure.replace('net', '$(whoami)'),
+    appendFailure.replace('mjs"', 'mjs | cat"'),
+  ]) {
+    const g = goal()
+    run(g, '✖ regression', 1, cmd)
+    assert.ok(suiteRetries(g).every((s) => s.command !== 'node --test price.test.mjs'))
+  }
+  const g = goal()
+  run(g, 'No output', 1, appendFailure)
+  assert.equal(suiteRetries(g)[0].command, appendFailure)
+})

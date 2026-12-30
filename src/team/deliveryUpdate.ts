@@ -1,3 +1,4 @@
+import { handoffResult } from '../goals/handoffResult.ts'
 import { cycleReturn } from '../goals/cycleReturn.ts'
 import { parseIntent } from '../../shared/intent.ts'
 import { stepEvidence } from './handoffView.ts'
@@ -73,6 +74,7 @@ export function deliveryUpdate(goal: Goal, tasks: Task[], notes: Map<string, Tea
           : undefined,
       outcome:
         questionStatus(goal, step) ||
+        handoffResult(step, goal.steps[index + 1])?.label ||
         step.verification?.state ||
         step.outcome ||
         current?.stage ||

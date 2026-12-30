@@ -1,3 +1,4 @@
+import { stageResult } from './handoffResult'
 import { ArtifactList } from '../transcript/ArtifactList'
 import { cycleArtifacts } from '../transcript/artifactSources'
 import '@/components/ui/handoff-edge.css'
@@ -22,24 +23,16 @@ import { currentWork } from '../tasks/activity'
 import { sessionCode } from '../../shared/sessionCode'
 
 type Props = { goal: Goal; tasks: Task[]; inspect: (t: Task) => void }
-export function stepStatus(s: Step) {
-  if (s.blockerId) return 'question'
-  if (!s.outcome) return 'pending'
-  if (s.outcome !== 'completed') return 'interrupted'
-  if (s.gate?.state === 'met' && s.failed === 1) return 'baseline'
-  if (
-    s.verification?.state === 'incomplete' ||
-    s.verification?.state === 'missing' ||
-    s.verification?.state === 'failed' ||
-    s.failed ||
-    s.trial?.state === 'rejected' ||
-    s.planning === 'retry' ||
-    s.planning === 'blocked' ||
-    s.criteria?.some((check) => check.state !== 'pass') ||
-    (s.role === 'Reviewer' && s.summary?.trim().endsWith('VERDICT: REVISE'))
-  )
-    return 'revise'
-  return 'complete'
+const statusIcons = {
+  complete: Check,
+  planned: Check,
+  baseline: Check,
+  revise: RotateCcw,
+  retried: RotateCcw,
+  interrupted: CircleAlert,
+  handoff: ArrowUpRight,
+  pending: Clock3,
+  question: Clock3,
 }
 // Consecutive test jobs execute in order. Only the last job in the stack
 // hands off to the next column, even when all testers have the same profile.
@@ -269,7 +262,8 @@ export function CycleCrew({ goal, tasks, inspect }: Props) {
               const origin = assignmentOrigin(goal, position)
               const previous = goal.steps[position - 1]
               const task = transcriptFor(goal, step, tasks)
-              const state = stepStatus(step)
+              const next = goal.steps[position + 1]
+              const { phase: state, label: result } = stageResult(step, next)
               const live =
                 state === 'pending' &&
                 task?.following &&
@@ -288,31 +282,9 @@ export function CycleCrew({ goal, tasks, inspect }: Props) {
                 specialization && label === step.role + ' · ' + specialization
                   ? specialization
                   : label
-              const Status =
-                state === 'complete' || questionStatus(goal, step) === 'Answered'
-                  ? Check
-                  : state === 'revise'
-                    ? RotateCcw
-                    : state === 'interrupted'
-                      ? CircleAlert
-                      : Clock3
-              const detail =
-                questionStatus(goal, step) ??
-                (live
-                  ? currentWork(task).label
-                  : state === 'baseline'
-                    ? 'Reproduced'
-                    : state === 'revise'
-                      ? 'Needs revision'
-                      : state === 'interrupted'
-                        ? step.outcome
-                        : state === 'pending'
-                          ? 'Pending'
-                          : step.verification?.state === 'checked'
-                            ? 'Verified'
-                            : step.role === 'Lead'
-                              ? 'Planned'
-                              : 'Complete')
+              const question = questionStatus(goal, step)
+              const Status = question === 'Answered' ? Check : statusIcons[state]
+              const detail = question ?? (live ? currentWork(task).label : result)
               return (
                 <div
                   className="cycle-node"

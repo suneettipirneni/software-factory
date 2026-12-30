@@ -1,3 +1,4 @@
+import { stageResult } from './handoffResult'
 import { parseIntent } from '../../shared/intent'
 import { IntentReview } from './IntentReview'
 import { ChangingText } from '@/components/ui/changing-text'
@@ -6,7 +7,7 @@ import { GoalNavigator, GoalTemplates } from './GoalNavigator'
 import { DecisionHistory } from './DecisionHistory'
 import { BlockerAnswer } from './BlockerAnswer'
 import { RevisionRequest } from './RevisionRequest'
-import { CycleCrew, stepStatus } from './CycleCrew'
+import { CycleCrew } from './CycleCrew'
 import { AcceptanceProgress } from './AcceptanceProgress'
 import { FlowProgress } from './Flow'
 import { RepairReturn } from './RepairReturn'
@@ -420,7 +421,8 @@ export function Goals({
                   const task = tasks.find((t) => t.id === s.id && t.job === s.job)
                   const issue = s.verification && s.verification.state !== 'checked'
                   const running = !s.outcome && task?.following
-                  const state = stepStatus(s)
+                  const next = goal.steps[goal.steps.length - i]
+                  const { phase: state, label: result } = stageResult(s, next)
                   const answer = answerFor(goal, s)
                   const unsuccessful = state === 'revise' || state === 'interrupted'
                   const plan = s.planning === 'ready' ? parseIntent(s.summary) : undefined
@@ -442,9 +444,9 @@ export function Goals({
                             {questionStatus(goal, s) ||
                               (running
                                 ? task.stage
-                                : s.outcome && s.outcome !== 'completed'
-                                  ? s.outcome
-                                  : s.verification?.state || 'completed')}
+                                : state === 'revise' && issue
+                                  ? s.verification?.state
+                                  : result)}
                           </TraceDescription>
                         </TraceLine>
                       </TraceCollapsibleTrigger>

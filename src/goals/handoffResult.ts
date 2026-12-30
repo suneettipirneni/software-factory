@@ -1,0 +1,50 @@
+import type { Step } from '../../shared/loops.ts'
+
+// A failed command remains in the transcript. Its exit status alone does
+// not tell us whether the harness rejected or advanced the assignment.
+export function handoffResult(step: Step, next?: Step) {
+  if (step.blockerId || !step.outcome) return
+  const sameCycle = next && next.cycle === step.cycle && next.job !== step.job
+  if (
+    sameCycle &&
+    next.role === step.role &&
+    next.slot !== undefined &&
+    next.slot === step.slot &&
+    (step.outcome !== 'completed' || step.planning === 'retry' || !step.summary?.trim())
+  )
+    return { phase: 'retried', label: 'Retried' } as const
+  if (step.outcome !== 'completed') return
+  if (step.role === 'Lead' && step.planning === 'ready')
+    return { phase: 'planned', label: 'Plan ready' } as const
+  if (step.role === 'Builder' && step.failed && !step.gate && sameCycle && next.role !== 'Builder')
+    return { phase: 'handoff', label: 'Handed off' } as const
+}
+
+export function stageResult(step: Step, next?: Step) {
+  const handoff = handoffResult(step, next)
+  if (handoff) return handoff
+  if (step.blockerId) return { phase: 'question', label: 'Question' } as const
+  if (!step.outcome) return { phase: 'pending', label: 'Pending' } as const
+  if (step.outcome !== 'completed') return { phase: 'interrupted', label: step.outcome } as const
+  if (step.gate?.state === 'met' && step.failed === 1)
+    return { phase: 'baseline', label: 'Reproduced' } as const
+  if (
+    (step.verification && step.verification.state !== 'checked') ||
+    step.failed ||
+    step.trial?.state === 'rejected' ||
+    step.planning === 'retry' ||
+    step.planning === 'blocked' ||
+    step.criteria?.some((check) => check.state !== 'pass') ||
+    (step.role === 'Reviewer' && step.summary?.trim().endsWith('VERDICT: REVISE'))
+  )
+    return { phase: 'revise', label: 'Needs revision' } as const
+  return {
+    phase: 'complete',
+    label:
+      step.verification?.state === 'checked'
+        ? 'Verified'
+        : step.role === 'Lead'
+          ? 'Planned'
+          : 'Complete',
+  } as const
+}

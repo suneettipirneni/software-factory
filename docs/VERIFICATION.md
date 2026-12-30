@@ -1,5 +1,13 @@
 # Factory verification · 28 December 2026
 
+## 30 December 2026 · Live Codex discount regression
+
+In a disposable local Git checkout, a read-only Lead reproduced a negative order total. The Builder added a failing regression and clamped the result at zero. Cycle one exhausted its budget. The rerun matcher had required repeating a test-file edit alongside the test. Replaying the saved events after the fix credited the independent pass of `discount exceeds subtotal` without rewriting the original decision.
+
+The sandbox blocked Chromium. An independent host run of `node --test price.test.mjs` passed all three cases. Playwright ran the unchanged demo against the same source and recorded a $200 subtotal becoming $150 and $0 for discounts of $50 and $250 respectively. In a guided second cycle the Builder attached the supplied WebM with attribution. Behavior, Boundaries, Regression and Reviewer verified the result. Both criteria passed. Review played the byte-identical 46,547-byte attachment and left visual approval pending.
+
+The journal retained 11 completed jobs and two stopped attempts. The audit encountered disk exhaustion and later mistook an earlier failure for a current one. Both interruptions recovered from saved state. This verifies recovery and playback with operator assistance. Autonomous capture remains unverified.
+
 ## 29 December 2026 · Team excerpts through delivery
 
 A signed-in run of `node tests/builder-live.cjs --from-team --resume-draft --signed-in --require-check` reproduced a negative cart total in a disposable checkout. Two selected passages survived a backend restart. The excluded passage stayed out of all four agent prompts. A branch switch invalidated the first Builder approval. Only the revised, approved proposal ran with write access.
@@ -156,10 +164,10 @@ The final local checks passed 292 unit tests, 91 integration tests and 10 select
 
 A 72-second signed-in Electron run used two Codex turns in a disposable repair worktree. The first repaired a negative discount total. The reviewer marked the implementation patch, returned to it from a thread, requested a missing boundary case and sent the feedback to the same session. The second turn added the test. Unreviewed showed only the new patch. Three tests passed. The 36-case independent matrix passed after the repair, after the revision, on a separate delivery branch and after replay of the exported patch. Git confirmed the staged delivery matched the export. The original operator edit survived. A same-named sibling had no Team or friction data. Approval and the agent's resolved notice survived a full restart.
 
-| Turn | Text lengths | Worker positions | Visible frame intervals | Median | p95 | Longest |
-| --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| Repair | 17 | 25 | 1,618 | 16.7 ms | 18.0 ms | 33.8 ms |
-| Regression test | 10 | 20 | 996 | 16.7 ms | 18.0 ms | 18.7 ms |
+| Turn            | Text lengths | Worker positions | Visible frame intervals |  Median |     p95 | Longest |
+| --------------- | -----------: | ---------------: | ----------------------: | ------: | ------: | ------: |
+| Repair          |           17 |               25 |                   1,618 | 16.7 ms | 18.0 ms | 33.8 ms |
+| Regression test |           10 |               20 |                     996 | 16.7 ms | 18.0 ms | 18.7 ms |
 
 Both traces had zero background interruptions. These are renderer timings for this run. They do not measure cold launch or guarantee smoothness on other hardware.
 
@@ -173,10 +181,10 @@ The signed-in read-only knowledge run selected a Team message, saved a project r
 
 A separate signed-in run in the rebuilt unsigned Apple silicon Electron app used two workspace-write turns on a disposable Git worktree. The Builder repaired the reproduced failure. A review comment led to a follow-up adding boundary coverage. The operator reviewed the second file and approved the delivery. The app exported a patch matching Git and staged it on a separate branch. Verification covered 36 independent checks after repair, after the follow-up, in the delivery worktree and after replaying the downloaded patch on a clean baseline. The existing edit in the primary checkout survived. Approval, attribution and the Team resolution survived restart. The run finished in 67 seconds with 27 screenshots. The previous run took 72 seconds. Model timing varies between runs.
 
-| Turn | Visible frame intervals | Median | p95 | Maximum | Distinct text lengths | Worker positions |
-| --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| Repair | 1,331 | 16.7 ms | 17.4 ms | 18.7 ms | 20 | 25 |
-| Follow-up | 1,002 | 16.7 ms | 17.6 ms | 18.7 ms | 11 | 15 |
+| Turn      | Visible frame intervals |  Median |     p95 | Maximum | Distinct text lengths | Worker positions |
+| --------- | ----------------------: | ------: | ------: | ------: | --------------------: | ---------------: |
+| Repair    |                   1,331 | 16.7 ms | 17.4 ms | 18.7 ms |                    20 |               25 |
+| Follow-up |                   1,002 | 16.7 ms | 17.6 ms | 18.7 ms |                    11 |               15 |
 
 The traces exclude startup. Neither trace had a background interruption. A separate desktop smoke test exercised recovery and project persistence with zero jobs. TypeScript, formatting, 347 unit tests and 96 integration tests passed. Chromium covered 20 distinct selected scenarios over several runs, including stale selection recovery, changed agent rejection, batch evidence, role attribution, checkout previews and accessibility. The final seven included 320px keyboard focus, footer placement and comparison overflow. This was a targeted browser pass. The production bundler still warns about chunks over 700 kB.
 
@@ -200,14 +208,14 @@ A separate signed-in read-only session in the rebuilt unsigned macOS arm64 app e
 
 Run `pnpm build` then `node tests/startup.cjs` to collect three fresh contexts at 1280×840. The table gives medians in Chromium with software WebGL on this machine. Shell means the New session control mounted. Transcript time includes the test click and waiting for seeded text.
 
-| Metric | Before | After |
-| --- | ---: | ---: |
-| Script requests before opening a session | 65 | 33 |
-| Decoded JavaScript bytes | 3,111,325 | 2,081,877 |
-| Shell (ms) | 154 | 126 |
-| First contentful paint (ms) | 184 | 152 |
-| Floor ready (ms) | 2,896 | 2,517 |
-| First transcript (ms) | 569 | 597 |
+| Metric                                   |    Before |     After |
+| ---------------------------------------- | --------: | --------: |
+| Script requests before opening a session |        65 |        33 |
+| Decoded JavaScript bytes                 | 3,111,325 | 2,081,877 |
+| Shell (ms)                               |       154 |       126 |
+| First contentful paint (ms)              |       184 |       152 |
+| Floor ready (ms)                         |     2,896 |     2,517 |
+| First transcript (ms)                    |       569 |       597 |
 
 The first transcript took 28 ms longer in this small sample. Initial software rendering still produced a 1.92–2.32 s long task. A separate trace attributed most of a 2.34 s stall to GPU pixel readback. A warm-up experiment delayed scene readiness and was removed. The two bundle warnings over 700 kB are on-demand language grammars. Neither was requested at startup. The unsigned desktop smoke run recorded a maximum 82.5 ms frame interval during project creation and verified backup, recovery, checkout replacement protection and relaunch. This narrower interval does not measure all cold launches.
 
