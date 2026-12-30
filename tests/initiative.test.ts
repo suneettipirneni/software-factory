@@ -87,3 +87,22 @@ test('masked failures need a fresh standalone suite even across edits', () => {
   check(c, command('verified'))
   assert.equal(c.advice('handoff'), '')
 })
+
+test('a fresh passing summary replaces an empty selection, without erasing named failures', () => {
+  const c = workCoach('read-only')
+  const earlier = command('earlier')
+  c.observe('started', earlier)
+  const skipped = {
+    ...command('empty', 'pytest -k ledger'),
+    aggregated_output: '2 skipped in 0.2s',
+  }
+  check(c, skipped)
+  c.observe('completed', { ...earlier, aggregated_output: '1 passed' })
+  check(c, command('diff', 'git diff --check'))
+  assert.match(c.advice('handoff'), /selection/)
+  check(c, { ...command('failed'), exit_code: 1, aggregated_output: '✖ checkout\n1 failed' })
+  check(c, { ...command('fixedSelection', 'pytest -k checkout'), aggregated_output: '2 passed' })
+  assert.match(c.advice('handoff'), /failed/)
+  check(c, { ...command('fixed'), aggregated_output: '✔ checkout\nℹ pass 1' })
+  assert.equal(c.advice('handoff'), '')
+})

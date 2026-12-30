@@ -1,3 +1,5 @@
+import { execFileSync } from 'node:child_process'
+import { results } from '../server/codex/loop.ts'
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { verificationProblem } from '../server/codex/verification.ts'
@@ -189,4 +191,43 @@ test('legacy checkpoints retain the command fallback and verdict-only review', (
   assert.equal(verificationProblem(g, reviewer), undefined)
   reviewer.summary = 'VERDICT: REVISE'
   assert.match(verificationProblem(g, reviewer)!, /requested changes/)
+})
+
+test('a real zero-exit skipped suite vetoes Reviewer signoff until fresh evidence arrives', () => {
+  const { g, reviewer } = fixture()
+  function run(id: string, skip: boolean) {
+    const script =
+      'require("node:test")' +
+      (skip ? '.skip' : '') +
+      '("ledger",()=>require("node:assert/strict").equal(2+2,4))'
+    const aggregated_output = execFileSync(process.execPath, ['-e', script], {
+      encoding: 'utf8',
+      env: { PATH: process.env.PATH, NO_COLOR: '1' },
+    })
+    assert.match(aggregated_output, skip ? /pass 0/ : /pass 1/)
+    return {
+      type: 'command_execution',
+      id,
+      command: "node -e '" + script + "'",
+      exit_code: 0,
+      status: 'completed',
+      aggregated_output,
+    }
+  }
+  const ignored = run('ignored', true)
+  const passing = run('green', false)
+  function replay(fresh: boolean) {
+    const step = { ...reviewer, commands: [], verification: undefined }
+    const events = [
+      ...(fresh ? [] : [{ type: 'item.started', item: passing }]),
+      { type: 'item.completed', item: ignored },
+      ...(fresh ? [{ type: 'item.started', item: passing }] : []),
+      { type: 'item.completed', item: passing },
+      { type: 'item.completed', item: { type: 'agent_message', text: reviewer.summary } },
+    ].map((row) => JSON.stringify(row))
+    results({ events, outcome: 'completed' }, step, g.repo, g)
+    return verificationProblem(g, step)
+  }
+  assert.match(replay(false)!, /Reviewer · No tests executed/)
+  assert.equal(replay(true), undefined)
 })

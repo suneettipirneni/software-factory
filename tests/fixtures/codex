@@ -141,6 +141,15 @@ createInterface({input:process.stdin}).on('line',line=>{
   emit({method:'turn/completed',params:{turn:{status:'completed'}}})
   return
  }
+ if(prompt.includes('Objective: Correct empty discovery')){
+  const empty=prompt.startsWith('Local Factory delivery loop. You are the Tester. Cycle 1 ')
+  emit({method:'item/completed',params:{item:{...item,aggregatedOutput:empty?'Tests: 2 skipped, 2 total':'Tests: 2 passed, 2 total',exitCode:0}}})
+  if(empty) emit({method:'item/completed',params:{item:{...item,id:'diff',command:'git diff --check',aggregatedOutput:'',exitCode:0}}})
+  const text=prompt.includes('You are the Reviewer.')?criteria+'VERDICT: PASS':'Checked.'
+  emit({method:'item/completed',params:{item:{type:'agentMessage',id:'02',text}}})
+  emit({method:'turn/completed',params:{turn:{status:'completed'}}})
+  return
+ }
  if(prompt.includes('Objective: Verify Builder regression')){
   const builder=prompt.startsWith('Local Factory delivery loop. You are the Builder.')
   const tester=prompt.startsWith('Local Factory delivery loop. You are the Tester.')

@@ -229,6 +229,7 @@ test('runner failure summaries veto a masked exit code, including after another 
     'Tests run: 3, Failures: 0, Errors: 1, Skipped: 0',
     'FAIL\texample.org/module\t0.302s',
     'Tests: 2 passed, 1 failed, 3 total',
+    'Tests  2 passed | 1 failed (3)',
   ]) {
     const second = completed(1, [cmd('node --check src/index.js'), cmd('make test', output)])
     assert.equal(second.verification?.state, 'failed', output)
@@ -385,4 +386,81 @@ test('a Builder failure belongs to the first Tester slot and survives a differen
   attempt(3, [cmd(command, '1 passed')])
   assert.equal(goalProgress(g).checked, 1)
   assert.match(briefing(g), /Failed suite · "pnpm test -- discount"/)
+})
+
+test('empty and all-skipped runs need a real replacement before a Tester slot counts', () => {
+  for (const [command, output] of [
+    ['node --test', 'ℹ tests 0\nℹ pass 0'],
+    ['pnpm test', '2 tests skipped'],
+    ['pytest -q', '=== 2 skipped, 1 deselected in 0.03s ==='],
+    ['npx jest', 'Tests:       2 skipped, 2 total'],
+    ['pnpm vitest', 'Tests  2 skipped (2)'],
+    ['cargo test', 'test result: ok. 0 passed; 0 failed; 1 ignored'],
+    ['go test ./...', '?    example.org/api   [no test files]'],
+    ['python -m unittest', 'Ran 2 tests in 0.001s\n\nOK (skipped=2)'],
+    ['mvn test', 'Tests run: 2, Failures: 0, Errors: 0, Skipped: 2'],
+    ['node --test; echo done', '# tests 0\ndone'],
+  ]) {
+    const empty = cmd(command, output)
+    const other = cmd('git diff --check')
+    for (const events of [
+      [other, empty],
+      [empty, other],
+      [empty, cmd('pnpm test')],
+    ]) {
+      const result = completed(1, events)
+      assert.equal(result.verification?.state, 'missing', output)
+      assert.equal(review([first, result], 2).cycle, 2, output)
+    }
+    const fixed = completed(1, [empty, cmd('node --test test/ledger.mjs', 'ℹ pass 1\nℹ fail 0')])
+    assert.equal(review([first, fixed]).status, 'review', output)
+  }
+})
+
+test('mixed suites still count when another target executed tests', () => {
+  for (const out of [
+    '=== 2 skipped, 1 passed in 0.15s ===',
+    'Tests: 2 skipped, 1 passed, 3 total',
+    'Tests  1 passed | 2 skipped (3)',
+    'test result: ok. 0 passed; 0 failed; 0 ignored\ntest result: ok. 2 passed; 0 failed; 0 ignored',
+    '?    example.org/api   [no test files]\nok   example.org/lib  0.001s',
+    'Ran 2 tests in 0.001s\n\nOK (skipped=1)',
+    'Tests run: 2, Failures: 0, Errors: 0, Skipped: 1',
+  ])
+    assert.equal(completed(1, [cmd('make test', out)]).verification?.state, 'checked', out)
+})
+
+test('a skipped retry cannot discharge an unnamed failed suite', () => {
+  const failure = completed(1, [{ ...cmd('pytest -q', '1 failed'), exit_code: 1 }])
+  const g = review([first, failure], 2)
+  const retry = completed(
+    1,
+    [cmd('pytest -q', '1 skipped in 0.01s'), cmd('pnpm test', '1 passed')],
+    2,
+  )
+  g.next = 'Reviewer'
+  g.slot = 2
+  g.steps.push(completed(0, [cmd('pnpm test')], 2), retry, step(2, 2))
+  assert.ok(advance(g, completed(2, [], 2)))
+  assert.equal(g.status, 'exhausted')
+  assert.match(g.note, /Passing rerun required/)
+})
+
+test('a discovery gap survives checkpoint reload and follows only its own Tester slot', () => {
+  const goal = review([first, completed(1, [cmd('pnpm test')])], 3)
+  goal.steps = []
+  function run(slot: number, cycle: number, command: string, output: string) {
+    const s = step(slot, cycle)
+    const events = [cmd(command, output), { type: 'agent_message', text: 'Reviewed.' }].map(
+      (item) => JSON.stringify({ type: 'item.completed', item }),
+    )
+    results({ outcome: 'completed', events }, s, goal.repo, JSON.parse(JSON.stringify(goal)))
+    goal.steps.push(s)
+    return s
+  }
+  assert.equal(run(1, 1, 'pytest', '1 skipped').discovery?.state, 'empty')
+  assert.equal(run(0, 2, 'git diff --check', '').verification?.state, 'checked')
+  assert.equal(run(1, 2, 'git diff --check', '').verification?.state, 'missing')
+  assert.equal(run(1, 3, 'pytest -k price', '2 passed').discovery?.state, 'restored')
+  assert.equal(run(1, 4, 'node --check main.js', '').verification?.state, 'checked')
 })

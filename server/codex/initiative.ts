@@ -1,7 +1,7 @@
 import type { Access } from './protocol.ts'
 import { cases } from './testCases.ts'
 import { caseLimit } from '../../shared/rechecks.ts'
-import { checkCommand, emptySuite, failedSuite } from './verification.ts'
+import { checkCommand, suiteCoverage, failedSuite } from './verification.ts'
 import { suiteCommand } from './rechecks.ts'
 import { failedTool } from '../../shared/review.ts'
 import type { Role } from '../../shared/loops.ts'
@@ -41,7 +41,7 @@ export const initiativeByRole: Record<Role, string> = {
 
 // Tool results are advice to the running agent. They are never review evidence,
 // steering events, or permission to launch another turn.
-type Check = 'initial' | 'edited' | 'checked' | 'masked'
+type Check = 'empty' | 'initial' | 'edited' | 'checked' | 'masked'
 type Failure = { attempts: number; names: Set<string>; overflow: boolean }
 type Item = {
   type: string
@@ -59,7 +59,7 @@ export function workCoach(access: Access) {
     observe(event: 'started' | 'completed', item: Item) {
       if (item.type === 'file_change' && event === 'completed' && !failedTool(item)) {
         inFlight.clear()
-        if (check !== 'masked') check = 'edited'
+        if (check !== 'masked' && check !== 'empty') check = 'edited'
         return
       }
       if (item.type !== 'command_execution' || !item.command) return
@@ -69,10 +69,10 @@ export function workCoach(access: Access) {
         if (
           event === 'completed' &&
           suiteCommand(item.command) &&
-          (failedSuite(output) || emptySuite(output))
+          (failedSuite(output) || suiteCoverage(output) === 'empty')
         ) {
           inFlight.clear()
-          check = 'masked'
+          check = failedSuite(output) ? 'masked' : 'empty'
         }
         return
       }
@@ -83,7 +83,14 @@ export function workCoach(access: Access) {
       const fresh = inFlight.get(item.id) === item.command
       inFlight.delete(item.id)
       const output = item.aggregated_output ?? ''
-      const reported = failedSuite(output) || emptySuite(output)
+      const coverage = suiteCoverage(output)
+      const reported = failedSuite(output)
+      if (coverage === 'empty' && !failedTool(item) && !reported) {
+        // A command already running cannot be a correction of this selection.
+        inFlight.clear()
+        check = 'empty'
+        return
+      }
       const prior = failures.get(item.command)
       if (failedTool(item) || reported) {
         if (suiteCommand(item.command) || reported || prior) {
@@ -108,6 +115,7 @@ export function workCoach(access: Access) {
         if (prior.overflow || [...prior.names].some((name) => !passed.has(name))) return
         failures.delete(item.command)
       }
+      if (check === 'empty' && coverage !== 'executed') return
       if (check !== 'masked' || suiteCommand(item.command)) check = 'checked'
     },
     advice(kind: unknown) {
@@ -123,6 +131,11 @@ export function workCoach(access: Access) {
           ' If unresolved, report the remaining gap. Respect explicit task limits.'
         )
       }
+      if (check === 'empty')
+        return (
+          (access === 'read-only' ? ' Stay read-only.' : '') +
+          ' No tests executed. Check discovery, filters and skips. Correct the selection and run a standalone suite with a passing summary, or report the gap.'
+        )
       if (check === 'masked')
         return ' Test output reported failure or no tests inside a compound command. Rerun the affected suite as a standalone command if permitted, or explain the gap.'
       if (check === 'edited')

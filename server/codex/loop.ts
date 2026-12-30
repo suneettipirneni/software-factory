@@ -25,7 +25,7 @@ import { sessionCode } from '../../shared/sessionCode.ts'
 import { failedTool } from '../../shared/review.ts'
 import {
   checkCommand,
-  emptySuite,
+  suiteCoverage,
   failedSuite,
   testerAttempts,
   verificationProblem,
@@ -50,7 +50,7 @@ const roles: Record<Role, string> = {
   Builder:
     'Carry out the plan within the access granted. Prioritize unresolved findings. Compare your result with the previous attempt and explain the tradeoff. If read-only, improve the proposed solution and verify assumptions without editing.',
   Tester:
-    'Independently check each criterion using relevant, safe, read-only commands. Challenge the proposed result with an edge case. Cite commands and actual results. Run at least one executable check, such as a test suite or explicit assertion. Reading files, printing text and empty suites do not verify a result. Never infer success from a previous summary.',
+    'Independently check each criterion using relevant, safe, read-only commands. Challenge the proposed result with an edge case. Cite commands and actual results. Run at least one executable check, such as a test suite or explicit assertion. After an empty or all-skipped run, correct the selection and capture a passing test summary. Reading files and printing text do not verify a result. Never infer success from a previous summary.',
   Reviewer:
     'Inspect the evidence and the workspace independently. Challenge unsupported claims and list exact remaining gaps. Specify a more effective strategy for the next attempt. End with a standalone VERDICT: PASS only if all checks have concrete evidence, otherwise VERDICT: REVISE.',
 }
@@ -213,6 +213,18 @@ function checkContextCapacity(g: Goal, answer = false) {
       )
   }
 }
+function discoveryGap(command: string, pending: Set<string>) {
+  return {
+    state: 'empty' as const,
+    command,
+    earlier: new Set(pending),
+    reason:
+      'No tests executed · ' +
+      command +
+      '. Correct the selection and rerun with a passing test summary.',
+  }
+}
+
 export function results(job: Pick<Job, 'outcome' | 'events'>, step: Step, repo?: string, g?: Goal) {
   const observations: Observation[] = []
   // Red deliberately collects a failure. The TDD gate owns its Green and
@@ -231,8 +243,23 @@ export function results(job: Pick<Job, 'outcome' | 'events'>, step: Step, repo?:
   const notes: TeamUpdate[] = []
   let channel: 'collecting' | 'closed' = 'collecting'
   const pending = new Set<string>()
-  let checked = ''
-  let missing = 'No qualifying check was run'
+  let proof:
+    { state: 'initial' } | ReturnType<typeof discoveryGap> | { state: 'checked'; command: string } =
+    { state: 'initial' }
+  // Carry discovery gaps through retries and restart. A different Tester
+  // slot, a cancelled job or a prose verdict cannot close one.
+  const tracksDiscovery = step.role === 'Tester' || (step.role === 'Reviewer' && g?.factoryFlow)
+  const prior =
+    tracksDiscovery &&
+    g?.steps.findLast(
+      (s) =>
+        s.job !== step.job &&
+        s.role === step.role &&
+        (!g.pipeline || s.slot === step.slot) &&
+        s.outcome === 'completed' &&
+        s.discovery,
+    )?.discovery
+  if (prior && prior.state === 'empty') proof = discoveryGap(prior.command, pending)
   let failure = ''
   function fail(reason: string) {
     step.failed++
@@ -282,9 +309,12 @@ export function results(job: Pick<Job, 'outcome' | 'events'>, step: Step, repo?:
       const command = typeof item.command === 'string' ? item.command.trim() : ''
       const qualifies = command && checkCommand(command)
       const reportedFailure = failedSuite(output)
+      const coverage = suiteCoverage(output)
       if ((step.role === 'Tester' || discovers) && qualifies) {
         const failed = failedTool(item) || reportedFailure
-        if (failed ? suiteCommand(command) || reportedFailure : !discovers && !emptySuite(output)) {
+        if (
+          failed ? suiteCommand(command) || reportedFailure : !discovers && coverage !== 'empty'
+        ) {
           const result = suiteResult(command, output, failed, excerpt, required.get(command))
           ;(step.suites ??= []).push(result)
         }
@@ -298,9 +328,17 @@ export function results(job: Pick<Job, 'outcome' | 'events'>, step: Step, repo?:
         fail(command.slice(0, 120) + ' · ' + status)
       } else if (reportedFailure && (qualifies || suiteCommand(command))) {
         fail('Runner reported failures · ' + command.slice(0, 120))
-      } else if (qualifies) {
-        if (emptySuite(output)) missing = 'No tests executed · ' + command.slice(0, 120)
-        else checked = command.slice(0, 120)
+      } else if (coverage === 'empty' && (qualifies || suiteCommand(command))) {
+        // Already running commands cannot correct this test selection.
+        proof = discoveryGap(command.slice(0, 120), pending)
+      } else if (
+        qualifies &&
+        (proof.state !== 'empty' ||
+          (coverage === 'executed' && !proof.earlier.has(item.type + ':' + item.id)))
+      ) {
+        if (tracksDiscovery && proof.state === 'empty')
+          step.discovery = { state: 'restored', command: command.slice(0, 120) }
+        proof = { state: 'checked', command: command.slice(0, 120) }
       }
     }
     if (item.type === 'mcp_tool_call' && failedTool(item))
@@ -310,15 +348,21 @@ export function results(job: Pick<Job, 'outcome' | 'events'>, step: Step, repo?:
       else for (const change of item.changes || []) step.files.push(change.path)
     }
   }
+  if (tracksDiscovery && proof.state === 'empty')
+    step.discovery = { state: 'empty', command: proof.command }
   if (notes.length) step.teamUpdates = notes
   else delete step.teamUpdates
   if (pending.size) fail('Missing completion for ' + pending.size + ' tool calls')
   if (job.outcome !== 'completed') failure ||= 'Turn ' + job.outcome
   if (failure) step.verification = { state: 'failed', reason: failure }
   else if (step.role === 'Tester' || (g?.factoryFlow && step.role === 'Reviewer'))
-    step.verification = checked
-      ? { state: 'checked', reason: checked }
-      : { state: 'missing', reason: missing }
+    step.verification =
+      proof.state === 'checked'
+        ? { state: 'checked', reason: proof.command }
+        : {
+            state: 'missing',
+            reason: proof.state === 'empty' ? proof.reason : 'No qualifying check was run',
+          }
   if (g && required.size && step.verification?.state === 'checked') {
     // Replay the completed reservation before publishing the Tester result.
     // A zero exit alone cannot credit a slot whose required tests were skipped.

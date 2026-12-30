@@ -71,17 +71,62 @@ export function failedSuite(output: string) {
     if (/^FAIL\s+\S+\s+\d+(?:\.\d+)?s$/.test(line)) return true
     if (/^Tests run: \d+,/.test(line)) return /(?:Failures|Errors): [1-9]\d*/.test(line)
     // pytest and Jest can put a passing count ahead of failures.
-    return /^(?:Tests?\s*:?\s+|=+\s*)?(?:\d+ (?:passed|skipped|xfailed|xpassed|warnings?|deselected|todo),\s*)*[1-9]\d* (?:failed|errors?)\b/i.test(
+    return /^(?:Tests?\s*:?\s+|=+\s*)?(?:\d+ (?:passed|skipped|xfailed|xpassed|warnings?|deselected|todo)\s*[,|]\s*)*[1-9]\d* (?:failed|errors?)\b/i.test(
       line,
     )
   })
 }
 
+// A multi-package runner can include empty packages alongside real passes.
+// Read runner summaries, not arbitrary occurrences of "skipped" in test names.
+export function suiteCoverage(output: string): 'unknown' | 'empty' | 'executed' {
+  const lines = output
+    .slice(-6000)
+    .replace(/\u001b\[[0-9;]*m/g, '')
+    .split(/\r?\n/)
+  let empty = false
+  let unittestCount: number | undefined
+  for (const raw of lines) {
+    const line = raw.trim()
+    const unittest = /^Ran (\d+) tests? in /.exec(line)
+    if (unittest) unittestCount = Number(unittest[1])
+    const ok = /^OK(?: \(skipped=(\d+)\))?$/.exec(line)
+    if (ok && unittestCount !== undefined) {
+      if (unittestCount > Number(ok[1] ?? 0)) return 'executed'
+      empty = true
+      unittestCount = undefined
+      continue
+    }
+    const maven = /^Tests run: (\d+), Failures: 0, Errors: 0, Skipped: (\d+)/.exec(line)
+    if (maven) {
+      if (Number(maven[1]) > Number(maven[2])) return 'executed'
+      empty = true
+      continue
+    }
+    if (
+      /^(?:ℹ|#)\s+pass\s+[1-9]\d*$/.test(line) ||
+      /^ok\s+\S+\s+(?:\(cached\)|[\d.]+s)$/.test(line)
+    )
+      return 'executed'
+    const summary = line.replace(/^(?:test result: ok\.\s*|Tests?:?\s+|=+\s*)/i, '')
+    if (
+      /^\d+ (?:skipped|passed|ignored|deselected|todo|pending|xfailed|xpassed)\b/i.test(summary)
+    ) {
+      if (/\b[1-9]\d* passed\b/i.test(summary)) return 'executed'
+      empty = true
+    }
+    if (
+      /^(?:(?:ℹ|#)\s+(?:tests|pass)\s+0$|no tests? (?:were |files? )?(?:found|collected|ran|executed)\b|collected 0 items\b|tests?:\s*0 total\b|0 tests? (?:passed|run)\b|ran 0 tests?\b|\d+ tests? skipped\b|\?\s+\S+\s+\[no test files\]$|ok\s+\S+\s+\S+\s+\[no tests to run\]$)/i.test(
+        line,
+      )
+    )
+      empty = true
+  }
+  return empty ? 'empty' : 'unknown'
+}
+
 export function emptySuite(output: string) {
-  const lines = output.slice(-6000).replace(/\u001b\[[0-9;]*m/g, '')
-  return /^(?:\s*(?:ℹ|#)[ \t]+(?:tests|pass)[ \t]+0[ \t]*$|\s*(?:no tests? (?:were |files? )?(?:found|collected|ran|executed)|collected 0 items|tests?:\s*0 total|0 passed|0 tests? (?:passed|run)|ran 0 tests?)\b)/im.test(
-    lines,
-  )
+  return suiteCoverage(output) === 'empty'
 }
 
 // Retries replace attempts for the same slot only, even for identical profiles.

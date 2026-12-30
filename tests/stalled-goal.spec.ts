@@ -159,3 +159,37 @@ test('an exit-zero rerun that skips the failed test cannot reach delivery review
   await expect(page.getByLabel('Goal title')).toHaveValue('Performance investigation')
   await expect(page.getByLabel('Success criteria')).toHaveValue(/output parity/)
 })
+
+test('empty discovery overrules a clean diff and PASS and sends the evidence back to Builder', async ({
+  page,
+}) => {
+  await page.goto('/')
+  await page.getByTitle('Goals', { exact: true }).click()
+  await page.getByRole('button', { name: 'New goal', exact: true }).click()
+  await page.getByLabel('Goal title').fill('Correct empty discovery')
+  await page.getByLabel('Desired result').fill('Check the discount boundary')
+  await page.getByLabel('Success criteria').fill('Zero is retained')
+  const reviewed = page.waitForResponse(
+    async (r) =>
+      r.url().endsWith('/api/goals') && r.ok() && (await r.json())[0]?.status === 'review',
+  )
+  await page.getByRole('button', { name: 'Start goal', exact: true }).click()
+  const [goal] = await (await reviewed).json()
+  expect(goal.steps.map((s: { role: string }) => s.role)).toEqual([
+    'Lead',
+    'Builder',
+    'Tester',
+    'Reviewer',
+    'Builder',
+    'Tester',
+    'Reviewer',
+  ])
+  expect(goal.steps[2].verification.state).toBe('missing')
+  expect(goal.steps[4].prompt).toContain('No tests executed')
+  expect(goal.steps[5].verification.state).toBe('checked')
+  await expect(page.getByRole('button', { name: 'Review delivery' })).toBeVisible()
+  await page.getByRole('button', { name: /Tester · Cycle 1.*missing/ }).click()
+  await expect(page.getByText(/No tests executed · pnpm test/).first()).toBeVisible()
+  if (process.env.FACTORY_EVIDENCE)
+    await page.screenshot({ path: process.env.FACTORY_EVIDENCE + '/empty-discovery.png' })
+})

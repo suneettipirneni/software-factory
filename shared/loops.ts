@@ -161,6 +161,7 @@ export type Step = {
   evidence?: string[]
   teamUpdates?: import('./teamUpdate.ts').TeamUpdate[]
   planning?: 'retry' | 'blocked' | 'ready'
+  discovery?: { state: 'empty' | 'restored'; command: string }
   verification?: { state: 'checked' | 'missing' | 'failed' | 'incomplete'; reason: string }
   commands: string[]
   failed: number

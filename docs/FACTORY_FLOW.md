@@ -16,6 +16,12 @@ New reviewed deliveries with Lead → Builder(s) → Tester(s) → Reviewer and 
 
 The [seven-layer workflow](https://x.com/0xcodez/status/2137946611636490336) informed the split between planning, execution and proof. This implementation runs serially in the selected local checkout. Proposed tasks are advisory. The harness checks report structure and command evidence. It cannot establish that a check covers the right behavior, prove an invariant mathematically or guarantee a screenshot represents the final change. Use separate worktrees for concurrent work and retain operator review for critical changes.
 
+## When a suite finds no runnable tests
+
+Check the test path, filter, dependencies and skip conditions. Rerun the corrected selection in a standalone command with a test summary. For example, use `node --test test/price.test.mjs` and check the pass count.
+
+When the harness recognizes an empty or all-skipped report, the same Tester slot (or the Reviewer in a reviewed delivery) needs a fresh passing summary. The gap survives a restart and carries into the next cycle. An unrelated silent check or a parallel run already in progress cannot provide it. A multi-package run can include empty packages when other tests ran successfully. A previous failure still requires its original command and any recorded case names. Runner formats vary, so inspect unfamiliar output during review.
+
 ## Reproduce
 
 Run `pnpm test`, then `pnpm build` and `node --experimental-strip-types tests/builder-live.cjs --from-team --resume-draft` for the local fixture. Adding `--signed-in --require-check` consumes real Codex usage in a temporary Git checkout. The script prints the evidence directory. Its signed-in scenario checks a failing discount calculation, draft recovery, approval invalidation on branch change, the exact write prompt, three tests and an extra one-cent boundary condition.
