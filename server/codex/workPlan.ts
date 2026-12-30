@@ -1,3 +1,4 @@
+import type { Step } from '../../shared/loops.ts'
 import { z } from 'zod'
 
 const input = z.strictObject({
@@ -56,4 +57,8 @@ export function workPlan(publish: (steps: PlanStep[]) => void) {
       text: completed + ' of ' + steps.length + ' milestones recorded as complete.',
     }
   }
+}
+
+export function hasOpenMilestones(step: Step) {
+  return step.role === 'Builder' && !!step.milestones?.some((m) => m.status !== 'completed')
 }

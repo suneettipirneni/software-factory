@@ -1,3 +1,4 @@
+import { hasOpenMilestones } from './workPlan.ts'
 import { shellWrites } from '../../shared/shellWrites.ts'
 import { checkParts } from './verification.ts'
 import type { Goal, Step } from '../../shared/loops.ts'
@@ -49,6 +50,12 @@ export function proofBrief(g: Goal) {
             (last.verification?.reason === repeatedProbe
               ? repeatedProbe
               : 'Reproduce and resolve the uncertainty in the prior report.') +
+            (last.probeRecheck
+              ? ' An earlier assertion failed before a later probe passed. Independently reproduce the original condition and distinguish a product failure from a test setup mistake. Explain the discrepancy. Rerun all required suites.'
+              : '') +
+            (hasOpenMilestones(last)
+              ? ' Revisit the open Builder milestones in the prior report. Use factory_plan to publish the reconciled plan. Recheck the outcomes independently before marking steps complete.'
+              : '') +
             (last.unverifiedTests?.length
               ? ' Run each changed test file directly without filters. Check for missed files in the preceding assignment.'
               : '') +
@@ -91,6 +98,13 @@ export function proofTransition(goal: Goal, step: Step): Step['proofRetry'] {
   const previous = goal.steps
     .slice(0, -1)
     .findLast((s) => s.slot === step.slot && s.cycle === step.cycle && s.outcome === 'completed')
+  if (
+    step.role === 'Tester' &&
+    step.probeRecheck &&
+    step.verification?.state === 'failed' &&
+    !previous?.proofRetry
+  )
+    return 'retry'
   if (step.role === 'Reviewer') {
     if (
       !step.criteria?.length ||
@@ -106,5 +120,8 @@ export function proofTransition(goal: Goal, step: Step): Step['proofRetry'] {
     )
       return 'retry'
   }
-  if (step.verification?.state === 'missing') return previous?.proofRetry ? 'blocked' : 'retry'
+  // A red regression followed by a fix still records the original failure.
+  // Keep its Tester rerun obligation even if the Builder must finish a plan.
+  if (step.verification?.state === 'missing' || hasOpenMilestones(step))
+    return previous?.proofRetry ? 'blocked' : 'retry'
 }

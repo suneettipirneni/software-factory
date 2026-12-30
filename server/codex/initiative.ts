@@ -17,7 +17,7 @@ import type { Role } from '../../shared/loops.ts'
 
 // Keep this policy separate from the admitted user text and its citation offsets.
 // Only ordinary work sessions get it. Goals carry their own reviewed assignment.
-const planningPractice =
+export const planningPractice =
   'When implementing across multiple files or handling multiple acceptance criteria, call update_plan before the first edit. Give each independently testable outcome a short step and include final verification. Mark exactly one step in_progress. Update the same plan as you complete steps and reconcile it against the evidence before reporting. Leave blocked steps open. If the tool is unavailable, state the milestones in a short progress update. Skip planning for simple work and questions. Respect explicit tool restrictions.'
 
 const deliveryPractice = [
@@ -60,8 +60,7 @@ export function workInstructions(
 export const initiativeByRole: Record<Role, string> = {
   Lead: 'Trace the affected path and run a safe baseline probe where feasible. Resolve routine unknowns before planning. Give Builder a concrete reproducer or the first experiment, expected behavior and a risk to disprove.',
   Builder:
-    planningPractice +
-    ' Give concise progress updates when you discover a cause or have to change approach. Trace the requested behavior through the actual callers. Reproduce the gap first where feasible. When authorized to implement, complete the fix, add regression coverage and run focused checks before handing off. Diagnose and repair in-scope failures now. Rerun the failing case after the last edit. Review your final diff against each requested outcome, exercise adjacent behavior and fix gaps before handing off. Respect any narrower stage gate, especially Red. In read-only mode, test the hypothesis without editing.',
+    'Give concise progress updates when you discover a cause or have to change approach. Trace the requested behavior through the actual callers. Reproduce the gap first where feasible. When authorized to implement, complete the fix, add regression coverage and run focused checks before handing off. Diagnose and repair in-scope failures now. Rerun the failing case after the last edit. Review your final diff against each requested outcome, exercise adjacent behavior and fix gaps before handing off. Respect any narrower stage gate, especially Red. In read-only mode, test the hypothesis without editing.',
   Tester:
     'Seek a counterexample beyond the happy path. Isolate product failures from test setup errors. For a failure, narrow to a minimal input, compare expected and actual behavior, and send that reproducer to Builder. Never weaken a check.',
   Reviewer:

@@ -174,7 +174,9 @@ export type Step = {
   artifacts?: import('./artifacts.ts').Artifact[]
   teamUpdates?: import('./teamUpdate.ts').TeamUpdate[]
   duty?: Duty
+  milestones?: { step: string; status: string }[]
   unverifiedTests?: string[]
+  probeRecheck?: true
   proofRetry?: 'retry' | 'blocked'
   planning?: 'retry' | 'blocked' | 'ready'
   discovery?: { state: 'empty' | 'restored'; command: string }

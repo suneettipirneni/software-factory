@@ -1,4 +1,4 @@
-import type { Step } from '../../shared/loops.ts'
+import type { Goal, Step } from '../../shared/loops.ts'
 
 // A failed command remains in the transcript. Its exit status alone does
 // not tell us whether the harness rejected or advanced the assignment.
@@ -15,7 +15,10 @@ export function handoffResult(step: Step, next?: Step) {
     next.role === step.role &&
     next.slot !== undefined &&
     next.slot === step.slot &&
-    (step.outcome !== 'completed' || step.planning === 'retry' || !step.summary?.trim())
+    (step.outcome !== 'completed' ||
+      step.planning === 'retry' ||
+      step.proofRetry ||
+      !step.summary?.trim())
   )
     return { phase: 'retried', label: 'Retried' } as const
   if (step.outcome !== 'completed') return
@@ -52,4 +55,34 @@ export function stageResult(step: Step, next?: Step) {
           ? 'Planned'
           : 'Complete',
   } as const
+}
+
+// A Reviewer can accept the output while the harness still lacks a clean
+// independent run. Keep raw command failures in the individual handoff.
+export function deliverySummary(goal: Goal, progress: { checked: number; testers: number }) {
+  const reviewer = goal.steps.at(-1)
+  if (
+    goal.status !== 'exhausted' ||
+    reviewer?.role !== 'Reviewer' ||
+    reviewer.cycle !== goal.cycle ||
+    reviewer.verification?.state !== 'failed' ||
+    reviewer.verification.reason !== goal.note ||
+    !goal.note.startsWith('Cycle limit reached. Tester ') ||
+    progress.checked >= progress.testers
+  )
+    return goal.note
+  const accepted =
+    reviewer.criteria?.length &&
+    reviewer.criteria.every((c) => c.state === 'pass') &&
+    reviewer.summary?.trim().endsWith('VERDICT: PASS')
+  const missing = progress.testers - progress.checked
+  return (
+    'Cycle limit reached. ' +
+    (accepted ? 'The reviewer accepted the result, but ' : '') +
+    missing +
+    (missing === 1
+      ? ' independent check still needs verification.'
+      : ' independent checks still need verification.') +
+    ' See the Tester handoffs below.'
+  )
 }

@@ -1579,3 +1579,78 @@ test('a failed reviewer probe with passing criteria gets fresh read-only verific
   assert.ok(automaticEvidence(g))
   assert.equal(goalProgress(g).completed, 6)
 })
+
+for (const reconcile of [false, true])
+  test(
+    'automatic Builder milestones survive handoff and require a fresh check · reconcile ' +
+      reconcile,
+    async (t) => {
+      const w = setup(t)
+      const g = w.start({
+        factoryFlow: 'automatic-v1',
+        reviewBuilders: false,
+        pipeline: freezeTeam(automaticReview, []),
+      })
+      assert.equal(w.calls.at(-1)?.req.goalTool, 'baseline')
+      await w.finish('completed', report)
+      const plan = (complete: boolean) =>
+        JSON.stringify({
+          type: 'plan',
+          source: 'factory_plan',
+          steps: [
+            { step: 'Clamp total', status: 'completed' },
+            { step: 'Verify zero boundary', status: complete ? 'completed' : 'inProgress' },
+          ],
+        })
+      const builder = w.calls.at(-1)!
+      assert.equal(builder.req.goalTool, 'milestones')
+      assert.match(builder.req.prompt, /call factory_plan/)
+      builder.job.events.push(plan(false))
+      await w.finish()
+      assert.equal(g.next, 'Builder')
+      assert.equal(g.steps.at(-2)?.proofRetry, 'retry')
+      assert.match(w.calls.at(-1)!.req.prompt, /Verify zero boundary/)
+      assert.match(w.calls.at(-1)!.req.prompt, /Revisit the open Builder milestones/)
+      if (reconcile) w.calls.at(-1)!.job.events.push(plan(true))
+      await w.finish()
+      if (!reconcile) {
+        assert.equal(g.status, 'blocked')
+        assert.equal(g.steps.at(-1)?.proofRetry, 'blocked')
+        assert.equal(w.calls.length, 3)
+      } else {
+        assert.equal(g.next, 'Tester')
+        assert.equal(w.calls.at(-1)?.req.goalTool, undefined)
+        assert.match(w.calls.at(-1)!.req.prompt, /Builder milestones \(self-reported\)/)
+        assert.equal(g.steps.at(-2)?.verification?.state, 'checked')
+      }
+    },
+  )
+
+test('a corrected Tester assertion earns one read-only retry without crediting the failed attempt', async (t) => {
+  const w = setup(t)
+  const g = w.start({
+    factoryFlow: 'automatic-v1',
+    reviewBuilders: false,
+    pipeline: freezeTeam(automaticReview, []),
+  })
+  await w.finish('completed', report)
+  await w.finish()
+  const command = "node -e 'assert.equal(actual, expected)'"
+  const item = { type: 'command_execution', command, id: 'check' }
+  const events = [
+    { type: 'item.completed', item: { ...item, id: 'original', exit_code: 1, status: 'failed' } },
+    { type: 'item.started', item },
+    { type: 'item.completed', item: { ...item, status: 'completed', exit_code: 0 } },
+  ]
+  for (let i = 0; i < 2; i++) {
+    w.calls.at(-1)!.job.events.push(...events.map((e) => JSON.stringify(e)))
+    await w.finish()
+    assert.equal(g.steps.at(-2)?.verification?.state, 'failed')
+    assert.equal(goalProgress(g).checked, 0)
+    assert.equal(w.calls.at(-1)?.req.access, 'read-only')
+    if (i === 0) {
+      assert.equal(g.slot, 2)
+      assert.match(w.calls.at(-1)!.req.prompt, /Independently reproduce the original condition/)
+    } else assert.equal(g.slot, 3)
+  }
+})

@@ -117,3 +117,73 @@ test('a write gets at most one verification pass on the same job and unresolved 
     if (turns === 2) assert.equal(records.at(-2).item.text, 'Checked boundaries.')
   }
 })
+
+test(
+  'only an active goal Builder can publish the same milestone receipt once',
+  { timeout: 12000 },
+  async (t) => {
+    for (const role of ['Builder', 'Tester']) {
+      const job = launch(
+        '.',
+        {
+          prompt: 'Verify goal milestones',
+          teamParents: [],
+          goalTool: role === 'Builder' ? 'milestones' : undefined,
+          origin: { source: 147, reporter: role, repo: 'ledger' },
+          access: 'read-only',
+          effort: 'medium',
+        },
+        resolve('tests/fixtures/codex'),
+        { ephemeral: true, id: crypto.randomUUID(), record() {} },
+      )
+      t.after(() => {
+        if (!job.done) job.stop()
+      })
+      while (!job.done) await once(job.updates, 'update')
+      assert.equal(job.outcome, 'completed')
+      const plans = job.events.map((line) => JSON.parse(line)).filter((e) => e.type === 'plan')
+      assert.equal(plans.length, role === 'Builder' ? 1 : 0)
+      if (role === 'Builder') {
+        assert.equal(plans[0].source, 'factory_plan')
+        assert.deepEqual(
+          plans[0].steps.map((s: { status: string }) => s.status),
+          ['completed', 'inProgress'],
+        )
+      }
+    }
+  },
+)
+
+test(
+  'only Lead receives private observation guidance in the Team tool result',
+  { timeout: 12000 },
+  async (t) => {
+    for (const goalTool of ['baseline', undefined] as const) {
+      const job = launch(
+        '.',
+        {
+          prompt: 'Verify baseline receipt',
+          teamParents: [],
+          goalTool,
+          origin: { source: 147, reporter: 'Lead', repo: 'ledger' },
+          access: 'read-only',
+          effort: 'medium',
+        },
+        resolve('tests/fixtures/codex'),
+        { ephemeral: true, id: crypto.randomUUID(), record() {} },
+      )
+      t.after(() => {
+        if (!job.done) job.stop()
+      })
+      while (!job.done) await once(job.updates, 'update')
+      assert.equal(job.outcome, 'completed')
+      const items = job.events.map((line) => JSON.parse(line))
+      const receipt = items.find((e) => e.item?.id === 'response')?.item.text
+      assert.equal(receipt.includes('#1 (inspection)'), goalTool === 'baseline')
+      assert.doesNotMatch(receipt, /subtotal/)
+      const notes = items.filter((e) => e.type === 'team.update')
+      assert.equal(notes.length, 1)
+      assert.doesNotMatch(JSON.stringify(notes), /inspection|subtotal|baseline check/)
+    }
+  },
+)

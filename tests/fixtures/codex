@@ -3,7 +3,7 @@ import {createInterface} from 'node:readline'
 if(process.argv.includes('--version')){console.log('codex-cli test-fixture');process.exit()}
 if(process.argv[2]==='login'&&process.argv[3]==='status'){console.error('Not logged in');process.exit(1)}
 const emit=event=>console.log(JSON.stringify(event))
-let policy,artifacts,paired,verificationCase
+let planTool,policy,artifacts,paired,verificationCase
 let resumed=false,preview=false,active,team=false
 createInterface({input:process.stdin}).on('line',line=>{
  const {method,id,params,result,error}=JSON.parse(line)
@@ -42,6 +42,7 @@ createInterface({input:process.stdin}).on('line',line=>{
  if(method==='model/list')emit({id,result:{data:[{model:'fixture-codex',isDefault:true,supportedReasoningEfforts:[{reasoningEffort:'medium'},{reasoningEffort:'high'},{reasoningEffort:'xhigh'}],defaultReasoningEffort:'medium'}]}})
  if(method==='initialize')emit({id,result:{}})
  if(method==='thread/start'||method==='thread/resume'){
+ planTool=params.dynamicTools?.some(t=>t.name==="factory_plan")
  artifacts=params.dynamicTools?.some(t=>t.name==="factory_artifact")
  policy=params.developerInstructions
  preview=!!params.dynamicTools?.some(t=>t.name==='factory_browser')
@@ -102,6 +103,23 @@ createInterface({input:process.stdin}).on('line',line=>{
   event('item/completed',{type:'agentMessage',id:turnId,text:second?'Checked boundaries.':'Edited.'})
   finish(turnId)
   return
+ }
+ if(prompt==='Verify baseline receipt'){
+  const threadId=params.threadId,turnId='fixture-live'
+  emit({method:'turn/started',params:{threadId,turn:{id:turnId}}})
+  emit({method:'item/completed',params:{item:{type:'commandExecution',id:'read',command:'cat cart.ts',exitCode:0,aggregatedOutput:'subtotal - coupon'}}})
+  return emit({method:'item/tool/call',id:85,params:{threadId,turnId,callId:'baseline',tool:'factory_team_update',arguments:{kind:'handoff',body:'I found the missing clamp.'}}})
+ }
+ if(prompt==='Verify goal milestones'){
+  const threadId=params.threadId,turnId='builder'
+  emit({method:'turn/started',params:{threadId,turn:{id:turnId}}})
+  if(planTool){
+   const call={threadId,turnId,callId:'build',tool:'factory_plan',arguments:{steps:['Exercise boundary','Check behavior'],completed:1}}
+   emit({method:'item/tool/call',id:91,params:{...call,turnId:'old',callId:'stale'}})
+   emit({method:'item/tool/call',id:92,params:call})
+   emit({method:'item/tool/call',id:93,params:call})
+  }
+  return emit({method:'turn/completed',params:{turn:{id:turnId,status:'completed'}}})
  }
  if(prompt==='Verify harness policy'){
   emit({method:'turn/started',params:{threadId:params.threadId,turn:{id:'fixture-live'}}})

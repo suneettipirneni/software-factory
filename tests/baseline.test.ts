@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { baselineObservation } from '../server/codex/baseline.ts'
+import { baselineObservation, baselineAdvice } from '../server/codex/baseline.ts'
 import { assessPlan } from '../server/codex/intent.ts'
 import type { Goal, Step } from '../shared/loops.ts'
 
@@ -78,4 +78,24 @@ test('existing frozen Lead plans retain their contract across upgrades', () => {
   const lead = { summary: plan('') } as Step
   assert.equal(assessPlan(old, lead).phase, 'ready')
   assert.equal(assessPlan({ ...old, baselinePolicy: 'observed-v1' }, lead).phase, 'retry')
+})
+
+test('Lead handoff advice identifies eligible observations without disclosing content', () => {
+  const probe = command("node --input-type=module -e 'console.log(result)'", {
+    aggregated_output: 'nested shared false duplicate shared false calls 2',
+  })
+  const logs = [
+    command('ls', { aggregated_output: 'a' }),
+    read,
+    probe,
+    command('node --test', { exit_code: 1, aggregated_output: '1 failed' }),
+    terminal,
+    read,
+  ]
+  const advice = baselineAdvice(logs)
+  assert.match(advice, /#2 \(inspection\), #4 \(test\)/)
+  assert.doesNotMatch(advice, /#1|#3|#5|cart|subtotal|nested|1 failed/)
+  assert.match(baselineAdvice([probe]), /No eligible output/)
+  const report = plan('Observed: nested shared false duplicate shared false calls 2')
+  assert.equal(baselineObservation(report, [probe, message(report)]).phase, 'unmatched')
 })

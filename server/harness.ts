@@ -1,3 +1,4 @@
+import { baselineAdvice } from './codex/baseline.ts'
 import { workPlan, workPlanTool } from './codex/workPlan.ts'
 import { gapReason } from '../shared/verificationGap.ts'
 import {
@@ -87,12 +88,13 @@ export function launch(
       : undefined
   const coach =
     options.workSession && team ? workCoach(request.access, options.history, cwd) : undefined
-  const plan = coach
-    ? workPlan((steps) => {
-        coach.plan(steps)
-        emit({ type: 'plan', steps })
-      })
-    : undefined
+  const plan =
+    coach || (team && request.goalTool === 'milestones' && request.teamParents !== undefined)
+      ? workPlan((steps) => {
+          coach?.plan(steps)
+          emit({ type: 'plan', steps, source: 'factory_plan' })
+        })
+      : undefined
   const inherited = coach?.gap()
   const policy = coach
     ? {
@@ -322,7 +324,15 @@ export function launch(
             heartbeat()
             const receipt = team(p.callId, p.arguments)
             const { success } = receipt
-            const text = receipt.text + (success && coach ? coach.advice(p.arguments?.kind) : '')
+            const text =
+              receipt.text +
+              (success && coach ? coach.advice(p.arguments?.kind) : '') +
+              (success &&
+              request.goalTool === 'baseline' &&
+              request.teamParents !== undefined &&
+              p.arguments?.kind === 'handoff'
+                ? baselineAdvice(job.events)
+                : '')
             if (!job.done)
               send({ id, result: { success, contentItems: [{ type: 'inputText', text }] } })
             return

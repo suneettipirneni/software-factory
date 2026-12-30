@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import type { Step } from '../shared/loops.ts'
-import { handoffResult, stageResult } from '../src/goals/handoffResult.ts'
+import type { Goal, Step } from '../shared/loops.ts'
+import { deliverySummary, handoffResult, stageResult } from '../src/goals/handoffResult.ts'
 
 const lead: Step = {
   id: 1,
@@ -81,5 +81,43 @@ test('the stage graph distinguishes evidence problems from a retried job and a s
       criteria: [{ state: 'missing' }],
     }).phase,
     'revise',
+  )
+})
+test('proof retries only supersede a matching slot when the next job exists', () => {
+  const retry = {
+    ...builder,
+    proofRetry: 'retry' as const,
+    verification: { state: 'missing' as const, reason: 'Open milestones' },
+    failed: 0,
+  }
+  assert.equal(stageResult(retry).label, 'Needs revision')
+  assert.equal(stageResult(retry, { ...builder, job: 'retry' }).label, 'Retried')
+  assert.equal(stageResult(retry, { ...builder, job: 'retry', slot: 3 }).label, 'Needs revision')
+  assert.equal(stageResult(retry, { ...builder, job: 'retry', cycle: 2 }).label, 'Needs revision')
+})
+
+test('an exhausted Tester hold summarizes the gap without leaking a shell command or inventing approval', () => {
+  const note = 'Cycle limit reached. Tester 1 · /bin/zsh -lc private'
+  const reviewer = {
+    ...tester,
+    role: 'Reviewer' as const,
+    verification: { state: 'failed' as const, reason: note },
+    summary: 'VERDICT: PASS',
+    criteria: [{ state: 'pass' as const, evidence: 'checked' }],
+  }
+  const goal = { status: 'exhausted', cycle: 1, note, steps: [reviewer] } as Goal
+  const progress = { checked: 2, testers: 3 }
+  assert.match(
+    deliverySummary(goal, progress),
+    /reviewer accepted the result, but 1 independent check/,
+  )
+  assert.doesNotMatch(deliverySummary(goal, progress), /private/)
+  assert.doesNotMatch(
+    deliverySummary({ ...goal, steps: [{ ...reviewer, summary: 'VERDICT: REVISE' }] }, progress),
+    /accepted/,
+  )
+  assert.equal(
+    deliverySummary({ ...goal, note: 'Waiting for guidance' }, progress),
+    'Waiting for guidance',
   )
 })

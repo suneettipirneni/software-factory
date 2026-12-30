@@ -57,9 +57,16 @@ export function handoffSource(task: Task, assignment: Assignment, tasks: Task[])
 
 export function stepEvidence(step: Step) {
   const counts: string[] = []
-  if (step.commands?.length)
+  const plan = step.role === 'Builder' ? step.milestones : undefined
+  if (plan?.length)
+    counts.push(
+      plan.filter((m) => m.status === 'completed').length + '/' + plan.length + ' milestones',
+    )
+  else if (step.commands?.length)
     counts.push(step.commands.length + ' command' + (step.commands.length === 1 ? '' : 's'))
-  if (step.failed) counts.push(step.failed + ' failed')
+  // Historical red tests remain in the transcript and rerun tracker.
+  // A handoff summarizes the work, not its intermediate command failures.
+  if (!plan?.length && step.failed) counts.push(step.failed + ' failed')
   if (step.files?.length)
     counts.push(step.files.length + ' file' + (step.files.length === 1 ? '' : 's'))
   if (step.criteria?.length)

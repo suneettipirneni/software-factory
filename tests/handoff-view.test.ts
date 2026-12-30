@@ -73,3 +73,17 @@ test('evidence describes counts only and does not infer passing checks from empt
     '1 command · 1 failed · 1 file · 1/2 criteria met',
   )
 })
+test('Builder handoffs show milestone progress without repeating intermediate red tests', () => {
+  const step = {
+    role: 'Builder',
+    commands: ['run tests', 'run again'],
+    failed: 1,
+    files: ['private'],
+    milestones: [
+      { step: 'reproduce', status: 'completed' },
+      { step: 'verify', status: 'inProgress' },
+    ],
+  } as Step
+  assert.equal(stepEvidence(step), '1/2 milestones · 1 file')
+  assert.equal(stepEvidence({ ...step, milestones: [] }), '2 commands · 1 failed · 1 file')
+})

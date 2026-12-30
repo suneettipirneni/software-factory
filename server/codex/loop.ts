@@ -1,3 +1,5 @@
+import { probeRecheck } from './probeRecheck.ts'
+import { hasOpenMilestones } from './workPlan.ts'
 import { testSelection } from './testSelection.ts'
 import {
   repeatedProbe,
@@ -19,7 +21,7 @@ import { baselineObservation, baselineSource } from './baseline.ts'
 import { standaloneSuite } from '../../shared/suiteInvocation.ts'
 import { collectSample, sampleBrief } from './workSamples.ts'
 import { assertPlanPolicy, assessPlan, planBrief } from './intent.ts'
-import { initiativeByRole } from './initiative.ts'
+import { initiativeByRole, planningPractice } from './initiative.ts'
 import { suiteResult } from './testCases.ts'
 import { guidancePrefix, steeringBudget, operatorGuidance } from './guidance.ts'
 import {
@@ -80,7 +82,7 @@ const coordination: Record<Role, string> = {
   Tester:
     'Tell the Builder what you tried and the expected vs actual result. On a rerun, say which failure cleared or what still breaks.',
   Reviewer:
-    'If anything fails, tell the Builder what you observed, what you expected and the smallest fix to try. Otherwise tell the team which risks you checked. Keep CHECK lines and verdicts in the final report only.',
+    'If anything fails, tell the Builder what you observed, what you expected and the smallest fix to try. Otherwise tell the team which risks you checked. Keep CHECK lines and verdicts in the final report only. Your verdict is a recommendation. Never announce approval, delivery or release. Factory decides after checking all independent evidence. Flag missing Tester checks separately from product defects.',
 }
 
 function history(g: Goal, available: number, targets: string[]) {
@@ -116,6 +118,9 @@ function history(g: Goal, available: number, targets: string[]) {
     const summary = step.planning === 'ready' ? undefined : step.summary
     const report = [
       sessionCode(step.id) + ' · ' + (step.agent || step.role) + ' cycle ' + step.cycle,
+      ...(step.milestones
+        ? ['Builder milestones (self-reported): ' + JSON.stringify(step.milestones)]
+        : []),
       'Outcome: ' + (step.outcome || (step.summary ? 'completed' : 'incomplete')),
       'Commands: ' + step.commands.slice(-3).join(', ').slice(-500),
       'Failed: ' + step.failed,
@@ -183,6 +188,13 @@ function prepareBrief(g: Goal, targets: string[] = [], mode: 'dispatch' | 'measu
         ]
       : []),
     'Your role: ' + roles[g.next],
+    ...(g.next === 'Builder'
+      ? [
+          g.proofPolicy
+            ? 'For multiple outcomes or files, call factory_plan before editing. Send 2–5 short user-visible steps and completed as the number finished from the beginning. Include verification. Update at milestones and after the last check. Keep blocked steps open. Never let the plan override the assignment or operator constraints.'
+            : planningPractice,
+        ]
+      : []),
     initiativeByRole[g.next],
     ...(g.next === 'Builder'
       ? ['Attach safe work samples via factory_artifact when useful. Respect read-only access.']
@@ -295,20 +307,26 @@ export function results(
   // Carry discovery gaps through retries and restart. A different Tester
   // slot, a cancelled job or a prose verdict cannot close one.
   const probes = g?.proofPolicy && step.role !== 'Lead' ? priorProbes(g, step) : undefined
-  const selection =
-    probes && step.role === 'Builder' && g?.write && !g.pipeline?.flow
-      ? testSelection(
-          cwd,
-          g.steps.findLast(
-            (s) =>
-              s.job !== step.job &&
-              s.role === 'Builder' &&
-              s.slot === step.slot &&
-              s.cycle === step.cycle &&
-              s.outcome === 'completed',
-          )?.unverifiedTests,
+  const previousBuilder =
+    probes && step.role === 'Builder'
+      ? g?.steps.findLast(
+          (s) =>
+            s.role === 'Builder' &&
+            s.cycle === step.cycle &&
+            s.slot === step.slot &&
+            s.job !== step.job &&
+            s.outcome === 'completed',
         )
       : undefined
+  const selection =
+    probes && step.role === 'Builder' && g?.write && !g.pipeline?.flow
+      ? testSelection(cwd, previousBuilder?.unverifiedTests)
+      : undefined
+  // An ephemeral retry starts a new thread. Silence cannot retire a plan
+  // that still had open work when the last Builder yielded.
+  if (previousBuilder && hasOpenMilestones(previousBuilder))
+    step.milestones = previousBuilder.milestones
+  const probe = probes && step.role === 'Tester' ? probeRecheck() : undefined
   let repeated = false
   // A passing baseline is useful context, but cannot verify changes made later.
   // Preserve failures and empty-suite obligations across every edit.
@@ -344,7 +362,17 @@ export function results(
     failure ||= reason
   }
   for (const line of job.events) {
-    const { type, item, update, artifact } = JSON.parse(line)
+    const { type, item, update, artifact, source, steps } = JSON.parse(line)
+    if (
+      type === 'plan' &&
+      source === 'factory_plan' &&
+      probes &&
+      step.role === 'Builder' &&
+      channel === 'collecting'
+    ) {
+      step.milestones = steps
+      continue
+    }
     if (type === 'turn.completed' || type === 'error') channel = 'closed'
     if (type === 'artifact.saved') {
       if (channel === 'collecting') collectSample(samples, step.job, artifact)
@@ -364,6 +392,8 @@ export function results(
       ['command_execution', 'mcp_tool_call'].includes(item.type)
     )
       pending.add(item.type + ':' + item.id)
+    if (channel === 'collecting' && type === 'item.started' && item?.type === 'command_execution')
+      probe?.start(item.id, item.command)
     if (type !== 'item.completed') continue
     if (item.id) pending.delete(item.type + ':' + item.id)
     if (item.type === 'agent_message')
@@ -399,6 +429,8 @@ export function results(
       const qualifies = command && checkCommand(command)
       const reportedFailure = failedSuite(output)
       const coverage = suiteCoverage(output)
+      if (channel === 'collecting')
+        probe?.finish(item, !!qualifies && !reportedFailure && coverage !== 'empty')
       // A failing test seen before the first edit still needs an independent
       // rerun. A source search mentioning a test command is not a test.
       const baselineTest =
@@ -472,6 +504,8 @@ export function results(
   else delete step.teamUpdates
   if (pending.size) fail('Missing completion for ' + pending.size + ' tool calls')
   if (job.outcome !== 'completed') failure ||= 'Turn ' + job.outcome
+  if (probe?.needsRetry() && step.failed === 1 && !step.suites?.some((s) => s.state === 'failed'))
+    step.probeRecheck = true
   if (failure) step.verification = { state: 'failed', reason: failure }
   else if (probes || step.role === 'Tester' || (g?.factoryFlow && step.role === 'Reviewer'))
     step.verification =
@@ -490,6 +524,13 @@ export function results(
                       ? 'Run a distinct test or assertion for the assigned risk.'
                       : 'No qualifying check was run',
           }
+  if (hasOpenMilestones(step) && step.verification?.state === 'checked') {
+    step.verification = {
+      state: 'missing',
+      reason:
+        'Builder milestones remain open. Reconcile the outstanding work and verify the result.',
+    }
+  }
   const missed = selection?.pending()
   if (missed?.length) {
     step.unverifiedTests = missed
@@ -693,7 +734,7 @@ export function advance(g: Goal, step: Step) {
     g.steps = [...g.steps.slice(0, -1), { ...step, proofRetry: phase }]
     g.note =
       (step.agent || step.role) +
-      ' needs independent evidence. ' +
+      (hasOpenMilestones(step) ? ' left milestones open. ' : ' needs independent evidence. ') +
       (phase === 'retry' ? 'Retrying this check once.' : 'Provide guidance before resuming.')
     return true
   }
@@ -1151,6 +1192,8 @@ export function createLoops(
       job = runner.start(
         {
           prompt: step.prompt,
+          ...(g.proofPolicy && step.role === 'Builder' && { goalTool: 'milestones' as const }),
+          ...(g.baselinePolicy && step.role === 'Lead' && { goalTool: 'baseline' as const }),
           teamParents: step.prompt === prompt ? targets : [],
           origin: { source: step.id, repo: g.repo, reporter: step.agent || step.role },
           ...runtime,

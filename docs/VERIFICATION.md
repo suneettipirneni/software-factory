@@ -1,5 +1,15 @@
 # Factory verification · 28 December 2026
 
+## 30 December 2026 · Automatic queue delivery and independent recheck
+
+A disposable queue goal ran through createLoops, the supervisor and SQLite with the signed-in CLI launcher described below. The goal had a one-cycle limit, three acceptance criteria, writable Builder and read-only specialists. The seven ephemeral sessions took 339 seconds and recorded eight Team updates including six replies.
+
+- Lead reproduced duplicate delivery. The first report quoted a custom Node probe, which the citation policy excludes. The second Lead pinned a file observation. The new private handoff feedback lists eligible inspection numbers without exposing command output. This feedback was added after the Lead ran.
+- Builder recorded four completed milestones, added two suites and fixed promise identity and replacement cleanup. Six named tests initially failed. Three Testers used separate sessions. The Behavior Tester passed all six cases but failed a separate byte comparison before correcting an erroneous trailing newline assumption.
+- The Reviewer passed all three criteria. The original goal exhausted its cycle because the first Tester still had a failed command. A separate host probe and eight tests passed. The original test stayed byte-identical.
+- Replaying that actual Tester journal against the revised policy requested a fresh read-only Behavior assignment with both suites still outstanding. A real ephemeral retry ran six commands with no failures, reproduced the discrepancy and cleared both suites. This was a checkpoint replay, not a second full pipeline run. The original goal stayed exhausted.
+- Chromium replayed a copy of the journal at 1440 × 900. The test mapped the renderer project label to the harness fixture’s queue ID. Goals showed one outstanding independent check and three accepted criteria. Team showed the threaded handoffs. Local evidence directory depth-Lsl9fW contains JOURNAL.md, host.txt, Goals.png, Team.png and the separate retry record. Raw transcripts stay local.
+
 ## 30 December 2026 · Checkout login and model discovery
 
 The signed-in CLI returned nine models including a default in 60.429 seconds through modelCatalog in a disposable directory. Concurrent readers shared the same request and the next read reused the result. This exceeds the former 12-second total deadline. The new budgets allow 90 seconds for initialization and another 30 for all model pages. This run used the same test-only CLI launcher described below and started no thread or turn.

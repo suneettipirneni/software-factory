@@ -1,6 +1,6 @@
 import { TurnControl } from './TurnControl'
 import { StageAssignment } from '../goals/StageAssignment'
-import { stageResult } from './handoffResult'
+import { stageResult, deliverySummary } from './handoffResult'
 import { parseIntent } from '../../shared/intent'
 import { IntentReview } from './IntentReview'
 import { ChangingText } from '@/components/ui/changing-text'
@@ -330,7 +330,7 @@ export function Goals({
                         ? delivery?.reviewAutomation === 'approved'
                           ? 'Automatically approved locally'
                           : 'Operator decision · ' + decision
-                        : goal.note}
+                        : deliverySummary(goal, progress)}
                     </p>
                   )}
                   <BuilderReview goal={goal} control={control} />
