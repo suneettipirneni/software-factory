@@ -1,3 +1,4 @@
+import { cycleReturn } from '../goals/cycleReturn.ts'
 import { parseIntent } from '../../shared/intent.ts'
 import { stepEvidence } from './handoffView.ts'
 import { assignmentOrigin } from '../goals/assignment.ts'
@@ -59,6 +60,7 @@ export function deliveryUpdate(goal: Goal, tasks: Task[], notes: Map<string, Tea
       cycle: step.cycle,
       from: origin.from,
       origin: origin.kind,
+      route: cycleReturn(goal.steps[index - 1], step.cycle, origin.kind),
       author,
       task: current,
       note:

@@ -201,9 +201,21 @@
   margin-right: -32px;
   border-top: 1.5px solid currentColor;
 }
-.cycle-route span {
+.cycle-return[data-kind='trial'] {
+  color: var(--primary);
+}
+.cycle-toolbar .cycle-latest {
+  margin-left: auto;
+  color: var(--primary);
+}
+.cycle-toolbar .cycle-latest + [data-slot='select-trigger'] {
+  margin-left: 0;
+}
+.cycle-route button[data-slot] {
   display: block;
   width: fit-content;
+  color: inherit;
+  font-size: 11px;
   margin-inline: auto;
   transform: translate(-16px, -55%);
   background: var(--background);
@@ -256,6 +268,9 @@
 }
 .cycle-crew-list [data-phase='running'] span svg {
   color: var(--lilac);
+}
+.cycle-route button[data-slot]:hover {
+  text-decoration: underline;
 }
 .cycle-crew-list .cycle-sender:hover {
   color: #ffd697;
@@ -310,4 +325,36 @@
       transform: translateY(3px);
     }
   }
+}
+
+/* Each assignment owns one rail, including the gap before the next avatar.
+   Nested evidence disclosures keep their own compact trace indentation. */
+.goal-handoffs {
+  --portrait: 24px;
+  --trace-indent: calc(var(--portrait) + 8px);
+}
+.goal-handoffs > [data-slot='trace-collapsible'] {
+  position: relative;
+}
+.goal-handoffs > [data-slot='trace-collapsible']::before {
+  content: '';
+  position: absolute;
+  pointer-events: none;
+  left: calc(var(--portrait) / 2);
+  top: calc(var(--portrait) + 3px);
+  bottom: -5px;
+  width: 1px;
+  background: var(--border);
+}
+.goal-handoffs > [data-slot='trace-collapsible']:last-child::before {
+  bottom: 4px;
+}
+.goal-handoffs .goal-handoff-note,
+.goal-handoffs
+  > [data-slot='trace-collapsible']
+  > [data-slot='trace-collapsible-content']
+  > [data-slot='trace-collapsible-content-inner'] {
+  margin-left: var(--trace-indent);
+  padding-left: 0;
+  border-left: 0;
 }

@@ -95,6 +95,37 @@ test('a Team decision retries just the waiting assignment after a lost response'
   if (process.env.FACTORY_EVIDENCE)
     await page.screenshot({ path: process.env.FACTORY_EVIDENCE + '/decision-history.png' })
   await page.setViewportSize({ width: 1360, height: 900 })
+  const trace = page.locator('.goal-handoffs')
+  const row = trace
+    .locator(':scope > [data-slot=trace-collapsible]')
+    .filter({ hasText: 'Round each line or the final invoice?' })
+  const trigger = row.locator(':scope > button')
+  await trigger.click()
+  const detail = row.locator('[data-slot=trace-collapsible-content-inner]').first()
+  await expect(detail).toBeVisible()
+  const geometry = await row.evaluate((el) => {
+    const icon = el.querySelector('[data-slot=trace-icon]')!.getBoundingClientRect()
+    const rail = getComputedStyle(el, '::before')
+    const parts = [
+      '[data-slot=trace-title]',
+      '.goal-handoff-note',
+      '[data-slot=trace-collapsible-content-inner]',
+    ].map((selector) => el.querySelector(selector)!)
+    return {
+      center: icon.x + icon.width / 2 - el.getBoundingClientRect().x,
+      line: parseFloat(rail.left),
+      positions: parts.map((part) => part.getBoundingClientRect().left),
+      borders: parts.map((part) => getComputedStyle(part).borderLeftWidth),
+    }
+  })
+  expect(geometry.line).toBeCloseTo(geometry.center)
+  expect(new Set(geometry.positions).size).toBe(1)
+  expect(geometry.borders).toEqual(['0px', '0px', '0px'])
+  if (process.env.FACTORY_EVIDENCE)
+    await trace.screenshot({ path: process.env.FACTORY_EVIDENCE + '/handoff-rail.png' })
+  await trigger.click()
+  await expect(detail).toBeHidden()
+  await expect(row.locator('.goal-handoff-note')).toBeVisible()
   await record.getByRole('button', { name: 'Builder · SF-' + goal.steps[2].id }).click()
   await expect(page.locator('.inspector')).toContainText('SF-' + goal.steps[2].id)
   await expect(page.locator('.handoff')).toContainText('Handed off by You')

@@ -10,12 +10,13 @@ export function handoffKind(
   previous: number | undefined,
   cycle: number,
   live: boolean,
+  route?: 'retry' | 'trial',
 ): Edge | undefined {
   if (origin === 'start' || previous === undefined || cycle < previous || cycle > previous + 1)
     return
   if (origin !== 'agent') return 'operator'
-  if (cycle === previous + 1) return 'retry'
-  if (cycle === previous) return live ? 'active' : 'handoff'
+  if (cycle === previous + 1 && route === 'retry') return 'retry'
+  return live ? 'active' : 'handoff'
 }
 
 export type CycleSelection = { phase: 'latest' } | { phase: 'history'; cycle: number }

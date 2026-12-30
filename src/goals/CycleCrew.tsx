@@ -7,6 +7,7 @@ import {
   graphTarget,
   cycleSelection,
 } from '@/components/ui/handoff-edge'
+import { cycleReturn } from './cycleReturn'
 import { assignmentOrigin, directionLabel } from './assignment'
 import { useState, useRef, useLayoutEffect } from 'react'
 import { ArrowUpRight, Check, CircleAlert, Clock3, RotateCcw } from 'lucide-react'
@@ -58,15 +59,8 @@ function cycleEntry(goal: Goal, first?: Step) {
   const origin = assignmentOrigin(goal, position)
   if (!prior || first.cycle !== prior.cycle + 1) return { phase: 'start' } as const
   if (origin.kind !== 'agent') return { phase: 'operator' } as const
-  // A new optimization trial or a TDD regression is not a failed review.
-  if (
-    first.role === 'Builder' &&
-    prior.role === 'Reviewer' &&
-    prior.outcome === 'completed' &&
-    !prior.trial &&
-    stepStatus(prior) === 'revise'
-  )
-    return { phase: 'retry', prior } as const
+  const route = cycleReturn(prior, first.cycle, origin.kind)
+  if (route) return { phase: 'return', prior, route } as const
   return { phase: 'continuation', prior } as const
 }
 
@@ -81,6 +75,12 @@ export function CycleCrew({ goal, tasks, inspect }: Props) {
   }, [goal.cycle])
   const view = cycleSelection(selection, goal.cycle, { type: 'refresh' })
   const cycle = view.phase === 'latest' ? goal.cycle : view.cycle
+  function selectCycle(cycle: number) {
+    const observed = latest.current
+    set((current) =>
+      cycleSelection(current, observed, { type: 'select', cycle, observed: goal.cycle }),
+    )
+  }
   const turns = goal.steps.filter((s) => s.cycle === cycle)
   const lastSlot = turns.at(-1)?.slot
   const upcoming =
@@ -92,8 +92,8 @@ export function CycleCrew({ goal, tasks, inspect }: Props) {
       : []
   const nodes = stageLayout([...turns, ...upcoming])
   const entry = cycleEntry(goal, turns[0])
-  const sender = entry.phase === 'retry' ? transcriptFor(goal, entry.prior, tasks) : undefined
-  const columns = Math.max(nodes.at(-1)?.column ?? 1, entry.phase === 'retry' ? 3 : 1)
+  const sender = entry.phase === 'return' ? transcriptFor(goal, entry.prior, tasks) : undefined
+  const columns = Math.max(nodes.at(-1)?.column ?? 1, entry.phase === 'return' ? 3 : 1)
   const graph = useRef<HTMLDivElement>(null)
   const last = turns.at(-1)?.job
   useLayoutEffect(() => {
@@ -134,22 +134,22 @@ export function CycleCrew({ goal, tasks, inspect }: Props) {
         <span>
           {turns.length} {turns.length === 1 ? 'session' : 'sessions'}
         </span>
+        {view.phase === 'history' && (
+          <Button
+            size="xs"
+            variant="ghost"
+            className="cycle-latest"
+            onClick={() => selectCycle(goal.cycle)}
+          >
+            Latest · C{goal.cycle}
+          </Button>
+        )}
         {goal.cycle > 1 && (
           <Choice
             label="Session cycle"
             options={Array.from({ length: goal.cycle }, (_, i) => 'Cycle ' + (i + 1))}
             value={'Cycle ' + cycle}
-            onChange={(value) => {
-              const selected = Number(value.split(' ')[1])
-              const observed = latest.current
-              set((current) =>
-                cycleSelection(current, observed, {
-                  type: 'select',
-                  cycle: selected,
-                  observed: goal.cycle,
-                }),
-              )
-            }}
+            onChange={(value) => selectCycle(Number(value.split(' ')[1]))}
           />
         )}
       </div>
@@ -200,8 +200,8 @@ export function CycleCrew({ goal, tasks, inspect }: Props) {
                   </div>
                 ),
             )}
-            {entry.phase === 'retry' && (
-              <div className="cycle-return" data-kind="retry">
+            {entry.phase === 'return' && (
+              <div className="cycle-return" data-kind={entry.route.kind}>
                 <span className="cycle-bend" aria-hidden="true">
                   <svg viewBox="0 0 12 8" fill="none">
                     <path
@@ -213,9 +213,14 @@ export function CycleCrew({ goal, tasks, inspect }: Props) {
                   </svg>
                 </span>
                 <span className="cycle-route">
-                  <span>
-                    Retry · Cycle {entry.prior.cycle} → {cycle}
-                  </span>
+                  <Button
+                    variant="ghost"
+                    size="xs"
+                    aria-label={'View cycle ' + entry.prior.cycle + ' · ' + entry.route.label}
+                    onClick={() => selectCycle(entry.prior.cycle)}
+                  >
+                    {entry.route.label} · C{entry.prior.cycle} → C{cycle}
+                  </Button>
                 </span>
                 <Button
                   variant="ghost"
@@ -237,7 +242,7 @@ export function CycleCrew({ goal, tasks, inspect }: Props) {
             {nodes.map(({ step, column, row, stacked }, index) => {
               const placement = {
                 gridColumn: column,
-                gridRow: row + (entry.phase === 'retry' ? 2 : 1),
+                gridRow: row + (entry.phase === 'return' ? 2 : 1),
               }
               if ('planned' in step)
                 return (

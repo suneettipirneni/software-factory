@@ -415,7 +415,7 @@ export function Goals({
                 )}
               </div>
               <h3>Handoffs</h3>
-              <Trace>
+              <Trace className="goal-handoffs">
                 {goal.steps.toReversed().map((s, i) => {
                   const task = tasks.find((t) => t.id === s.id && t.job === s.job)
                   const issue = s.verification && s.verification.state !== 'checked'
@@ -449,7 +449,7 @@ export function Goals({
                         </TraceLine>
                       </TraceCollapsibleTrigger>
                       {handoff && question?.job !== s.job && (
-                        <div className="ml-3 border-l border-border py-1 pr-2 pl-5 text-[13px] leading-5 text-foreground/85 wrap-anywhere">
+                        <div className="goal-handoff-note py-1 pr-2 text-[13px] leading-5 text-foreground/85 wrap-anywhere">
                           {handoff.body}
                           {answer && (
                             <p className="mt-1 text-muted-foreground whitespace-pre-wrap">

@@ -205,6 +205,7 @@ export function DeliveryReply({ history, update, open, thread, show, expandedNot
                           update.handoffs[index - 1]?.cycle,
                           handoff.cycle,
                           !!live && session === live && handoff === latest,
+                          handoff.route?.kind,
                         )}
                       />
                       <HandoffLine
@@ -215,6 +216,7 @@ export function DeliveryReply({ history, update, open, thread, show, expandedNot
                       <div className="grid min-w-0 gap-1">
                         <div className="flex flex-wrap items-center gap-x-2">
                           <span className="font-medium">{reason}</span>
+                          {handoff.route && <Badge variant="outline">{handoff.route.label}</Badge>}
                           <span className="text-muted-foreground">{handoff.evidence}</span>
                           {session ? (
                             <Button
