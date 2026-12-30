@@ -2,7 +2,7 @@
 import {createInterface} from 'node:readline'
 if(process.argv.includes('--version')){console.log('codex-cli test-fixture');process.exit()}
 const emit=event=>console.log(JSON.stringify(event))
-let policy,artifacts
+let policy,artifacts,paired
 let resumed=false,preview=false,active,team=false
 createInterface({input:process.stdin}).on('line',line=>{
  const {method,id,params,result,error}=JSON.parse(line)
@@ -16,6 +16,7 @@ createInterface({input:process.stdin}).on('line',line=>{
   return
  }
  if(id===89&&result?.success){
+  if(paired) return emit({method:'item/tool/call',id:88,params:{threadId:active,turnId:'fixture-live',callId:'price',tool:'factory_artifact',arguments:{path:'cart.webm',caption:'Inspect price',checks:[1]}}})
   return emit({method:'item/tool/call',id:88,params:{threadId:active,turnId:'fixture-live',callId:'example',tool:'factory_artifact',arguments:{path:'README.md',caption:'Example cart report'}}})
  }
  if(id===88||id===89){
@@ -67,11 +68,12 @@ createInterface({input:process.stdin}).on('line',line=>{
   emit({method:'item/completed',params:{item:{type:'commandExecution',id:'check',command:'node --test',status:'failed',exitCode:1}}})
   return emit({method:'item/tool/call',id:85,params:{threadId:params.threadId,turnId:'fixture-live',callId:'discovery',tool:'factory_team_update',arguments:{kind:'finding',body:'I reproduced the discount error.'}}})
  }
+ paired=prompt.includes('Two views of checkout')
  const revisedVideo=prompt.includes('Objective: Verify cart boundaries on video') && prompt.includes('You are the Builder. Cycle 3 of') && prompt.includes('Builder demo · ')
  if(artifacts && prompt.includes('Objective: Verify cart boundaries') && (prompt.includes('You are the Builder. Cycle 2 of') || revisedVideo)){
   emit({method:'turn/started',params:{threadId:params.threadId,turn:{id:'fixture-live'}}})
   active=params.threadId
-  return emit({method:'item/tool/call',id:89,params:{threadId:active,turnId:'fixture-live',callId:'image',tool:'factory_artifact',arguments:prompt.includes('Objective: Verify cart boundaries on video')?{path:'cart.webm',caption:revisedVideo?'Revised empty cart':'Clear cart'}:{path:'example.png',caption:'Example image'}}})
+  return emit({method:'item/tool/call',id:89,params:{threadId:active,turnId:'fixture-live',callId:'image',tool:'factory_artifact',arguments:prompt.includes('Objective: Verify cart boundaries on video')?{path:'cart.webm',checks:[2],caption:revisedVideo?'Revised empty cart':'Clear cart'}:{path:'example.png',caption:'Example image'}}})
  }
  const criteria=Array.from({length:Number(prompt.match(/Report exactly ([1-9]|1[0-9]|20) acceptance checks/)?.[1]||0)},(_,i)=>'CHECK '+(i+1)+' PASS Verified fixture output.\n').join('')
  if(prompt.includes('Objective: Resolve tax policy')&&prompt.includes('You are the Builder.')&&!prompt.includes('Operator guidance: Round once')){

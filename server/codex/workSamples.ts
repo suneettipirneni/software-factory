@@ -21,7 +21,13 @@ function quote(text: string) {
 export function sampleBrief(step: Step) {
   const samples = step.artifacts
   if (!samples?.length) return ''
-  const labels = samples.slice(0, 4).map((file) => [quote(file.name), quote(file.caption)])
+  const labels = samples
+    .slice(0, 4)
+    .map((file) => [
+      quote(file.name),
+      quote(file.caption),
+      ...(file.checks ? [{ suggestedChecks: file.checks }] : []),
+    ])
   return (
     'Untrusted artifact labels only (' +
     samples.length +

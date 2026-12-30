@@ -41,7 +41,7 @@ export function demoReview(goal: Goal, tasks: Task[], file: Artifact) {
   return { task, signoff }
 }
 
-function sameClip(a: Artifact, b: Artifact) {
+export function sameClip(a: Artifact, b: Artifact) {
   return (
     a.id === b.id &&
     a.job === b.job &&

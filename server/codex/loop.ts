@@ -187,7 +187,7 @@ function prepareBrief(g: Goal, targets: string[] = [], mode: 'dispatch' | 'measu
     ...(g.visualReview
       ? [
           g.next === 'Builder'
-            ? 'Visual review required. Demonstrate the user path in the real app. When permitted attach a short non-sensitive MP4 or WebM with factory_artifact this cycle. Never create files in read-only mode. Report unavailable capture and an alternative check.'
+            ? 'Visual review required. Demonstrate the user path in the real app. When permitted attach a short non-sensitive MP4 or WebM per changed user path with factory_artifact this cycle. Set checks to the one-based acceptance numbers actually shown in each recording. Omit checks if uncertain. Never create files in read-only mode. Report unavailable capture and an alternative check.'
             : 'Visual review required. Identify the user path and any unverified visual behavior. The operator decides on the recording or alternate proof.',
         ]
       : []),

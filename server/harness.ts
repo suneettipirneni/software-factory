@@ -1,4 +1,4 @@
-import { artifactTool } from '../shared/artifacts.ts'
+import { artifactInput, artifactTool } from '../shared/artifacts.ts'
 import { workCoach, workInstructions } from './codex/initiative.ts'
 import { steering } from './codex/steering.ts'
 import { publisher } from './codex/team.ts'
@@ -230,7 +230,12 @@ export function launch(
               .then(
                 (file) => {
                   if (job.done) return
-                  emit({ type: 'artifact.saved', artifact: file })
+                  const input = artifactInput.safeParse(p.arguments)
+                  const checks =
+                    input.success && /\.(mp4|webm)$/i.test(file.name)
+                      ? input.data.checks
+                      : undefined
+                  emit({ type: 'artifact.saved', artifact: checks ? { ...file, checks } : file })
                   reply(true, 'Saved local artifact ' + file.name)
                 },
                 () =>

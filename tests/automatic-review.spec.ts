@@ -310,7 +310,6 @@ test('operator recordings survive reload, stay distinct from Builder files and c
   const desk = page.locator('.delivery')
   const proof = desk.getByRole('group', { name: 'Visual proof' })
   await expect(desk.getByText(/All 2 checks passed/)).toBeVisible()
-  await proof.getByRole('button', { name: 'Verify per check' }).click()
   const attach = proof.getByRole('button', { name: 'Attach operator WebM' })
   await expect(attach).toBeEnabled()
   const input = proof.getByLabel('Operator WebM', { exact: true })
@@ -322,8 +321,17 @@ test('operator recordings survive reload, stay distinct from Builder files and c
   await clip.click()
   const playback = page.getByRole('dialog').locator('video')
   await expect.poll(() => playback.evaluate((v: HTMLVideoElement) => v.videoWidth)).toBe(480)
-  await page.keyboard.press('Escape')
-  await proof.getByLabel('Verification for check 1').selectOption({ label: 'Operator clip 1.webm' })
+  await playback.evaluate(async (el: HTMLVideoElement) => {
+    el.muted = true
+    await el.play()
+  })
+  await page.getByRole('button', { name: 'Verify checks with this clip' }).click()
+  await page.getByRole('checkbox', { name: /Price is correct/ }).click()
+  await page.getByRole('button', { name: 'Verify 1 check' }).click()
+  await expect(proof).toContainText('1/2 verified')
+  await expect(proof.getByLabel('Verification for check 1').locator('option:checked')).toHaveText(
+    'Operator clip 1.webm',
+  )
   const approve = desk.getByRole('button', { name: 'Approve delivery' })
   await expect(approve).toBeDisabled()
   await proof.getByLabel('Verification for check 2').selectOption('alternative')

@@ -1,3 +1,4 @@
+import { coverageAction } from './ClipPicker'
 import { DemoApproval } from './DemoApproval'
 import { demoReview } from './demoReview'
 import { flushSync } from 'react-dom'
@@ -195,6 +196,18 @@ function ReviewDesk({
       : visual?.phase === 'pending'
         ? visual.message
         : undefined
+  const clipAction =
+    goal && visual && report && !saving && !task.decision && !resumed && !task.following
+      ? (kind: 'operator' | 'recording') =>
+          coverageAction(
+            goal,
+            visual,
+            task.visualDecision,
+            clips,
+            (visualDecision) => change({ visualDecision }),
+            kind,
+          )
+      : undefined
   const visualSection = useRef<HTMLDivElement>(null)
   const done = decision.phase === 'recorded'
   const ready = decision.phase === 'ready' || decision.phase === 'blocked'
@@ -452,6 +465,11 @@ function ReviewDesk({
             items={filesForReview}
             videoAction={(file, close, pause) => {
               if (
+                task.visualDecision?.kind === 'coverage' ||
+                (visual && visual.phase !== 'off' && visual.recordings.length > 1)
+              )
+                return clipAction?.('recording')(file, close, pause)
+              if (
                 !prepared ||
                 !goal ||
                 repairBlock ||
@@ -476,6 +494,7 @@ function ReviewDesk({
           {visual && (
             <div ref={visualSection}>
               <VisualReview
+                videoAction={clipAction?.('operator')}
                 clips={clips}
                 task={task}
                 proof={visual}

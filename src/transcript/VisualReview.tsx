@@ -10,12 +10,14 @@ import type { useReviewClips } from './useReviewClips'
 import { ArtifactList } from './ArtifactList'
 
 export function VisualReview({
+  videoAction,
   proof,
   readonly,
   change,
   clips,
   task,
 }: {
+  videoAction?: import('./ArtifactFile').VideoAction
   proof: ReturnType<typeof visualProof>
   readonly: boolean
   change: (value?: VisualDecision) => void
@@ -68,6 +70,7 @@ export function VisualReview({
       </div>
       {(!readonly || clips.files.length > 0) && (
         <ArtifactList
+          videoAction={videoAction}
           context="Operator"
           items={clips.files.map((file) => ({ file, source: task }))}
         />
@@ -85,7 +88,7 @@ export function VisualReview({
           <p className="text-muted-foreground">
             {readonly
               ? 'Evidence by check'
-              : 'Select only recordings you reviewed and verified, or describe another check.'}
+              : 'Play a recording to verify several checks at once, or choose evidence below.'}
           </p>
           {rows.map(({ text, evidence, file }, i) => (
             <div
@@ -99,8 +102,11 @@ export function VisualReview({
                 <p className="whitespace-pre-wrap wrap-anywhere">
                   {evidence?.kind === 'alternative'
                     ? evidence.reason
-                    : (file?.name ??
-                      (clips.phase === 'loading' ? 'Loading recording…' : 'Recording unavailable'))}
+                    : file
+                      ? file.name + (evidence?.kind === 'recording' ? ' · ' + file.caption : '')
+                      : clips.phase === 'loading'
+                        ? 'Loading recording…'
+                        : 'Recording unavailable'}
                 </p>
               ) : (
                 <>
@@ -126,6 +132,7 @@ export function VisualReview({
                       <NativeSelectOption key={file.id} value={file.id}>
                         {kind === 'recording' ? 'Builder ' + (n + 1) + ' · ' : ''}
                         {file.name}
+                        {kind === 'recording' ? ' · ' + file.caption : ''}
                       </NativeSelectOption>
                     ))}
                     <NativeSelectOption value="alternative">Other verification</NativeSelectOption>
@@ -144,35 +151,6 @@ export function VisualReview({
               )}
             </div>
           ))}
-          {!readonly && (
-            <>
-              <input
-                hidden
-                type="file"
-                accept="video/webm,.webm"
-                aria-label="Operator WebM"
-                ref={input}
-                onChange={(e) => {
-                  const file = e.target.files?.[0]
-                  e.target.value = ''
-                  if (file) void clips.load(file)
-                }}
-              />
-              <Button
-                variant="secondary"
-                size="sm"
-                disabled={clips.phase === 'loading' || clips.phase === 'attaching'}
-                onClick={() => input.current?.click()}
-              >
-                <Paperclip />
-                {clips.phase === 'attaching' ? 'Saving recording…' : 'Attach operator WebM'}
-              </Button>
-              <p className="text-muted-foreground">
-                Up to 16 MiB. Selecting a file saves it in this local review, even if you change
-                verification methods.
-              </p>
-            </>
-          )}
         </>
       ) : readonly ? (
         <p className="whitespace-pre-wrap wrap-anywhere">
@@ -193,7 +171,10 @@ export function VisualReview({
                   change(checked ? { kind: 'recording', job: file.job, file: file.id } : undefined)
                 }
               />
-              <span className="wrap-anywhere">I reviewed {file.name} and verified the result</span>
+              <span className="wrap-anywhere">
+                I reviewed {file.name}
+                {proof.recordings.length > 1 ? ' · ' + file.caption : ''} and verified the result
+              </span>
             </label>
           ))}
           {!confirmed && (
@@ -203,9 +184,39 @@ export function VisualReview({
               className="min-h-14 text-xs"
               maxLength={1500}
               value={task.visualDecision?.kind === 'alternative' ? task.visualDecision.reason : ''}
-              onChange={(e) => change({ kind: 'alternative', reason: e.target.value })}
+              onChange={(e) =>
+                change(e.target.value ? { kind: 'alternative', reason: e.target.value } : undefined)
+              }
             />
           )}
+        </>
+      )}
+      {!readonly && (rows || (!proof.recordings.length && !task.visualDecision)) && (
+        <>
+          <input
+            hidden
+            type="file"
+            accept="video/webm,.webm"
+            aria-label="Operator WebM"
+            ref={input}
+            onChange={(e) => {
+              const file = e.target.files?.[0]
+              e.target.value = ''
+              if (file) void clips.load(file)
+            }}
+          />
+          <Button
+            variant="secondary"
+            size="sm"
+            disabled={clips.phase === 'loading' || clips.phase === 'attaching'}
+            onClick={() => input.current?.click()}
+          >
+            <Paperclip />
+            {clips.phase === 'attaching' ? 'Saving recording…' : 'Attach operator WebM'}
+          </Button>
+          <p className="text-muted-foreground">
+            Selecting a WebM saves it locally (up to 16 MiB). Play it to verify checks.
+          </p>
         </>
       )}
     </div>

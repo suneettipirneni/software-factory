@@ -1,5 +1,11 @@
 # Factory verification · 28 December 2026
 
+## 30 December 2026 · Verifying checks during playback
+
+The Chromium test in `tests/clip-coverage.spec.ts` ran a two-cycle automatic visual review with the local fixture Codex process. The Builder attached the same sample WebM twice as distinct artifacts with separate captions and check suggestions. Opening the picker paused the clip with no selections. Escape cancelled the choice. Confirming one check left approval disabled. The second recording offered only the outstanding criterion. Both assignments retained their captions after approval and reload.
+
+The operator case in `tests/automatic-review.spec.ts` recorded a browser page, rejected an invalid upload and attached the real WebM directly from a missing-demo review. Playback supplied one check and a manual observation supplied the other. Reopening cleared confirmation and kept the operator clip. Local captures are `clip-mapping.png` and `operator-coverage.png`. These exercises verify workflow and file attribution. They cannot establish that a Builder's suggestions describe the footage accurately.
+
 ## 30 December 2026 · Reviewing a correction
 
 In Chromium at 1440 × 900, the Goals case of `tests/demo-feedback.spec.ts` recovered a rejected handoff, lost the successful retry response, and showed one revision. The operator expanded the third criterion, replayed the old demo at 00:00.125, inspected the request in the delivery checklist and approved from the revised demo. The Team case verified that the historical clip had no approval action. The fixture reused the sample video with distinct Builder jobs, captions and artifact records. This verifies attribution and playback, without measuring a real model’s work.

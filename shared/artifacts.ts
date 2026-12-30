@@ -1,5 +1,15 @@
 import { z } from 'zod'
+const checkNumbers = z
+  .array(z.int().min(1).max(64))
+  .min(1)
+  .max(64)
+  .refine((values) => new Set(values).size === values.length)
+  .describe(
+    'Optional unique one-based acceptance check numbers shown in this recording. Suggestions only, never verification.',
+  )
+  .optional()
 export const artifactInput = z.strictObject({
+  checks: checkNumbers,
   path: z
     .string()
     .min(1)
@@ -30,6 +40,8 @@ export const artifact = z.strictObject({
   job: z.string().min(1).max(180),
   name: z.string().min(1).max(1000),
   caption: artifactInput.shape.caption,
+  // The turn journal owns the Builder’s suggested coverage, not the file store.
+  checks: checkNumbers,
   bytes: z
     .int()
     .nonnegative()
