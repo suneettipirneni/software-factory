@@ -99,3 +99,28 @@ test('Lead handoff advice identifies eligible observations without disclosing co
   const report = plan('Observed: nested shared false duplicate shared false calls 2')
   assert.equal(baselineObservation(report, [probe, message(report)]).phase, 'unmatched')
 })
+
+test('a complete plan can exceed its writing target without losing evidence or repeating Lead', () => {
+  const goal = {
+    steps: [],
+    factoryFlow: 'automatic-v1',
+    baselinePolicy: 'observed-v2',
+  } as unknown as Goal
+  const lead = {
+    summary: summary.padEnd(2568, 'x'),
+    baseline: baselineObservation(summary, [read, message(summary)]),
+  } as Step
+  for (const length of [2568, 3500]) {
+    const report = summary.padEnd(length, 'x')
+    const result = assessPlan(goal, { ...lead, summary: report })
+    assert.equal(result.phase, 'ready')
+    assert.equal(result.report, report)
+  }
+  assert.equal(assessPlan(goal, { ...lead, baseline: { phase: 'unmatched' } }).phase, 'retry')
+  const oversized = { ...lead, summary: summary.padEnd(3501, 'x') }
+  assert.equal(assessPlan(goal, oversized).phase, 'retry')
+  assert.equal(
+    assessPlan({ ...goal, steps: [{ ...oversized, planning: 'retry' }] }, oversized).phase,
+    'blocked',
+  )
+})

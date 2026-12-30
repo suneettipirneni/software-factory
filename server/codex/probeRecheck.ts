@@ -8,6 +8,23 @@ function assertionText(command: string) {
   const calls = command.match(/\b(?:assert(?:\.\w+)*|expect)\s*\([^;\r\n]{1,500}\)/g)
   return calls?.at(-1)
 }
+// A sandbox refusal never proves a check. Only classify standalone inline
+// Node probes here. Keep test runners on the failed-suite repair path.
+export function deniedInlineProbe(item: Record<string, unknown>) {
+  const command = item.command
+  return (
+    item.status === 'failed' &&
+    item.exit_code === 1 &&
+    item.aggregated_output === 'Command denied by sandbox' &&
+    typeof command === 'string' &&
+    /^\/bin\/(?:zsh|bash|sh) -l?c "node(?: --input-type=module)? <<'EOF'\n/.test(command) &&
+    command.indexOf('\nEOF') === command.length - 5 &&
+    command.endsWith('\nEOF"') &&
+    !!assertionText(command) &&
+    !suiteCommand(command)
+  )
+}
+
 type State =
   | { phase: 'initial' }
   | { phase: 'failed'; assertion: string; started: Map<string, string> }

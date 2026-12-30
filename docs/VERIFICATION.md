@@ -1,5 +1,15 @@
 # Factory verification · 28 December 2026
 
+## 30 December 2026 · Live queue delivery passed
+
+Chromium at 1440 × 900 submitted the same concurrent queue task on 59b2982. A new disposable project, SQLite journal and ephemeral real Codex assignments used the signed-in CLI launcher described below. The pipeline requested medium reasoning and high for review, with no model override. This run did not use or authenticate the new app profile.
+
+- Factory approved the delivery locally in one cycle after 357 seconds. Eight assignments ran 65 commands. The agents submitted nine Team updates, seven linked to earlier messages. Builder completed four milestones, changed the implementation and added two regression suites. The three independent Tester slots and Reviewer all verified. All three criteria passed. There was no manual approval, commit or push of the disposable project.
+- The original test stayed byte-identical. The independent host probe failed on the starting code and passed on the result. All eight tests passed with zero skips. The probe checked identity during reentry, key independence, retry after throws and rejection, and old completions arriving after replacement.
+- The live run retried Lead and Boundaries. Replaying their original journals with the subsequent changes accepted the complete 2,568-character plan with five assignments and recognized the distinct inline assertion containing a shell-quoted negation. The earlier denied heredoc from depth-TalEkr requested one fresh read-only Tester on replay. These are in-memory replays, with no change to either recorded outcome.
+- Temporary evidence in depth-UJHGqj includes JOURNAL.md, host.txt, decision.png, phase screenshots and final.json. Team.png and Goals.png use a copy of the journal on the rebuilt renderer. Team showed all four Builder milestones, both retries and the local approval.
+- A local fake CLI and two separate services sharing a disposable home verified that app mode signs in once and rejects cross-checkout and stale mode requests. Chromium covered profile commands, cancellation and recheck. No credentials were copied or new OAuth flow completed.
+
 ## 30 December 2026 · Queue concurrency through the desktop renderer
 
 Chromium at 1440 × 900 started an Automatic review goal on 14c38c4 with a disposable checkout and SQLite journal. The real CLI used its existing sign-in via a temporary launcher that unset CODEX_HOME for ephemeral assignments. This exercised model behavior without testing checkout login. The starting queue failed an independent host probe.

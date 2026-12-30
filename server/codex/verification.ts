@@ -8,7 +8,28 @@ export function checkCommand(raw: string) {
   return checkParts(raw).length > 0
 }
 
+// Codex may serialize one shell argument using adjacent quote segments
+// around a literal !. Decode only a single, fully quoted Node probe. No
+// expansion, suffix, additional argument or shell evaluation is allowed.
+function inlineNode(raw: string) {
+  const wrapper = /^\/bin\/(?:zsh|bash|sh) -l?c (?="node )/.exec(raw)
+  if (!wrapper) return
+  let offset = wrapper[0].length
+  let command = ''
+  const literal = /"((?:[^"\\$`]|\\["\\$`])*)"|'([^']*)'/y
+  while (offset < raw.length) {
+    literal.lastIndex = offset
+    const part = literal.exec(raw)
+    if (!part) return
+    command += part[2] ?? part[1].replace(/\\(["\\$`])/g, '$1')
+    offset = literal.lastIndex
+  }
+  if (/^node (?:--[\w-]+(?:=[\w-]+)? )*-e '[^']*'$/.test(command)) return command
+}
+
 export function checkParts(raw: string): string[] {
+  const inline = inlineNode(raw.trim())
+  if (inline) return isCheck(inline) ? [inline] : []
   const command = raw
     .trim()
     .replace(/^(?:\S*\/)?(?:ba|z)?sh\s+-\w*c\s+/, '')

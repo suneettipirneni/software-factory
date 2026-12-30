@@ -1,4 +1,4 @@
-import { probeRecheck } from './probeRecheck.ts'
+import { deniedInlineProbe, probeRecheck } from './probeRecheck.ts'
 import { hasOpenMilestones } from './workPlan.ts'
 import { testSelection } from './testSelection.ts'
 import {
@@ -327,6 +327,7 @@ export function results(
   if (previousBuilder && hasOpenMilestones(previousBuilder))
     step.milestones = previousBuilder.milestones
   const probe = probes && step.role === 'Tester' ? probeRecheck() : undefined
+  let denied = false
   let repeated = false
   // A passing baseline is useful context, but cannot verify changes made later.
   // Preserve failures and empty-suite obligations across every edit.
@@ -455,7 +456,10 @@ export function results(
         }
       }
       if (!command) fail('Missing command')
-      else if (failedTool(item)) {
+      else if (probe && channel === 'collecting' && deniedInlineProbe(item)) {
+        denied = true
+        fail('Sandbox denied an inline check. Independent verification required.')
+      } else if (failedTool(item)) {
         const status =
           item.status && item.status !== 'completed'
             ? item.status
@@ -504,7 +508,18 @@ export function results(
   else delete step.teamUpdates
   if (pending.size) fail('Missing completion for ' + pending.size + ' tool calls')
   if (job.outcome !== 'completed') failure ||= 'Turn ' + job.outcome
-  if (probe?.needsRetry() && step.failed === 1 && !step.suites?.some((s) => s.state === 'failed'))
+  if (
+    denied &&
+    step.failed === 1 &&
+    job.outcome === 'completed' &&
+    !step.suites?.some((s) => s.state === 'failed')
+  )
+    step.deniedProbe = true
+  else if (
+    probe?.needsRetry() &&
+    step.failed === 1 &&
+    !step.suites?.some((s) => s.state === 'failed')
+  )
     step.probeRecheck = true
   if (failure) step.verification = { state: 'failed', reason: failure }
   else if (probes || step.role === 'Tester' || (g?.factoryFlow && step.role === 'Reviewer'))

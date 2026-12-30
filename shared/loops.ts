@@ -176,6 +176,7 @@ export type Step = {
   duty?: Duty
   milestones?: { step: string; status: string }[]
   unverifiedTests?: string[]
+  deniedProbe?: true
   probeRecheck?: true
   proofRetry?: 'retry' | 'blocked'
   planning?: 'retry' | 'blocked' | 'ready'

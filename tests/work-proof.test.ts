@@ -79,3 +79,13 @@ import test from 'node:test'
 EOF"`
   assert.deepEqual(literalOutputs(script), ['queue.dedup.test.mjs', 'queue.races.test.mjs'])
 })
+
+test('a shell-quoted negation within one inline Node assertion retains its identity', () => {
+  const direct = "node --input-type=module -e 'if(!reverse) { assert.equal(dup(),B) }\n'"
+  const encoded = `/bin/zsh -c "node --input-type=module -e 'if("'!reverse) { assert.equal(dup(),B) }\n'"'"`
+  assert.equal(workProof(encoded, false, new Set()), 'distinct')
+  assert.equal(workProof(encoded, false, new Set([direct])), 'repeated')
+  for (const suffix of ['; true', ' || true', ' | cat', ' &']) {
+    assert.equal(workProof(encoded.slice(0, -1) + suffix + '"', false, new Set()), 'missing')
+  }
+})

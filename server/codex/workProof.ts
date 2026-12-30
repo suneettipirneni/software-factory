@@ -50,6 +50,9 @@ export function proofBrief(g: Goal) {
             (last.verification?.reason === repeatedProbe
               ? repeatedProbe
               : 'Reproduce and resolve the uncertainty in the prior report.') +
+            (last.deniedProbe
+              ? ' The sandbox denied a probe. Keep the same permissions. Independently check the requirement using a permitted test or direct assertion. Do not replay the denied command. If unavailable, explain the limitation.'
+              : '') +
             (last.probeRecheck
               ? ' An earlier assertion failed before a later probe passed. Independently reproduce the original condition and distinguish a product failure from a test setup mistake. Explain the discrepancy. Rerun all required suites.'
               : '') +
@@ -96,6 +99,14 @@ export function proofTransition(goal: Goal, step: Step): Step['proofRetry'] {
     step.discovery?.state === 'empty'
   )
     return
+  // A probe denied on the assertion retry did not run. Give it one
+  // separate chance per slot and cycle, including after journal recovery.
+  if (step.role === 'Tester' && step.deniedProbe && step.verification?.state === 'failed') {
+    const attempted = goal.steps
+      .slice(0, -1)
+      .some((s) => s.cycle === step.cycle && s.slot === step.slot && s.deniedProbe && s.proofRetry)
+    return attempted ? 'blocked' : 'retry'
+  }
   const previous = goal.steps
     .slice(0, -1)
     .findLast((s) => s.slot === step.slot && s.cycle === step.cycle && s.outcome === 'completed')

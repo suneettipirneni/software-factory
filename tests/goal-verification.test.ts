@@ -608,3 +608,65 @@ test('independent verification briefs use read-only probe guidance', () => {
     assert.match(prompt, /sandbox denial separately/)
   }
 })
+
+test('a denied inline probe gets one independent read-only retry, never a pass or another Builder', () => {
+  const deny = {
+    ...cmd(
+      "/bin/zsh -lc \"node --input-type=module <<'EOF'\nimport assert from 'node:assert/strict'\nassert.ok(true)\nEOF\"",
+      'Command denied by sandbox',
+    ),
+    status: 'failed',
+    exit_code: 1,
+    id: 'denied',
+  }
+  const pending = step(0)
+  const prior: Step = {
+    ...step(0),
+    job: 'prior',
+    proofRetry: 'retry' as const,
+    probeRecheck: true,
+    outcome: 'completed',
+  }
+  const goal: Goal = {
+    ...review([]),
+    status: 'running',
+    next: 'Tester',
+    slot: 0,
+    steps: [prior, pending],
+    proofPolicy: 'independent-v1',
+  }
+  function run(items: object[]) {
+    const s = step(0)
+    results(
+      {
+        outcome: 'completed',
+        events: items.map((item) => JSON.stringify({ type: 'item.completed', item })),
+      },
+      s,
+      goal.repo,
+      goal,
+    )
+    return s
+  }
+  for (const bad of [
+    [deny, deny],
+    [deny, { ...deny, command: 'node --test queue.mjs' }],
+    [{ ...deny, status: 'completed' }],
+    [{ ...deny, aggregated_output: 'AssertionError' }],
+    [{ ...deny, command: 'node --test queue.mjs' }],
+  ]) {
+    assert.equal(run(bad).deniedProbe, undefined)
+  }
+  const denied = run([deny, cmd('node --test queue.mjs', '2 passed')])
+  assert.equal(denied.verification?.state, 'failed')
+  assert.equal(denied.deniedProbe, true)
+  assert.ok(advance(goal, denied))
+  assert.equal(goal.next, 'Tester')
+  assert.equal(goal.steps.at(-1)?.proofRetry, 'retry')
+  assert.match(briefing(goal), /sandbox denied/)
+  const retry: Goal = JSON.parse(JSON.stringify(goal))
+  retry.steps.push({ ...pending, job: 'fresh' })
+  assert.ok(advance(retry, { ...denied, job: 'fresh' }))
+  assert.equal(retry.status, 'blocked')
+  assert.equal(retry.steps.at(-1)?.proofRetry, 'blocked')
+})
