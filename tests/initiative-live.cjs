@@ -80,6 +80,20 @@ async function run() {
   assert.equal(jobs[0].outcome, 'completed')
   assert.equal(jobs[0].access, 'workspace-write')
   const notes = events.filter((e) => e.type === 'team.update')
+  const final = events
+    .findLast((e) => e.type === 'item.completed' && e.item.type === 'agent_message')
+    ?.item.text?.trim()
+  assert.ok(final, 'Missing final agent message')
+  const result = p.getByRole('button', { name: 'Session result', exact: true })
+  if (notes.some((n) => n.update.body.trim() === final)) {
+    await expect(result).toHaveCount(0)
+  } else {
+    await expect(result).toHaveAttribute('aria-expanded', 'false')
+    await result.click()
+    await expect(result).toHaveAttribute('aria-expanded', 'true')
+    await expect(p.locator('.team-message [data-slot="collapsible-content"]')).toContainText(/\S/)
+    await shot('05-result', 'Distinct final answer attached to the Team update')
+  }
   const commands = events.filter(
     (e) => e.type === 'item.completed' && e.item.type === 'command_execution',
   )

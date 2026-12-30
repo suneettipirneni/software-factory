@@ -611,3 +611,38 @@ test('the opening assignment stays put while the agent posts and finishes a repl
   const noNote = view({ ...task, entries: [assistant], following: false })
   assert.equal(noNote[0].body, task.title + '\n\n' + message)
 })
+
+test('only a distinct completed result attaches to the latest current session note', () => {
+  const first = note({ kind: 'finding', body: 'Reproduced.' })
+  const last = note({ kind: 'handoff', id: 'handoff', body: 'Check the patch.', created: 99 })
+  const final = { kind: 'assistant' as const, text: 'Verified both cases.' }
+  const done: Task = {
+    ...task,
+    following: false,
+    outcome: 'completed',
+    entries: [first, last, final],
+  }
+  const results = (patch: Partial<Task>) =>
+    buildFeed(repo, [], [{ ...done, ...patch }], []).filter((r) => r.sessionResult)
+  assert.deepEqual(
+    results({}).map((r) => [r.body, r.sessionResult]),
+    [[last.text, final.text]],
+  )
+  for (const patch of [
+    { following: true },
+    { outcome: 'interrupted' as const },
+    { outcome: 'failed' as const },
+    { entries: [first, last, { ...final, streaming: true }] },
+    { entries: [first, last, { ...final, text: ' Reproduced. ' }] },
+    { entries: [first, last, { ...final, text: last.text }] },
+    { entries: [first, final, last] },
+    { entries: [note(), final] },
+    { entries: [first, last, final, { kind: 'tool' as const, text: 'pnpm test' }] },
+    { entries: [first, last, final, { kind: 'user' as const, text: 'Try again' }] },
+    { entries: [first, last, { ...final, text: task.title }] },
+    { outcome: 'stopped' as const },
+    { job: 'resumed', base: 2 },
+    { goal: 'other' },
+  ])
+    assert.deepEqual(results(patch), [])
+})

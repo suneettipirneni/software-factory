@@ -113,6 +113,27 @@ export function sessionReplies(
   return replies
 }
 
+// Attach the final response to its own turn without changing the text
+// quoted by agents, notification identities or the number of replies.
+export function attachSessionResult(task: Task, last: Entry, current: Update, replies: Update[]) {
+  if (task.following || task.outcome !== 'completed' || task.goal || task.handoff || last.streaming)
+    return
+  const text = last.text.trim()
+  if (!text || text === task.title.trim() || current.reply?.type !== 'note') return
+  const note = current.reply.update
+  if (note.kind === 'blocker' || note.job !== task.job || note.author !== current.author) return
+  if (
+    replies.some(
+      (r) => r.reply?.type === 'note' && r.reply.update.job === task.job && r.body.trim() === text,
+    )
+  )
+    return
+  // Never present a pre-tool plan or a reply before the latest guidance as a result.
+  const tail = task.entries.findLast((e) => e.kind !== 'status' || e.teamUpdate)
+  if (tail !== last) return
+  current.sessionResult = text
+}
+
 export function steerTargets(root: Update | undefined, rows: Update[]): Task[] {
   if (!root || root.parent !== undefined) return []
   const jobs = new Set<string>()

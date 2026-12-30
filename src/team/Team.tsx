@@ -109,6 +109,7 @@ import {
   ConversationContent,
   ConversationScrollButton,
 } from '@/components/ai-elements/conversation'
+import { Collapsible, CollapsibleTrigger, CollapsibleContent } from '@/components/ui/collapsible'
 import { MessageResponse } from '@/components/ai-elements/message'
 import { Dialog } from '../ui'
 import { DiscussionDirection } from './DiscussionDirection'
@@ -484,6 +485,7 @@ export function Team({
       (!pinned || p.pinned) &&
       [
         p.body,
+        p.sessionResult,
         p.author,
         p.ci?.name,
         p.ci?.repo,
@@ -1278,6 +1280,27 @@ export function Team({
             >
               {p.guidance?.displayText ?? p.guidance?.text ?? p.body}
             </MessageResponse>
+          )}
+          {p.sessionResult && !mirror && (
+            <Collapsible key={JSON.stringify([p.id, !!search])} defaultOpen={!!search}>
+              <CollapsibleTrigger asChild>
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  className="group mt-1 h-6 px-1.5 text-xs text-muted-foreground"
+                >
+                  <ChevronDown className="size-3 -rotate-90 transition-transform group-data-[state=open]:rotate-0 motion-reduce:transition-none" />
+                  Session result
+                </Button>
+              </CollapsibleTrigger>
+              <CollapsibleContent>
+                <div className="scroll-fade-y mt-1 max-h-72 overflow-y-auto border-l-2 border-border pl-3">
+                  <MessageResponse components={components} mode="static">
+                    {p.sessionResult}
+                  </MessageResponse>
+                </div>
+              </CollapsibleContent>
+            </Collapsible>
           )}
           {p.guidance?.moment && p.repo === repo && !mirror && (
             <ArtifactFile

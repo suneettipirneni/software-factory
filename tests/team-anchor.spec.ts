@@ -19,7 +19,9 @@ test('a live update appears once, stays in its thread and survives reload', asyn
     body,
     created: created + 1,
   }
+  const result = 'All twelve batches completed after the retry.'
   let following = true
+  let answer = body
   await page.route('**/api/info', async (r) => {
     const response = await r.fetch()
     await r.fulfill({ response, json: { ...(await response.json()), project: repo } })
@@ -41,12 +43,13 @@ test('a live update appears once, stays in its thread and survives reload', asyn
                 source: 'Codex',
                 branch: 'main',
                 title,
+                outcome: following ? 'running' : 'completed',
                 stage: following ? 'Building' : 'Review',
                 seconds: 0,
                 following,
                 entries: [
                   { kind: 'status', text: body, teamUpdate },
-                  { kind: 'assistant', text: body, streaming: following },
+                  { kind: 'assistant', text: answer, streaming: following },
                 ],
               },
             ],
@@ -55,7 +58,10 @@ test('a live update appears once, stays in its thread and survives reload', asyn
   )
   await page.route('**/api/events', () => {})
   await page.goto('/')
-  for (const live of [true, false]) {
+  const toggle = page.getByRole('button', { name: 'Session result', exact: true })
+  for (const phase of ['streaming', 'duplicate', 'distinct']) {
+    const live = phase === 'streaming'
+    if (phase === 'distinct') answer = result
     if (!live) {
       following = false
       await page.reload()
@@ -69,6 +75,18 @@ test('a live update appears once, stays in its thread and survives reload', asyn
     await expect(root).toContainText(title)
     await expect(root).not.toContainText(body)
     await expect(page.getByText(body, { exact: true })).toHaveCount(1)
+    if (phase === 'distinct') {
+      await expect(toggle).toHaveAttribute('aria-expanded', 'false')
+      await toggle.click()
+      await expect(page.getByText(result, { exact: true })).toHaveCount(1)
+      await expect(root).not.toContainText(result)
+      await toggle.click()
+      const search = page.getByRole('searchbox', { name: 'Search messages' })
+      await search.fill('twelve batches')
+      await expect(page.getByText(result, { exact: true })).toBeVisible()
+      await search.clear()
+      await expect(toggle).toHaveAttribute('aria-expanded', 'false')
+    } else await expect(toggle).toHaveCount(0)
     if (live) {
       const strip = page.getByRole('region', { name: 'Active project sessions' })
       await expect(strip).not.toContainText(body)

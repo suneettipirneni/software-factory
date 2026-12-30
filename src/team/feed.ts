@@ -5,7 +5,7 @@ import { currentSource } from '../goals/teamBrief.ts'
 import { delegationMatches, type Delegation } from '../../shared/delegation.ts'
 import { deliveryUpdate } from './deliveryUpdate.ts'
 import { builderMessages, goalThread, type BuilderMessage } from './builderMessages.ts'
-import { sessionReplies, type SessionReply } from './sessionReplies.ts'
+import { attachSessionResult, sessionReplies, type SessionReply } from './sessionReplies.ts'
 import { followUp } from '../workspace/frictionState.ts'
 import type { FrictionItem } from '../workspace/useNotices.ts'
 import type { TeamPost } from '../../shared/contracts.ts'
@@ -15,6 +15,7 @@ import { taskName } from '../tasks/identity.ts'
 
 export type Location = { channel: string; parent?: string; focus?: string; fix?: { id: string } }
 export type Update = TeamPost & {
+  sessionResult?: string
   reviewSummary?: { goal: string; label: string }
   guidance?: GuideDisplay
   delivery?: ReturnType<typeof deliveryUpdate>
@@ -271,9 +272,10 @@ export function buildFeed(
     const replies = sessionReplies(task, channel, parent ?? id, seen, saved)
     // A journal reply owns the conversation. Standalone roots wait for
     // completion. Nested work can stream until it posts a note of its own.
-    const hasNote = replies.some((r) => r.reply?.type === 'note' && r.reply.state === 'current')
+    const current = replies.find((r) => r.reply?.type === 'note' && r.reply.state === 'current')
+    if (current && last) attachSessionResult(task, last, current, replies)
     const showReport =
-      (parent || !task.following) && !hasNote && detail && detail !== heading.trim()
+      (parent || !task.following) && !current && detail && detail !== heading.trim()
     const session: Update = {
       id,
       parent,

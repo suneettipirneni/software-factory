@@ -1,5 +1,13 @@
 # Factory verification · 28 December 2026
 
+## 30 December 2026 · Reading a completed session from Team
+
+Two signed-in Codex sessions ran against separate disposable checkouts. To repeat, build with `pnpm build` and run `node --experimental-strip-types tests/initiative-live.cjs` with a local Codex login. Each invocation spends a real workspace-write turn.
+
+In `initiative-QW65d6`, Team showed a finding and a handoff. The final response contained additional verification details accessible only in the transcript. In `initiative-QY2dqS`, the same workflow produced 101 streamed text updates. The single Builder reproduced the negative total before the edit, changed only `ledger.mjs`, and passed the original suite. The host independently reran the suite. Compare `04-team.png` and `05-result.png` in the local journal. Two replies remain visible, with changed code, checks and remaining risks under **Session result** on the handoff.
+
+The disclosure applies to completed standalone sessions with a current non-blocker update. Exact duplicates after trimming are suppressed. Search includes distinct results. The browser fixture covers search and duplicate suppression, and unit checks cover interrupted, superseded and unfinished work.
+
 ## 30 December 2026 · Team replies and session navigation
 
 Run `pnpm test:e2e tests/team-anchor.spec.ts tests/blocker-answers.spec.ts tests/project-chat.spec.ts tests/team-feed.spec.ts`. The browser fixture gives Lee the same sentence in a transcript and a Team finding. Check that the assignment retains its title, the finding appears once while streaming and after reload, and the activity shortcut opens the correct reply. The local evidence folder `message-navigation` includes `session-anchor.png` and the Playwright log. These checks use local fixtures. They do not spend model turns.
