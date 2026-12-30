@@ -583,3 +583,31 @@ test('Team offers only the current, unsnoozed delivery or cancelled assignment',
       )
   }
 })
+
+test('the opening assignment stays put while the agent posts and finishes a reply', () => {
+  const message = 'I reproduced the timeout on the last batch.'
+  const entry = note({ kind: 'finding', body: message })
+  const assistant = { kind: 'assistant' as const, text: message }
+  const view = (t: Task) => buildFeed(repo, [], [t], [])
+  for (const snapshot of [
+    task,
+    { ...task, entries: [assistant] },
+    { ...task, entries: [entry, assistant] },
+    { ...task, entries: [entry, assistant], following: false },
+    {
+      ...task,
+      entries: [entry, { ...assistant, text: 'Full transcript report.' }],
+      following: false,
+    },
+  ]) {
+    const rows = view(snapshot)
+    assert.equal(rows[0].body, task.title)
+    if (snapshot.entries.includes(entry))
+      assert.deepEqual(
+        rows.slice(1).map((r) => r.body),
+        [message],
+      )
+  }
+  const noNote = view({ ...task, entries: [assistant], following: false })
+  assert.equal(noNote[0].body, task.title + '\n\n' + message)
+})

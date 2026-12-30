@@ -475,7 +475,10 @@ export function Team({
   }
   const visible = timeline.filter(
     (p) =>
-      (open || search || pinned || p.id === inbox.location?.focus || !relays.supporting.has(p)) &&
+      (search ||
+        pinned ||
+        p.id === inbox.location?.focus ||
+        !(open ? relays.echoes : relays.supporting).has(p)) &&
       !(privateChat && p.author === 'Factory' && p.body === 'Discussion finished after 1 turns.') &&
       (!open || p.id === parent || p.parent === parent || chat.threadNotes.has(p)) &&
       (!pinned || p.pinned) &&
@@ -844,7 +847,10 @@ export function Team({
       (visible[index - 1] !== original ? original : undefined)
     const timestamp = new Date(p.created)
     const replies = scope.filter(
-      (x) => x.parent === p.id && (x.author !== 'Factory' || x.reply || x.builder || x.delivery),
+      (x) =>
+        x.parent === p.id &&
+        !relays.echoes.has(x) &&
+        (x.author !== 'Factory' || x.reply || x.builder || x.delivery),
     )
     const noteCount = replies.filter((row) => relays.supporting.has(row)).length
     const replyCount = replies.length - noteCount

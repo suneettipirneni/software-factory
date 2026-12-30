@@ -168,6 +168,15 @@ test('channel replies quote only the unique prior job with the exact answer, aut
   assert.equal(links.quotes.has(a), false)
   assert.equal(links.parents.get(a), root)
   assert.equal(links.supporting.has(note), true)
+  assert.equal(links.echoes.size, 0)
+  const echo = {
+    ...note,
+    body: a.body,
+    reply: { ...note.reply, update: { ...update, body: a.body } },
+  }
+  assert.equal(discussionLinks('web', [...rows, echo], tasks).echoes.has(echo), true)
+  assert.equal(discussionLinks('web', [...rows, { ...echo, pinned: true }], tasks).echoes.size, 0)
+  assert.equal(discussionLinks('web', [root, echo], tasks).echoes.size, 0)
   assert.equal(discussionLinks('web', [root, note], tasks).supporting.size, 0)
   for (const keep of [
     { ...note, pinned: true },

@@ -40,10 +40,15 @@ export function OnShift({
             variant="ghost"
             key={row.id}
             data-update={kind}
+            aria-label={
+              needsInput
+                ? row.author + ' ' + sessionCode(task.id) + ' · Needs input · ' + message?.body
+                : undefined
+            }
             onClick={() => open(message ?? row)}
             title={
               message
-                ? task.title + ' · #' + row.channel + '\n' + message.body
+                ? 'Open update · ' + task.title + ' · #' + row.channel
                 : thread
                   ? 'Open transcript · ' + task.title
                   : task.title
@@ -64,7 +69,13 @@ export function OnShift({
                 )}
               </span>
               <span className="block truncate text-muted-foreground">
-                {message?.body ?? <WorkActivity task={task} name={row.author} />}
+                {needsInput ? (
+                  task.title
+                ) : message ? (
+                  '#' + row.channel
+                ) : (
+                  <WorkActivity task={task} name={row.author} />
+                )}
               </span>
             </span>
             {needsInput ? (

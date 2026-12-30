@@ -91,6 +91,7 @@ export function discussionLinks(repo: string, posts: Update[], tasks: Task[]) {
   // Keep actionable notes visible. Supporting notes remain searchable and
   // available in the thread once the corresponding full answer arrives.
   const supporting = new Set<Update>()
+  const echoes = new Set<Update>()
   const recipients = new Map<string, string>()
   for (const p of byId.values()) {
     if (!p || p.reply?.type !== 'note') continue
@@ -128,8 +129,10 @@ export function discussionLinks(repo: string, posts: Update[], tasks: Task[]) {
       n.created === p.created &&
       p.created <= answer.created &&
       p.id === 'team-update-' + n.id
-    )
+    ) {
       supporting.add(p)
+      if (answer.body.trim() === p.body.trim()) echoes.add(p)
+    }
   }
   // A historical label can now belong to someone else. Only tie a saved
   // answer to a current profile after verifying its exact turn above.
@@ -138,7 +141,7 @@ export function discussionLinks(repo: string, posts: Update[], tasks: Task[]) {
     const profile = sessions.get(answer.task)?.profileId
     if (profile) recipients.set(answer.id, profile)
   }
-  return { quotes, parents, exchanges: exchanges(parents), supporting, recipients }
+  return { quotes, parents, exchanges: exchanges(parents), supporting, echoes, recipients }
 }
 
 export function discussionQuotes(repo: string, posts: Update[], tasks: Task[]) {

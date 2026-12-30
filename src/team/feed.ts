@@ -151,7 +151,7 @@ function routeDelegations(rows: Update[], routes: Route[], posts: TeamPost[]) {
   }
 }
 
-// Derive a single evolving update from each task. Tokens never write to the
+// Keep the assignment as the thread anchor. Tokens never write to the
 // channel journal. Replies stay attached to their first post across retries.
 export function buildFeed(
   repo: string,
@@ -267,6 +267,13 @@ export function buildFeed(
           : last?.text.trim().slice(0, 900)
     const id = link?.id ?? (task.goal && task.job ? task.job : 'session-' + task.id)
     const channel = link?.channel ?? (task.goal ? 'goals' : 'engineering')
+    const saved = step?.teamUpdates?.filter((n) => n.author === (step.agent || step.role))
+    const replies = sessionReplies(task, channel, parent ?? id, seen, saved)
+    // A journal reply owns the conversation. Standalone roots wait for
+    // completion. Nested work can stream until it posts a note of its own.
+    const hasNote = replies.some((r) => r.reply?.type === 'note' && r.reply.state === 'current')
+    const showReport =
+      (parent || !task.following) && !hasNote && detail && detail !== heading.trim()
     const session: Update = {
       id,
       parent,
@@ -279,10 +286,8 @@ export function buildFeed(
       phase: state,
       goalState: goal?.status,
       reviewSummary,
-      body: heading + (detail ? '\n\n' + detail : ''),
+      body: heading + (showReport ? '\n\n' + detail : ''),
     }
-    const saved = step?.teamUpdates?.filter((n) => n.author === (step.agent || step.role))
-    const replies = sessionReplies(task, channel, parent ?? id, seen, saved)
     const answer = goal && step && answerFor(goal, step)
     if (goal && answer)
       for (const row of replies) {
