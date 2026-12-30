@@ -1,3 +1,4 @@
+import { recordedWrites, ShellWrites } from './ShellWrites'
 import type { TranscriptJump } from '../team/transcriptJump'
 import { browserContext, localLink, linkInPrompt } from '../workspace/chatBrowser'
 import type { BrowserChat } from '../workspace/useChatBrowser'
@@ -233,6 +234,10 @@ export function Inspector({
   const diffs = useMemo(
     () => reviewTask.entries.filter((e) => e.kind === 'diff'),
     [reviewTask.entries],
+  )
+  const writes = useMemo(
+    () => (repairStatus ? [] : recordedWrites(reviewTask)),
+    [repairStatus, reviewTask],
   )
   const notes = reviewDraft(delivery.task)
   const [confirmRetry, confirm] = useState(false)
@@ -491,7 +496,9 @@ export function Inspector({
                 />
               )}
               {name === 'Changes' && (
-                <Badge variant="secondary">{new Set(diffs.map((e) => e.text)).size}</Badge>
+                <Badge variant="secondary">
+                  {new Set([...diffs.map((e) => e.text), ...writes.map((w) => w.path)]).size}
+                </Badge>
               )}
             </TabsTrigger>
           ))}
@@ -584,15 +591,18 @@ export function Inspector({
         </TabsContent>
         <TabsContent value="Changes" className="changes">
           {repairStatus}
-          <Suspense fallback={<p className="p-4">Loading changes…</p>}>
-            <Changes
-              entries={diffs}
-              task={reviewTask}
-              change={change}
-              cursor={cursor}
-              navigate={navigatePatch}
-            />
-          </Suspense>
+          {!!writes.length && <ShellWrites writes={writes} mixed={!!diffs.length} />}
+          {(!!diffs.length || !writes.length) && (
+            <Suspense fallback={<p className="p-4">Loading changes…</p>}>
+              <Changes
+                entries={diffs}
+                task={reviewTask}
+                change={change}
+                cursor={cursor}
+                navigate={navigatePatch}
+              />
+            </Suspense>
+          )}
         </TabsContent>
         <TabsContent value="Review" className="overflow-auto">
           <Review

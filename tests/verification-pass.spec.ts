@@ -94,3 +94,55 @@ test('a question preserves failed verification until a matching rerun', async ({
   await review.click()
   await expect(page.locator('.delivery-scroll')).not.toContainText('Verification needed')
 })
+test('combined shell writes show separate command inputs without inventing a patch', async ({
+  page,
+}) => {
+  const command = `/bin/zsh -lc "cat > queue.dedup.test.mjs <<'EOF'
+import test from 'node:test'
+EOF
+cat > queue.races.test.mjs <<'EOF'
+import assert from 'node:assert/strict'
+EOF"`
+  const item = { type: 'command_execution', id: 'writes', command }
+  const fixture = [
+    { type: 'thread.started', ephemeral: true },
+    { type: 'turn.started' },
+    { type: 'item.started', item },
+    { type: 'item.completed', item: { ...item, status: 'completed', exit_code: 0 } },
+    { type: 'turn.completed' },
+  ]
+    .map((event, seq) => JSON.stringify({ ...event, seq }))
+    .join('\n')
+  await page.route('**/api/events', (r) =>
+    r.fulfill({
+      contentType: 'application/x-ndjson',
+      body:
+        fixture +
+        '\n' +
+        JSON.stringify({ type: 'end', outcome: 'completed', resumable: false }) +
+        '\n',
+    }),
+  )
+  await page.goto('/')
+  await page.getByLabel('New session', { exact: true }).click()
+  await page.getByLabel('Session title').fill('Protect queue retries')
+  await page.getByLabel('Access', { exact: true }).click()
+  await page.getByRole('option', { name: 'Workspace write' }).click()
+  await page.getByText('Run with Codex', { exact: true }).click()
+  await page.getByRole('tab', { name: /Changes.*2/ }).click()
+  const writes = page.getByRole('region', { name: 'Shell writes' })
+  await expect(writes.getByRole('button')).toHaveCount(2)
+  await writes.getByRole('button', { name: /queue.races/ }).click()
+  await expect(writes.locator('pre')).toContainText('node:assert')
+  await expect(writes.locator('pre')).toBeInViewport()
+  await expect
+    .poll(() =>
+      writes.locator('pre').evaluate((node) => {
+        const panel = node.closest('[data-slot="accordion-content"]')
+        return !!panel && panel.clientHeight >= node.clientHeight
+      }),
+    )
+    .toBe(true)
+  await expect(writes.locator('pre')).not.toContainText('node:test')
+  await expect(page.getByText('No changes recorded')).toHaveCount(0)
+})

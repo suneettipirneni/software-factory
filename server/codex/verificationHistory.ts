@@ -12,6 +12,10 @@ const identity = z.string().regex(/^[a-f0-9]{64}$/)
 export const failureLimit = 32
 export const checkpoint = z.strictObject({
   check: z.enum(['edited', 'checked', 'masked', 'empty']),
+  selection: z
+    .array(z.string().regex(/^(?:node|js|python):[a-f0-9]{64}$/))
+    .max(128)
+    .optional(),
   openSteps: z.boolean(),
   overflow: z.boolean(),
   failures: z

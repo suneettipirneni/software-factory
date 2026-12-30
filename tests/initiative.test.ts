@@ -209,3 +209,45 @@ test('checkpoint overflow never allows a partial rerun to clear the remaining fa
   for (let i = 0; i < 33; i++) check(resumed, command('good' + i, 'node --test ' + i + '.js'))
   assert.equal(resumed.gap(), 'overflow')
 })
+
+test('a targeted run cannot stand in for another edited regression file', () => {
+  const c = workCoach('workspace-write')
+  c.observe('completed', {
+    ...edit,
+    changes: [{ path: 'price/cart.test.js' }, { path: 'tax/cart.test.js' }],
+  })
+  const run = (id: string, path: string) =>
+    check(c, { ...command(id, 'node --test ' + path), aggregated_output: '2 passed' })
+  run('price', 'price/cart.test.js')
+  assert.equal(c.gap(), 'selection')
+  run('tax', 'tax/cart.test.js')
+  assert.equal(c.gap(), undefined)
+})
+
+test('test selections survive resume and ignore stale, filtered, empty and unrelated runs', () => {
+  const c = workCoach('workspace-write')
+  const stale = command('old', 'node --test')
+  c.observe('started', stale)
+  c.observe('completed', {
+    ...edit,
+    changes: [
+      { path: 'a.test.mjs' },
+      { path: 'test_total.py' },
+      { path: 'b.test.mjs', kind: 'delete' },
+    ],
+  })
+  c.observe('completed', stale)
+  check(c, command('skip', 'node --test --test-name-pattern=total a.test.mjs'))
+  check(c, command('other', 'pytest test_other.py'))
+  assert.equal(c.gap(), 'selection')
+  assert.equal(c.checkpoint()?.selection?.length, 2)
+  check(c, command('full', "/bin/zsh -lc 'node --test'"))
+  const saved = c.checkpoint()
+  assert.equal(saved?.selection?.length, 1)
+  assert.doesNotMatch(JSON.stringify(saved), /test_total/)
+  const resumed = workCoach('workspace-write', saved)
+  check(resumed, { ...command('empty', 'pytest test_total.py'), aggregated_output: '1 skipped' })
+  assert.equal(resumed.gap(), 'empty')
+  check(resumed, { ...command('ok', 'pytest test_total.py'), aggregated_output: '1 passed' })
+  assert.equal(resumed.gap(), undefined)
+})

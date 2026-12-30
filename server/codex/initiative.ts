@@ -1,3 +1,4 @@
+import { testSelection } from './testSelection.ts'
 import {
   checkpoint,
   fingerprint,
@@ -6,7 +7,7 @@ import {
 } from './verificationHistory.ts'
 import type { VerificationGap } from '../../shared/verificationGap.ts'
 import type { Access } from './protocol.ts'
-import { literalOutput, workProof } from './workProof.ts'
+import { literalOutputs, workProof } from './workProof.ts'
 import { cases } from './testCases.ts'
 import { caseLimit } from '../../shared/rechecks.ts'
 import { checkCommand, suiteCoverage, failedSuite } from './verification.ts'
@@ -62,12 +63,14 @@ type Failure = { attempts: number; names: Set<string>; overflow: boolean }
 type Item = {
   type: string
   id: string
+  changes?: { path: string; kind?: string }[]
   command?: string
   aggregated_output?: string
   status?: string
   exit_code?: number
 }
-export function workCoach(access: Access, priorState?: VerificationHistory) {
+export function workCoach(access: Access, priorState?: VerificationHistory, cwd = process.cwd()) {
+  const selection = testSelection(cwd, priorState?.selection)
   let check: Check = priorState?.check ?? 'initial'
   let edited = false
   let openSteps = priorState?.openSteps ?? false
@@ -81,6 +84,7 @@ export function workCoach(access: Access, priorState?: VerificationHistory) {
     if (failures.size) return 'failed'
     if (check === 'empty' || check === 'masked') return check
     if (check !== 'checked') return 'unchecked'
+    if (selection.pending().length) return 'selection'
     if (openSteps) return 'plan'
   }
   return {
@@ -90,7 +94,11 @@ export function workCoach(access: Access, priorState?: VerificationHistory) {
       return {
         check,
         openSteps,
-        overflow: !!priorState?.overflow || failures.size > failureLimit,
+        selection: selection.pending().slice(0, 128),
+        overflow:
+          !!priorState?.overflow ||
+          failures.size > failureLimit ||
+          selection.pending().length > 128,
         failures: Array.from(failures)
           .slice(0, failureLimit)
           .map(([key, f]) => ({ key, ...f, names: [...f.names] })),
@@ -103,14 +111,18 @@ export function workCoach(access: Access, priorState?: VerificationHistory) {
       openSteps = steps.some((s) => s.status === 'pending' || s.status === 'inProgress')
     },
     observe(event: 'started' | 'completed', item: Item) {
+      const outputFiles =
+        item.type === 'command_execution' && item.command ? literalOutputs(item.command) : []
       if (
         event === 'completed' &&
         !failedTool(item) &&
-        (item.type === 'file_change' ||
-          (item.type === 'command_execution' && item.command && literalOutput(item.command)))
+        (item.type === 'file_change' || outputFiles.length)
       ) {
         inFlight.clear()
         edited = true
+        selection.edit(
+          outputFiles.length ? outputFiles.map((path) => ({ path })) : (item.changes ?? []),
+        )
         if (check !== 'masked' && check !== 'empty') check = 'edited'
         return
       }
@@ -176,7 +188,10 @@ export function workCoach(access: Access, priorState?: VerificationHistory) {
       }
       if (workProof(item.command, coverage === 'executed', new Set()) !== 'distinct') return
       if (check === 'empty' && coverage !== 'executed') return
-      if (check !== 'masked' || suiteCommand(item.command)) check = 'checked'
+      if (check !== 'masked' || suiteCommand(item.command)) {
+        check = 'checked'
+        selection.pass(item.command)
+      }
     },
     needsVerification() {
       return !!gap()
@@ -205,6 +220,8 @@ export function workCoach(access: Access, priorState?: VerificationHistory) {
         return ' Test output reported failure or no tests inside a compound command. Rerun the affected suite as a standalone command if permitted, or explain the gap.'
       if (check === 'edited')
         return ' No completed check observed since the latest edit. Exercise the changed behavior with a relevant test or executable assertion if permitted. Include an edge case. If blocked, explain what prevented verification.'
+      if (gap() === 'selection')
+        return ' Changed test files remain unverified. Run each changed test file directly without filters after the final edit, or explain the limitation. Respect operator restrictions.'
       if (gap() === 'plan')
         return ' Revisit each unfinished plan step. Complete outstanding work within scope, update the plan with actual results and identify any blocked steps.'
       return ''
@@ -214,12 +231,17 @@ export function workCoach(access: Access, priorState?: VerificationHistory) {
 
 // Only replay the immediate predecessor, including incomplete journals.
 // A previous in-flight command can never complete in the new process.
-export function verificationHistory(access: Access, thread: string, lines: string[]) {
+export function verificationHistory(
+  access: Access,
+  thread: string,
+  lines: string[],
+  cwd = process.cwd(),
+) {
   if (!lines.length) return
   const first = JSON.parse(lines[0])
   if (first.type !== 'thread.started' || first.thread_id !== thread)
     throw Error('Cannot verify the prior session journal.')
-  const coach = workCoach(access, checkpoint.optional().parse(first.verificationHistory))
+  const coach = workCoach(access, checkpoint.optional().parse(first.verificationHistory), cwd)
   for (let i = 1; i < lines.length; i++) {
     const event = JSON.parse(lines[i])
     if (event.type === 'plan') coach.plan(event.steps)

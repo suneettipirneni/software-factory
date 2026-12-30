@@ -5,6 +5,7 @@ export const verificationGap = z.enum([
   'failed',
   'empty',
   'masked',
+  'selection',
   'plan',
   'overflow',
 ])
@@ -18,5 +19,7 @@ export const gapReason: Record<VerificationGap, string> = {
   masked: 'A combined command obscured a test failure.',
   overflow:
     'Too many failures to match every rerun automatically. Review the full results and record manual evidence.',
+  selection:
+    'Factory could not match every changed test file to a passing run after the last edit.',
   plan: 'The agent left steps open in its plan.',
 }

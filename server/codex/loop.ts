@@ -1,7 +1,8 @@
+import { testSelection } from './testSelection.ts'
 import {
   repeatedProbe,
   proofTransition,
-  literalOutput,
+  literalOutputs,
   priorProbes,
   workProof,
   proofBrief,
@@ -263,7 +264,13 @@ function discoveryGap(command: string, pending: Set<string>) {
   }
 }
 
-export function results(job: Pick<Job, 'outcome' | 'events'>, step: Step, repo?: string, g?: Goal) {
+export function results(
+  job: Pick<Job, 'outcome' | 'events'>,
+  step: Step,
+  repo?: string,
+  g?: Goal,
+  cwd = process.cwd(),
+) {
   const observations: Observation[] = []
   // Red deliberately collects a failure. The TDD gate owns its Green and
   // Refactor checks and the flow's optional independent rerun.
@@ -288,6 +295,20 @@ export function results(job: Pick<Job, 'outcome' | 'events'>, step: Step, repo?:
   // Carry discovery gaps through retries and restart. A different Tester
   // slot, a cancelled job or a prose verdict cannot close one.
   const probes = g?.proofPolicy && step.role !== 'Lead' ? priorProbes(g, step) : undefined
+  const selection =
+    probes && step.role === 'Builder' && g?.write && !g.pipeline?.flow
+      ? testSelection(
+          cwd,
+          g.steps.findLast(
+            (s) =>
+              s.job !== step.job &&
+              s.role === 'Builder' &&
+              s.slot === step.slot &&
+              s.cycle === step.cycle &&
+              s.outcome === 'completed',
+          )?.unverifiedTests,
+        )
+      : undefined
   let repeated = false
   // A passing baseline is useful context, but cannot verify changes made later.
   // Preserve failures and empty-suite obligations across every edit.
@@ -369,9 +390,9 @@ export function results(job: Pick<Job, 'outcome' | 'events'>, step: Step, repo?:
       if (evidence.length > 4) evidence.shift()
       const command = typeof item.command === 'string' ? item.command.trim() : ''
       if (g?.proofPolicy && step.role === 'Builder' && g.write && !failedTool(item)) {
-        const file = literalOutput(command)
-        if (file) {
+        for (const file of literalOutputs(command)) {
           changed()
+          selection?.edit([{ path: file }])
           if (!step.files.includes(file)) step.files.push(file)
         }
       }
@@ -426,6 +447,7 @@ export function results(job: Pick<Job, 'outcome' | 'events'>, step: Step, repo?:
         }
         if (tracksDiscovery && proof.state === 'empty')
           step.discovery = { state: 'restored', command: command.slice(0, 120) }
+        selection?.pass(command)
         proof = { state: 'checked', command: command.slice(0, 120) }
       }
     }
@@ -435,6 +457,7 @@ export function results(job: Pick<Job, 'outcome' | 'events'>, step: Step, repo?:
       if (failedTool(item)) fail('File change ' + item.status)
       else {
         changed()
+        selection?.edit(item.changes ?? [])
         for (const change of item.changes || []) step.files.push(change.path)
       }
     }
@@ -467,6 +490,16 @@ export function results(job: Pick<Job, 'outcome' | 'events'>, step: Step, repo?:
                       ? 'Run a distinct test or assertion for the assigned risk.'
                       : 'No qualifying check was run',
           }
+  const missed = selection?.pending()
+  if (missed?.length) {
+    step.unverifiedTests = missed
+    if (step.verification?.state === 'checked')
+      step.verification = {
+        state: 'missing',
+        reason:
+          'Run every changed test file after the latest edit. Some files did not match a passing run.',
+      }
+  } else delete step.unverifiedTests
   if (g && required.size && step.verification?.state === 'checked') {
     // Replay the completed reservation before publishing the Tester result.
     // A zero exit alone cannot credit a slot whose required tests were skipped.
@@ -805,7 +838,7 @@ export function createLoops(
     }
     const completed: Step = { ...step, commands: [], files: [], failed: 0, evidence: [] }
     try {
-      results(job, completed, g.repo, g)
+      results(job, completed, g.repo, g, workspace?.cwd)
     } catch {
       block(g, 'Cannot read the turn journal. Check local storage before resuming.')
       return false

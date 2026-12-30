@@ -510,3 +510,35 @@ test('automatic Builder evidence must postdate the last edit, including an in-fl
     )
   }
 })
+
+test('a Builder retry must cover the missed test file from the prior assignment', () => {
+  const g: Goal = { ...review([]), write: true, proofPolicy: 'independent-v1', steps: [] }
+  const run = (items: object[]) => {
+    const builder: Step = { ...step(1), job: 'run-' + g.steps.length, role: 'Builder' }
+    g.steps.push(builder)
+    results(
+      {
+        outcome: 'completed',
+        events: items.map((item) => JSON.stringify({ type: 'item.completed', item })),
+      },
+      builder,
+      'x',
+      g,
+      '/checkout',
+    )
+    return builder
+  }
+  const edit = {
+    type: 'file_change',
+    changes: [{ path: '/checkout/cart.test.mjs' }, { path: 'tests/refund.test.mjs' }],
+  }
+  const first = run([edit, cmd('node --test cart.test.mjs', '2 passed')])
+  assert.equal(first.verification?.state, 'missing')
+  assert.equal(first.unverifiedTests?.length, 1)
+  first.proofRetry = 'retry'
+  assert.equal(run([cmd('node --test cart.test.mjs', '2 passed')]).verification?.state, 'missing')
+  assert.equal(
+    run([cmd("node --test './tests/refund.test.mjs'", '3 passed')]).verification?.state,
+    'checked',
+  )
+})

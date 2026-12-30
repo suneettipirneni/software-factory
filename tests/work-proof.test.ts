@@ -1,11 +1,11 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { literalOutput, workProof } from '../server/codex/workProof.ts'
+import { literalOutputs, workProof } from '../server/codex/workProof.ts'
 
 test('literal shell writes are visible without interpreting arbitrary expressions', () => {
-  assert.equal(
-    literalOutput(`/bin/zsh -lc "cat > inventory.regression.test.mjs <<'EOF'\nhello\nEOF"`),
-    'inventory.regression.test.mjs',
+  assert.deepEqual(
+    literalOutputs(`/bin/zsh -lc "cat > inventory.regression.test.mjs <<'EOF'\nhello\nEOF"`),
+    ['inventory.regression.test.mjs'],
   )
   for (const command of [
     'cat file',
@@ -13,7 +13,7 @@ test('literal shell writes are visible without interpreting arbitrary expression
     'cat > /tmp/file <<EOF',
     'echo "cat > file <<EOF"',
   ])
-    assert.equal(literalOutput(command), undefined)
+    assert.deepEqual(literalOutputs(command), [])
 })
 test('independent specialist checks must exercise a distinct target', () => {
   const previous = new Set(['pnpm test'])
@@ -67,4 +67,15 @@ test('presentation changes and shell wrappers cannot manufacture independent che
   ]) {
     assert.equal(workProof(cmd, false, new Set()), 'missing', cmd)
   }
+})
+
+test('a combined shell write records both regression files and ignores code examples in their bodies', () => {
+  const script = `/bin/zsh -lc "cat > queue.dedup.test.mjs <<'EOF'
+cat > fake.test.mjs <<'NOT_A_COMMAND'
+NOT_A_COMMAND
+EOF
+cat > queue.races.test.mjs <<'EOF'
+import test from 'node:test'
+EOF"`
+  assert.deepEqual(literalOutputs(script), ['queue.dedup.test.mjs', 'queue.races.test.mjs'])
 })

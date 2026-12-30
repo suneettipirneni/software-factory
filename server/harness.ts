@@ -84,7 +84,8 @@ export function launch(
           request.teamParents,
         )
       : undefined
-  const coach = options.workSession && team ? workCoach(request.access, options.history) : undefined
+  const coach =
+    options.workSession && team ? workCoach(request.access, options.history, cwd) : undefined
   const inherited = coach?.gap()
   const policy = coach
     ? {

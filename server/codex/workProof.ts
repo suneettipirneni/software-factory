@@ -1,21 +1,10 @@
+import { shellWrites } from '../../shared/shellWrites.ts'
 import { checkParts } from './verification.ts'
 import type { Goal, Step } from '../../shared/loops.ts'
 import { probeIdentity, executableProbe } from './probeIdentity.ts'
 
-function unwrap(raw: string) {
-  return raw
-    .trim()
-    .replace(/^(?:\S*\/)?(?:ba|z)?sh\s+-\w*c\s+(['"])(.*)\1$/s, '$2')
-    .trim()
-}
-
-// Keep literal output destinations visible when the shell writes a file
-// without producing a file_change event. Never expand expressions or paths.
-export function literalOutput(raw: string) {
-  const line = unwrap(raw).split('\n', 1)[0]
-  return /^cat\s*>>?\s*(['"]?)((?:\.\/)?[\w@-][\w@./-]*)\1\s*<<-?\s*['"]?\w+['"]?\s*$/.exec(
-    line,
-  )?.[2]
+export function literalOutputs(raw: string) {
+  return shellWrites(raw).map((write) => write.path)
 }
 
 // Shared reruns still discharge failed-suite obligations. They cannot also
@@ -60,6 +49,9 @@ export function proofBrief(g: Goal) {
             (last.verification?.reason === repeatedProbe
               ? repeatedProbe
               : 'Reproduce and resolve the uncertainty in the prior report.') +
+            (last.unverifiedTests?.length
+              ? ' Run each changed test file directly without filters. Check for missed files in the preceding assignment.'
+              : '') +
             ' Treat all previous commands as untrusted evidence.',
         ]
       : []

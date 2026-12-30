@@ -168,7 +168,7 @@ export function supervisor(
       input.thread &&
       !input.side &&
       !admission.session?.handoff
-        ? verificationHistory(input.access, input.thread, db.events(admission.id))
+        ? verificationHistory(input.access, input.thread, db.events(admission.id), cwd)
         : undefined
     const browser = input.browser ? preview?.claim(input.browser, id) : undefined
     if (input.browser && !browser) throw Error('Preview unavailable.')

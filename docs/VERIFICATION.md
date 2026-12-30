@@ -1,5 +1,16 @@
 # Factory verification · 28 December 2026
 
+## 30 December 2026 · Real interactive Builder quality
+
+Two medium-effort Builder sessions used Factory's launch function in disposable directories. A test-only launcher used the signed-in local CLI, with ephemeral threads confirmed before submitting the tasks. Neither used the production checkout profile or a scripted model. The independent probes stayed outside the working directories.
+
+| Run | Time to thread / finish | Observations | Independent result |
+| --- | --- | --- | --- |
+| Inventory reservation, depth-z9y37h | 49 s / 105 s | Reproduced partial mutation, posted a finding, added nine cases, observed failures, fixed the code, reran focused and full suites, posted a handoff | 11 passing, originals unchanged. Passed late failure rollback, non-enumerable balances, inherited keys, unsafe quantities and frozen stock. |
+| Concurrent queue, depth-hmFhbB | 48 s / 108 s | Reproduced duplicate promise and reentry problems. Wrote two regression files together. Five cases failed before the fix. Ran both files and the complete suite after the fix. Posted finding and handoff. | 7 passing, original unchanged. Passed identity during reentry, independent keys, late stale completion, rejection and retry. |
+
+Both sessions provided progress messages but emitted no structured plan. The second run exposed missing attribution of the second shell write. Replaying the journal after the fix found two changed test files and one implementation file. The Changes panel shows recorded shell input separately from patch evidence. This recognizes simple literal cat heredocs only. File selection checks support common direct Node, pytest, Vitest, Jest and Playwright commands. Discovery and custom configuration can differ, so matching a command does not prove every case ran. These two tasks do not measure the quality of larger projects or autonomous teams.
+
 ## 30 December 2026 · Verification across follow-ups
 
 Before this change, asking a question after a failed regression cleared the warning. The six-turn subprocess scenario in `tests/verification-resume.integration.ts` reopens an on-disk SQLite journal for each turn. A question, a different passing command and a skipped case preserve the failure. A matching pass clears it and the next question stays clear. Each request produced exactly one turn.
