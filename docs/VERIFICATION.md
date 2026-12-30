@@ -1,5 +1,11 @@
 # Factory verification · 28 December 2026
 
+## 30 December 2026 · Implementation drift during independent checks
+
+Signed-in Codex run `signed-review-9kQBoZ` used a disposable Git checkout. The Lead reproduced a negative balance with `node --test total.test.mjs`. The Builder changed `total.mjs` and Factory fingerprinted it. During the first Tester I appended a harmless comment to that file. All three Testers passed and the Reviewer passed both criteria. The original test fingerprint still matched and both tests passed separately on the host. After 179 seconds the delivery remained in Review with no approval and identified the changed file.
+
+An immutable journal replay returned manual review. Removing just the output check from an in-memory copy restored automatic evidence. Reopening a copy of the journal via Team on the final build showed unchecked criteria and earlier results, with six jobs total. Local captures are `review.png` and `team-recheck.png`. The separate Chromium fixture `builder-output-held.png` covers a missing file. SQLite and filesystem tests cover a clean run, same-length edits, reverting after detection, executable permissions, duplicate paths, nested repositories, unavailable identity, links and file limits.
+
 ## 30 December 2026 · Review and retry from Team
 
 Chromium fixtures routed a visual review from **Waiting on you** to the final Reviewer in cycle two. The first capture showed the expanded file list extending below the thread viewport. The final capture, `team-final-review.png`, shows the Builder image and report with **Review delivery** above the composer. Both files were present before opening the image. Approval remained disabled until the operator supplied visual evidence. Approval cleared the request, and reopening the decision restored it after reload.

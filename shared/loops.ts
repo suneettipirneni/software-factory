@@ -198,7 +198,7 @@ export type BuilderDecision = {
   guidance?: string
   job?: string
 }
-export type TestGuard =
+export type FileGuard =
   | { phase: 'watching' | 'verified'; files: { path: string; digest: string }[] }
   | { phase: 'held'; reason: 'changed'; path: string }
   | { phase: 'held'; reason: 'unavailable' }
@@ -206,7 +206,8 @@ export type TestGuard =
 export type Duty = { text: string; checks: number[] }
 export type Goal = GoalInput & {
   assignmentPolicy?: 'slots-v1'
-  testGuard?: TestGuard
+  testGuard?: FileGuard
+  outputGuard?: FileGuard
   baselinePolicy?: 'observed-v1' | 'observed-v2'
   best?: Measurement
   misses?: number

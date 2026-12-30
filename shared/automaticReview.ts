@@ -15,6 +15,7 @@ export function verifiedEvidence(goal: Goal) {
   if (
     goal.factoryFlow !== 'automatic-v1' ||
     goal.status !== 'review' ||
+    (goal.outputGuard && goal.outputGuard.phase !== 'verified') ||
     goal.repair ||
     !assignmentsMatch(goal) ||
     pendingSuites(goal).length

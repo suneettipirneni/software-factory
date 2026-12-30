@@ -112,7 +112,12 @@ export function waitingRequests(repo: string, rows: Update[], actions: Attention
         waiting.push({
           kind: 'review',
           title: goal.title,
-          detail: goal.visualReview ? 'Check visual proof' : reason,
+          detail:
+            goal.outputGuard?.phase === 'held'
+              ? 'Recheck Builder files'
+              : goal.visualReview
+                ? 'Check visual proof'
+                : reason,
           post,
         })
         continue

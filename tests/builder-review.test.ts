@@ -1,3 +1,7 @@
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { automaticEvidence } from '../shared/automaticReview.ts'
 import { reviewRevision } from '../shared/reviewRevision.ts'
 import assert from 'node:assert/strict'
 import { EventEmitter } from 'node:events'
@@ -33,7 +37,7 @@ function input(builders = 1): GoalInput {
     pipeline,
   }
 }
-function setup(t: TestContext) {
+function setup(t: TestContext, workspace?: import('../server/codex/fileDigest.ts').TestWorkspace) {
   const db = openStore('.', ':memory:')
   const calls: { req: Request; job: Job; checkpoint: Goal }[] = []
   const fault = { writes: 'normal', lookup: false, reject: false }
@@ -79,7 +83,7 @@ function setup(t: TestContext) {
       return job
     },
   }
-  let loop = createLoops(store, runner)
+  let loop = createLoops(store, runner, workspace)
   t.after(() => {
     loop.close()
     db.close()
@@ -136,7 +140,7 @@ function setup(t: TestContext) {
     resume: (g: Goal) => handle({ action: 'resume', id: g.id, guidance: '' }),
     restart() {
       loop.close()
-      loop = createLoops(store, runner)
+      loop = createLoops(store, runner, workspace)
       return handle({ action: 'list' })[0]
     },
   }
@@ -1163,3 +1167,47 @@ test('a final PASS racing cancellation never yields a delivery decision', async 
   const { automaticEvidence } = await import('../shared/automaticReview.ts')
   assert.ok(automaticEvidence(g))
 })
+
+for (const drift of ['none', 'tester', 'reviewer'] as const)
+  test(
+    'automatic review compares Builder files at every independent checkpoint · ' + drift,
+    async (t) => {
+      const cwd = mkdtempSync(join(tmpdir(), 'factory-outputs-'))
+      t.after(() => rmSync(cwd, { recursive: true, force: true }))
+      const w = setup(t, { cwd, check() {} })
+      const g = w.start({
+        factoryFlow: 'automatic-v1',
+        reviewBuilders: false,
+        pipeline: freezeTeam(automaticReview, []),
+      })
+      await w.finish('completed', report)
+      const path = join(cwd, 'cart.ts')
+      writeFileSync(path, 'return 1')
+      w.calls.at(-1)!.job.events.push(
+        JSON.stringify({
+          type: 'item.completed',
+          item: { type: 'file_change', changes: [{ path }] },
+        }),
+      )
+      await w.finish()
+      assert.equal(g.outputGuard?.phase, 'watching')
+      if (drift === 'tester') writeFileSync(path, 'return 2')
+      await w.finish()
+      writeFileSync(path, 'return 1')
+      await w.finish()
+      await w.finish()
+      if (drift === 'reviewer') writeFileSync(path, 'return 3')
+      await w.finish('completed', 'CHECK 1 PASS verified\nVERDICT: PASS')
+      assert.equal(g.status, 'review')
+      const saved = w.restart()
+      assert.deepEqual(saved.outputGuard, g.outputGuard)
+      if (drift === 'none') {
+        assert.equal(saved.outputGuard?.phase, 'verified')
+        assert.ok(automaticEvidence(saved))
+      } else {
+        assert.deepEqual(saved.outputGuard, { phase: 'held', reason: 'changed', path: 'cart.ts' })
+        assert.equal(automaticEvidence(saved), undefined)
+        assert.match(saved.note, /changed during verification/)
+      }
+    },
+  )

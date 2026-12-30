@@ -157,6 +157,7 @@ function ReviewDesk({
     validReview(goal, final)
       ? { checks: acceptanceChecks(goal, final.cycle), criteria: final.criteria! }
       : undefined
+  const recheck = goal?.outputGuard?.phase === 'held' && !!report
   const narrative = report ? reviewNarrative(final?.summary ?? '') : ''
   const summary =
     report && goal
@@ -386,9 +387,19 @@ function ReviewDesk({
             </Button>
           )}
           {repairStatus}
+          {!done && report && goal?.outputGuard?.phase === 'held' && (
+            <p role="alert" className="rounded-md bg-amber-500/10 px-3 py-2 text-xs text-amber-500">
+              {goal.note}
+              {goal.outputGuard.reason === 'changed' && (
+                <code className="block break-all">{goal.outputGuard.path}</code>
+              )}
+            </p>
+          )}
           {!done && report && goal?.testGuard?.phase === 'held' && (
             <p className="rounded-md bg-amber-500/10 px-3 py-2 text-xs text-amber-500">
-              {goal.note}
+              {goal.outputGuard?.phase === 'held'
+                ? 'Also inspect the original failing test before approval.'
+                : goal.note}
               {goal.testGuard.reason === 'changed' && (
                 <code className="block break-all">{goal.testGuard.path}</code>
               )}
@@ -573,7 +584,9 @@ function ReviewDesk({
                     />
                     <label htmlFor={'check' + i}>
                       <span>{c.text}</span>
-                      {report?.checks[i] === c.text && <CheckResult result={report.criteria[i]} />}
+                      {report?.checks[i] === c.text && (
+                        <CheckResult result={report.criteria[i]} recheck={recheck} />
+                      )}
                     </label>
                     {c.post && <DecisionSource id={c.post} />}
                     {!done && (
@@ -676,7 +689,7 @@ function ReviewDesk({
                       >
                         <Paperclip />
                         {newResults.length
-                          ? 'Use results' +
+                          ? (recheck ? 'Attach earlier results' : 'Use results') +
                             (newResults.length > 1 ? ' (' + newResults.length + ')' : '')
                           : 'Attached'}
                       </Button>
@@ -922,8 +935,20 @@ function ReviewDesk({
   )
 }
 
-function CheckResult({ result }: { result?: import('../../shared/rechecks').Criterion }) {
+function CheckResult({
+  result,
+  recheck,
+}: {
+  result?: import('../../shared/rechecks').Criterion
+  recheck: boolean
+}) {
   if (!result || result.state === 'missing') return null
+  if (recheck && result.state === 'pass')
+    return (
+      <span className="mt-1 block text-xs text-muted-foreground">
+        Earlier result · {result.evidence}
+      </span>
+    )
   return (
     <span className="mt-1 block text-xs text-muted-foreground">
       <span className={result.state === 'pass' ? 'text-emerald-400' : 'text-amber-400'}>

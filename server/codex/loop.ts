@@ -1,4 +1,6 @@
-import { guardReview, type TestWorkspace } from './testGuard.ts'
+import { guardOutputs } from './outputGuard.ts'
+import type { TestWorkspace } from './fileDigest.ts'
+import { guardReview } from './testGuard.ts'
 import { baselineObservation, baselineSource } from './baseline.ts'
 import { standaloneSuite } from '../../shared/suiteInvocation.ts'
 import { collectSample, sampleBrief } from './workSamples.ts'
@@ -757,6 +759,7 @@ export function createLoops(
       return false
     }
     guardReview(next, completed, workspace)
+    guardOutputs(next, completed, workspace)
     return checkpoint(g, next)
   }
 
@@ -1083,6 +1086,7 @@ export function createLoops(
           !request.input.visualReview && { testGuard: { phase: 'watching' as const, files: [] } }),
         ...(request.input.factoryFlow === 'automatic-v1' && {
           assignmentPolicy: 'slots-v1' as const,
+          outputGuard: { phase: 'watching' as const, files: [] },
         }),
         ...(request.input.factoryFlow && { baselinePolicy: 'observed-v2' as const }),
         ...(request.requestId && { requestId: request.requestId }),

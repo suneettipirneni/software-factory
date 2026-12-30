@@ -333,3 +333,37 @@ test('unavailable original test leaves one explicit decision with prepared evide
   await expect(page.getByRole('button', { name: 'View delivery record' })).toBeVisible()
   await expect(page.getByText('Automatically approved locally')).toHaveCount(0)
 })
+
+test('unavailable Builder file keeps the passing report for manual rechecking', async ({
+  page,
+}) => {
+  await page.goto('/')
+  await page.getByTitle('Goals', { exact: true }).click()
+  const button = (name: string) => page.getByRole('button', { name, exact: true })
+  await button('New goal').click()
+  await page.getByLabel('Goal title').fill('Audit patch lineage')
+  await page.getByLabel('Desired result').fill('Review the checkout')
+  await page.getByLabel('Success criteria').fill('Verify cart')
+  await button('Use automatic review').click()
+  await page.getByRole('switch', { name: 'Allow Builder to edit this workspace' }).click()
+  await button('Start goal').click()
+  await expect(button('Review delivery')).toBeVisible({ timeout: 32000 })
+  await page.reload()
+  await page.getByTitle('Team', { exact: true }).click()
+  await page
+    .getByRole('region', { name: 'Waiting on you' })
+    .getByRole('button', { name: /Recheck Builder files/ })
+    .click()
+  await page
+    .locator('.team-message[data-jump=true]')
+    .getByRole('button', { name: 'Review delivery' })
+    .click()
+  const desk = page.locator('.delivery')
+  await expect(desk).toContainText('could not verify the Builder files')
+  await expect(desk).not.toContainText('Evidence included')
+  await expect(desk).toContainText('Earlier result')
+  await expect(desk).toContainText('Attach earlier results')
+  await expect(button('Approve delivery')).toBeDisabled()
+  if (process.env.FACTORY_EVIDENCE)
+    await desk.screenshot({ path: process.env.FACTORY_EVIDENCE + '/builder-output-held.png' })
+})
