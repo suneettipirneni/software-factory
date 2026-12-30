@@ -25,3 +25,53 @@ export async function inspectProfile(cwd: string, binary: string) {
     return { id, phase: 'unknown' } as const
   }
 }
+
+// The CLI owns OAuth and its loopback callback. Never forward its URL, codes,
+// account details or diagnostics to a renderer. Only start on an explicit click.
+export function profileLogin() {
+  let active: AbortController | undefined
+  async function start(
+    cwd: string,
+    binary: string,
+    id: string,
+    signal: AbortSignal,
+    guard: () => void,
+  ) {
+    if (active) throw Error('Another sign-in is in progress.')
+    const controller = new AbortController()
+    active = controller
+    const stop = AbortSignal.any([signal, controller.signal])
+    function check() {
+      stop.throwIfAborted()
+      guard()
+    }
+    try {
+      check()
+      const before = await inspectProfile(cwd, binary)
+      check()
+      if (before.id !== id) throw Error('Checkout changed.')
+      if (before.phase !== 'signed-out') return before
+      const env = codexEnvironment(cwd)
+      if (basename(env.CODEX_HOME) !== id) throw Error('Checkout changed.')
+      await execute(binary, ['login'], {
+        cwd,
+        env,
+        signal: stop,
+        timeout: 180000,
+        killSignal: 'SIGKILL',
+        maxBuffer: 65536,
+        windowsHide: true,
+      })
+      check()
+      const after = await inspectProfile(cwd, binary)
+      check()
+      if (after.id !== id) throw Error('Checkout changed.')
+      return after
+    } catch {
+      throw Error('Could not finish sign-in. Recheck the checkout profile or use Terminal.')
+    } finally {
+      active = undefined
+    }
+  }
+  return { start, cancel: () => active?.abort() }
+}

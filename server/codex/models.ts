@@ -26,7 +26,9 @@ export function listModels(cwd: string, binary: string) {
     })
     const items: ModelChoice[] = []
     let done = false
-    const timer = setTimeout(() => finish('Model discovery timed out.'), 12000)
+    // Cold initialization can take as long as starting a work session.
+    const timeout = () => finish('Model discovery timed out.')
+    let timer = setTimeout(timeout, 90000)
     function finish(reason?: string) {
       if (done) return
       done = true
@@ -56,6 +58,8 @@ export function listModels(cwd: string, binary: string) {
           if (event.id !== request || event.method) return
           if (event.error) return fail()
           if (request === 1) {
+            clearTimeout(timer)
+            timer = setTimeout(timeout, 30000)
             send('initialized')
             ask()
             return
@@ -89,16 +93,32 @@ export function listModels(cwd: string, binary: string) {
 }
 
 export function modelCatalog(cwd: string, binary: string) {
-  let current: Promise<ModelChoice[]> | undefined
-  let until = 0
-  return () => {
-    if (!current || Date.now() >= until) {
-      until = Date.now() + 60000
-      current = listModels(cwd, binary).catch((e) => {
-        current = undefined
-        throw e
-      })
-    }
-    return current
+  type Catalog =
+    | { phase: 'empty' }
+    | { phase: 'loading'; pending: Promise<ModelChoice[]> }
+    | { phase: 'ready'; models: ModelChoice[]; until: number }
+  let state: Catalog = { phase: 'empty' }
+  function read() {
+    if (state.phase === 'loading') return state.pending
+    if (state.phase === 'ready' && Date.now() < state.until) return Promise.resolve(state.models)
+    const pending = listModels(cwd, binary).then(
+      (models) => {
+        if (state.phase !== 'loading' || state.pending !== pending)
+          throw Error('Codex profile changed. Refresh models.')
+        state = { phase: 'ready', models, until: Date.now() + 60000 }
+        return models
+      },
+      (err) => {
+        if (state.phase === 'loading' && state.pending === pending) state = { phase: 'empty' }
+        throw err
+      },
+    )
+    state = { phase: 'loading', pending }
+    return pending
   }
+  return Object.assign(read, {
+    invalidate() {
+      state = { phase: 'empty' }
+    },
+  })
 }

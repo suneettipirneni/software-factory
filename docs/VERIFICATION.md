@@ -1,5 +1,11 @@
 # Factory verification · 28 December 2026
 
+## 30 December 2026 · Checkout login and model discovery
+
+The signed-in CLI returned nine models including a default in 60.429 seconds through modelCatalog in a disposable directory. Concurrent readers shared the same request and the next read reused the result. This exceeds the former 12-second total deadline. The new budgets allow 90 seconds for initialization and another 30 for all model pages. This run used the same test-only CLI launcher described below and started no thread or turn.
+
+Chromium exercised Settings with intercepted sign-in responses, including cancellation, failure, retry and confirmation. A separate localhost service test used a CLI fixture to check profile ownership, duplicate prevention, disconnection, diagnostic suppression and model refresh. No live OAuth authorization was performed. Login and history remain per checkout.
+
 ## 30 December 2026 · Builder milestones and startup
 
 Three additional medium-effort runs repeated the queue task below with local planning tools allowed. Each used a fresh temporary checkout and a test-only launcher pointing to the signed-in CLI. All three confirmed ephemeral threads, preserved the original test and passed an independent probe including synchronous reentry.

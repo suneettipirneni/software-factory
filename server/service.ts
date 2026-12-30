@@ -1,4 +1,4 @@
-import { inspectProfile } from './codex/profile.ts'
+import { inspectProfile, profileLogin } from './codex/profile.ts'
 import { withHandoff } from '../shared/handoff.ts'
 import { teamDeliveryRequest } from '../shared/teamDeliveries.ts'
 import { teamDeliveries } from './teamDeliveries.ts'
@@ -77,6 +77,7 @@ export async function startFactory(
     if (status.phase === 'unavailable') throw Error(status.reason)
   }
   const root = await context('root')
+  const login = profileLogin()
   const rootPin = servicePin(scopes.rootPin, root.journal)
   const server = createServer(async (req, res) => {
     const url = req.url || '/'
@@ -178,6 +179,17 @@ export async function startFactory(
       const history =
         url === '/api/delivery-history' ? deliveryHistoryRequest.parse(body) : undefined
       const delivery = url === '/api/repair-delivery' ? deliveryRequest.parse(body) : undefined
+      const signingIn = url === '/api/codex-login'
+      if (
+        signingIn &&
+        (pin !== rootPin ||
+          !contexts.has(scope) ||
+          !body ||
+          typeof body.id !== 'string' ||
+          !/^[a-f0-9]{24}$/.test(body.id) ||
+          Object.keys(body).length !== 1)
+      )
+        throw Error('Reopen the checkout profile before signing in.')
       if (
         url === '/api/codex-profile' &&
         (!contexts.has(scope) ||
@@ -194,6 +206,16 @@ export async function startFactory(
           throw Error('Workspace closed.')
         if (runtime !== root) root.check()
         check()
+      }
+      if (signingIn) {
+        const controller = new AbortController()
+        res.once('close', () => controller.abort())
+        if (res.destroyed) return
+        const profile = await login.start(cwd, binary, body.id, controller.signal, guard)
+        guard()
+        catalog.invalidate()
+        res.end(JSON.stringify(profile))
+        return
       }
       if (url === '/api/codex-profile') {
         guard()
@@ -263,7 +285,10 @@ export async function startFactory(
       }
       if (url === '/api/models') {
         requireRunner()
-        res.end(JSON.stringify(await catalog()))
+        guard()
+        const models = await catalog()
+        guard()
+        res.end(JSON.stringify(models))
         return
       }
       if (url === '/api/source') {
@@ -649,6 +674,7 @@ export async function startFactory(
       if (closed) return
       clearInterval(clock)
       closed = true
+      login.cancel()
       ui.close()
       for (const c of contexts.values()) c.close()
       server.close()

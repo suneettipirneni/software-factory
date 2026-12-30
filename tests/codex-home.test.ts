@@ -82,3 +82,29 @@ test('profile checks reject stale responses, do not insert server text into comm
     'signed-in',
   )
 })
+
+test('login requires a signed-out profile, binds replies to it and drops canceled results', () => {
+  const id = 'a'.repeat(24)
+  const login = { type: 'login' } as const
+  const success = { type: 'result', attempt: 2, profile: { phase: 'signed-in', id } } as const
+  assert.equal(profileState(initialProfile, login), initialProfile)
+  const signing = profileState(
+    profileState(initialProfile, {
+      type: 'result',
+      attempt: 1,
+      profile: { id, phase: 'signed-out' },
+    }),
+    login,
+  )
+  assert.equal(signing.phase, 'authorizing')
+  assert.equal(profileState(signing, login), signing)
+  assert.equal(loginCommand(signing), undefined)
+  const canceled = profileState(signing, { type: 'cancel' })
+  assert.equal(profileState(canceled, success), canceled)
+  assert.equal(
+    profileState(signing, { ...success, profile: { ...success.profile, id: 'b'.repeat(24) } })
+      .phase,
+    'failed',
+  )
+  assert.equal(profileState(signing, success).phase, 'signed-in')
+})

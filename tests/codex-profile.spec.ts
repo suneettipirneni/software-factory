@@ -19,3 +19,36 @@ test('settings shows the isolated checkout login command, then clears it after r
   await expect(profile).toContainText('Signed in')
   await expect(profile.locator('code')).toHaveCount(0)
 })
+
+test('browser sign-in can be canceled, retried and confirmed without showing CLI output', async ({
+  page,
+}) => {
+  await page.goto('/')
+  await page.getByTitle('Settings', { exact: true }).click()
+  const profile = page.getByLabel('Isolated Codex profile')
+  const login = profile.getByRole('button', { name: 'Sign in with Codex' })
+  let calls = 0
+  let release!: () => void
+  const held = new Promise<void>((resolve) => {
+    release = resolve
+  })
+  await page.route('**/api/codex-login', async (r) => {
+    const { id } = r.request().postDataJSON()
+    calls++
+    if (calls === 1) await held
+    if (calls === 2) return r.fulfill({ status: 400, json: { error: 'private diagnostic' } })
+    await r.fulfill({ json: { phase: 'signed-in', id } })
+  })
+  await login.click()
+  await expect(profile).toContainText('Finish sign-in')
+  await expect.poll(() => calls).toBe(1)
+  await profile.getByRole('button', { name: 'Cancel' }).click()
+  await expect(login).toBeVisible()
+  release()
+  await login.click()
+  await expect(profile).toContainText('Sign-in not confirmed')
+  await expect(profile).not.toContainText('private diagnostic')
+  await login.click()
+  await expect(profile).toContainText('Signed in')
+  await expect(profile.locator('code')).toHaveCount(0)
+})

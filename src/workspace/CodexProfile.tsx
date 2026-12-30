@@ -6,6 +6,8 @@ import { request } from './storage'
 import { initialProfile, profileState, loginCommand } from './profileState'
 
 const labels = {
+  authorizing: 'Finish sign-in in your browser…',
+  incomplete: 'Sign-in not confirmed',
   checking: 'Checking sign-in…',
   failed: 'Could not open this profile',
   unknown: 'Sign-in status unavailable',
@@ -15,16 +17,21 @@ const labels = {
 export function CodexProfile() {
   const [state, send] = useReducer(profileState, initialProfile)
   const { phase, attempt } = state
+  const loginId = phase === 'authorizing' ? state.id : undefined
   useEffect(() => {
-    if (phase !== 'checking') return
+    if (phase !== 'checking' && !loginId) return
     const controller = new AbortController()
-    void request('codex-profile', {}, controller.signal)
+    void request(
+      loginId ? 'codex-login' : 'codex-profile',
+      loginId ? { id: loginId } : {},
+      controller.signal,
+    )
       .catch(() => null)
       .then((profile) => {
         if (!controller.signal.aborted) send({ type: 'result', attempt, profile })
       })
     return () => controller.abort()
-  }, [phase, attempt])
+  }, [phase, attempt, loginId])
   const command = loginCommand(state)
   async function copy() {
     if (!command) return
@@ -40,9 +47,25 @@ export function CodexProfile() {
       <ShieldCheck size={15} />
       <div className="min-w-0 flex-1">
         <strong>Checkout profile</strong> · <span role="status">{labels[phase]}</span>
-        <p>Separate login and history for this checkout.</p>
+        <p>
+          {phase === 'incomplete'
+            ? 'Recheck sign-in or run the command in Terminal.'
+            : phase === 'authorizing'
+              ? 'Keep Settings open. If no browser opens, cancel and use Terminal.'
+              : 'Live agents use your Codex account. This checkout keeps its own login and history.'}
+        </p>
       </div>
-      {command && phase !== 'signed-in' && (
+      {(phase === 'signed-out' || phase === 'incomplete') && (
+        <Button size="sm" onClick={() => send({ type: 'login' })}>
+          Sign in with Codex
+        </Button>
+      )}
+      {phase === 'authorizing' && (
+        <Button size="sm" variant="outline" onClick={() => send({ type: 'cancel' })}>
+          Cancel
+        </Button>
+      )}
+      {command && (
         <Button size="sm" variant="outline" onClick={copy}>
           <Copy />
           Copy login command
@@ -53,13 +76,16 @@ export function CodexProfile() {
         variant="ghost"
         aria-label="Recheck sign-in"
         title="Recheck sign-in"
-        disabled={phase === 'checking'}
+        disabled={phase === 'checking' || phase === 'authorizing'}
         onClick={() => send({ type: 'refresh' })}
       >
         <RefreshCw className={phase === 'checking' ? 'motion-safe:animate-spin' : ''} />
       </Button>
-      {command && phase !== 'signed-in' && (
-        <code className="basis-full rounded-md bg-muted px-2 py-1.5" title={command}>
+      {command && (
+        <code
+          className="min-w-0 basis-full whitespace-pre-wrap break-all rounded-md bg-muted px-2 py-1.5"
+          title={command}
+        >
           {command}
         </code>
       )}
