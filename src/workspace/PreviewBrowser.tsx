@@ -1,3 +1,4 @@
+import { PreviewRecorder } from './PreviewRecorder'
 import type { BrowserHandoff } from '../team/browserBrief'
 import { useMemo, useState, useEffect, useRef } from 'react'
 import {
@@ -270,6 +271,12 @@ export function PreviewBrowser({
       {page ? (
         <>
           <div className="preview-row">
+            <PreviewRecorder
+              key={page.id}
+              screen={screen}
+              busy={busy}
+              scope={JSON.stringify([page.controlId, page.width, page.height])}
+            />
             <span className="truncate">{page.title || page.url}</span>
             <small>
               {page.width} × {page.height}
@@ -369,6 +376,7 @@ export function PreviewBrowser({
               }}
             >
               <img
+                key={page.id}
                 ref={screen}
                 tabIndex={annotate ? -1 : 0}
                 draggable={false}
