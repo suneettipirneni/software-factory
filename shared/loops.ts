@@ -199,9 +199,9 @@ export type BuilderDecision = {
   job?: string
 }
 export type FileGuard =
-  | { phase: 'watching' | 'verified'; files: { path: string; digest: string }[] }
+  | { phase: 'watching' | 'verified'; checkout?: string; files: { path: string; digest: string }[] }
   | { phase: 'held'; reason: 'changed'; path: string }
-  | { phase: 'held'; reason: 'unavailable' }
+  | { phase: 'held'; reason: 'unavailable' | 'checkout-changed' | 'checkout-unavailable' }
 
 export type Duty = { text: string; checks: number[] }
 export type Goal = GoalInput & {

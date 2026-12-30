@@ -500,6 +500,15 @@ export default function App() {
                             : store.control.load
                         }
                         queue={reviewQueue}
+                        inspectCheckout={
+                          selected.repo === connection?.project && view !== 'Working tree'
+                            ? () => {
+                                if (selected.repo !== target) setRepo(selected.repo)
+                                navigate('Working tree')
+                                show(selected, 'Review')
+                              }
+                            : undefined
+                        }
                         openGoals={() => {
                           navigate('Goals')
                           chooseGoal(selected.goal)

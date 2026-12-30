@@ -1,5 +1,11 @@
 # Factory verification · 28 December 2026
 
+## 30 December 2026 · Shell changes during review
+
+Two disposable Git projects ran the automatic pipeline with SQLite and a fixture Codex process. Neither Builder reported any file events. Stable pre-existing changes retained automatic approval eligibility. Rewriting an already modified file with the same byte count during the second cycle held the passing delivery for review. Additional tests covered branch changes at the same commit, staged and untracked changes, hidden index flags, interrupted reads, external filters, symlinks and a byte-identical index before and after observation.
+
+The Chromium fixture in `tests/checkout-guard.spec.ts` changed the price from 6 to 7 during testing. From Team, **Recheck Git checkout** led to the Reviewer and **Inspect working tree** opened the current diff beside the unapproved decision. The local screenshot is `late-checkout.png`. It shows the diff from the committed value of 5 to the current value of 7. No production project or signed-in model was involved.
+
 ## 30 December 2026 · Implementation drift during independent checks
 
 Signed-in Codex run `signed-review-9kQBoZ` used a disposable Git checkout. The Lead reproduced a negative balance with `node --test total.test.mjs`. The Builder changed `total.mjs` and Factory fingerprinted it. During the first Tester I appended a harmless comment to that file. All three Testers passed and the Reviewer passed both criteria. The original test fingerprint still matched and both tests passed separately on the host. After 179 seconds the delivery remained in Review with no approval and identified the changed file.

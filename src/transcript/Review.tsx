@@ -1,6 +1,6 @@
 import { flushSync } from 'react-dom'
 import { reviewRevision, type RevisionRequest } from '../../shared/reviewRevision'
-import { reviewState } from '../tasks/automaticReview'
+import { outputHold, reviewState } from '../../shared/automaticReview'
 import type { ReviewSignoff } from '../tasks/types'
 import { useReviewClips } from './useReviewClips'
 import { VisualReview } from './VisualReview'
@@ -57,6 +57,7 @@ function ReviewDesk({
   repairBlock,
   locate,
   goalBlock,
+  inspectCheckout,
   openGoals,
   tasks,
   next,
@@ -73,6 +74,7 @@ function ReviewDesk({
   repairBlock?: string
   locate: (note: import('../tasks/types').PatchNote) => void
   goalBlock?: string
+  inspectCheckout?: () => void
   openGoals: () => void
   tasks: Task[]
   next?: Task
@@ -390,6 +392,16 @@ function ReviewDesk({
           {!done && report && goal?.outputGuard?.phase === 'held' && (
             <p role="alert" className="rounded-md bg-amber-500/10 px-3 py-2 text-xs text-amber-500">
               {goal.note}
+              {inspectCheckout && outputHold(goal)?.target === 'checkout' && (
+                <Button
+                  className="mt-1 flex"
+                  variant="secondary"
+                  size="xs"
+                  onClick={inspectCheckout}
+                >
+                  <FileDiff /> Inspect working tree
+                </Button>
+              )}
               {goal.outputGuard.reason === 'changed' && (
                 <code className="block break-all">{goal.outputGuard.path}</code>
               )}

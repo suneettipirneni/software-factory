@@ -11,7 +11,7 @@ import {
 import { join } from 'node:path'
 import { sensitive } from '../untracked.ts'
 
-export type TestWorkspace = { cwd: string; check: () => void }
+export type TestWorkspace = { cwd: string; check: () => void; checkout?: () => Promise<string> }
 
 // Only inspect bounded literal files in the pinned checkout. Never execute
 // commands from the transcript or include file contents in goal history.

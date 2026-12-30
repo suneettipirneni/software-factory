@@ -1,3 +1,4 @@
+import { outputHold } from '../../shared/automaticReview.ts'
 import { goalPhase, goalTransition, waitingQuestion, type Goal } from '../../shared/loops.ts'
 import type { Attention } from './attention.ts'
 import { activeReview, goalThread } from './builderMessages.ts'
@@ -109,15 +110,16 @@ export function waitingRequests(repo: string, rows: Update[], actions: Attention
         !task.decision &&
         !goal.steps.slice(0, -1).some((s) => s.id === step.id || s.job === step.job)
       ) {
+        const hold = outputHold(goal)
+        const detail = hold
+          ? { checkout: 'Recheck Git checkout', files: 'Recheck Builder files' }[hold.target]
+          : goal.visualReview
+            ? 'Check visual proof'
+            : reason
         waiting.push({
           kind: 'review',
           title: goal.title,
-          detail:
-            goal.outputGuard?.phase === 'held'
-              ? 'Recheck Builder files'
-              : goal.visualReview
-                ? 'Check visual proof'
-                : reason,
+          detail,
           post,
         })
         continue

@@ -1211,3 +1211,55 @@ for (const drift of ['none', 'tester', 'reviewer'] as const)
       }
     },
   )
+
+for (const event of ['pause', 'stop', 'restart', 'failure'] as const)
+  test('automatic checkout observation settles once across ' + event, async (t) => {
+    let release!: (digest: string) => void
+    let fail!: (error: Error) => void
+    const read = new Promise<string>((resolve, reject) => {
+      release = resolve
+      fail = reject
+    })
+    const w = setup(t, { cwd: '.', check() {}, checkout: () => read })
+    const options = {
+      factoryFlow: 'automatic-v1' as const,
+      reviewBuilders: false,
+      pipeline: freezeTeam(automaticReview, []),
+    }
+    const g = w.start(options)
+    await w.finish('completed', report)
+    await w.finish()
+    assert.equal(w.calls.length, 2)
+    assert.equal(goalPhase(g), 'working')
+    if (event === 'restart') {
+      const restored = w.restart()
+      release('before')
+      await tick()
+      assert.equal(restored.status, 'blocked')
+      assert.equal(restored.outputGuard?.phase, 'held')
+      assert.equal(w.calls.length, 2)
+      assert.equal(w.db.goals()[0].status, 'blocked')
+      return
+    }
+    if (event === 'failure') {
+      fail(Error('private git path'))
+      await tick()
+      await tick()
+      assert.equal(w.calls.length, 3)
+      assert.deepEqual(g.outputGuard, { phase: 'held', reason: 'checkout-unavailable' })
+      return
+    }
+    w.handle({ action: event, id: g.id })
+    assert.throws(() => w.start(options), /Pause the current goal/)
+    if (event === 'pause') assert.throws(() => w.resume(g), /Wait for the current turn/)
+    release('before')
+    await tick()
+    await tick()
+    assert.equal(w.calls.length, 2)
+    assert.equal(goalPhase(g), event === 'pause' ? 'paused' : 'stopped')
+    if (event === 'pause') {
+      w.resume(g)
+      assert.equal(w.calls.length, 3)
+      assert.equal(g.steps.at(-1)?.role, 'Tester')
+    }
+  })

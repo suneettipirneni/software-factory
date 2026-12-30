@@ -1,3 +1,4 @@
+import { checkoutFingerprint } from './codex/checkoutFingerprint.ts'
 import { checkoutOverride } from './db/checkoutOverride.ts'
 import { checkoutOwner, journalIdentity } from './db/ownership.ts'
 import { workspaceBackups } from './db/backups.ts'
@@ -30,7 +31,11 @@ export function workspaceRuntime(
         throw Error('The checkout changed. Reopen the project before starting another run.')
     }
     const runner = supervisor(cwd, binary, storage, preview, check)
-    const loops = createLoops(storage, runner, { cwd, check })
+    const loops = createLoops(storage, runner, {
+      cwd,
+      check,
+      checkout: key.includes(':git:') ? () => checkoutFingerprint(cwd, check) : undefined,
+    })
     storage.tick()
     return {
       cwd,

@@ -1,4 +1,4 @@
-import { guardOutputs } from './outputGuard.ts'
+import { guardOutputs, readCheckout, type CheckoutRead } from './outputGuard.ts'
 import type { TestWorkspace } from './fileDigest.ts'
 import { guardReview } from './testGuard.ts'
 import { baselineObservation, baselineSource } from './baseline.ts'
@@ -698,7 +698,7 @@ export function createLoops(
     if (status) Object.assign(g, { status, note })
   }
 
-  function settle(g: Goal, job: Job): boolean {
+  function settle(g: Goal, job: Job, checkout?: CheckoutRead): boolean {
     const step = pendingStep(g)
     if (!step || step.job !== job.id || !job.done) return false
     if (g.status !== 'stopped' && !goalTransition(g, 'advance')) return false
@@ -759,7 +759,7 @@ export function createLoops(
       return false
     }
     guardReview(next, completed, workspace)
-    guardOutputs(next, completed, workspace)
+    guardOutputs(next, completed, workspace, checkout)
     return checkpoint(g, next)
   }
 
@@ -1031,8 +1031,23 @@ export function createLoops(
       if (!job.done) return
       job.updates.off('update', changed)
       if (closing || active.get(g) !== job) return
+      const step = pendingStep(g)
+      if (
+        workspace?.checkout &&
+        g.outputGuard &&
+        step &&
+        step.role !== 'Lead' &&
+        !step.cancellation &&
+        job.outcome === 'completed' &&
+        g.status !== 'stopped'
+      ) {
+        void readCheckout(workspace.checkout).then(finish)
+      } else finish()
+    }
+    function finish(checkout?: CheckoutRead) {
+      if (closing || active.get(g) !== job || pendingStep(g)?.job !== job.id) return
       active.delete(g)
-      if (!settle(g, job) || !goalTransition(g, 'dispatch')) return
+      if (!settle(g, job, checkout) || !goalTransition(g, 'dispatch')) return
       setImmediate(() => {
         // Pause and resume may already have dispatched the next slot.
         if (g.steps.at(-1)?.job === job.id) drive(g)
@@ -1075,7 +1090,7 @@ export function createLoops(
       const state = startState(request)
       if (state === 'conflict') throw Error('This request ID was used with different goal input.')
       if (state === 'replay') return goals
-      if (goals.some((g) => g.status === 'running'))
+      if (goals.some((g) => g.status === 'running' || active.has(g)))
         throw Error('Pause the current goal before starting another.')
       if (request.input.source) {
         assertGoalSource(request.input.source, request.input.repo, db.goalPosts?.() ?? [])
@@ -1353,14 +1368,14 @@ export function createLoops(
       g.status = stopped
       g.proposal = undefined
       g.note = 'Stopped by operator.'
-      current?.stop()
+      if (!current?.done) current?.stop()
       // A synchronous stop emits the terminal update and normally saves the
       // complete turn. Retry once only if it failed or no live job existed.
       if (!current || pendingStep(g) || pendingStops.has(g)) saveStop(g)
     } else {
       if (goalPhase(g) === 'approval')
         throw Error('Review the pending Builder proposal before continuing.')
-      if ((current && !current.done) || goals.some((g) => g.status === 'running'))
+      if (goals.some((g) => g.status === 'running' || active.has(g)))
         throw Error('Wait for the current turn to finish.')
       if (goalPhase(g) === 'recovering' && recover(g) !== 'ready') return goals
       if (waitingQuestion(g)) throw Error('Answer the Team question before retrying.')

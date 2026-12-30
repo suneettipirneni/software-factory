@@ -85,6 +85,7 @@ export function Inspector({
   goals,
   revise,
   queue,
+  inspectCheckout,
   openGoals,
   create,
   references,
@@ -117,6 +118,7 @@ export function Inspector({
   revise?: (request: import('../../shared/reviewRevision').RevisionRequest) => Promise<boolean>
   goals: import('../../shared/loops').Goal[]
   queue: number[] | undefined
+  inspectCheckout?: () => void
   openGoals: () => void
   create: ReturnType<typeof import('../tasks/useTasks').useTasks>['create']
   references: import('../workspace/library').RecordItem[]
@@ -588,6 +590,7 @@ export function Inspector({
             }}
             tasks={tasks}
             goalBlock={delivery.blocked}
+            inspectCheckout={inspectCheckout}
             openGoals={openGoals}
             next={nextReview(task, inbox, goals, queue)}
             waiting={waiting}

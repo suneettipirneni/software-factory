@@ -3,6 +3,34 @@ import type { Goal } from './loops.ts'
 import { acceptanceChecks, pendingSuites } from './rechecks.ts'
 import { sessionCode } from './sessionCode.ts'
 
+// The review desk, Team queue and durable checkpoint describe the same hold.
+export function outputHold(goal: Goal) {
+  const guard = goal.outputGuard
+  if (guard?.phase !== 'held') return
+  switch (guard.reason) {
+    case 'checkout-changed':
+      return {
+        target: 'checkout',
+        note: 'The Git checkout changed during verification. Recheck the current changes before approving.',
+      } as const
+    case 'checkout-unavailable':
+      return {
+        target: 'checkout',
+        note: 'Factory could not confirm a stable Git checkout. Inspect the current changes before approving.',
+      } as const
+    case 'changed':
+      return {
+        target: 'files',
+        note: 'A Builder file changed during verification. Recheck the current files before approving.',
+      } as const
+    case 'unavailable':
+      return {
+        target: 'files',
+        note: 'Factory could not verify the Builder files. Inspect the current changes before approving.',
+      } as const
+  }
+}
+
 // Only the harness can move a verified goal into review. Reconstruct the
 // receipt from that checkpoint, never from chat text or editable task fields.
 export function automaticEvidence(goal: Goal) {
