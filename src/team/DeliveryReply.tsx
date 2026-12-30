@@ -52,13 +52,16 @@ export function DeliveryReply({
         <span>
           Cycle <ChangingText>{cycle}</ChangingText>
         </span>
-        <Progress
-          value={Math.min(100, (completed * 100) / total)}
-          className="max-w-24"
-          aria-label="Assignments completed"
-        />
+        {total !== undefined && (
+          <Progress
+            value={Math.min(100, (completed * 100) / total)}
+            className="max-w-24"
+            aria-label="Assignments completed"
+          />
+        )}
         <span>
-          <ChangingText>{completed}</ChangingText> of {total} turns complete
+          <ChangingText>{completed}</ChangingText>
+          {total !== undefined && ' of ' + total} turns complete
         </span>
         <span>
           <ChangingText>{checked}</ChangingText>/{testers} Tester checks this cycle

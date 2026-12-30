@@ -133,7 +133,9 @@ export function GoalComposer({
   const automatic = team?.id === automaticReview.id
   const reviewBuilders = hasBuilder && !automatic && (gated || (reviewChoice ?? write))
   const planned = reviewBuilders && supportsFactoryFlow(pipeline)
-  const [budget, limit] = useState(String(original?.budget ?? pipeline?.cycles ?? 2))
+  const [budget, limit] = useState(
+    original?.budget === null ? 'No maximum' : String(original?.budget ?? pipeline?.cycles ?? 2),
+  )
   const current = control.goals.find((g) => g.status === 'running')
   const uncertain = launch.phase === 'uncertain'
   const frozen = busy || uncertain
@@ -162,7 +164,7 @@ export function GoalComposer({
         .map((s) => s.trim())
         .filter(Boolean),
       pipeline,
-      budget: Number(budget),
+      budget: budget === 'No maximum' ? null : Number(budget),
       write: hasBuilder && write,
       reviewBuilders,
       visualReview: visualReview ? true : undefined,
@@ -289,7 +291,8 @@ export function GoalComposer({
                   value={needsChoice ? '' : team?.id}
                   onValueChange={(id) => {
                     selectPipeline(id)
-                    limit(String(options.find((t) => t.id === id)?.cycles ?? 2))
+                    if (budget !== 'No maximum')
+                      limit(String(options.find((t) => t.id === id)?.cycles ?? 2))
                   }}
                 >
                   <SelectTrigger ref={pipelinePicker} aria-label="Team pipeline" className="w-full">
@@ -313,7 +316,7 @@ export function GoalComposer({
                 <Choice
                   label={pipeline?.flow?.kind === 'climb' ? 'Maximum trials' : 'Maximum cycles'}
                   value={budget}
-                  options={['1', '2', '3', '4', '5']}
+                  options={['1', '2', '3', '4', '5', 'No maximum']}
                   onChange={limit}
                 />
               </Field>
@@ -364,7 +367,8 @@ export function GoalComposer({
                     {visualReview
                       ? ' before your visual review'
                       : ' and approves locally on success'}
-                    . Failures return to the Builder within your cycle limit. No merge or push.
+                    . Failures return to the Builder
+                    {budget === 'No maximum' ? '' : ' within your cycle limit'}. No merge or push.
                   </p>
                 ) : (
                   <>
@@ -446,7 +450,14 @@ export function GoalComposer({
                   ? 'Review before edits'
                   : 'Automatic edits'
                 : 'Read only'}{' '}
-              · Up to {turns(Number(budget), pipeline)} turns{automatic && ' + evidence retries'}
+              ·{' '}
+              {budget === 'No maximum' ? (
+                'No maximum · Uses quota until finished, paused or stopped'
+              ) : (
+                <>
+                  Up to {turns(Number(budget), pipeline)} turns{automatic && ' + evidence retries'}
+                </>
+              )}
             </span>
             <span
               className="truncate text-muted-foreground"

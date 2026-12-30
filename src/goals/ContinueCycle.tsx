@@ -1,3 +1,4 @@
+import { cycleSuffix } from '../../shared/cycleLimit.ts'
 import { useState, type ReactNode } from 'react'
 import { ArrowRight, ChevronDown, RotateCcw, ShieldCheck } from 'lucide-react'
 import { Button } from '@/components/ui/button'
@@ -76,7 +77,7 @@ export function ContinueCycle({
     set({ phase: 'sending', receipt, text })
     const request = { id: goal.id, job, receipt, guidance: text, from }
     const ok = await control.load(
-      extension
+      extension && goal.budget !== null
         ? { ...request, action: 'extend-cycle', budget: goal.budget }
         : { ...request, action: 'retry-stall' },
     )
@@ -143,7 +144,7 @@ export function ContinueCycle({
               ? 'Retry submission'
               : extension
                 ? 'Add cycle ' + cycle
-                : 'Resume with cycle ' + cycle + ' of ' + goal.budget}
+                : 'Resume with cycle ' + cycle + cycleSuffix(goal.budget)}
         </Button>
       </div>
     </section>

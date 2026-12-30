@@ -63,7 +63,7 @@ export function approvedRepair(
     goal.proposal ||
     !Number.isInteger(goal.cycle) ||
     goal.cycle < 1 ||
-    goal.cycle > goal.budget ||
+    (goal.budget !== null && goal.cycle > goal.budget) ||
     !last ||
     last.failed !== 0 ||
     (last.verification !== undefined &&

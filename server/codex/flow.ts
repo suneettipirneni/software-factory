@@ -1,3 +1,4 @@
+import { canRepeat } from '../../shared/cycleLimit.ts'
 import { cases } from './testCases.ts'
 import type { Goal, Step } from '../../shared/loops.ts'
 import { failedTool } from '../../shared/review.ts'
@@ -241,7 +242,7 @@ export function trialDecision(g: Goal, problem?: string) {
       ? 'verified'
       : misses >= flow.plateau
         ? 'plateau'
-        : g.cycle < g.budget
+        : canRepeat(g)
           ? 'advance'
           : reason
             ? 'exhausted'

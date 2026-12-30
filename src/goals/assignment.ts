@@ -109,6 +109,7 @@ export function assignmentFor(task: Task, goals: Goal[], tasks: Task[]) {
     checks: acceptanceChecks(goal, step.cycle, index).length,
     role: step.role,
     cycle: step.cycle,
+    unlimited: goal.budget === null,
   }
 }
 

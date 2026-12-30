@@ -1,3 +1,4 @@
+import { canRepeat } from '../../shared/cycleLimit.ts'
 import { transcriptFor } from '../team/checkAttempts.ts'
 import type { Artifact } from '../../shared/artifacts.ts'
 import type { Goal } from '../../shared/loops.ts'
@@ -55,7 +56,7 @@ export function demoRevision({ goal, file, task, at, text }: DemoNote, tasks: Ta
     !text.trim() ||
     text.length > 3000 ||
     goal.reviewBuilders ||
-    goal.cycle >= goal.budget
+    !canRepeat(goal)
   )
     return
   const current = demoReview(goal, tasks, file)

@@ -193,7 +193,7 @@ export function GoalNavigator({
             <span className="grid min-w-0 gap-0.5">
               <span className="line-clamp-2 wrap-anywhere">{goal.title}</span>
               <span className="text-[11px] font-normal text-muted-foreground">
-                {label} · Cycle {goal.cycle}/{goal.budget}
+                {label} · Cycle {goal.cycle}/{goal.budget ?? '∞'}
               </span>
             </span>
           </Button>

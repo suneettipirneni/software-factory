@@ -1,3 +1,4 @@
+import { cycleSuffix } from '../../shared/cycleLimit.ts'
 import { TurnControl } from './TurnControl'
 import { StageAssignment } from '../goals/StageAssignment'
 import { stageResult, deliverySummary } from './handoffResult'
@@ -213,8 +214,8 @@ export function Goals({
           </ol>
           <GoalTemplates disabled={!connection} create={form} />
           <p>
-            <RotateCcw /> Failed checks return to the builder with evidence. Set a limit of one to
-            five cycles.
+            <RotateCcw /> Failed checks return to the builder with evidence. Set a cycle limit or
+            choose No maximum.
           </p>
         </section>
       ) : (
@@ -302,7 +303,8 @@ export function Goals({
                 )}
               <div className="cycle">
                 <strong>
-                  Cycle {goal.cycle} of {goal.budget}
+                  Cycle {goal.cycle}
+                  {cycleSuffix(goal.budget)}
                 </strong>
                 <span>
                   <ChangingText>{progress.completed}</ChangingText>{' '}
@@ -315,13 +317,18 @@ export function Goals({
                   <ChangingText>{progress.testers}</ChangingText> Tester checks
                 </span>
               </div>
-              <Progress
-                value={
-                  goal.status === 'review'
-                    ? 100
-                    : Math.min(100, (progress.completed * 100) / turns(goal.budget, goal.pipeline))
-                }
-              />
+              {goal.budget !== null && (
+                <Progress
+                  value={
+                    goal.status === 'review'
+                      ? 100
+                      : Math.min(
+                          100,
+                          (progress.completed * 100) / turns(goal.budget, goal.pipeline),
+                        )
+                  }
+                />
+              )}
               {phase !== 'approval' && (
                 <>
                   {!question && !revising && (

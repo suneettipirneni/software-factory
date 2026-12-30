@@ -1,3 +1,4 @@
+import { canRepeat } from './cycleLimit.ts'
 import { pendingSuites } from './rechecks.ts'
 import {
   resumeRevision,
@@ -16,7 +17,7 @@ export const goalInput = z
     repo: z.string().min(1).max(140),
     instructions: z.string().trim().min(1).max(16000),
     checks: z.array(z.string().trim().min(1).max(500)).min(1).max(12),
-    budget: z.number().int().min(1).max(5),
+    budget: z.number().int().min(1).max(5).nullable(),
     write: z.boolean(),
     visualReview: z.literal(true).optional(),
     reviewBuilders: z.boolean().optional(),
@@ -453,7 +454,7 @@ export function goalTransition(g: Goal, event: GoalEvent) {
     if (g.stall) {
       const last = g.steps.at(-1)
       if (
-        g.cycle >= g.budget ||
+        !canRepeat(g) ||
         last?.role !== 'Reviewer' ||
         last.outcome !== 'completed' ||
         last.cycle !== g.cycle ||
@@ -467,7 +468,7 @@ export function goalTransition(g: Goal, event: GoalEvent) {
   const step = pendingStep(g)
   if (
     event === 'request-changes' &&
-    (g.cycle >= g.budget ||
+    (!canRepeat(g) ||
       g.steps.at(-1)?.role !== 'Reviewer' ||
       g.steps.at(-1)?.outcome !== 'completed')
   )
@@ -486,14 +487,19 @@ export function goalTransition(g: Goal, event: GoalEvent) {
     event === 'stall' &&
     (step?.role !== 'Reviewer' ||
       (g.cycle < 2 && g.verificationRetry?.cycle !== g.cycle) ||
-      g.cycle >= g.budget)
+      !canRepeat(g))
   )
     return
-  if (event === 'guide' && step?.role === 'Reviewer' && step.cycle >= g.budget) return
+  if (
+    event === 'guide' &&
+    step?.role === 'Reviewer' &&
+    !canRepeat({ cycle: step.cycle, budget: g.budget })
+  )
+    return
   if ((event === 'verified' || event === 'exhausted') && step?.role !== 'Reviewer') return
   if (event === 'plateau' && (step?.role !== 'Reviewer' || g.pipeline?.flow?.kind !== 'climb'))
     return
-  if (event === 'exhausted' && g.cycle < g.budget) return
+  if (event === 'exhausted' && canRepeat(g)) return
   return transitions[goalPhase(g)][event]
 }
 

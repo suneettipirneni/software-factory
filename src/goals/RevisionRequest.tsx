@@ -1,3 +1,4 @@
+import { cycleSuffix } from '../../shared/cycleLimit.ts'
 import { ArrowRight, MessageSquareReply, ShieldCheck, Pencil, ChevronRight } from 'lucide-react'
 import type { Goal } from '../../shared/loops'
 import { repeatSlot, standard } from '../../shared/pipelines'
@@ -39,7 +40,8 @@ export function RevisionRequest({ goal, task, control, available, edit, team }: 
         <strong>Revision handoff</strong>
         {revision.phase === 'ready' && (
           <Badge variant="outline">
-            Cycle {saved?.cycle ?? goal.cycle + 1} of {goal.budget}
+            Cycle {saved?.cycle ?? goal.cycle + 1}
+            {cycleSuffix(goal.budget)}
           </Badge>
         )}
         {!saved && (

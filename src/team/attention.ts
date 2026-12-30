@@ -1,3 +1,4 @@
+import { cycleSuffix } from '../../shared/cycleLimit.ts'
 import { stallLabel, teamGoalNote } from './retryTrace.ts'
 import { canGuide } from '../transcript/steeringDelivery.ts'
 import { activeReview } from './builderMessages.ts'
@@ -96,8 +97,7 @@ function delivery(task: Task, tasks: Task[], goal?: Goal): Reason | undefined {
               stallLabel(goal) +
               ' · Guide cycle ' +
               (goal.cycle + 1) +
-              ' of ' +
-              goal.budget +
+              cycleSuffix(goal.budget) +
               ' in the thread',
           }
         return {

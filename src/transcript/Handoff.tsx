@@ -39,7 +39,13 @@ export function Handoff({
       <HandoffLine
         from={origin?.from ?? handoff.from}
         to={task.profile || assignment?.role || task.agent}
-        context={'#' + handoff.channel + ' · Turn ' + handoff.turn + '/' + handoff.limit}
+        context={
+          '#' +
+          handoff.channel +
+          ' · Turn ' +
+          handoff.turn +
+          (assignment?.unlimited ? '' : '/' + handoff.limit)
+        }
       >
         {source.phase === 'linked' && (
           <Button

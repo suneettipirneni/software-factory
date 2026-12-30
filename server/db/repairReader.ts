@@ -114,7 +114,7 @@ function approvedDeliveries(tx: NodeSQLiteDatabase, goal: Goal, tasks: Journal['
     goal.next !== 'Reviewer' ||
     goal.proposal ||
     goal.cycle < 1 ||
-    goal.cycle > goal.budget ||
+    (goal.budget !== null && goal.cycle > goal.budget) ||
     last?.role !== 'Reviewer' ||
     last.cycle !== goal.cycle ||
     !last.job.trim() ||

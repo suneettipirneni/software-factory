@@ -1,3 +1,5 @@
+import { cycleSuffix } from '../../shared/cycleLimit.ts'
+import { canRepeat } from '../../shared/cycleLimit.ts'
 import { useRef, useState } from 'react'
 import { MessageSquarePlus, Send } from 'lucide-react'
 import { toast } from 'sonner'
@@ -34,7 +36,7 @@ export function DemoFeedback({
     set(next)
     return next
   }
-  if (goal.cycle >= goal.budget || goal.reviewBuilders) return null
+  if (!canRepeat(goal) || goal.reviewBuilders) return null
   async function submit() {
     if (!send) return
     const next = dispatch({ type: 'send' })
@@ -90,7 +92,8 @@ export function DemoFeedback({
             onChange={(e) => dispatch({ type: 'edit', text: e.target.value })}
           />
           <p className="text-xs text-muted-foreground">
-            Cycle {goal.cycle + 1} of {goal.budget} ·{' '}
+            Cycle {goal.cycle + 1}
+            {cycleSuffix(goal.budget)} ·{' '}
             {goal.write ? 'Builder can edit this checkout' : 'Read only'} · Your note becomes a
             required check.
           </p>

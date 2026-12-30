@@ -1,3 +1,4 @@
+import { cycleSuffix } from '../../shared/cycleLimit.ts'
 import { useState } from 'react'
 import { FieldGroup, Field, FieldLabel } from '@/components/ui/field'
 import { Input } from '@/components/ui/input'
@@ -132,7 +133,7 @@ export function FlowProgress({ goal }: { goal: Goal }) {
   return (
     <section aria-label="Flow evidence" className="flow-evidence">
       <strong>
-        {climb ? 'Trial ' + goal.cycle + ' of ' + goal.budget : 'Test-driven development'}
+        {climb ? 'Trial ' + goal.cycle + cycleSuffix(goal.budget) : 'Test-driven development'}
         {best &&
           ' · Best ' + best.value + ' (' + (best.cycle ? 'trial ' + best.cycle : 'baseline') + ')'}
       </strong>

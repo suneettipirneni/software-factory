@@ -100,7 +100,7 @@ export function deliveryUpdate(goal: Goal, tasks: Task[], notes: Map<string, Tea
         }
       : undefined
   const retries = retryTrace(goal)
-  const total = turns(goal.budget, goal.pipeline)
+  const total = goal.budget === null ? undefined : turns(goal.budget, goal.pipeline)
   const agent = goal.proposal?.agent ?? last?.agent ?? last?.role ?? goal.next
   const label = waitingQuestion(goal)
     ? 'Answer needed'

@@ -19,7 +19,7 @@ export function RecheckDelivery({
   busy?: boolean
 }) {
   const [onFailure, choose] = useState<'pause' | 'continue'>('pause')
-  const remaining = goal.budget - goal.cycle
+  const remaining = goal.budget === null ? Infinity : goal.budget - goal.cycle
   const resume = remaining > 0 && onFailure === 'continue'
   const access = goal.write ? 'workspace-write' : 'read-only'
   return (
@@ -39,8 +39,10 @@ export function RecheckDelivery({
             Return failures to the Builder
             <span className="block text-muted-foreground">
               {goal.write ? 'Workspace write' : 'Read only'}
-              {goal.reviewBuilders ? ' · Requires approval' : ''} · {remaining}{' '}
-              {remaining === 1 ? 'cycle' : 'cycles'} left
+              {goal.reviewBuilders ? ' · Requires approval' : ''} ·{' '}
+              {goal.budget === null
+                ? 'No maximum'
+                : remaining + (remaining === 1 ? ' cycle left' : ' cycles left')}
             </span>
           </span>
         </label>

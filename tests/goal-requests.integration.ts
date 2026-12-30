@@ -277,3 +277,18 @@ test('Team guidance and its receipt survive a lost acknowledgement without a sep
   assert.equal(receipts()[0].guidance?.status, 'No next turn')
   assert.equal(w.jobs.length, 1)
 })
+
+test('no maximum is explicit, durable and cannot be substituted on replay', (t) => {
+  const w = fixture(t)
+  assert.throws(() => w.start({ budget: undefined }))
+  assert.throws(() => w.start({ budget: 0 }))
+  const [goal] = w.start({ budget: null })
+  assert.match(goal.steps[0].prompt, /Cycle 1 \(no cycle limit\)/)
+  w.restart()
+  const [saved] = w.start({ budget: null })
+  assert.equal(saved.budget, null)
+  assert.equal(saved.id, goal.id)
+  assert.equal(saved.status, 'blocked')
+  assert.throws(() => w.start({ budget: 2 }), /different goal input/)
+  assert.equal(w.jobs.length, 1)
+})

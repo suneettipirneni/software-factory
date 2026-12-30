@@ -1,3 +1,4 @@
+import { cycleSuffix } from '../../shared/cycleLimit.ts'
 import {
   ArrowUpRight,
   Check,
@@ -45,7 +46,8 @@ export function ThreadProgress({ data, show, open }: Props) {
       <div className="flex items-center justify-between gap-2">
         <Button variant="ghost" size="xs" onClick={open} title="Open delivery goal">
           <Target />
-          Cycle <ChangingText>{goal.cycle}</ChangingText> of {goal.budget}
+          Cycle <ChangingText>{goal.cycle}</ChangingText>
+          {cycleSuffix(goal.budget)}
           <ArrowUpRight />
         </Button>
         <span className="truncate text-primary">

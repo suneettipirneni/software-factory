@@ -401,3 +401,32 @@ test('lost extension acknowledgement holds the new cycle paused until explicit r
   assert.equal(f.calls.length, 0)
   restored.close()
 })
+
+test('open-ended goals can proceed past cycle five without losing stall and stop controls', () => {
+  const g = setup()
+  g.budget = null
+  g.cycle = 5
+  g.steps = [
+    step(5, 0),
+    step(5, 1),
+    step(5, 2, failure),
+    { ...step(5, 3), outcome: undefined, summary: undefined },
+  ]
+  assert.equal(goalTransition(g, 'exhausted'), undefined)
+  assert.ok(advance(g, step(5, 3)))
+  assert.equal(g.cycle, 6)
+  assert.equal(g.status, 'running')
+  assert.equal(g.next, 'Builder')
+  g.steps.push(step(6, 0), step(6, 1), step(6, 2, failure), {
+    ...step(6, 3),
+    outcome: undefined,
+    summary: undefined,
+  })
+  g.next = 'Reviewer'
+  g.slot = 3
+  assert.ok(advance(g, step(6, 3)))
+  assert.equal(g.status, 'paused')
+  assert.ok(g.stall)
+  assert.equal(goalTransition(g, 'extend-cycle'), undefined)
+  assert.equal(goalTransition(g, 'stop'), 'stopped')
+})

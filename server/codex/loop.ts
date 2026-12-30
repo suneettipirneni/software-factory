@@ -1,3 +1,4 @@
+import { canRepeat } from '../../shared/cycleLimit.ts'
 import { deniedInlineProbe, probeRecheck } from './probeRecheck.ts'
 import { hasOpenMilestones } from './workPlan.ts'
 import { testSelection } from './testSelection.ts'
@@ -161,8 +162,7 @@ function prepareBrief(g: Goal, targets: string[] = [], mode: 'dispatch' | 'measu
       g.next +
       '. Cycle ' +
       g.cycle +
-      ' of ' +
-      g.budget +
+      (g.budget === null ? ' (no cycle limit)' : ' of ' + g.budget) +
       '.',
     ...(g.verificationRetry?.cycle === g.cycle
       ? [
@@ -227,7 +227,7 @@ function prepareBrief(g: Goal, targets: string[] = [], mode: 'dispatch' | 'measu
         ? 'Your next teammate is ' +
           JSON.stringify(recipient) +
           '. Use their name only if asking them something they can actually do. '
-        : g.cycle < g.budget
+        : canRepeat(g)
           ? 'If requesting changes, address the next cycle’s team directly. '
           : 'Summarize the decision for the operator. ') +
       (g.next === 'Builder' && g.cycle > 1
@@ -667,8 +667,7 @@ function reviewDecision(g: Goal, step: Step) {
           ? 'Independent checks passed. The delivery record shows the current decision.'
           : 'Reviewer accepted the evidence. Operator approval is still required.',
     } as const
-  if (g.cycle >= g.budget)
-    return { event: 'exhausted', note: 'Cycle limit reached. ' + problem } as const
+  if (!canRepeat(g)) return { event: 'exhausted', note: 'Cycle limit reached. ' + problem } as const
   if (g.verificationRetry?.cycle === g.cycle)
     return {
       event: 'stall',
@@ -768,7 +767,7 @@ export function advance(g: Goal, step: Step) {
       step.gate.regression &&
       step.outcome === 'completed' &&
       step.summary?.trim() &&
-      g.cycle < g.budget
+      canRepeat(g)
     ) {
       const next = goalTransition(g, 'advance')
       if (!next) return false
@@ -1391,7 +1390,7 @@ export function createLoops(
         throw Error('Wait for the current turn to finish.')
       const guide = {
         job: request.job,
-        ...(request.action === 'extend-cycle' ? { extensionFrom: g.budget } : {}),
+        ...(request.action === 'extend-cycle' ? { extensionFrom: request.budget } : {}),
         ...(retry ? { retry: true as const } : { blockerId: request.blockerId }),
         receipt: request.receipt,
         thread: request.from ? ('source' as const) : ('goal' as const),
@@ -1409,7 +1408,7 @@ export function createLoops(
       }
       if (retry) {
         next.stall = undefined
-        if (request.action === 'extend-cycle') next.budget++
+        if (request.action === 'extend-cycle') next.budget = request.budget + 1
         nextCycle(next)
       }
       checkContextCapacity(next, !retry)
@@ -1421,8 +1420,7 @@ export function createLoops(
       if (replayRecheck(g, request)) return goals
       if (
         request.continueWith &&
-        (g.cycle >= g.budget ||
-          request.continueWith !== (g.write ? 'workspace-write' : 'read-only'))
+        (!canRepeat(g) || request.continueWith !== (g.write ? 'workspace-write' : 'read-only'))
       )
         throw Error('Recheck access or cycle budget changed. Refresh Goals.')
       const status = goalTransition(g, 'recheck-delivery')

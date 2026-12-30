@@ -53,7 +53,9 @@ export function goalTask(goal: Goal, index: number): Task {
         extraTurns +
         turns(
           goal.guides?.find((g) => g.extensionFrom !== undefined && g.extensionFrom >= step.cycle)
-            ?.extensionFrom ?? goal.budget,
+            ?.extensionFrom ??
+            goal.budget ??
+            step.cycle,
           goal.pipeline,
         ),
     },

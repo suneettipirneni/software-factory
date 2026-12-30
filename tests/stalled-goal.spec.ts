@@ -238,3 +238,39 @@ test('a skipped Lead reproduction blocks automatic approval even after green rep
   await expect(reruns).toHaveCount(0)
   await expect(page.getByText(/3\/3 Tester checks/)).toBeVisible()
 })
+
+test('No maximum survives reload and pauses for repeated failures', async ({ page }) => {
+  await page.goto('/')
+  const open = () => page.getByTitle('Goals', { exact: true }).click()
+  await open()
+  const click = (name: string) => page.getByRole('button', { name, exact: true }).click()
+  await click('New goal')
+  await click('Use standard delivery')
+  await page.getByLabel('Goal title').fill('Stall checkout verification')
+  await page
+    .getByLabel('Desired result')
+    .fill('Stall checkout verification until the repeated failure is investigated')
+  await page.getByLabel('Success criteria').fill('Discounts cannot make the total negative')
+  await page.getByRole('combobox', { name: 'Maximum cycles' }).click()
+  await page.getByRole('option', { name: 'No maximum' }).click()
+  await expect(page.getByText(/Uses quota until/)).toBeVisible()
+  const request = page.waitForRequest(
+    (r) => r.url().endsWith('/api/goals') && r.postDataJSON()?.action === 'start',
+  )
+  await click('Start goal')
+  expect((await request).postDataJSON().input.budget).toBeNull()
+  const failure = page.getByLabel('Repeated check failure')
+  await expect(failure).toContainText('-10 !== 0', { timeout: 20000 })
+  await page.reload()
+  await open()
+  await expect(page.getByText('Cycle 2 · No maximum', { exact: true })).toBeVisible()
+  await expect(failure).toContainText('pnpm test')
+  if (process.env.FACTORY_EVIDENCE)
+    await page.screenshot({ path: process.env.FACTORY_EVIDENCE + '/no-maximum.png' })
+  await page.getByLabel('Additional guidance').fill('Verify clamping before retrying.')
+  await click('Resume with cycle 3')
+  await expect(page.getByRole('button', { name: 'Review delivery' })).toBeVisible({
+    timeout: 16000,
+  })
+  await expect(page.getByText('Cycle 3 · No maximum', { exact: true })).toBeVisible()
+})

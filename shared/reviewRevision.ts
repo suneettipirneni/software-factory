@@ -1,3 +1,4 @@
+import { canRepeat } from './cycleLimit.ts'
 import { repeatSlot } from './pipelines.ts'
 import { z } from 'zod'
 import type { Goal } from './loops.ts'
@@ -61,7 +62,7 @@ export function pendingRevision(goal: Goal) {
     goal.next !== (goal.pipeline?.steps[goal.slot]?.role ?? 'Builder') ||
     goal.proposal ||
     goal.stall ||
-    goal.cycle > goal.budget ||
+    (goal.budget !== null && goal.cycle > goal.budget) ||
     last?.role !== 'Reviewer' ||
     last.outcome !== 'completed' ||
     last.cycle + 1 !== goal.cycle ||
@@ -139,7 +140,7 @@ export function reviewRevision(goal: Goal, value: unknown): Revision {
       phase: 'unavailable',
       reason: 'Open the latest completed review and request changes first.',
     }
-  if (goal.cycle >= goal.budget)
+  if (!canRepeat(goal))
     return {
       phase: 'unavailable',
       reason: 'Cycle limit reached. Reuse the goal to plan another run.',

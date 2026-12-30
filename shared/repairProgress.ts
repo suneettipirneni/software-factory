@@ -195,7 +195,7 @@ function projectCheckpoint(
   if (
     !valid.success ||
     !linked(valid.data) ||
-    goal.cycle > goal.budget ||
+    (goal.budget !== null && goal.cycle > goal.budget) ||
     journal.goals.some((other) => other !== goal && other.id === goal.id)
   )
     return unavailable
@@ -207,7 +207,7 @@ function projectCheckpoint(
     phase,
     role: phase === 'approval' ? 'Builder' : (pending?.role ?? goal.next),
     cycle: goal.cycle,
-    turns: turns(goal.budget, goal.pipeline),
+    turns: goal.budget === null ? undefined : turns(goal.budget, goal.pipeline),
     completed: goalProgress(goal).completed,
     checks: acceptanceChecks(goal).length,
   }

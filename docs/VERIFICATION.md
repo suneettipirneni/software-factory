@@ -1,5 +1,13 @@
 # Factory verification · 28 December 2026
 
+## 30 December 2026 · Session completion and optional cycle limits
+
+The runner replayed a failed check across restart and follow-ups in a temporary home. The first attempt using the sandbox's normal home failed at launch. A temporary home passed. A standalone read-only reply stayed resumable after completion and an explicit reopen returned it to review. The checked edit fixture completed after a verification pass. An unresolved patch and an incomplete plan remained visible.
+
+An open-ended goal advanced past cycle five, then paused at a repeated failure in cycle six. The SQLite restart test rejected a retry with a substituted limit. Chromium verified No maximum, the repeated failure pause, reload, guidance and successful cycle three. Finite limits and lost-response recovery were exercised separately. Evidence includes `no-maximum.png`, `verification-pass.png` and `verification-gap.png` when running the browser specs with `FACTORY_EVIDENCE`.
+
+931 unit tests, 33 goal integration cases, one verification resume integration case and 14 Chromium cases passed. These runs used local fixtures. No live model quality claim is inferred from them.
+
 ## 30 December 2026 · Default Factory profile
 
 A production build passed. Nine focused Node tests passed across `codex-home.test.ts`, `codex-home.integration.ts` and `profile-login.integration.ts`. Two localhost services in a disposable home shared one fixture login while rejecting each other's request IDs. Upgrade checks covered empty and populated checkout folders, an explicit override, and a symlink in place of a previous checkout home.
