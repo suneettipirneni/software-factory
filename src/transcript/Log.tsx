@@ -255,6 +255,7 @@ const Turn = memo(function Turn({
   )
 })
 export function Log({
+  tasks,
   assignment,
   reviewBrief,
   openSourceMessage,
@@ -264,6 +265,7 @@ export function Log({
   openTask,
   discussTask,
 }: {
+  tasks?: Task[]
   assignment?: Assignment
   reviewBrief?: React.ReactNode
   task: Task
@@ -303,7 +305,7 @@ export function Log({
           />
         )}
         {!query && task.handoff && (
-          <Handoff task={task} assignment={assignment} openTask={openTask} />
+          <Handoff tasks={tasks ?? []} task={task} assignment={assignment} openTask={openTask} />
         )}
         {!query && reviewBrief}
         {begin > 0 && (

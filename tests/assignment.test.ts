@@ -100,3 +100,36 @@ test('overview requires a unique transcript and the original issued prompt', () 
   task.entries[0].text = 'different'
   assert.equal(assignmentFor(task, [goal], [task]), undefined)
 })
+
+test('a historical handoff keeps the next recipient but removes a stale or ambiguous session link', () => {
+  const { goal, builder } = fixture()
+  const first = goal.steps[0]
+  first.prompt = 'Audit'
+  first.commands = ['private command']
+  first.files = ['internal filename']
+  const row = (step: Step) =>
+    ({
+      job: step.job,
+      id: step.id,
+      repo: goal.repo,
+      goal: goal.id,
+      goalRole: step.role,
+      goalCycle: step.cycle,
+      source: 'Codex',
+      entries: [{ kind: 'user', text: step.prompt }],
+    }) as Task
+  const current = row(first)
+  const next = row(builder)
+  const read = (...tasks: Task[]) => assignmentFor(current, [goal], [current, ...tasks])
+  assert.deepEqual(read(next)?.next, { name: 'Mira', id: 31 })
+  assert.equal(assignmentFor(next, [goal], [current, next])?.evidence, '1 command · 1 file')
+  for (const records of [
+    [],
+    [next, next],
+    [{ ...next, job: 'changed' }],
+    [{ ...next, repo: 'other' }],
+    [{ ...next, goalCycle: 9 }],
+  ]) {
+    assert.deepEqual(read(...records)?.next, { name: 'Mira', id: undefined })
+  }
+})

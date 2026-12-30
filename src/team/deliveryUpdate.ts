@@ -1,3 +1,4 @@
+import { stepEvidence } from './handoffView.ts'
 import { assignmentOrigin } from '../goals/assignment.ts'
 import { retryTrace, teamGoalNote } from './retryTrace.ts'
 import {
@@ -41,12 +42,19 @@ export function deliveryUpdate(goal: Goal, tasks: Task[], notes: Map<string, Tea
     const message = notes.get(step.job)
     const matched = turnsByJob.get(step.job)
     const current =
-      matched?.id === step.id && !duplicates.has(step.id) && matched.source === 'Codex'
+      matched?.id === step.id &&
+      !duplicates.has(step.id) &&
+      matched.source === 'Codex' &&
+      (!matched.goalRole || matched.goalRole === step.role) &&
+      (matched.goalCycle === undefined || matched.goalCycle === step.cycle) &&
+      (!matched.profile || matched.profile === (step.agent || step.role))
         ? matched
         : undefined
     const author = step.agent || step.role
     return {
       job: step.job,
+      role: step.role,
+      evidence: stepEvidence(step),
       cycle: step.cycle,
       from: origin.from,
       origin: origin.kind,

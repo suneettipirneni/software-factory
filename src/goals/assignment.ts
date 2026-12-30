@@ -1,3 +1,4 @@
+import { stepEvidence } from '../team/handoffView.ts'
 import type { Goal, Step } from '../../shared/loops.ts'
 import { reviewHeading } from '../../shared/reviewRevision.ts'
 import { acceptanceChecks } from '../../shared/rechecks.ts'
@@ -79,8 +80,12 @@ export function assignmentFor(task: Task, goals: Goal[], tasks: Task[]) {
     return
   const index = goal.steps.indexOf(step)
   const previous = goal.steps[index - 1]
+  const next = goal.steps[index + 1]
+  const nextTask = next && transcriptFor(goal, next, tasks)
   return {
+    next: next && { name: next.agent || next.role, id: nextTask?.id },
     origin: assignmentOrigin(goal, index),
+    evidence: previous ? stepEvidence(previous) : '',
     previous: previous && transcriptFor(goal, previous, tasks)?.id,
     objective: goal.instructions,
     checks: acceptanceChecks(goal, step.cycle, index).length,

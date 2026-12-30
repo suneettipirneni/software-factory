@@ -250,6 +250,9 @@ test('source handoffs show only the latest note from the exact agent assignment'
   for (const patch of [
     { side: true },
     { goal: 'wrong' },
+    { goalCycle: 9 },
+    { goalRole: 'Tester' as const },
+    { profile: 'Other' },
     { id: 232 },
     { job: 'wrong' },
     { repo: 'wrong' },

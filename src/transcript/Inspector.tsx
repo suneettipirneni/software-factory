@@ -534,6 +534,7 @@ export function Inspector({
             </div>
           )}
           <Log
+            tasks={tasks}
             assignment={assignmentFor(task, goals, tasks)}
             reviewBrief={
               task.goal && (

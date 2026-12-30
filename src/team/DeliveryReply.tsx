@@ -1,3 +1,5 @@
+import { HandoffLine } from '@/components/ui/handoff-line'
+import { sessionCode } from '../../shared/sessionCode'
 import { directionLabel } from '../goals/assignment'
 import { ArrowUpRight, ListChecks, MessagesSquare, Target } from 'lucide-react'
 import { Button } from '@/components/ui/button'
@@ -153,6 +155,11 @@ export function DeliveryReply({ history, update, open, thread, show, expandedNot
           </TraceCollapsible>
         </Trace>
       )}
+      {latest && (
+        <HandoffLine from={latest.from} to={latest.author} context={'Latest · ' + latest.outcome}>
+          {!latest.task && <span className="text-muted-foreground">Session unavailable</span>}
+        </HandoffLine>
+      )}
       {latest?.note &&
         !Array.from(expandedNotes).some(
           (p) => p.reply?.type === 'note' && p.reply.update.id === latest.note?.id,
@@ -172,35 +179,56 @@ export function DeliveryReply({ history, update, open, thread, show, expandedNot
             </TraceCollapsibleTrigger>
             <TraceCollapsibleContent>
               <ol aria-label="Delivery assignments" className="grid gap-2">
-                {update.handoffs.map((handoff) => (
-                  <li key={handoff.job} className="grid min-w-0 gap-1 text-xs wrap-anywhere">
-                    <div className="flex flex-wrap items-center gap-1">
-                      <span>
-                        {handoff.from} → {handoff.author}
-                      </span>
-                      <Badge variant="outline">
-                        Cycle {handoff.cycle} · {handoff.outcome}
-                      </Badge>
-                      {handoff.origin !== 'agent' && handoff.origin !== 'start' && (
-                        <Badge variant="secondary">{directionLabel[handoff.origin]}</Badge>
-                      )}
-                      {handoff.task && (
-                        <Button
-                          size="xs"
-                          variant="ghost"
-                          onClick={() => show(handoff.task!, 'Transcript')}
-                        >
-                          Transcript
-                        </Button>
-                      )}
-                    </div>
-                    {handoff.note && (
-                      <span>
-                        {handoff.note.kind} · {handoff.note.body}
-                      </span>
-                    )}
-                  </li>
-                ))}
+                {update.handoffs.map((handoff, index) => {
+                  const session = handoff.task
+                  const reason =
+                    handoff.origin === 'agent' || handoff.origin === 'start'
+                      ? handoff.role
+                      : directionLabel[handoff.origin]
+                  return (
+                    <li
+                      key={handoff.job}
+                      className="grid min-w-0 grid-cols-1 gap-1 text-xs wrap-anywhere"
+                    >
+                      <HandoffLine
+                        from={handoff.from}
+                        to={handoff.author}
+                        context={'Cycle ' + handoff.cycle + ' · ' + handoff.outcome}
+                      />
+                      <div className="ml-5 grid min-w-0 gap-1">
+                        <div className="flex flex-wrap items-center gap-x-2">
+                          <span className="font-medium">{reason}</span>
+                          <span className="text-muted-foreground">{handoff.evidence}</span>
+                          {session ? (
+                            <Button
+                              size="xs"
+                              variant="ghost"
+                              className="h-5 px-1 text-primary"
+                              aria-label="Transcript"
+                              title={'Open ' + sessionCode(session.id)}
+                              onClick={() => show(session, 'Transcript')}
+                            >
+                              {sessionCode(session.id)}
+                              <ArrowUpRight />
+                            </Button>
+                          ) : (
+                            <span className="text-muted-foreground">Session unavailable</span>
+                          )}
+                        </div>
+                        {handoff.note && (
+                          <span className="scroll-fade-y max-h-24 overflow-y-auto whitespace-pre-wrap">
+                            <strong>{handoff.note.kind}</strong> · {handoff.note.body}
+                          </span>
+                        )}
+                        {update.handoffs[index + 1] && (
+                          <span className="text-muted-foreground">
+                            Next · {update.handoffs[index + 1].author}
+                          </span>
+                        )}
+                      </div>
+                    </li>
+                  )
+                })}
               </ol>
             </TraceCollapsibleContent>
           </TraceCollapsible>
