@@ -84,7 +84,6 @@
 /* A delivery owns its rounded surface. Keep the reply gutter outside
    the painted box, including when navigating directly to a delivery. */
 .team-delivery {
-  margin: 4px 12px 4px 40px;
   line-height: 1.4;
   overflow-wrap: anywhere;
 }
@@ -551,11 +550,6 @@
 @media (prefers-reduced-motion: no-preference) {
   .team-quick-actions {
     transition: opacity 110ms ease;
-  }
-}
-@container (max-width: 500px) {
-  .team-delivery {
-    margin-inline: 8px;
   }
 }
 .team-page .team-conversation .team-composer {

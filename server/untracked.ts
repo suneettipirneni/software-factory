@@ -67,7 +67,7 @@ async function inspect(root: string, parts: string[]) {
 }
 
 // Metadata only. Listing a candidate never opens it for reading.
-export async function inspectNewFile(root: string, path: string) {
+async function inspectFile(root: string, path: string, limit: number) {
   const parts = path.split('/')
   if (
     !constants.O_NOFOLLOW ||
@@ -77,15 +77,19 @@ export async function inspectNewFile(root: string, path: string) {
   )
     throw Error(denied)
   const before = await inspect(root, parts)
-  if (before.size > BigInt(maxBytes)) throw Error('New files are limited to 192 KB.')
+  if (before.size > BigInt(limit))
+    throw Error(limit === maxBytes ? 'New files are limited to 192 KB.' : 'Artifact too large.')
   return before
 }
 
-// Only accept paths resolved by the caller from fresh porcelain status.
+// Inspect the same file before and after reading either a Git patch or a local artifact.
 // Check ancestor directories and compare the open descriptor to the inspected
 // file before reading, then recheck for replacement during the bounded read.
-export async function newFilePatch(root: string, path: string) {
-  const before = await inspectNewFile(root, path)
+export async function inspectNewFile(root: string, path: string) {
+  return inspectFile(root, path, maxBytes)
+}
+export async function snapshotFile(root: string, path: string, limit: number) {
+  const before = await inspectFile(root, path, limit)
   const verify = (info: typeof before) => {
     if (
       info.dev !== before.dev ||
@@ -110,11 +114,15 @@ export async function newFilePatch(root: string, path: string) {
       offset += bytesRead
     }
     verify(await handle.stat({ bigint: true }))
-    verify(await inspectNewFile(root, path))
-    if (!isUtf8(data) || /[\x00-\x08\x0b\x0e-\x1f\x7f]/.test(data.toString()))
-      throw Error('Only UTF-8 text files can be previewed.')
-    return { patch: addition(path, data.toString(), !!(before.mode & 0o100n)), mode: before.mode }
+    verify(await inspectFile(root, path, limit))
+    return { data, mode: before.mode }
   } finally {
     await handle.close()
   }
+}
+export async function newFilePatch(root: string, path: string) {
+  const { data, mode } = await snapshotFile(root, path, maxBytes)
+  if (!isUtf8(data) || /[\x00-\x08\x0b\x0e-\x1f\x7f]/.test(data.toString()))
+    throw Error('Only UTF-8 text files can be previewed.')
+  return { patch: addition(path, data.toString(), !!(mode & 0o100n)), mode }
 }

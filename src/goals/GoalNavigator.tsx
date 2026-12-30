@@ -1,3 +1,4 @@
+import type { Task } from '../tasks/types'
 import { useRef, useState } from 'react'
 import {
   ArrowUpRight,
@@ -73,7 +74,7 @@ export function GoalTemplates({ disabled, create }: Templates) {
     </div>
   )
 }
-function status(goal: Goal) {
+function status(goal: Goal, tasks: Task[]) {
   const phase = goalPhase(goal)
   if (waitingQuestion(goal)) return [CircleAlert, 'Answer needed', 'text-amber-300'] as const
   switch (phase) {
@@ -81,8 +82,22 @@ function status(goal: Goal) {
       return [LoaderCircle, 'Running', 'text-sky-300 motion-safe:animate-spin'] as const
     case 'ready':
       return [CircleDashed, 'Preparing', 'text-sky-300'] as const
-    case 'review':
+    case 'review': {
+      const final = goal.steps.at(-1)
+      if (
+        final &&
+        tasks.some(
+          (t) =>
+            t.id === final.id &&
+            t.job === final.job &&
+            t.repo === goal.repo &&
+            t.goal === goal.id &&
+            t.decision === 'Approved',
+        )
+      )
+        return [ShieldCheck, 'Approved', 'text-emerald-300'] as const
       return [ClipboardCheck, 'Review', 'text-emerald-300'] as const
+    }
     case 'approval':
       return [ClipboardCheck, 'Approval', 'text-amber-300'] as const
     case 'paused':
@@ -108,16 +123,17 @@ function status(goal: Goal) {
 
 type Filter = { phase: 'closed' } | { phase: 'searching'; text: string }
 export function GoalNavigator({
+  tasks,
   goals,
   selected,
   pick,
   ...templates
-}: Templates & { goals: Goal[]; selected: Goal; pick: (id: string) => void }) {
+}: Templates & { tasks: Task[]; goals: Goal[]; selected: Goal; pick: (id: string) => void }) {
   const [filter, setFilter] = useState<Filter>({ phase: 'closed' })
   const toggle = useRef<HTMLButtonElement>(null)
   const term = filter.phase === 'searching' ? filter.text.trim().toLowerCase() : ''
   const rows = goals
-    .map((goal) => ({ goal, state: status(goal) }))
+    .map((goal) => ({ goal, state: status(goal, tasks) }))
     .filter(({ goal, state }) =>
       [goal.title, goal.repo, state[1]].some((s) => s.toLowerCase().includes(term)),
     )

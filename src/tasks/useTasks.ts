@@ -1,3 +1,5 @@
+import { reviewState } from './automaticReview'
+import type { automaticEvidence } from '../../shared/automaticReview'
 import { changeOccurrence, type ScheduleAction } from '../workspace/runHistory'
 import { sessionCode } from '../../shared/sessionCode.ts'
 import { handoffJobs, taskClock, tickTasks, patchTask, needsTaskSave } from './taskCollection'
@@ -128,12 +130,17 @@ export function useTasks() {
 
   // Keep the decision out of the UI and dependency graph until the local
   // runner accepts it. Background task updates are folded in after the write.
-  async function approve(task: Task, repairProof?: Task['repairProof']) {
+  async function approve(
+    task: Task,
+    repairProof?: Task['repairProof'],
+    receipt?: ReturnType<typeof automaticEvidence>,
+  ) {
     if (approval.current !== 'idle') throw Error('Another approval is saving.')
     const changed = 'This delivery changed. Review the latest version before approving.'
     const patch = {
       stage: 'Done',
       decision: 'Approved',
+      ...receipt,
       repairProof,
       paused: false,
       following: false,
@@ -169,6 +176,31 @@ export function useTasks() {
       approval.current = 'idle'
     }
   }
+  // Process one checkpoint at a time through the same journal gate as
+  // manual decisions. A rejected save needs explicit operator attention.
+  const attempts = useRef(new Map<string, 'saving' | 'failed' | 'recorded'>())
+  useEffect(() => {
+    if (!connected || approval.current !== 'idle') return
+    for (const goal of control.goals) {
+      const state = reviewState(goal, tasks)
+      if (state.phase !== 'ready') continue
+      const job = state.task.job!
+      if (attempts.current.has(job)) continue
+      attempts.current.set(job, 'saving')
+      void approve(state.task, undefined, state.receipt).then(
+        () => attempts.current.set(job, 'recorded'),
+        () => {
+          attempts.current.set(job, 'failed')
+          setWarning(
+            'Automatic approval could not be confirmed for ' +
+              goal.title +
+              '. Check the delivery record before proceeding.',
+          )
+        },
+      )
+      break
+    }
+  }, [tasks, control.goals])
   useEffect(() => {
     if (connected) return
     let saved = persisted.current

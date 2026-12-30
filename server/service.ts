@@ -222,6 +222,11 @@ export async function startFactory(
         res.end(JSON.stringify(health))
         return
       }
+      if (url === '/api/artifacts') {
+        guard()
+        res.end(JSON.stringify(storage.readArtifacts(body)))
+        return
+      }
       if (url === '/api/backups') {
         res.end(JSON.stringify(await backups(body)))
         return

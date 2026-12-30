@@ -132,3 +132,44 @@ export function appendPassage(field: GoalField, current: string, text: string) {
     return { phase: 'rejected' as const, error: 'This field is full. Choose a shorter excerpt.' }
   return { phase: 'ready' as const, value: next }
 }
+
+// A receipt belongs to one excerpt and field revision. Manual edits or
+// changing the selection retire it so Undo never overwrites newer input.
+type Receipt =
+  | { phase: 'idle' }
+  | { phase: 'added'; id: string; field: GoalField; previous: string }
+  | { phase: 'rejected'; id: string; error: string }
+
+export type PassageFields = {
+  fields: Record<GoalField, string>
+  receipt: Receipt
+}
+type PassageEvent =
+  | { type: 'append'; id: string; field: GoalField; body: string }
+  | { type: 'edit'; field: GoalField; value: string }
+  | { type: 'selection' }
+  | { type: 'undo'; receipt: Receipt }
+
+export function passageTransition(state: PassageFields, event: PassageEvent): PassageFields {
+  const { fields, receipt } = state
+  const idle = { phase: 'idle' } as const
+  switch (event.type) {
+    case 'selection':
+      return receipt.phase === 'idle' ? state : { fields, receipt: idle }
+    case 'edit':
+      return { fields: { ...fields, [event.field]: event.value }, receipt: idle }
+    case 'undo':
+      if (receipt !== event.receipt || receipt.phase !== 'added') return state
+      return { fields: { ...fields, [receipt.field]: receipt.previous }, receipt: idle }
+    case 'append': {
+      const { id, field, body } = event
+      const previous = fields[field]
+      const result = appendPassage(field, previous, body)
+      if (result.phase === 'rejected') return { fields, receipt: { ...result, id } }
+      return {
+        fields: { ...fields, [field]: result.value },
+        receipt: { phase: 'added', field, id, previous },
+      }
+    }
+  }
+}

@@ -102,6 +102,37 @@ export const standard: Pipeline = {
   name: 'Standard delivery',
   steps: roles.map((role) => ({ role, agent: builtins[role], brief: '' })),
 }
+export const automaticReview: Pipeline = {
+  id: 'automatic-review',
+  name: 'Automatic review',
+  steps: [
+    standard.steps[0],
+    standard.steps[1],
+    {
+      ...standard.steps[2],
+      label: 'Behavior',
+      brief:
+        'Reproduce the original scenario end to end. For UI changes use the real browser if available and capture visual evidence. Report any untested path.',
+    },
+    {
+      ...standard.steps[2],
+      label: 'Boundaries',
+      brief:
+        'Try to break the fix with adversarial inputs, empty values and boundary conditions. Run executable checks.',
+    },
+    {
+      ...standard.steps[2],
+      label: 'Regression',
+      brief:
+        'Check adjacent behavior for regressions. Run the relevant existing suite and inspect compatibility and unintended changes.',
+    },
+    {
+      ...standard.steps[3],
+      brief:
+        'Independently verify the result. Challenge the three test reports and request revision if any concern is unresolved. A passing verdict approves local delivery only.',
+    },
+  ],
+}
 function stage(stage: keyof typeof stageRoles) {
   const role = stageRoles[stage]
   return { stage, role, agent: builtins[role], brief: '' }
@@ -141,7 +172,8 @@ export function mergeProjectPipelines(all: Pipeline[], visible: Pipeline[], repo
     if (
       (team.repo !== undefined && team.repo !== repo) ||
       ids.has(team.id) ||
-      team.id === standard.id
+      team.id === standard.id ||
+      team.id === automaticReview.id
     )
       throw Error('Team scope changed. Reopen Teams and try again.')
     ids.add(team.id)
@@ -162,7 +194,10 @@ export function pipelineAgents(team: Pipeline, agents: RecordItem[]) {
   return agents.filter(
     (a) =>
       a.kind === 'Agents' &&
-      (a.repo === undefined || a.repo === team.repo || team.id === standard.id),
+      (a.repo === undefined ||
+        a.repo === team.repo ||
+        team.id === standard.id ||
+        team.id === automaticReview.id),
   )
 }
 export function resolveAgent(agents: RecordItem[], name: string) {
@@ -198,7 +233,10 @@ export function freezeTeam(team: Pipeline, profiles: RecordItem[]): Snapshot {
         (team.id === 'default' ? resolveAgent(agents, s.role) : undefined)
       return {
         ...s,
-        name: a?.name || s.role,
+        name:
+          team.id === automaticReview.id && s.label
+            ? (a?.name || s.role).slice(0, 44) + ' · ' + s.label
+            : a?.name || s.role,
         body: a?.body || '',
         model: s.modelOverride ?? a?.model,
         effort: s.effortOverride || a?.effort || (s.role === 'Reviewer' ? 'high' : 'medium'),

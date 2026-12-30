@@ -25,6 +25,7 @@ export function criterionReport(summary: string, count: number): Criterion[] {
 
 export function reviewFormat(g: Goal) {
   return (
+    'Open with one or two sentences describing the delivered behavior and any remaining gap. Keep the command log in the transcript. ' +
     'Report exactly ' +
     acceptanceChecks(g).length +
     ' acceptance checks before the final verdict. For each numbered criterion in order, write one plain line: CHECK <number> PASS <specific evidence> or CHECK <number> FAIL <gap and suggested fix>. Keep evidence under 300 characters. Use FAIL for missing proof. Recheck every criterion this cycle. Any FAIL requires VERDICT: REVISE.'

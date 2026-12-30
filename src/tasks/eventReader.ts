@@ -1,3 +1,4 @@
+import { artifact } from '../../shared/artifacts.ts'
 import type { End } from '../../shared/contracts.ts'
 import { teamUpdate } from '../../shared/teamUpdate.ts'
 import type { Task } from './types.ts'
@@ -56,6 +57,9 @@ function accept(line: string, cursor: Cursor, receiver: Receiver): End | 'duplic
   if (timestamp !== undefined && !Number.isFinite(timestamp))
     throw Error('Invalid Codex timestamp.')
   switch (event.type) {
+    case 'artifact.saved':
+      artifact.parse(event.artifact)
+      break
     case 'team.update':
       if (!teamUpdate.safeParse(event.update).success) throw Error('Invalid Team update.')
       break

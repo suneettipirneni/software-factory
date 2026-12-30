@@ -614,7 +614,22 @@ export function Team({
     const thread = inbox.following.get(threadKey(p.channel, p.id))
     const focused = p.id === inbox.location?.focus
     const summary = p.reviewSummary
+    const mirror = p.channel !== channel || chat.threadNotes.has(p)
+    const prior = visible[index - 1]
+    const nested = !!p.parent && !privateChat && !mirror
+    const linked = nested && !filtered && (prior?.id === p.parent || prior?.parent === p.parent)
+    const branch = {
+      'data-branch': nested ? (linked ? 'joined' : 'detached') : undefined,
+      'data-continues': (nested && visible[index + 1]?.parent === p.parent) || undefined,
+    }
+    const rail = nested && <span aria-hidden className="reply-rail" />
     if (p.delivery) {
+      const deliveryRow = (card: React.ReactNode) => (
+        <div key={p.id} className="team-delivery-row" {...branch}>
+          {rail}
+          {card}
+        </div>
+      )
       const update = p.delivery
       const goal = control.goals.find((g) => g.id === update.goal && g.repo === repo)
       const root = goal && goalThread(goal)
@@ -628,9 +643,8 @@ export function Team({
         !focused &&
         (update.phase === 'working' || update.phase === 'ready')
       ) {
-        return (
+        return deliveryRow(
           <article
-            key={p.id}
             aria-label={'Delivery · ' + update.title}
             className="team-delivery flex min-w-0 items-center"
           >
@@ -655,14 +669,14 @@ export function Team({
                 #goals
               </Button>
             )}
-          </article>
+          </article>,
         )
       }
-      return (
+      return deliveryRow(
         <article
           ref={focused ? target : undefined}
           data-jump={focused || undefined}
-          key={p.id}
+
           tabIndex={-1}
           aria-label={'Delivery · ' + update.title}
           className="team-delivery min-w-0 rounded-lg border bg-card p-3 text-card-foreground"
@@ -675,7 +689,7 @@ export function Team({
             open={() => openGoal(update.goal)}
             thread={agentThread}
           />
-        </article>
+        </article>,
       )
     }
     if (p.builder) {
@@ -745,7 +759,6 @@ export function Team({
           )
         : []
     const recipient = authors.length === 1 ? authors[0] : undefined
-    const mirror = p.channel !== channel || chat.threadNotes.has(p)
     const exchange = chat.exchanges.get(p) ?? relays.exchanges.get(p)
     const original = relays.parents.get(p)
     const quote =
@@ -766,7 +779,6 @@ export function Team({
           {p.body}
         </p>
       )
-    const prior = visible[index - 1]
     const directReply = !!exchange && prior === quote && p.reply?.type === 'note'
     const answers = chat.answers.get(p)
     const nextIsAnswer = !open && answers?.length === 1 && answers[0] === visible[index + 1]
@@ -793,8 +805,6 @@ export function Team({
       (prior?.channel !== p.channel ||
         prior.parent !== p.parent ||
         new Date(prior.created).toDateString() !== timestamp.toDateString())
-    const nested = !!p.parent && !privateChat && !mirror
-    const linked = nested && !filtered && (prior?.id === p.parent || prior?.parent === p.parent)
     const message = (
       <article
         key={p.id}
@@ -807,10 +817,9 @@ export function Team({
         data-chat={p.reply?.type === 'note' || discussion || undefined}
         data-message-id={p.id}
         className={nested ? 'team-message reply' : 'team-message'}
-        data-branch={nested ? (linked ? 'joined' : 'detached') : undefined}
-        data-continues={(nested && visible[index + 1]?.parent === p.parent) || undefined}
+        {...branch}
       >
-        {nested && <span aria-hidden className="reply-rail" />}
+        {rail}
         <div className="portrait" data-person={p.author}>
           {p.author === 'You' && p.reply?.type !== 'note' ? (
             <UserRound aria-hidden size={16} />

@@ -1,3 +1,4 @@
+import { automaticEvidence } from './automaticReview.ts'
 import { acceptanceChecks } from './rechecks.ts'
 import type { LocalState } from './contracts.ts'
 import { failedTool } from './review.ts'
@@ -87,6 +88,7 @@ function proof(t: Row) {
     t.comments,
     t.failureNote,
     t.repairProof,
+    t.reviewAutomation,
   ])
 }
 
@@ -116,11 +118,21 @@ function checkGoal(row: Row, goals: Goal[]) {
   const owner = goals.find((g) =>
     g.steps.some((step) => step.job === row.job || step.id === row.id),
   )
-  if (!owner && row.goal === undefined) return
+  if (!owner && row.goal === undefined && row.reviewAutomation !== 'approved') return
   if (!owner || owner.id !== row.goal || owner.repo !== row.repo)
     throw Error('Goal checkpoint does not match this delivery.')
   const problem = goalBlocker({ id: row.id, job: row.job, goal: owner.id }, goals)
   if (problem) throw Error(problem)
+  if (row.reviewAutomation === 'approved') {
+    const receipt = automaticEvidence(owner)
+    if (
+      !receipt ||
+      row.evidence !== receipt.evidence ||
+      row.acceptance?.length !== receipt.acceptance.length ||
+      row.acceptance.some((c, i) => !c.done || c.text !== receipt.acceptance[i].text)
+    )
+      throw Error('Automatic review evidence no longer matches the goal.')
+  }
   const final = owner.steps.at(-1)!
   if (
     final.outcome !== 'completed' ||

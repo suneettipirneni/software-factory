@@ -2,7 +2,15 @@
 
 Start in Team, select **Plan goal**, choose the messages or excerpts that matter, then enter one observable requirement per check. Select the standard team and enable **Review Builder handoffs**. Allow workspace edits only if you want the Builder to change files. Saving the draft starts no jobs.
 
-## What the harness enforces
+## Automatic review
+
+In **New goal → Team pipeline**, choose **Automatic review**. Workspace edits start off. Enabling them authorizes the Builder for the whole run, including retries. A read-only Lead plans once, then each cycle runs a Builder, three fresh Tester jobs for behavior, boundaries and regression, and a fresh Reviewer. The four checks run serially. Two cycles allow up to eleven scheduled turns, plus any plan correction.
+
+Every check needs executable evidence. Missing proof, a failed criterion even alongside PASS, or an outstanding rerun prevents approval. The harness returns the findings to the Builder within the cycle limit. Repeated failures can pause for guidance. Repairs keep their separate approval requirements.
+
+When Factory is open or reconnects, it records a passing, untouched delivery through the local approval gate. Open **View delivery record** for the evidence or **Reopen for review** to take over. Manual notes, edited checks and review threads leave the decision with you. Nothing merges or publishes. Visual checks depend on browser access and the task. Video is not required.
+
+## What the standard reviewed harness enforces
 
 1. **Plan.** A read-only Lead reports intent, current behavior, one to six proposed tasks, proof and risk. An empty, malformed or oversized completed report gets one read-only retry in the same slot. Another miss blocks for operator intervention. A failed process or an explicit blocker takes the existing recovery or question path.
 2. **Decide.** Review the proposed split, baseline, risk, target checkout, access and exact prompt. Request a revision, reject, or approve one Builder turn. The plan is untrusted context. Its bullets cannot create jobs, change the frozen roster, or grant permissions.

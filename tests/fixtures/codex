@@ -2,7 +2,7 @@
 import {createInterface} from 'node:readline'
 if(process.argv.includes('--version')){console.log('codex-cli test-fixture');process.exit()}
 const emit=event=>console.log(JSON.stringify(event))
-let policy
+let policy,artifacts
 let resumed=false,preview=false,active,team=false
 createInterface({input:process.stdin}).on('line',line=>{
  const {method,id,params,result,error}=JSON.parse(line)
@@ -14,6 +14,13 @@ createInterface({input:process.stdin}).on('line',line=>{
     if(!team) emit({method:'turn/completed',params:{turn:{id:'fixture-live',status:'completed'}}})
   }
   return
+ }
+ if(id===89&&result?.success){
+  return emit({method:'item/tool/call',id:88,params:{threadId:active,turnId:'fixture-live',callId:'example',tool:'factory_artifact',arguments:{path:'README.md',caption:'Example cart report'}}})
+ }
+ if(id===88||id===89){
+  if(result?.success)emit({method:'item/completed',params:{item:{type:'agentMessage',id:'response',text:'Attached the report.'}}})
+  return emit({method:'turn/completed',params:{turn:{id:'fixture-live',status:result?.success?'completed':'failed'}}})
  }
  if(id===85){
   const message=result?.success?result.contentItems[0].text:'No receipt'
@@ -33,6 +40,7 @@ createInterface({input:process.stdin}).on('line',line=>{
  if(method==='model/list')emit({id,result:{data:[{model:'fixture-codex',isDefault:true,supportedReasoningEfforts:[{reasoningEffort:'medium'},{reasoningEffort:'high'},{reasoningEffort:'xhigh'}],defaultReasoningEffort:'medium'}]}})
  if(method==='initialize')emit({id,result:{}})
  if(method==='thread/start'||method==='thread/resume'){
+ artifacts=params.dynamicTools?.some(t=>t.name==="factory_artifact")
  policy=params.developerInstructions
  preview=!!params.dynamicTools?.some(t=>t.name==='factory_browser')
  team=!!params.dynamicTools?.some(t=>t.name==='factory_team_update')
@@ -58,6 +66,11 @@ createInterface({input:process.stdin}).on('line',line=>{
   if(!team&&!resumed)return emit({method:'turn/completed',params:{turn:{id:'fixture-live',status:'completed'}}})
   emit({method:'item/completed',params:{item:{type:'commandExecution',id:'check',command:'node --test',status:'failed',exitCode:1}}})
   return emit({method:'item/tool/call',id:85,params:{threadId:params.threadId,turnId:'fixture-live',callId:'discovery',tool:'factory_team_update',arguments:{kind:'finding',body:'I reproduced the discount error.'}}})
+ }
+ if(artifacts && prompt.includes('Objective: Verify cart boundaries') && prompt.includes('You are the Builder. Cycle 2 of')){
+  emit({method:'turn/started',params:{threadId:params.threadId,turn:{id:'fixture-live'}}})
+  active=params.threadId
+  return emit({method:'item/tool/call',id:89,params:{threadId:active,turnId:'fixture-live',callId:'image',tool:'factory_artifact',arguments:{path:'example.png',caption:'Example image'}}})
  }
  const criteria=Array.from({length:Number(prompt.match(/Report exactly ([1-9]|1[0-9]|20) acceptance checks/)?.[1]||0)},(_,i)=>'CHECK '+(i+1)+' PASS Verified fixture output.\n').join('')
  if(prompt.includes('Objective: Resolve tax policy')&&prompt.includes('You are the Builder.')&&!prompt.includes('Operator guidance: Round once')){

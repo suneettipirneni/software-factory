@@ -59,8 +59,12 @@
 .review-links {
   flex-wrap: wrap;
 }
+.review-links button {
+  min-width: 0;
+  max-width: 100%;
+}
 .review-links span {
-  color: #ff9e95;
+  color: inherit;
   font-size: 12px;
 }
 .check-row {
@@ -70,7 +74,6 @@
   flex: 1;
 }
 .check-row [aria-checked='true'] + label {
-  text-decoration: line-through;
   color: #adafb8;
 }
 .delivery textarea,
@@ -384,4 +387,14 @@
     font-size: 12px;
     padding-inline: 6px;
   }
+}
+.delivery h3 .review-log-toggle {
+  margin-left: 0;
+  padding-inline: 0 6px;
+}
+.review-log-toggle svg {
+  transition: transform 0.18s ease;
+}
+.review-log-toggle[aria-expanded='true'] svg {
+  transform: rotate(90deg);
 }

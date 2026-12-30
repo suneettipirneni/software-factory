@@ -1,3 +1,6 @@
+import { ArtifactFile } from './ArtifactFile'
+import { validReview, reviewNarrative } from '../team/checkAttempts'
+import { acceptanceChecks } from '../../shared/rechecks'
 import { sessionCode } from '../../shared/sessionCode.ts'
 import { reviewScope, reviewDecision } from './delivery'
 import { reviewEvidence } from './reviewEvidence'
@@ -40,6 +43,7 @@ export function Review(props: Parameters<typeof ReviewDesk>[0]) {
 }
 
 function ReviewDesk({
+  goal,
   repairStatus,
   repairBlock,
   locate,
@@ -54,6 +58,7 @@ function ReviewDesk({
   finish,
   go,
 }: {
+  goal?: import('../../shared/loops').Goal
   repairStatus?: React.ReactNode
   repairBlock?: string
   locate: (note: import('../tasks/types').PatchNote) => void
@@ -118,7 +123,48 @@ function ReviewDesk({
   const comments = useRef<HTMLElement>(null)
   const suggestion = latest.find((e) => e.kind === 'user')?.text.trim() || task.title
   const quickCheck = suggestion.length > 180 || suggestion.includes('\n') ? task.title : suggestion
-  const summary = latest.findLast((e) => e.kind === 'assistant')
+  const final = goal?.steps.at(-1)
+  const report =
+    goal &&
+    final?.role === 'Reviewer' &&
+    final.job === task.job &&
+    final.id === task.id &&
+    !resumed &&
+    validReview(goal, final)
+      ? { checks: acceptanceChecks(goal, final.cycle), criteria: final.criteria! }
+      : undefined
+  const narrative = report ? reviewNarrative(final?.summary ?? '') : ''
+  const summary =
+    report && goal
+      ? {
+          text:
+            narrative && !/^(?:confirmed|checked|done|passed|verified)\.?$/i.test(narrative)
+              ? narrative
+              : goal.title,
+        }
+      : latest.findLast((e) => e.kind === 'assistant')
+  const sources =
+    report && goal
+      ? goal.steps
+          .filter((s) => s.cycle === final?.cycle)
+          .flatMap((step) =>
+            tasks.filter(
+              (t) =>
+                t.goal === goal.id &&
+                t.repo === goal.repo &&
+                t.id === step.id &&
+                t.job === step.job,
+            ),
+          )
+      : [task]
+  const filesForReview = sources.flatMap((t) =>
+    t.entries
+      .slice(t.base ?? 0)
+      .flatMap((e) =>
+        e.artifact && e.artifact.job === t.job ? [{ file: e.artifact, source: t }] : [],
+      ),
+  )
+  const [log, setLog] = useState<'summary' | 'expanded'>('summary')
   const decision = reviewDecision(task, failed, waiting, goalBlock)
   const done = decision.phase === 'recorded'
   const ready = decision.phase === 'ready' || decision.phase === 'blocked'
@@ -127,7 +173,9 @@ function ReviewDesk({
   const [failuresOnly, setFailuresOnly] = useState(false)
   const filtering = failuresOnly && failed > 0
   const results = filtering ? evidence.filter((e) => e.failed) : evidence
-  const newResults = results.filter((e) => !task.evidence?.includes(e.note)).slice(0, 8)
+  const newResults = results
+    .filter((e) => (log === 'expanded' || !e.failed) && !task.evidence?.includes(e.note))
+    .slice(0, 8)
   const verification = useRef<HTMLElement>(null)
   const criteria = useRef<HTMLElement>(null)
   const notes = useRef<HTMLElement>(null)
@@ -194,11 +242,21 @@ function ReviewDesk({
           <Button
             variant="ghost"
             size="xs"
-            data-failed={!!failed}
-            onClick={() => jumpTo(verification.current)}
+            data-failed={!!failed && !task.failureNote?.trim()}
+            onClick={() => {
+              setLog('expanded')
+              jumpTo(verification.current)
+            }}
           >
-            {failed ? <CircleAlert /> : <Terminal />}
-            {failed ? 'Failed' : 'Results'} <b>{failed || evidence.length}</b>
+            {failed && !task.failureNote?.trim() ? (
+              <>
+                <CircleAlert /> Failed checks
+              </>
+            ) : (
+              <>
+                <Terminal /> History
+              </>
+            )}
           </Button>
         )}
         <Button variant="ghost" size="xs" onClick={() => jumpTo(criteria.current)}>
@@ -219,7 +277,13 @@ function ReviewDesk({
         <section>
           <h3>
             <ClipboardCheck />
-            {done ? 'Delivery record' : ready ? 'Review delivery' : 'Work in progress'}
+            {done
+              ? task.reviewAutomation === 'approved'
+                ? 'Automatically approved locally'
+                : 'Delivery record'
+              : ready
+                ? 'Review delivery'
+                : 'Work in progress'}
           </h3>
           {summary ? (
             <div className="delivery-summary" data-clamped={!more && summary.text.length > 390}>
@@ -242,17 +306,37 @@ function ReviewDesk({
             </Button>
           )}
           {repairStatus}
+          {!!filesForReview.length && (
+            <div className="grid min-w-0 gap-1.5" role="group" aria-label="Delivery artifacts">
+              {filesForReview.map(({ file, source }) => (
+                <ArtifactFile
+                  key={file.id}
+                  file={file}
+                  task={source}
+                  context={source.profile || source.agent}
+                />
+              ))}
+            </div>
+          )}
           <div className="review-links">
-            <Button size="sm" variant="outline" onClick={() => go('Changes')}>
-              <FileDiff />
-              {files.size} {files.size === 1 ? 'file' : 'files'}
-              {resumed && ' total'}
-            </Button>
-            <Button size="sm" variant="outline" onClick={() => go('Commands')}>
-              <Terminal />
-              {tools.length} {tools.length === 1 ? 'command' : 'commands'}
-              {resumed && ' this turn'}
-            </Button>
+            {files.size > 0 && (
+              <Button
+                size="sm"
+                variant="outline"
+                onClick={() => go('Changes')}
+                title={Array.from(files).slice(0, 12).join('\n')}
+              >
+                <FileDiff />
+                <span className="truncate">
+                  {Array.from(files)
+                    .slice(0, 2)
+                    .map((path) => path.split(/[\\/]/).at(-1))
+                    .join(', ')}
+                </span>
+                {files.size > 2 && <small>+{files.size - 2}</small>}
+                {resumed && ' total'}
+              </Button>
+            )}
             <Button size="sm" variant="ghost" onClick={() => go('Transcript')}>
               Transcript <ChevronRight />
             </Button>
@@ -288,110 +372,6 @@ function ReviewDesk({
               </Collapsible>
             )}
           </section>
-        )}
-        {evidence.length > 0 && (
-          <section
-            className="review-results"
-            tabIndex={-1}
-            ref={verification}
-            aria-label="Verification results"
-          >
-            <h3>
-              <Terminal />
-              <span>Verification{resumed && ' · This turn'}</span>
-              {failed > 0 && failed < evidence.length && (
-                <Button
-                  variant="ghost"
-                  size="xs"
-                  className="desk-filter"
-                  aria-pressed={filtering}
-                  onClick={() => {
-                    setFailuresOnly(!filtering)
-                    expand(false)
-                  }}
-                >
-                  <CircleAlert /> Failed only
-                </Button>
-              )}
-              {!done && (
-                <Button
-                  size="xs"
-                  variant="secondary"
-                  disabled={!newResults.length}
-                  onClick={() => attach(...newResults.map((e) => e.note))}
-                >
-                  <Paperclip />
-                  {newResults.length
-                    ? 'Use results' + (newResults.length > 1 ? ' (' + newResults.length + ')' : '')
-                    : 'Attached'}
-                </Button>
-              )}
-            </h3>
-            {results.slice(0, showAll ? undefined : 3).map((e) => (
-              <div key={e.note} className="desk-result">
-                <Collapsible className="result-line">
-                  <CollapsibleTrigger asChild>
-                    <Button variant="ghost" size="sm" title={e.command}>
-                      {e.failed && <span className="sr-only">Failed command</span>}
-                      {e.failed ? <CircleAlert className="text-red-300" /> : <Terminal />}
-                      <span className="truncate">{e.command}</span>
-                      {task.goal && (
-                        <small className="truncate" title={e.source}>
-                          {e.source.split(' · ')[0]}
-                        </small>
-                      )}
-                      <ChevronRight />
-                    </Button>
-                  </CollapsibleTrigger>
-                  <CollapsibleContent>
-                    <small>{e.source}</small>
-                    <code>{e.command}</code>
-                    {e.output.length > 12000 && <small>Showing the last 12,000 characters</small>}
-                    <pre tabIndex={0}>{e.output.slice(-12000)}</pre>
-                  </CollapsibleContent>
-                </Collapsible>
-                {!done && (
-                  <Button
-                    variant="ghost"
-                    size="icon-sm"
-                    aria-label={
-                      (task.evidence?.includes(e.note) ? 'Attached: ' : 'Attach result: ') +
-                      e.command
-                    }
-                    title={
-                      task.evidence?.includes(e.note)
-                        ? 'Included in evidence'
-                        : 'Attach result with source and output excerpt'
-                    }
-                    disabled={task.evidence?.includes(e.note)}
-                    onClick={() => attach(e.note)}
-                  >
-                    {task.evidence?.includes(e.note) ? <Check /> : <Paperclip />}
-                  </Button>
-                )}
-              </div>
-            ))}
-            {failed > 0 && (
-              <Textarea
-                ref={failure}
-                value={task.failureNote || ''}
-                aria-label="Failure disposition"
-                disabled={done}
-                placeholder="Explain why the failed command is safe to accept…"
-                onChange={(e) => change({ failureNote: e.target.value })}
-              />
-            )}
-            {results.length > 3 && (
-              <Button size="xs" variant="link" onClick={() => expand(!showAll)}>
-                {showAll ? 'Show fewer' : 'All ' + results.length + ' results'}
-              </Button>
-            )}
-          </section>
-        )}
-        {!evidence.length && ready && !goalBlock && !task.evidence?.trim() && (
-          <p className="mt-3 text-xs text-muted-foreground">
-            No verification results detected. Add manual evidence below.
-          </p>
         )}
         <section ref={criteria} tabIndex={-1} aria-label="Acceptance criteria">
           <h3>
@@ -433,6 +413,7 @@ function ReviewDesk({
             canFilter && hideComplete && c.done ? null : (
               <div className="check-row" key={i}>
                 <Checkbox
+                  aria-label={c.text}
                   disabled={done}
                   id={'check' + i}
                   ref={i === firstPending ? nextCheck : undefined}
@@ -443,7 +424,10 @@ function ReviewDesk({
                     })
                   }
                 />
-                <label htmlFor={'check' + i}>{c.text}</label>
+                <label htmlFor={'check' + i}>
+                  <span>{c.text}</span>
+                  {report?.checks[i] === c.text && <CheckResult result={report.criteria[i]} />}
+                </label>
                 {c.post && <DecisionSource id={c.post} />}
                 {!done && (
                   <Button
@@ -496,11 +480,137 @@ function ReviewDesk({
             </form>
           )}
         </section>
+        {evidence.length > 0 && (
+          <section
+            className="review-results"
+            tabIndex={-1}
+            ref={verification}
+            aria-label="Verification results"
+          >
+            <Collapsible
+              open={log === 'expanded'}
+              onOpenChange={(v) => {
+                setLog(v ? 'expanded' : 'summary')
+                setFailuresOnly(false)
+                expand(false)
+              }}
+            >
+              <h3>
+                <CollapsibleTrigger asChild>
+                  <Button className="review-log-toggle" variant="ghost" size="sm">
+                    <ChevronRight />
+                    Command history
+                  </Button>
+                </CollapsibleTrigger>
+                {log === 'expanded' && failed > 0 && failed < evidence.length && (
+                  <Button
+                    variant="ghost"
+                    size="xs"
+                    className="desk-filter"
+                    aria-pressed={filtering}
+                    onClick={() => {
+                      setFailuresOnly(!filtering)
+                      expand(false)
+                    }}
+                  >
+                    <CircleAlert /> Failed only
+                  </Button>
+                )}
+                {!done && (log === 'expanded' || newResults.length > 0) && (
+                  <Button
+                    size="xs"
+                    variant="secondary"
+                    disabled={!newResults.length}
+                    onClick={() => attach(...newResults.map((e) => e.note))}
+                  >
+                    <Paperclip />
+                    {newResults.length
+                      ? 'Use results' +
+                        (newResults.length > 1 ? ' (' + newResults.length + ')' : '')
+                      : 'Attached'}
+                  </Button>
+                )}
+              </h3>
+              <CollapsibleContent>
+                {results.slice(0, showAll ? undefined : 3).map((e) => (
+                  <div key={e.note} className="desk-result">
+                    <Collapsible className="result-line">
+                      <CollapsibleTrigger asChild>
+                        <Button variant="ghost" size="sm" title={e.command}>
+                          {e.failed && <span className="sr-only">Failed command</span>}
+                          {e.failed ? <CircleAlert className="text-red-300" /> : <Terminal />}
+                          <span className="truncate">{e.command}</span>
+                          {task.goal && (
+                            <small className="truncate" title={e.source}>
+                              {e.source.split(' · ')[0]}
+                            </small>
+                          )}
+                          <ChevronRight />
+                        </Button>
+                      </CollapsibleTrigger>
+                      <CollapsibleContent>
+                        <small>{e.source}</small>
+                        <code>{e.command}</code>
+                        {e.output.length > 12000 && (
+                          <small>Showing the last 12,000 characters</small>
+                        )}
+                        <pre tabIndex={0}>{e.output.slice(-12000)}</pre>
+                      </CollapsibleContent>
+                    </Collapsible>
+                    {!done && (
+                      <Button
+                        variant="ghost"
+                        size="icon-sm"
+                        aria-label={
+                          (task.evidence?.includes(e.note) ? 'Attached: ' : 'Attach result: ') +
+                          e.command
+                        }
+                        title={
+                          task.evidence?.includes(e.note)
+                            ? 'Included in evidence'
+                            : 'Attach result with source and output excerpt'
+                        }
+                        disabled={task.evidence?.includes(e.note)}
+                        onClick={() => attach(e.note)}
+                      >
+                        {task.evidence?.includes(e.note) ? <Check /> : <Paperclip />}
+                      </Button>
+                    )}
+                  </div>
+                ))}
+                {results.length > 3 && (
+                  <Button size="xs" variant="link" onClick={() => expand(!showAll)}>
+                    {showAll ? 'Show fewer' : 'All ' + results.length + ' results'}
+                  </Button>
+                )}
+                <Button size="xs" variant="ghost" onClick={() => go('Commands')}>
+                  <Terminal />
+                  Open commands
+                </Button>
+              </CollapsibleContent>
+            </Collapsible>{' '}
+            {failed > 0 && (
+              <Textarea
+                ref={failure}
+                value={task.failureNote || ''}
+                aria-label="Failure disposition"
+                disabled={done}
+                placeholder="What resolved the failure, or why is it safe to accept?"
+                onChange={(e) => change({ failureNote: e.target.value })}
+              />
+            )}
+          </section>
+        )}
+        {!evidence.length && ready && !goalBlock && !task.evidence?.trim() && (
+          <p className="mt-3 text-xs text-muted-foreground">
+            No verification results detected. Add manual evidence below.
+          </p>
+        )}
         <section ref={notes} tabIndex={-1} aria-label="Delivery evidence">
           <Collapsible open={pick} onOpenChange={setPick}>
             <h3>
               <Paperclip />
-              <label htmlFor="evidence">Evidence</label>
+              {done ? 'Evidence' : <label htmlFor="evidence">Evidence</label>}
               {!done && !!outputs.length && (
                 <CollapsibleTrigger asChild>
                   <Button size="xs" variant="ghost">
@@ -533,30 +643,48 @@ function ReviewDesk({
               </div>
             </CollapsibleContent>
           </Collapsible>
-          <Textarea
-            ref={proof}
-            id="evidence"
-            disabled={done}
-            value={task.evidence || ''}
-            onChange={(e) => change({ evidence: e.target.value })}
-            placeholder="Test results, links or observations…"
-          />
+          {done ? (
+            <Collapsible>
+              <CollapsibleTrigger asChild>
+                <Button size="sm" variant="ghost">
+                  <ChevronRight />
+                  View saved evidence
+                </Button>
+              </CollapsibleTrigger>
+              <CollapsibleContent>
+                <div className="whitespace-pre-wrap text-xs wrap-anywhere">
+                  {task.evidence || 'No evidence attached.'}
+                </div>
+              </CollapsibleContent>
+            </Collapsible>
+          ) : (
+            <Textarea
+              ref={proof}
+              id="evidence"
+              disabled={done}
+              value={task.evidence || ''}
+              onChange={(e) => change({ evidence: e.target.value })}
+              placeholder="Test results, links or observations…"
+            />
+          )}
         </section>
-        <section>
-          <h3>
-            <MessageSquareText />
-            <label htmlFor="feedback">Review notes</label>
-          </h3>
-          <Textarea
-            ref={feedback}
-            id="feedback"
-            disabled={done}
-            value={task.feedback || ''}
-            onChange={(e) => change({ feedback: e.target.value })}
-            placeholder="Describe a change for the next pass…"
-          />
-          {task.decision && <p>{task.decision}</p>}
-        </section>
+        {(!done || task.feedback) && (
+          <section>
+            <h3>
+              <MessageSquareText />
+              <label htmlFor="feedback">Review notes</label>
+            </h3>
+            <Textarea
+              ref={feedback}
+              id="feedback"
+              disabled={done}
+              value={task.feedback || ''}
+              onChange={(e) => change({ feedback: e.target.value })}
+              placeholder="Describe a change for the next pass…"
+            />
+            {task.decision && <p>{task.decision}</p>}
+          </section>
+        )}
       </div>
       {ready && (
         <div className="decision">
@@ -621,5 +749,17 @@ function ReviewDesk({
         </div>
       )}
     </div>
+  )
+}
+
+function CheckResult({ result }: { result?: import('../../shared/rechecks').Criterion }) {
+  if (!result || result.state === 'missing') return null
+  return (
+    <span className="mt-1 block text-xs text-muted-foreground">
+      <span className={result.state === 'pass' ? 'text-emerald-400' : 'text-amber-400'}>
+        {result.state === 'pass' ? 'Verified' : 'Needs work'}
+      </span>{' '}
+      · {result.evidence}
+    </span>
   )
 }

@@ -187,6 +187,15 @@ export function supervisor(
           admission.queueId === undefined,
         report:
           input.origin && !input.side ? noticeReporter(input.origin, id, db.fileNotice) : undefined,
+        artifact:
+          input.origin && !input.side
+            ? (call, args) =>
+                db.attachArtifact(id, call, args, () => {
+                  if (closed || !job || job.done || active.get(id) !== job)
+                    throw Error('Inactive turn.')
+                  verifyCheckout?.()
+                })
+            : undefined,
         record: append,
       })
     } catch {

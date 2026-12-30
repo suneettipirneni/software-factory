@@ -1,3 +1,4 @@
+import { artifactStore } from './db/artifacts.ts'
 import { isDeepStrictEqual } from 'node:util'
 import { reviewRevision } from '../shared/reviewRevision.ts'
 import { readRepairRows } from './db/repairReader.ts'
@@ -320,6 +321,7 @@ export function openStore(
     ...draftStore(db, goalPosts),
     ...repairStore(db),
     ...deliveryStore(db),
+    ...artifactStore(db, cwd),
     repairJournal: (id: string) => readRepairRows(db, id),
     reviseGoal,
     saveGoal,

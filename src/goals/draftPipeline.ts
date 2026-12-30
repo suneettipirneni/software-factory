@@ -1,6 +1,7 @@
 import type { RecordItem } from '../../shared/contracts.ts'
 import type { GoalInput } from '../../shared/loops.ts'
 import {
+  automaticReview,
   freezeTeam,
   pipeline,
   pipelineAgents,
@@ -49,7 +50,11 @@ export function draftPipeline(
   if (repo !== undefined && repo !== input.repo) return { phase: 'missing' }
 
   const choices =
-    id === standard.id ? [standard] : projectPipelines(teams, input.repo).filter((t) => t.id === id)
+    id === automaticReview.id
+      ? [automaticReview]
+      : id === standard.id
+        ? [standard]
+        : projectPipelines(teams, input.repo).filter((t) => t.id === id)
   if (choices.length !== 1) return { phase: 'missing' }
   const team = pipeline.safeParse(choices[0])
   if (!team.success) return { phase: 'missing' }

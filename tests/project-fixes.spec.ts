@@ -207,6 +207,8 @@ test('dismissing Open during a pending draft save never activates a dormant work
     await route.fulfill({ json: {} })
   })
   await page.goto('/')
+  // SwiftShader can still be compiling the initial scene during navigation.
+  await expect(page.locator('.floor.ready')).toBeVisible({ timeout: 25000 })
   await page.getByTitle('Team', { exact: true }).click()
   const composer = page.getByLabel('Team message', { exact: true })
   const saving = page.waitForRequest(

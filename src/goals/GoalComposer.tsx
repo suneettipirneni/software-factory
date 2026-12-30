@@ -1,6 +1,6 @@
 import { supportsFactoryFlow } from '../../shared/factoryFlow'
 import { FlowSummary } from './Flow'
-import { useRef, useState } from 'react'
+import { useReducer, useRef, useState } from 'react'
 import { useGoalLaunch } from './useGoalLaunch'
 import { draftPipeline } from './draftPipeline'
 import type { GoalDraft } from '../../shared/goalDrafts'
@@ -20,18 +20,17 @@ import { Textarea } from '@/components/ui/textarea'
 import { Switch } from '@/components/ui/switch'
 import { Field, FieldGroup, FieldLabel } from '@/components/ui/field'
 import { Choice, Dialog } from '../ui'
-import { standard, freezeTeam, turns, type Pipeline } from '../../shared/pipelines'
+import { automaticReview, standard, freezeTeam, turns, type Pipeline } from '../../shared/pipelines'
 import type { Goal, GoalInput } from '../../shared/loops'
 import type { Connection, RecordItem } from '../../shared/contracts'
 import type { useGoals } from './useGoals'
 import {
   initialPicker,
   pickMessage,
-  appendPassage,
+  passageTransition,
   type GoalField,
   type PickerEvent,
 } from './threadPicker'
-import { toast } from 'sonner'
 import { type ThreadSelection } from './teamBrief'
 import { GoalDrafts } from './GoalDrafts'
 import { RepairDetails } from './RepairContext'
@@ -77,32 +76,33 @@ export function GoalComposer({
   const initial = draft?.input ?? seed
   const [picker, setPicker] = useState(() => (thread ? initialPicker(thread) : undefined))
   const [selectionWarning, warnSelection] = useState(false)
-  const [fields, setFields] = useState(() => ({
-    instructions: initial?.instructions ?? '',
-    checks: initial?.checks.join('\n') ?? '',
-  }))
+  const [{ fields, receipt }, changeFields] = useReducer(passageTransition, {
+    receipt: { phase: 'idle' },
+    fields: {
+      instructions: initial?.instructions ?? '',
+      checks: initial?.checks.join('\n') ?? '',
+    },
+  })
   function pick(event: PickerEvent) {
+    changeFields({ type: 'selection' })
     warnSelection(false)
     setPicker((current) => (thread && current ? pickMessage(thread, current, event) : current))
   }
   function copy(field: GoalField, id: string) {
     const message = picker?.source.messages.find((m) => m.id === id)
     if (!message || picker?.editor.phase !== 'idle' || frozen) return
-    const result = appendPassage(field, fields[field], message.body)
-    if (result.phase === 'rejected') return toast.error(result.error)
-    setFields({ ...fields, [field]: result.value })
-    toast(
-      field === 'checks'
-        ? 'Added a success criterion. Edit or remove it below.'
-        : 'Added to the desired result. Edit or remove it below.',
-    )
+    changeFields({ type: 'append', id, field, body: message.body })
   }
   const pipelinePicker = useRef<HTMLButtonElement>(null)
   const [detached, detach] = useState(false)
   const source = detached ? undefined : thread ? picker?.source : initial?.source
   const [teamId, chooseTeam] = useState<string>()
-  const options = [standard, ...teams]
   const original = draft?.input
+  const options = [
+    standard,
+    ...(original?.repair ? [] : [automaticReview]),
+    ...teams.filter((t) => t.id !== automaticReview.id),
+  ]
   const saved = original && !teamId ? draftPipeline(original, teams, agents) : undefined
   const team = options.find(
     (t) => t.id === (teamId ?? original?.pipeline?.id ?? initialTeam ?? standard.id),
@@ -124,7 +124,8 @@ export function GoalComposer({
   const [write, allow] = useState(original?.write ?? false)
   const [reviewChoice, setReviewChoice] = useState<boolean | undefined>(original?.reviewBuilders)
   const gated = !!original?.repair && write
-  const reviewBuilders = hasBuilder && (gated || (reviewChoice ?? write))
+  const automatic = team?.id === automaticReview.id
+  const reviewBuilders = hasBuilder && !automatic && (gated || (reviewChoice ?? write))
   const planned = reviewBuilders && supportsFactoryFlow(pipeline)
   const [budget, limit] = useState(String(original?.budget ?? pipeline?.cycles ?? 2))
   const current = control.goals.find((g) => g.status === 'running')
@@ -153,7 +154,7 @@ export function GoalComposer({
       budget: Number(budget),
       write: hasBuilder && write,
       reviewBuilders,
-      ...(planned && { factoryFlow: 'intent-v1' as const }),
+      factoryFlow: automatic ? 'automatic-v1' : planned ? 'intent-v1' : undefined,
       repair: original?.repair,
       source,
     })
@@ -193,7 +194,14 @@ export function GoalComposer({
                 source={source}
                 picker={
                   thread && picker
-                    ? { options: thread.options, editor: picker.editor, pick, copy }
+                    ? {
+                        options: thread.options,
+                        editor: picker.editor,
+                        pick,
+                        copy,
+                        receipt,
+                        undo: () => changeFields({ type: 'undo', receipt }),
+                      }
                     : undefined
                 }
               />
@@ -227,7 +235,9 @@ export function GoalComposer({
                 required
                 name="instructions"
                 value={fields.instructions}
-                onChange={(e) => setFields({ ...fields, instructions: e.target.value })}
+                onChange={(e) =>
+                  changeFields({ type: 'edit', field: 'instructions', value: e.target.value })
+                }
                 placeholder="Describe the result, constraints and verification approach…"
                 maxLength={16000}
               />
@@ -239,7 +249,9 @@ export function GoalComposer({
                 required
                 name="checks"
                 value={fields.checks}
-                onChange={(e) => setFields({ ...fields, checks: e.target.value })}
+                onChange={(e) =>
+                  changeFields({ type: 'edit', field: 'checks', value: e.target.value })
+                }
                 placeholder="Success criteria, one per line"
                 maxLength={5000}
               />
@@ -321,25 +333,35 @@ export function GoalComposer({
                     }}
                   />
                 </label>
-                <label>
-                  Review Builder handoffs
-                  <Switch
-                    checked={reviewBuilders}
-                    disabled={gated}
-                    onCheckedChange={setReviewChoice}
-                    aria-describedby="builder-review-help"
-                  />
-                </label>
-                <p id="builder-review-help">
-                  {gated
-                    ? 'Each Builder turn requires your approval. Check the target branch and prompt before approving.'
-                    : reviewBuilders
-                      ? 'Pause before every Builder turn, including retries. Review the exact prompt, request changes or end the goal.'
-                      : 'Builders start automatically, including on retries.'}{' '}
-                  {write && 'Only Builders can edit files.'}
-                  {planned &&
-                    ' The Lead proposes a plan first. Tester and Reviewer must each run a check.'}
-                </p>
+                {automatic ? (
+                  <p>
+                    Three independent checks cover behavior, boundaries and regressions. A Reviewer
+                    reruns checks and approves locally on success. Failures return to the Builder
+                    within your cycle limit. No merge or push.
+                  </p>
+                ) : (
+                  <>
+                    <label>
+                      Review Builder handoffs
+                      <Switch
+                        checked={reviewBuilders}
+                        disabled={gated}
+                        onCheckedChange={setReviewChoice}
+                        aria-describedby="builder-review-help"
+                      />
+                    </label>
+                    <p id="builder-review-help">
+                      {gated
+                        ? 'Each Builder turn requires your approval. Check the target branch and prompt before approving.'
+                        : reviewBuilders
+                          ? 'Pause before every Builder turn, including retries. Review the exact prompt, request changes or end the goal.'
+                          : 'Builders start automatically, including on retries.'}{' '}
+                      {write && 'Only Builders can edit files.'}
+                      {planned &&
+                        ' The Lead proposes a plan first. Tester and Reviewer must each run a check.'}
+                    </p>
+                  </>
+                )}
               </div>
             )}
             <p className="text-xs text-muted-foreground wrap-anywhere">

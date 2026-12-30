@@ -1,3 +1,4 @@
+import { ArtifactFile } from './ArtifactFile'
 import { Handoff } from './Handoff'
 import type { Assignment } from '../goals/assignment'
 import { DelegationCard } from '../team/DelegationCard'
@@ -326,6 +327,8 @@ export function Log({
             >
               {entry.kind === 'tool' ? (
                 <Trace entries={group} search={!!query} />
+              ) : entry.artifact ? (
+                <ArtifactFile file={entry.artifact} task={task} />
               ) : entry.kind === 'status' && entry.teamUpdate ? (
                 <TeamNote update={entry.teamUpdate} task={task} discussTask={discussTask} />
               ) : (

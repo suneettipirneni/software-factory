@@ -93,6 +93,23 @@ test('lost Team start acknowledgement recovers one delivery, with a return route
   await button(page, 'Open source thread').click()
   await expect(reply).toHaveCount(1)
   await expect(page.locator('.team-message[data-jump=true]')).toContainText('Boundary case')
+  const rail = reply.locator('..').locator('.reply-rail')
+  await expect(rail).toBeVisible()
+  const avatar = page.locator('.team-message.reply > .portrait').first()
+  expect(Math.abs((await avatar.boundingBox())!.x - (await reply.boundingBox())!.x)).toBeLessThan(3)
+  await post(page, 'Check the equal-price case too.')
+  await expect(reply.locator('..')).toHaveAttribute('data-continues', 'true')
+  await expect
+    .poll(() =>
+      rail.evaluate((el) => {
+        const next = el.parentElement?.nextElementSibling?.querySelector('.reply-rail')
+        if (!next) return false
+        const a = el.getBoundingClientRect()
+        const b = next.getBoundingClientRect()
+        return Math.abs(a.bottom - b.top) < 1 && a.x === b.x
+      }),
+    )
+    .toBe(true)
   await shot(page, 'goal-reply')
   const approvals = page.getByRole('region', { name: 'Waiting on you' })
   await approvals.getByRole('button', { name: /Approval .*Verify rounding/ }).click()
@@ -163,6 +180,12 @@ test('curate two precise excerpts, reuse text in goal fields and verify the gate
   await selectTail('Choose excerpt from You', 'Keep totals stable.')
   await dialog.getByRole('button', { name: 'Add criterion' }).last().click()
   await expect(page.getByLabel('Success criteria')).toHaveValue('Keep totals stable.')
+  await expect(dialog.getByText('Added to success criteria')).toBeVisible()
+  await expect(page.locator('[data-sonner-toast]')).toHaveCount(0)
+  await dialog.getByRole('button', { name: 'Undo', exact: true }).click()
+  await expect(page.getByLabel('Success criteria')).toHaveValue('')
+  await expect(page.getByLabel('Desired result')).toHaveValue('Fix the cart.')
+  await dialog.getByRole('button', { name: 'Add criterion' }).last().click()
   await page.getByLabel('Goal title').fill('Cart consistency')
   await page.getByRole('switch', { name: 'Review Builder handoffs' }).click()
   await shot(page, 'team-excerpt-picker')

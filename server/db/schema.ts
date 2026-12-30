@@ -1,5 +1,6 @@
 import { sql } from 'drizzle-orm'
 import {
+  blob,
   check,
   index,
   integer,
@@ -144,4 +145,21 @@ export const deliveryReceipts = sqliteTable(
       sql`(${t.phase} IN ('creating', 'failed') AND ${t.target} IS NULL) OR (${t.phase} IN ('created', 'staged', 'incomplete') AND ${t.target} IS NOT NULL)`,
     ),
   ],
+)
+
+export const artifacts = sqliteTable(
+  'artifacts',
+  {
+    id: text().primaryKey(),
+    job: text()
+      .notNull()
+      .references(() => jobs.id),
+    call: text().notNull(),
+    name: text().notNull(),
+    caption: text().notNull(),
+    bytes: integer().notNull(),
+    created: integer().notNull(),
+    data: blob({ mode: 'buffer' }).notNull(),
+  },
+  (t) => [uniqueIndex('artifact_call').on(t.job, t.call)],
 )

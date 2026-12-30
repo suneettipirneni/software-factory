@@ -1,3 +1,4 @@
+import { artifact } from './artifacts.ts'
 import { repairProof } from './repairChanges.ts'
 import { discussionCheckpoint } from './discussionCheckpoint.ts'
 import { githubTopic } from './githubTopic.ts'
@@ -208,6 +209,7 @@ export const task = z
     replaces: z.number().int().optional(),
     dispatchId: z.uuid().optional(),
     requires: z.array(z.number().int()).optional(),
+    reviewAutomation: z.enum(['approved', 'reopened']).optional(),
     decision: z.string().optional(),
     repairProof: repairProof.optional(),
     outcome: z.string().optional(),
@@ -225,6 +227,7 @@ export const task = z
       z
         .object({
           kind: z.enum(['user', 'assistant', 'tool', 'diff', 'status']),
+          artifact: artifact.optional(),
           teamUpdate: teamUpdate.optional(),
           blockerId: z.uuid().optional(),
           text: z.string(),

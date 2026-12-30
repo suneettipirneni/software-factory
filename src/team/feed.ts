@@ -1,5 +1,5 @@
 import { parseIntent } from '../../shared/intent.ts'
-import { validReview } from './checkAttempts.ts'
+import { reviewNarrative, validReview } from './checkAttempts.ts'
 import { goalGuides, type GuideDisplay } from './goalGuides.ts'
 import { currentSource } from '../goals/teamBrief.ts'
 import { delegationMatches, type Delegation } from '../../shared/delegation.ts'
@@ -248,15 +248,7 @@ export function buildFeed(
       plan?.phase === 'ready'
         ? plan.intent.slice(0, 900)
         : report
-          ? last?.text
-              .split(/\r?\n/)
-              .filter(
-                (line) =>
-                  !/^(CHECK [1-9]\d* (PASS|FAIL) .+|VERDICT: (PASS|REVISE))$/.test(line.trim()),
-              )
-              .join('\n')
-              .trim()
-              .slice(0, 900)
+          ? reviewNarrative(last?.text ?? '').slice(0, 900)
           : last?.text.trim().slice(0, 900)
     const id = link?.id ?? (task.goal && task.job ? task.job : 'session-' + task.id)
     const channel = link?.channel ?? (task.goal ? 'goals' : 'engineering')

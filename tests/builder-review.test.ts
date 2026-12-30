@@ -7,7 +7,7 @@ import { briefing, createLoops } from '../server/codex/loop.ts'
 import { openStore } from '../server/storage.ts'
 import type { Job, Request } from '../server/harness.ts'
 import { goalPhase, type Goal, type GoalInput } from '../shared/loops.ts'
-import { freezeTeam, standard } from '../shared/pipelines.ts'
+import { automaticReview, freezeTeam, standard } from '../shared/pipelines.ts'
 
 function input(builders = 1): GoalInput {
   const pipeline = freezeTeam(standard, [])
@@ -897,4 +897,66 @@ test('factory planning rejects missing independent stages or approval before sav
     /Factory planning/,
   )
   assert.equal(w.db.goals().length, 0)
+})
+
+test('automatic pipeline validates all slots and never converts a partial PASS to approval', async (t) => {
+  const w = setup(t)
+  const pipeline = freezeTeam(automaticReview, [])
+  const options = { factoryFlow: 'automatic-v1' as const, reviewBuilders: false, pipeline }
+  assert.throws(
+    () => w.start({ ...options, pipeline: freezeTeam(standard, []) }),
+    /Automatic review/,
+  )
+  assert.throws(() => w.start({ ...options, reviewBuilders: true }), /Automatic review/)
+  assert.throws(() => w.start({ pipeline }), /Automatic review/)
+  assert.equal(w.calls.length, 0)
+  const g = w.start(options)
+  assert.match(w.calls[0].req.prompt, /Hand the plan directly/)
+  assert.doesNotMatch(w.calls[0].req.prompt, /operator review before Builder approval/)
+  await w.finish('completed', report)
+  for (let attempt = 1; attempt <= 2; attempt++) {
+    for (let i = 0; i < 4; i++) await w.finish()
+    await w.finish(
+      'completed',
+      attempt === 1
+        ? 'CHECK 1 FAIL missing boundary\nVERDICT: PASS'
+        : 'CHECK 1 PASS exercised boundary\nVERDICT: PASS',
+    )
+    if (attempt === 1) assert.equal(g.next, 'Builder')
+  }
+  assert.equal(g.status, 'review')
+  assert.equal(new Set(g.steps.map((s) => s.job)).size, 11)
+  assert.deepEqual(
+    w.calls.flatMap((c, i) => (c.req.access === 'workspace-write' ? [i] : [])),
+    [1, 6],
+  )
+  const { reviewState } = await import('../src/tasks/automaticReview.ts')
+  const step = g.steps.at(-1)!
+  const task = {
+    goal: g.id,
+    repo: g.repo,
+    id: step.id,
+    job: step.job,
+    goalRole: 'Reviewer',
+    stage: 'Review',
+    source: 'Codex',
+    outcome: 'completed',
+    base: 1,
+    acceptance: [{ text: 'Verify', done: false }],
+  } as import('../src/tasks/types.ts').Task
+  assert.equal(reviewState(g, [task]).phase, 'ready')
+  assert.equal(reviewState(g, [{ ...task, following: true }]).phase, 'waiting')
+  for (const patch of [
+    { reviewAutomation: 'reopened' as const },
+    { feedback: 'redo' },
+    { evidence: 'operator notes' },
+    { repo: 'foreign' },
+    { acceptance: [] },
+  ]) {
+    assert.equal(reviewState(g, [{ ...task, ...patch }]).phase, 'manual')
+  }
+  assert.equal(reviewState(g, [task, task]).phase, 'manual')
+  const stale = structuredClone(g)
+  stale.steps.at(-2)!.verification = undefined
+  assert.equal(reviewState(stale, [task]).phase, 'manual')
 })

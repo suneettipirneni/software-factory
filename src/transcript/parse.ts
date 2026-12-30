@@ -1,3 +1,4 @@
+import { artifact } from '../../shared/artifacts.ts'
 import type { Agent, Entry, Stage } from '../tasks/types.ts'
 import { teamUpdate } from '../../shared/teamUpdate.ts'
 import { failedTool } from '../../shared/review.ts'
@@ -127,6 +128,16 @@ export function parseTranscript(input: string, patches = patchJournal()) {
     if (type === 'assistant' || type === 'user') {
       agent = 'Claude'
       message(object(event.message), time)
+    } else if (type === 'artifact.saved') {
+      const file = artifact.safeParse(event.artifact)
+      if (file.success)
+        entries.push({
+          kind: 'status',
+          text: 'Artifact · ' + file.data.name,
+          time,
+          artifact: file.data,
+        })
+      else skipped++
     } else if (type === 'team.update') {
       const note = teamUpdate.safeParse(event.update)
       if (note.success)

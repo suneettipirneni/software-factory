@@ -14,7 +14,7 @@ export const goalInput = z
     budget: z.number().int().min(1).max(5),
     write: z.boolean(),
     reviewBuilders: z.boolean().optional(),
-    factoryFlow: z.literal('intent-v1').optional(),
+    factoryFlow: z.enum(['intent-v1', 'automatic-v1']).optional(),
     pipeline: snapshot.optional(),
     source: goalSource.optional(),
     repair: repairContext.optional(),

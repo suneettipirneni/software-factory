@@ -7,7 +7,7 @@ import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible'
 import { contextLimit, type GoalSource } from '../../shared/goalSource'
-import type { GoalField, PickerEvent, PickerState } from './threadPicker'
+import type { PassageFields, GoalField, PickerEvent, PickerState } from './threadPicker'
 
 type Props = {
   source: GoalSource
@@ -15,6 +15,8 @@ type Props = {
     options: GoalSource['messages']
     editor: PickerState['editor']
     pick: (event: PickerEvent) => void
+    receipt: PassageFields['receipt']
+    undo: () => void
     copy: (field: GoalField, id: string) => void
   }
 }
@@ -216,6 +218,25 @@ export function ThreadContext({ source, picker }: Props) {
                             )}
                           </div>
                         )}
+                        {picker &&
+                          picker.receipt.phase !== 'idle' &&
+                          picker.receipt.id === id &&
+                          (picker.receipt.phase === 'rejected' ? (
+                            <p role="alert" className="text-xs text-amber-300">
+                              {picker.receipt.error}
+                            </p>
+                          ) : (
+                            <div className="flex items-center gap-2 text-xs text-muted-foreground">
+                              <span role="status">
+                                {picker.receipt.field === 'checks'
+                                  ? 'Added to success criteria'
+                                  : 'Added to desired result'}
+                              </span>
+                              <Button type="button" size="xs" variant="link" onClick={picker.undo}>
+                                Undo
+                              </Button>
+                            </div>
+                          ))}
                       </>
                     )}
                   </div>

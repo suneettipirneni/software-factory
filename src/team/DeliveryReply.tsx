@@ -1,3 +1,5 @@
+import '@/components/ui/handoff-edge.css'
+import { HandoffEdge, handoffKind } from '@/components/ui/handoff-edge'
 import { ChangingText } from '@/components/ui/changing-text'
 import { HandoffLine } from '@/components/ui/handoff-line'
 import { sessionCode } from '../../shared/sessionCode'
@@ -181,7 +183,7 @@ export function DeliveryReply({ history, update, open, thread, show, expandedNot
               Agent handoffs · <ChangingText>{update.handoffs.length}</ChangingText>
             </TraceCollapsibleTrigger>
             <TraceCollapsibleContent>
-              <ol aria-label="Delivery assignments" className="grid gap-2">
+              <ol aria-label="Delivery assignments" className="handoff-graph grid">
                 {update.handoffs.map((handoff, index) => {
                   const session = handoff.task
                   const reason =
@@ -191,14 +193,26 @@ export function DeliveryReply({ history, update, open, thread, show, expandedNot
                   return (
                     <li
                       key={handoff.job}
+                      aria-current={
+                        live && session === live && handoff === latest ? 'step' : undefined
+                      }
                       className="grid min-w-0 grid-cols-1 gap-1 text-xs wrap-anywhere"
                     >
+                      <HandoffEdge
+                        vertical
+                        kind={handoffKind(
+                          handoff.origin,
+                          update.handoffs[index - 1]?.cycle,
+                          handoff.cycle,
+                          !!live && session === live && handoff === latest,
+                        )}
+                      />
                       <HandoffLine
                         from={handoff.from}
                         to={handoff.author}
                         context={'Cycle ' + handoff.cycle + ' · ' + handoff.outcome}
                       />
-                      <div className="ml-5 grid min-w-0 gap-1">
+                      <div className="grid min-w-0 gap-1">
                         <div className="flex flex-wrap items-center gap-x-2">
                           <span className="font-medium">{reason}</span>
                           <span className="text-muted-foreground">{handoff.evidence}</span>
@@ -221,11 +235,6 @@ export function DeliveryReply({ history, update, open, thread, show, expandedNot
                         {handoff.note && (
                           <span className="scroll-fade-y max-h-24 overflow-y-auto whitespace-pre-wrap">
                             <strong>{handoff.note.kind}</strong> · {handoff.note.body}
-                          </span>
-                        )}
-                        {update.handoffs[index + 1] && (
-                          <span className="text-muted-foreground">
-                            Next · {update.handoffs[index + 1].author}
                           </span>
                         )}
                       </div>

@@ -95,3 +95,11 @@ export function checkHistory(
   }
   return history.reverse()
 }
+
+export function reviewNarrative(text: string) {
+  return text
+    .split(/\r?\n/)
+    .filter((line) => !/^(CHECK [1-9]\d* (PASS|FAIL) .+|VERDICT: (PASS|REVISE))$/.test(line.trim()))
+    .join('\n')
+    .trim()
+}

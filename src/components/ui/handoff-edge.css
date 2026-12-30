@@ -1,0 +1,60 @@
+.handoff-edge {
+  flex: none;
+  width: 22px;
+  height: 16px;
+  color: color-mix(in srgb, var(--muted-foreground) 65%, transparent);
+}
+.handoff-edge[data-kind='retry'] {
+  color: #f5b773;
+}
+.handoff-edge[data-kind='operator'],
+.handoff-edge[data-kind='active'] {
+  color: var(--primary);
+}
+.handoff-edge[data-kind='operator'] path:first-child {
+  stroke-dasharray: 2 3;
+}
+.handoff-edge[data-kind='active'] path:first-child {
+  stroke-dasharray: 4 4;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .handoff-edge[data-kind='active'] path:first-child {
+    animation: handoff-flow 0.75s linear infinite;
+  }
+  @keyframes handoff-flow {
+    to {
+      stroke-dashoffset: -16;
+    }
+  }
+}
+.handoff-edge[data-vertical] {
+  position: absolute;
+  top: -16px;
+  left: 0;
+  transform: rotate(90deg);
+  width: 21px;
+  height: 12px;
+}
+.handoff-graph > li {
+  position: relative;
+  margin-top: 18px;
+  border: 1px solid var(--border);
+  border-radius: 9px;
+  padding: 6px 8px;
+  background: var(--background);
+}
+.handoff-graph > li[aria-current='step'] {
+  border-color: var(--primary);
+}
+.handoff-graph > li:has([data-kind='operator']) {
+  border-left-color: var(--primary);
+}
+.handoff-graph > li:first-child {
+  margin-top: 0;
+}
+.handoff-graph > li:has([data-kind='retry']) {
+  border-left-color: #f5b773;
+}
+.handoff-graph > li > div:first-of-type > svg:first-child {
+  display: none;
+}

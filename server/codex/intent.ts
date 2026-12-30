@@ -1,6 +1,7 @@
+import { automaticReview } from '../../shared/pipelines.ts'
 import type { Goal, Step } from '../../shared/loops.ts'
 import { supportsFactoryFlow } from '../../shared/factoryFlow.ts'
-import { intentInstructions, parseIntent } from '../../shared/intent.ts'
+import { automaticIntent, intentInstructions, parseIntent } from '../../shared/intent.ts'
 
 const limit = 2500
 type Plan = { phase: 'ready'; report: string } | { phase: 'retry' | 'blocked'; reason: string }
@@ -20,6 +21,25 @@ export function assessPlan(goal: Goal, lead: Step): Plan {
 }
 
 export function assertPlanPolicy(g: Goal) {
+  if (g.factoryFlow === 'automatic-v1' || g.pipeline?.id === automaticReview.id) {
+    const pipeline = g.pipeline
+    if (
+      g.factoryFlow !== 'automatic-v1' ||
+      g.repair ||
+      g.reviewBuilders !== false ||
+      pipeline?.id !== automaticReview.id ||
+      !supportsFactoryFlow(pipeline) ||
+      pipeline.steps.length !== automaticReview.steps.length ||
+      automaticReview.steps.some(({ agent, role, label, brief }, i) => {
+        const step = pipeline.steps[i]
+        return (
+          step.agent !== agent || step.role !== role || step.label !== label || step.brief !== brief
+        )
+      })
+    )
+      throw Error('Automatic review requires the complete built-in pipeline and a non-repair goal.')
+    return
+  }
   if (!g.factoryFlow) return
   if (g.factoryFlow !== 'intent-v1' || !g.reviewBuilders || !supportsFactoryFlow(g.pipeline))
     throw Error(
@@ -35,7 +55,7 @@ export function planBrief(g: Goal, measure: boolean) {
       'Lead → Builder → Tester → Reviewer'
     return [
       'Inspect the workspace before planning. Use this fixed sequence: ' + owners,
-      intentInstructions,
+      g.factoryFlow === 'automatic-v1' ? automaticIntent : intentInstructions,
     ]
   }
   const lead = g.steps.findLast((s) => s.role === 'Lead')

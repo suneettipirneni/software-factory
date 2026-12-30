@@ -1,4 +1,4 @@
-export const intentInstructions = `Stay read-only. Propose a plan for operator review before Builder approval. Keep the report under 2500 characters. Use exactly these five Markdown headings in order, with plain text beneath each. No preamble, code fences or additional headings.
+const format = `Keep the report under 2500 characters. Use exactly these five Markdown headings in order, with plain text beneath each. No preamble, code fences or additional headings.
 ## Intent
 Restate the user's problem and the observable outcome they want in your own words.
 ## Baseline
@@ -9,6 +9,12 @@ Use 1–6 single-line dash bullets (- ). Order the staged handoffs and name each
 Give an executable check and expected result. For UI changes include the real app path and actions to verify.
 ## Risk
 Name the key invariant, a case that could break it and a guard against recurrence.`
+
+export const intentInstructions =
+  'Stay read-only. Propose a plan for operator review before Builder approval. ' + format
+export const automaticIntent =
+  'Stay read-only. Hand the plan directly to the Builder. The harness runs each role automatically within the granted permissions. No manual Builder approval is scheduled. ' +
+  format
 
 const headings = ['Intent', 'Baseline', 'Work split', 'Proof', 'Risk'] as const
 type Section = (typeof headings)[number]

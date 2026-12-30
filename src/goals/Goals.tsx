@@ -211,6 +211,7 @@ export function Goals({
           <EditorSplit name="goals">
             <GoalNavigator
               key={repo}
+              tasks={tasks}
               goals={list}
               selected={goal}
               disabled={!connection}
@@ -297,7 +298,13 @@ export function Goals({
               {phase !== 'approval' && (
                 <>
                   {!question && !revising && (
-                    <p>{decision ? 'Operator decision · ' + decision : goal.note}</p>
+                    <p>
+                      {decision
+                        ? delivery?.reviewAutomation === 'approved'
+                          ? 'Automatically approved locally'
+                          : 'Operator decision · ' + decision
+                        : goal.note}
+                    </p>
                   )}
                   <BuilderReview goal={goal} control={control} />
                 </>
@@ -419,7 +426,7 @@ export function Goals({
                   const plan = s.planning === 'ready' ? parseIntent(s.summary) : undefined
                   const handoff = s.teamUpdates?.at(-1)
                   return (
-                    <TraceCollapsible key={s.job} defaultOpen={!i}>
+                    <TraceCollapsible key={s.job} defaultOpen={!i && !decision}>
                       <TraceCollapsibleTrigger>
                         <TraceLine
                           status={unsuccessful ? 'error' : running ? 'running' : undefined}
@@ -437,7 +444,7 @@ export function Goals({
                                 ? task.stage
                                 : s.outcome && s.outcome !== 'completed'
                                   ? s.outcome
-                                  : s.verification?.state || s.commands.length + ' commands')}
+                                  : s.verification?.state || 'completed')}
                           </TraceDescription>
                         </TraceLine>
                       </TraceCollapsibleTrigger>

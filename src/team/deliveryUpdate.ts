@@ -116,7 +116,9 @@ export function deliveryUpdate(goal: Goal, tasks: Task[], notes: Map<string, Tea
           ? ' can edit this checkout after approval'
           : ' will have read-only access')
       : decision
-        ? 'Operator decision · ' + decision
+        ? task?.reviewAutomation === 'approved'
+          ? 'Automatically approved locally'
+          : 'Operator decision · ' + decision
         : teamGoalNote(goal)
   return {
     goal: goal.id,

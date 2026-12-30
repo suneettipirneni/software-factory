@@ -1,3 +1,4 @@
+import { artifactTool } from '../shared/artifacts.ts'
 import { workCoach, workInstructions } from './codex/initiative.ts'
 import { steering } from './codex/steering.ts'
 import { publisher } from './codex/team.ts'
@@ -40,6 +41,7 @@ export function journalFailure(seq: number) {
 type Limits = { startup: number; idle: number; total: number; bytes: number }
 const defaults: Limits = { startup: 90000, idle: 600000, total: 3600000, bytes: 12000000 }
 type Options = {
+  artifact?: (call: string, input: unknown) => Promise<import('../shared/artifacts.ts').Artifact>
   ephemeral?: boolean
   workSession?: boolean
   interactive?: boolean
@@ -87,7 +89,9 @@ export function launch(
     ...(options.browser || options.workSession ? [browserTool] : []),
     ...(options.report ? [frictionTool] : []),
     ...(team ? [teamUpdateTool] : []),
+    ...(options.artifact ? [artifactTool] : []),
   ]
+  let pendingArtifacts = 0
   const limits = { ...defaults, ...options.limits }
   const child = spawn(binary, ['app-server', '--listen', 'stdio://'], {
     cwd,
@@ -198,6 +202,7 @@ export function launch(
           method === 'item/tool/call' &&
           id != null &&
           (((options.browser || options.workSession) && p?.tool === 'factory_browser') ||
+            (options.artifact && p?.tool === artifactTool.name && !!turnId) ||
             (team && p?.tool === teamUpdateTool.name && !!turnId) ||
             (options.report && p?.tool === frictionTool.name)) &&
           typeof p.callId === 'string' &&
@@ -206,6 +211,36 @@ export function launch(
           p.threadId === activeThread &&
           (!turnId || turnId === p.turnId)
         ) {
+          if (p.tool === artifactTool.name && options.artifact) {
+            heartbeat()
+            const reply = (success: boolean, text: string) => {
+              if (!job.done)
+                send({ id, result: { success, contentItems: [{ type: 'inputText', text }] } })
+            }
+            if (pendingArtifacts >= 2) {
+              reply(false, 'Two files are being saved. Retry once they finish.')
+              return
+            }
+            pendingArtifacts++
+            void options
+              .artifact(p.callId, p.arguments)
+              .finally(() => {
+                pendingArtifacts--
+              })
+              .then(
+                (file) => {
+                  if (job.done) return
+                  emit({ type: 'artifact.saved', artifact: file })
+                  reply(true, 'Saved local artifact ' + file.name)
+                },
+                () =>
+                  reply(
+                    false,
+                    'Artifact unavailable. Use a new call and a regular non-sensitive checkout file within the size and count limits.',
+                  ),
+              )
+            return
+          }
           if (p.tool === teamUpdateTool.name && team) {
             heartbeat()
             const receipt = team(p.callId, p.arguments)

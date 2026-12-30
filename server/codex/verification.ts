@@ -168,7 +168,7 @@ function independentJob(g: Goal, step: Step) {
 }
 
 export function verificationProblem(g: Goal, reviewer: Step) {
-  const factory = g.factoryFlow === 'intent-v1'
+  const factory = !!g.factoryFlow
   if (factory) {
     if (!supportsFactoryFlow(g.pipeline)) return 'Unsupported Factory pipeline'
     if (reviewer.role !== 'Reviewer' || reviewer.cycle !== g.cycle)

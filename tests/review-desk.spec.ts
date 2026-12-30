@@ -72,6 +72,11 @@ test('reviewers can navigate sections, focus failures and curate individual resu
     if (process.env.FACTORY_EVIDENCE)
       await desk.screenshot({ path: process.env.FACTORY_EVIDENCE + '/desk-' + width + '.png' })
   }
+  await expect(desk.locator('.result-line')).toHaveCount(0)
+  await expect(desk.getByRole('button', { name: 'Command history' })).toHaveAttribute(
+    'aria-expanded',
+    'false',
+  )
   await nav.getByRole('button', { name: /Threads/ }).focus()
   await page.keyboard.press('ArrowRight')
   await expect(nav.getByRole('button', { name: /Failed/ })).toBeFocused()

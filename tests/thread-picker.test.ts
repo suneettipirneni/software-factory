@@ -1,6 +1,12 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { initialPicker, pickMessage, appendPassage } from '../src/goals/threadPicker.ts'
+import {
+  initialPicker,
+  pickMessage,
+  appendPassage,
+  passageTransition,
+  type PassageFields,
+} from '../src/goals/threadPicker.ts'
 import { threadSelection } from '../src/goals/teamBrief.ts'
 import { assertGoalSource } from '../shared/goalSource.ts'
 
@@ -87,4 +93,27 @@ test('criteria are appended as a single line without silently changing or overfl
   ])
     assert.equal(appendPassage('checks', prior, text).phase, 'rejected')
   assert.equal(appendPassage('instructions', 'x'.repeat(15999), 'Next').phase, 'rejected')
+})
+
+test('copy receipts can undo only the current insertion and never overwrite edits', () => {
+  const start: PassageFields = {
+    fields: { instructions: 'Keep this.', checks: 'Existing check' },
+    receipt: { phase: 'idle' },
+  }
+  const append = { type: 'append', field: 'checks', body: 'Verify\n  this.', id: 'root' } as const
+  const added = passageTransition(start, append)
+  const undo = { type: 'undo', receipt: added.receipt } as const
+  assert.equal(added.fields.checks, 'Existing check\nVerify this.')
+  assert.deepEqual(passageTransition(added, undo), start)
+  const duplicate = passageTransition(added, append)
+  assert.equal(duplicate.receipt.phase, 'rejected')
+  assert.equal(duplicate.fields, added.fields)
+  for (const state of [
+    duplicate,
+    passageTransition(added, { type: 'selection' }),
+    passageTransition(added, { type: 'edit', field: 'checks', value: 'My changes' }),
+    passageTransition(start, append),
+  ]) {
+    assert.equal(passageTransition(state, undo), state)
+  }
 })

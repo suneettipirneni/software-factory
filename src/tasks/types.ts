@@ -3,6 +3,7 @@ export type Station = (typeof stations)[number]
 export type Stage = Station | 'Queued' | 'Done'
 export type Agent = 'Claude' | 'Codex'
 export type Entry = {
+  artifact?: import('../../shared/artifacts').Artifact
   teamUpdate?: import('../../shared/teamUpdate').TeamUpdate
   steeringId?: string
   blockerId?: string
@@ -95,6 +96,7 @@ export type Task = {
   failureNote?: string
   acceptance?: { text: string; done: boolean; post?: string }[]
   evidence?: string
+  reviewAutomation?: 'approved' | 'reopened'
   decision?: string
   repairProof?: import('../../shared/repairChanges').RepairProof
   following?: boolean

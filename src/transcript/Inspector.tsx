@@ -574,6 +574,7 @@ export function Inspector({
         </TabsContent>
         <TabsContent value="Review" className="overflow-auto">
           <Review
+            goal={goals.find((g) => g.id === task.goal && g.repo === task.repo)}
             repairStatus={repairStatus}
             locate={(note) => {
               navigatePatch({ phase: 'thread', note })
