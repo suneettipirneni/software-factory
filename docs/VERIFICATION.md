@@ -1,5 +1,11 @@
 # Factory verification · 28 December 2026
 
+## 30 December 2026 · Timestamped corrections
+
+The Chromium fixture in `tests/demo-feedback.spec.ts` exercised the current Builder recording from Team, Goals and Review. It used a local video, SQLite, the fixture Codex executable and a read-only three-cycle goal. At 00:00.125, cancelling discarded an unsent note. Sending the replacement and dropping the successful response produced one saved revision. The next Builder, three Testers and Reviewer received the correction and the Reviewer returned three passing criteria. The Goals case first rejected dispatch, reloaded and started the saved handoff. The Team case reopened the original recording at 0.125 seconds after cycle three, with no approval control on the historical clip.
+
+Local captures are `demo-feedback-Team.png`, `demo-feedback-Goals.png`, `demo-feedback-Review.png` and `demo-note-replay.png`. These tests check routing, persistence and playback position. The fixture does not evaluate the correction or change the project.
+
 ## 30 December 2026 · Visual approval in context
 
 In Chromium, the recording fixture in `tests/automatic-review.spec.ts` played a 320-pixel-wide Builder video from Team, Goals and the review desk. The viewer withheld the decision until playback started. The passed-check menu showed both original criteria. In Team, closing the viewer after playback left the decision pending and reopening required fresh playback. Team and Goals saved approval without opening the desk. Reloading each showed the same reviewed recording in the delivery record. Screenshots are `demo-signoff-Team.png`, `demo-signoff-Goals.png` and `demo-signoff-Review.png` in the local journal.

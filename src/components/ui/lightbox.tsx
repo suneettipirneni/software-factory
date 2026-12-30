@@ -19,7 +19,8 @@ type Props = {
   caption: string
   media?: Media
   children?: ReactNode
-  afterPlayback?: ReactNode
+  startAt?: number
+  afterPlayback?: (pause: () => number) => ReactNode
   videoLabel?: string
   download?: { name: string; label: string }
   gallery?: { index: number; count: number; move: (index: number) => void }
@@ -33,12 +34,18 @@ export function Lightbox({
   children,
   videoLabel,
   afterPlayback,
+  startAt,
   download,
   gallery,
 }: Props) {
   const [zoom, setZoom] = useState(100)
   const [expanded, expand] = useState(false)
   const [decode, setDecode] = useState<'loading' | 'loaded' | 'failed'>('loading')
+  const video = useRef<HTMLVideoElement>(null)
+  function pause() {
+    video.current?.pause()
+    return video.current?.currentTime ?? NaN
+  }
   const viewport = useRef<HTMLDivElement>(null)
   const drag = useRef<{ id: number; x: number; y: number } | null>(null)
   const image = media?.kind === 'image' && decode !== 'failed'
@@ -152,9 +159,17 @@ export function Lightbox({
           />
         ) : media.kind === 'video' ? (
           <video
+            ref={video}
             controls
             playsInline
             aria-label={videoLabel ?? title}
+            onLoadedMetadata={(event) => {
+              if (startAt !== undefined && Number.isFinite(startAt) && startAt >= 0)
+                event.currentTarget.currentTime = Math.min(
+                  startAt,
+                  event.currentTarget.duration || startAt,
+                )
+            }}
             onPlaying={() => setDecode('loaded')}
             src={media.url}
             onError={() => setDecode('failed')}
@@ -200,7 +215,7 @@ export function Lightbox({
             </Button>
           </div>
         )}
-        {media?.kind === 'video' && decode === 'loaded' && afterPlayback}
+        {media?.kind === 'video' && decode === 'loaded' && afterPlayback?.(pause)}
         {media && download && (
           <Button asChild size="sm" variant="secondary">
             <a href={media.url} download={download.name}>

@@ -1,3 +1,4 @@
+import { demoRevision, type DemoNote } from '../transcript/demoFeedback'
 import { reviewState } from './automaticReview'
 import type { automaticEvidence } from '../../shared/automaticReview'
 import { changeOccurrence, type ScheduleAction } from '../workspace/runHistory'
@@ -135,6 +136,29 @@ export function useTasks() {
     if (needsTaskSave(previous.current, tasks)) saveTasks(tasks)
     previous.current = tasks
   }, [tasks])
+
+  async function sendDemoNote(note: DemoNote) {
+    const goal = control.goals.find((g) => g.id === note.goal.id && g.repo === note.goal.repo)
+    const plan = goal && demoRevision({ ...note, goal }, persisted.current)
+    if (
+      !connected ||
+      !plan ||
+      goal?.write !== note.goal.write ||
+      goal.cycle !== note.goal.cycle ||
+      goal.budget !== note.goal.budget
+    )
+      throw Error('This review changed. Open the latest delivery.')
+    if (
+      approval.current !== 'idle' ||
+      control.busy ||
+      control.goals.some((g) => g.status === 'running')
+    )
+      throw Error('Wait for the current action to finish.')
+    // Persist the note first. The service compares its exact contents and
+    // Reviewer job before it can reserve the next Builder.
+    flushSync(() => update(note.task.id, plan.patch))
+    return control.load(plan.request)
+  }
 
   // Keep the decision out of the UI and dependency graph until the local
   // runner accepts it. Background task updates are folded in after the write.
@@ -554,6 +578,7 @@ export function useTasks() {
     send,
     finish,
     approve,
+    sendDemoNote,
     warning,
     setWarning,
   }

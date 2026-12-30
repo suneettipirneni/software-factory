@@ -1,5 +1,5 @@
 import { stageResult } from './handoffResult'
-import { CycleArtifacts, type ApproveDemo } from '../transcript/CycleArtifacts'
+import { CycleArtifacts, type DemoActions } from '../transcript/CycleArtifacts'
 import '@/components/ui/handoff-edge.css'
 import { transcriptFor } from '../team/checkAttempts'
 import {
@@ -21,7 +21,7 @@ import { Portrait } from '../workspace/Crew'
 import { currentWork } from '../tasks/activity'
 import { sessionCode } from '../../shared/sessionCode'
 
-type Props = { approveDemo?: ApproveDemo; goal: Goal; tasks: Task[]; inspect: (t: Task) => void }
+type Props = { demoActions?: DemoActions; goal: Goal; tasks: Task[]; inspect: (t: Task) => void }
 const statusIcons = {
   complete: Check,
   planned: Check,
@@ -60,7 +60,7 @@ function cycleEntry(goal: Goal, first?: Step) {
 
 const stages = { Lead: 'Plan', Builder: 'Build', Tester: 'Test', Reviewer: 'Review' }
 
-export function CycleCrew({ approveDemo, goal, tasks, inspect }: Props) {
+export function CycleCrew({ demoActions, goal, tasks, inspect }: Props) {
   const [selection, set] = useState<CycleSelection>({ phase: 'latest' })
   const latest = useRef(goal.cycle)
   useLayoutEffect(() => {
@@ -350,7 +350,7 @@ export function CycleCrew({ approveDemo, goal, tasks, inspect }: Props) {
           cycle={cycle}
           goal={goal}
           tasks={tasks}
-          approve={approveDemo}
+          actions={demoActions}
         />
       </div>
     </section>

@@ -84,6 +84,7 @@ export function Inspector({
   openSourceMessage,
   goals,
   revise,
+  sendDemoNote,
   queue,
   inspectCheckout,
   openGoals,
@@ -115,6 +116,7 @@ export function Inspector({
   followOnFloor?: () => void
   discussTask: (task: Task) => void
   openSourceMessage?: () => void
+  sendDemoNote?: import('./demoFeedback').SendDemoNote
   revise?: (request: import('../../shared/reviewRevision').DeliveryRequest) => Promise<boolean>
   goals: import('../../shared/loops').Goal[]
   queue: number[] | undefined
@@ -582,6 +584,7 @@ export function Inspector({
         <TabsContent value="Review" className="overflow-auto">
           <Review
             revise={revise}
+            sendDemoNote={sendDemoNote}
             goal={goals.find((g) => g.id === task.goal && g.repo === task.repo)}
             repairStatus={repairStatus}
             locate={(note) => {

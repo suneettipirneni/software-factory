@@ -1,3 +1,4 @@
+import { demoMoment } from '../transcript/demoFeedback.ts'
 import { promotionOffer, type PromotionOffer } from './promotion.ts'
 import { reviewHeading } from '../../shared/reviewRevision.ts'
 import { checkHistory, type CheckRef } from './checkAttempts.ts'
@@ -40,6 +41,7 @@ export type GuideDisplay = {
   label: string
   text: string
   displayText?: string
+  moment?: ReturnType<typeof demoMoment>
   status: string
   brief?: Task
 }
@@ -149,6 +151,7 @@ export function goalGuides(
     const heading = reviewHeading(goal.steps[index].id, goal.steps[index].cycle)
     const displayText =
       guide.revision && text.startsWith(heading) ? text.slice(heading.length) : undefined
+    const moment = displayText ? demoMoment(goal, goal.steps[index], displayText, tasks) : undefined
     const reference =
       guide.revision || guide.required
         ? { goal: goal.id, index: guide.index, receipt: guide.receipt, job: guide.job }
@@ -168,7 +171,8 @@ export function goalGuides(
         reference,
         check: reference ? checkStatus(goal, reference, text) : undefined,
         label,
-        displayText,
+        displayText: moment?.text ?? displayText,
+        moment,
         text,
         ...delivery(goal, index, guide, tasks),
       },

@@ -1,3 +1,4 @@
+import { DemoFeedback, type FeedbackProps } from './DemoFeedbackForm'
 import { Check, ListChecks } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
@@ -5,11 +6,15 @@ import type { ReviewSignoff } from '../tasks/types'
 import type { Approval } from './reviewDesk'
 
 export function DemoApproval({
+  feedback,
+  close,
   title,
   signoff,
   save,
   submit,
 }: {
+  feedback: FeedbackProps
+  close: () => void
   title: string
   signoff: ReviewSignoff
   save: Approval
@@ -46,6 +51,7 @@ export function DemoApproval({
           </span>
         </PopoverContent>
       </Popover>
+      <DemoFeedback {...feedback} close={close} send={saving ? undefined : feedback.send} />
       <Button size="sm" disabled={saving} onClick={submit}>
         <Check />
         {saving ? 'Saving…' : 'Verify demo & approve locally'}

@@ -144,6 +144,39 @@ test('inline approval binds the playing demo to one current, untouched, fully lo
         ],
       }) as Task,
   )
+  const { demoRevision, demoMoment } = await import('../src/transcript/demoFeedback.ts')
+  const note = {
+    goal: { ...delivery, budget: 3 },
+    task: rows[4],
+    file: demo,
+    at: 61.125,
+    text: ' Show the total ',
+  }
+  const plan = demoRevision(note, rows)
+  assert.equal(plan?.request.job, rows[4].job)
+  assert.ok(plan?.request.guidance.endsWith(plan.patch.feedback))
+  assert.match(plan!.patch.feedback, /SF-1 · 01:01.125/)
+  const content = plan!.patch.feedback
+  const moment = demoMoment(delivery, steps[4], content, rows)
+  assert.equal(moment?.at, 61.125)
+  assert.equal(moment?.text, 'Show the total')
+  assert.equal(moment?.source, rows[0])
+  assert.equal(demoMoment(delivery, steps[4], content, rows.slice(1)), undefined)
+  assert.equal(demoMoment(delivery, steps[4], content.replace('SF-1', 'SF-99'), rows), undefined)
+  assert.equal(
+    demoMoment(delivery, steps[4], content.replace(demo.id, crypto.randomUUID()), rows),
+    undefined,
+  )
+  assert.equal(demoMoment(delivery, steps[1], content, rows), undefined)
+  assert.equal(plan?.patch.decision, 'Changes requested')
+  for (const change of [
+    { goal: { ...delivery, budget: 2 } },
+    { file: { ...demo, job: 'stale' } },
+    { at: NaN },
+    { task: { ...rows[4] } },
+    { text: ' ' },
+  ])
+    assert.equal(demoRevision({ ...note, ...change }, rows), undefined)
   const result = demoReview(delivery, rows, demo)
   assert.equal(result?.task, rows[4])
   assert.deepEqual(result?.signoff.visualDecision, confirmation)
@@ -191,4 +224,27 @@ test('inline approval binds the playing demo to one current, untouched, fully lo
     ),
     undefined,
   )
+})
+
+test('demo feedback captures one playback position, preserves rejected text and ignores stale decisions', async () => {
+  const { feedbackTransition: move, timecode } = await import('../src/transcript/demoFeedback.ts')
+  const idle = { phase: 'idle' } as const
+  for (const at of [-1, NaN, Infinity]) assert.equal(move(idle, { type: 'open', at }), idle)
+  const open = move(idle, { type: 'open', at: 63.125 })
+  assert.equal(timecode(63.125), '01:03.125')
+  assert.equal(move(open, { type: 'send' }), open)
+  assert.equal(move(open, { type: 'open', at: 1 }), open)
+  for (const text of ['  ', 'a'.repeat(3001)]) {
+    const invalid = move(open, { type: 'edit', text })
+    assert.equal(move(invalid, { type: 'send' }), invalid)
+  }
+  const draft = move(open, { type: 'edit', text: 'Correct the subtotal' })
+  assert.deepEqual(move(draft, { type: 'cancel' }), idle)
+  const sending = move(draft, { type: 'send' })
+  assert.equal(sending.phase, 'sending')
+  assert.equal(move(sending, { type: 'cancel' }), sending)
+  assert.equal(move(sending, { type: 'send' }), sending)
+  assert.deepEqual(move(sending, { type: 'failed' }), draft)
+  assert.deepEqual(move(sending, { type: 'confirmed' }), idle)
+  assert.equal(move(draft, { type: 'confirmed' }), draft)
 })

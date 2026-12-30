@@ -55,6 +55,7 @@ export function Review(props: Parameters<typeof ReviewDesk>[0]) {
 function ReviewDesk({
   goal,
   revise,
+  sendDemoNote,
   repairStatus,
   repairBlock,
   locate,
@@ -70,6 +71,7 @@ function ReviewDesk({
   finish,
   go,
 }: {
+  sendDemoNote?: import('./demoFeedback').SendDemoNote
   revise?: (request: DeliveryRequest) => Promise<boolean>
   goal?: import('../../shared/loops').Goal
   repairStatus?: React.ReactNode
@@ -445,7 +447,7 @@ function ReviewDesk({
           )}
           <ArtifactList
             items={filesForReview}
-            videoAction={(file) => {
+            videoAction={(file, close, pause) => {
               if (
                 !prepared ||
                 !goal ||
@@ -458,6 +460,8 @@ function ReviewDesk({
               if (!review || review.task.job !== task.job) return null
               return (
                 <DemoApproval
+                  close={close}
+                  feedback={{ goal, file, pause, task: review.task, send: sendDemoNote }}
                   title={goal.title}
                   signoff={review.signoff}
                   save={save}

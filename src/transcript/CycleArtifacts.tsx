@@ -8,27 +8,30 @@ import { DemoApproval } from './DemoApproval'
 import { demoReview } from './demoReview'
 import { transitionApproval, type Approval } from './reviewDesk'
 
-export type ApproveDemo = (task: Task, signoff: ReviewSignoff) => Promise<void>
+export type DemoActions = {
+  approve: (task: Task, signoff: ReviewSignoff) => Promise<void>
+  send?: import('./demoFeedback').SendDemoNote
+}
 
 export function CycleArtifacts({
   goal,
   tasks,
   cycle = goal.cycle,
   compact,
-  approve,
+  actions,
 }: {
   goal: Goal
   tasks: Task[]
   cycle?: number
   compact?: boolean
-  approve?: ApproveDemo
+  actions?: DemoActions
 }) {
   return (
     <ArtifactList
       compact={compact}
       items={cycleArtifacts(goal, cycle, tasks)}
-      videoAction={(file, close) => {
-        if (!approve || cycle !== goal.cycle || !goal.visualReview) return null
+      videoAction={(file, close, pause) => {
+        if (!actions || cycle !== goal.cycle || !goal.visualReview) return null
         const review = demoReview(goal, tasks, file)
         if (!review) return null
         return (
@@ -36,7 +39,8 @@ export function CycleArtifacts({
             key={review.task.job}
             title={goal.title}
             signoff={review.signoff}
-            submit={() => approve(review.task, review.signoff)}
+            feedback={{ goal, file, pause, task: review.task, send: actions.send }}
+            submit={() => actions.approve(review.task, review.signoff)}
             close={close}
           />
         )
@@ -46,11 +50,13 @@ export function CycleArtifacts({
 }
 
 function ConfirmDemo({
+  feedback,
   title,
   signoff,
   submit,
   close,
 }: {
+  feedback: import('./DemoFeedbackForm').FeedbackProps
   title: string
   signoff: ReviewSignoff
   submit: () => Promise<void>
@@ -81,5 +87,14 @@ function ConfirmDemo({
     toast.success('Approved locally · ' + title)
     close()
   }
-  return <DemoApproval title={title} signoff={signoff} save={state} submit={confirm} />
+  return (
+    <DemoApproval
+      close={close}
+      feedback={feedback}
+      title={title}
+      signoff={signoff}
+      save={state}
+      submit={confirm}
+    />
+  )
 }

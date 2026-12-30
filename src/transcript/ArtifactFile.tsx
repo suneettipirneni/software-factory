@@ -20,12 +20,17 @@ const media: Record<string, string> = {
   mp4: 'video/mp4',
   webm: 'video/webm',
 }
-export type VideoAction = (file: Artifact, close: () => void) => React.ReactNode
+export type VideoAction = (
+  file: Artifact,
+  close: () => void,
+  pause: () => number,
+) => React.ReactNode
 type Item = { file: Artifact; source: Task }
 function PreviewFile({
   items,
   index,
   move,
+  startAt,
   close,
   videoAction,
 }: {
@@ -33,6 +38,7 @@ function PreviewFile({
   index: number
   videoAction?: VideoAction
   close: () => void
+  startAt?: number
   move: (index: number) => void
 }) {
   const { file, source: task } = items[index]
@@ -90,7 +96,8 @@ function PreviewFile({
   }, [file.id, file.job, file.name, file.caption, file.bytes, source, repo, retry])
   return (
     <Lightbox
-      afterPlayback={videoAction?.(file, close)}
+      startAt={startAt}
+      afterPlayback={(pause) => videoAction?.(file, close, pause)}
       title={file.name}
       caption={file.caption}
       media={state.phase === 'ready' ? state : undefined}
@@ -123,6 +130,7 @@ export function ArtifactFile({
   file,
   task,
   context,
+  startAt,
   videoAction,
   items,
 }: {
@@ -130,6 +138,7 @@ export function ArtifactFile({
   task: Task
   videoAction?: VideoAction
   context?: string
+  startAt?: number
   items?: Item[]
 }) {
   const [gallery, show] = useState<{ items: Item[]; index: number }>()
@@ -164,13 +173,22 @@ export function ArtifactFile({
             </span>
           </span>
           {context && (
-            <span className="max-w-[35%] truncate text-xs text-muted-foreground">{context}</span>
+            <span
+              className={
+                startAt === undefined
+                  ? 'max-w-[35%] truncate text-xs text-muted-foreground'
+                  : 'shrink-0 rounded bg-primary/10 px-1.5 py-1 font-mono text-xs text-primary'
+              }
+            >
+              {context}
+            </span>
           )}
         </Button>
       </DialogTrigger>
       {gallery && (
         <PreviewFile
           key={gallery.index}
+          startAt={startAt}
           videoAction={videoAction}
           {...gallery}
           close={() => show((active) => (active === gallery ? undefined : active))}

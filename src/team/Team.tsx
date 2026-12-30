@@ -1,6 +1,7 @@
 import { TurnControl } from '../goals/TurnControl'
+import { ArtifactFile } from '../transcript/ArtifactFile'
 import { ArtifactList } from '../transcript/ArtifactList'
-import { CycleArtifacts, type ApproveDemo } from '../transcript/CycleArtifacts'
+import { CycleArtifacts, type DemoActions } from '../transcript/CycleArtifacts'
 import { turnArtifacts } from '../transcript/artifactSources'
 import { arrival, type Tail } from './arrival'
 import { ChannelOverview } from './ChannelOverview'
@@ -138,7 +139,7 @@ const starters = [
 ]
 const components = { img: () => null }
 type Props = {
-  approveDemo?: ApproveDemo
+  demoActions?: DemoActions
   viewFixes?: () => void
   openGoal: (id: string) => void
   start: (d: Draft) => void
@@ -157,7 +158,7 @@ type Props = {
   connection?: Connection
 }
 export function Team({
-  approveDemo,
+  demoActions,
   viewFixes,
   inspectGitHub,
   inspectBranch,
@@ -710,7 +711,7 @@ export function Team({
                     key={goal.cycle}
                     goal={goal}
                     tasks={tasks}
-                    approve={checkout ? approveDemo : undefined}
+                    actions={checkout ? demoActions : undefined}
                   />
                   <ReviewTrail goal={goal} tasks={tasks} show={show} />
                 </>
@@ -1228,6 +1229,15 @@ export function Team({
               {p.guidance?.displayText ?? p.guidance?.text ?? p.body}
             </MessageResponse>
           )}
+          {p.guidance?.moment && p.repo === repo && !mirror && (
+            <ArtifactFile
+              key={p.guidance.moment.file.id}
+              file={p.guidance.moment.file}
+              task={p.guidance.moment.source}
+              context={p.guidance.moment.label}
+              startAt={p.guidance.moment.at}
+            />
+          )}
           {p.work &&
             p.work.repo === repo &&
             !mirror &&
@@ -1237,7 +1247,7 @@ export function Team({
                   key={p.work.job}
                   goal={finalReview}
                   tasks={tasks}
-                  approve={checkout ? approveDemo : undefined}
+                  actions={checkout ? demoActions : undefined}
                 />
               </div>
             ) : (
