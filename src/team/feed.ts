@@ -270,11 +270,13 @@ export function buildFeed(
     const channel = link?.channel ?? (task.goal ? 'goals' : 'engineering')
     const saved = step?.teamUpdates?.filter((n) => n.author === (step.agent || step.role))
     const replies = sessionReplies(task, channel, parent ?? id, seen, saved)
-    // A journal reply owns the conversation. Standalone roots wait for
-    // completion. Nested work can stream until it posts a note of its own.
+    // Completed Codex turns publish a note or a result reply. Keep private
+    // plans and partial output from interrupted turns out of the assignment.
+    const standalone =
+      task.source === 'Codex' && task.job && !task.goal && !task.handoff && task.outcome
     const current = replies.find((r) => r.reply?.type === 'note' && r.reply.state === 'current')
     const showReport =
-      (parent || !task.following) && !current && detail && detail !== heading.trim()
+      !standalone && (parent || !task.following) && !current && detail && detail !== heading.trim()
     const session: Update = {
       id,
       parent,
@@ -364,15 +366,14 @@ export function noticeKey(p: Update) {
 }
 export function notices(rows: Update[]) {
   return rows
-    .filter((p) =>
-      p.builder
-        ? p.builder.phase === 'approval'
-        : p.issue || p.reply?.type === 'note'
-          ? true
-          : p.work
-            ? p.phase !== 'Handed off'
-            : p.author !== 'You' && p.author !== 'Factory',
-    )
+    .filter((p) => {
+      if (p.builder) return p.builder.phase === 'approval'
+      // The session already contributes its own completion notice.
+      if (p.reply?.type === 'result') return false
+      if (p.issue || p.reply?.type === 'note') return true
+      if (p.work) return p.phase !== 'Handed off'
+      return p.author !== 'You' && p.author !== 'Factory'
+    })
     .reverse()
 }
 

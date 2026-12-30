@@ -238,6 +238,14 @@ export const task = z
               noteIndex: z.number().int().nonnegative(),
               index: z.number().int().nonnegative(),
             })
+            .or(
+              z.strictObject({
+                job: z.uuid(),
+                index: z.number().int().nonnegative(),
+                author: z.string().min(1).max(200),
+                created: z.number().int().positive().max(8640000000000000),
+              }),
+            )
             .optional(),
           blockerId: z.uuid().optional(),
           text: z.string(),

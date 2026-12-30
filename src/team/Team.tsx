@@ -109,7 +109,7 @@ import {
   ConversationContent,
   ConversationScrollButton,
 } from '@/components/ai-elements/conversation'
-import { Collapsible, CollapsibleTrigger, CollapsibleContent } from '@/components/ui/collapsible'
+import { SessionResult } from './SessionResult'
 import { MessageResponse } from '@/components/ai-elements/message'
 import { Dialog } from '../ui'
 import { DiscussionDirection } from './DiscussionDirection'
@@ -925,14 +925,16 @@ export function Team({
               ) : p.reply ? (
                 <Badge
                   variant="secondary"
-                  data-note={p.reply.type === 'note' ? p.reply.update.kind : 'steering'}
+                  data-note={p.reply.type === 'note' ? p.reply.update.kind : p.reply.type}
                 >
-                  {p.reply.type === 'steering'
-                    ? (p.reply.blockerId ? 'Blocker answered' : 'Guidance sent') +
-                      (task ? ' → ' + sessionCode(task.id) : '')
-                    : p.reply.answeredBy
-                      ? 'Answered'
-                      : p.reply.update.kind}
+                  {p.reply.type === 'result'
+                    ? 'Result'
+                    : p.reply.type === 'steering'
+                      ? (p.reply.blockerId ? 'Blocker answered' : 'Guidance sent') +
+                        (task ? ' → ' + sessionCode(task.id) : '')
+                      : p.reply.answeredBy
+                        ? 'Answered'
+                        : p.reply.update.kind}
                 </Badge>
               ) : finding ? (
                 <Badge variant={finding.priority === 'Urgent' ? 'destructive' : 'secondary'}>
@@ -1256,7 +1258,9 @@ export function Team({
           {p.guidance && (
             <div className="text-xs text-muted-foreground wrap-anywhere">{p.guidance.label}</div>
           )}
-          {p.ci ? (
+          {p.reply?.type === 'result' && p.sessionResult ? (
+            <SessionResult text={p.sessionResult} preview={p.body} searching={!!search} />
+          ) : p.ci ? (
             <CiSource topic={p.ci} body={p.body} inspect={inspectGitHub} />
           ) : p.branch ? (
             <BranchSource
@@ -1281,26 +1285,8 @@ export function Team({
               {p.guidance?.displayText ?? p.guidance?.text ?? p.body}
             </MessageResponse>
           )}
-          {p.sessionResult && !mirror && (
-            <Collapsible key={JSON.stringify([p.id, !!search])} defaultOpen={!!search}>
-              <CollapsibleTrigger asChild>
-                <Button
-                  variant="ghost"
-                  size="sm"
-                  className="group mt-1 h-6 px-1.5 text-xs text-muted-foreground"
-                >
-                  <ChevronDown className="size-3 -rotate-90 transition-transform group-data-[state=open]:rotate-0 motion-reduce:transition-none" />
-                  Session result
-                </Button>
-              </CollapsibleTrigger>
-              <CollapsibleContent>
-                <div className="scroll-fade-y mt-1 max-h-72 overflow-y-auto border-l-2 border-border pl-3">
-                  <MessageResponse components={components} mode="static">
-                    {p.sessionResult}
-                  </MessageResponse>
-                </div>
-              </CollapsibleContent>
-            </Collapsible>
+          {p.sessionResult && p.reply?.type === 'note' && !mirror && (
+            <SessionResult text={p.sessionResult} searching={!!search} />
           )}
           {p.guidance?.moment && p.repo === repo && !mirror && (
             <ArtifactFile

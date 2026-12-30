@@ -134,6 +134,20 @@ function evidence(row: Session) {
     if (!pin) prompts.push([index, entry.text])
     else {
       const result = row.entries[pin.index]
+      if ('author' in pin) {
+        prompts.push([
+          index,
+          entry.text,
+          pin.job,
+          pin.index,
+          pin.author,
+          pin.created,
+          result?.kind,
+          result?.text,
+          Boolean(result?.streaming),
+        ])
+        continue
+      }
       const source = row.entries[pin.noteIndex]
       const note = source?.teamUpdate
       prompts.push([

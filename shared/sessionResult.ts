@@ -5,7 +5,10 @@ type Turn = {
   repo: string
   job?: string
   base?: unknown
-  profile?: unknown
+  profile?: string
+  lastEvent?: unknown
+  createdAt?: unknown
+  startedAt?: unknown
   following?: boolean
   outcome?: string
   goal?: string
@@ -16,6 +19,7 @@ type Turn = {
     kind: string
     text: string
     streaming?: unknown
+    time?: unknown
     teamUpdate?: TeamUpdate
     steeringId?: unknown
   }[]
@@ -23,7 +27,11 @@ type Turn = {
 
 // A resume replaces the job and outcome. Pin the previous answer by position
 // on the new prompt, without duplicating the response or changing the prompt.
-export function completedResult(turn: Turn) {
+export type SessionResult =
+  | { job: string; index: number; note: string; noteIndex: number }
+  | { job: string; index: number; author: string; created: number }
+
+export function completedResult(turn: Turn): SessionResult | undefined {
   if (
     !turn.job ||
     turn.following ||
@@ -61,7 +69,19 @@ export function completedResult(turn: Turn) {
       noteIndex = i
     }
   }
-  if (!latest || latest.kind === 'blocker') return
+  if (!latest) {
+    const timestamp = typeof final.time === 'string' ? Date.parse(final.time) : NaN
+    const created = [timestamp, turn.lastEvent, turn.startedAt, turn.createdAt].find(
+      (value): value is number =>
+        typeof value === 'number' &&
+        Number.isSafeInteger(value) &&
+        value > 0 &&
+        value <= 8640000000000000,
+    )
+    if (!created) return
+    return { job: turn.job, index, author: turn.profile || 'Builder', created }
+  }
+  if (latest.kind === 'blocker') return
   return { job: turn.job, note: latest.id, noteIndex, index }
 }
 

@@ -695,3 +695,61 @@ test('two resumed answers stay with their own note through a third running or in
   }
   assert.equal(sessionPrompt('retry', { ...first, outcome: 'failed' }).previousResult, undefined)
 })
+
+test('a turn without a Team note replies once, keeps the assignment stable and survives follow-ups', () => {
+  const first: Task = {
+    ...task,
+    following: false,
+    outcome: 'completed',
+    base: 1,
+    entries: [
+      sessionPrompt('Private brief'),
+      { kind: 'assistant', text: 'First result', time: new Date(10).toISOString() },
+    ],
+  }
+  const second: Task = {
+    ...first,
+    job: 'third',
+    profile: 'Sam',
+    base: 3,
+    entries: [
+      ...first.entries,
+      sessionPrompt('Private follow-up', first),
+      { kind: 'assistant', text: 'Second result', time: new Date(20).toISOString() },
+    ],
+  }
+  const rows = (t: Task) => buildFeed(repo, [], [t], [])
+  assert.deepEqual(
+    rows(first).map((p) => p.body),
+    [task.title, 'First result'],
+  )
+  const history = rows({ ...second, following: true, outcome: 'running' })
+  assert.deepEqual(
+    history.map((p) => p.body),
+    [task.title, 'First result'],
+  )
+  assert.deepEqual(history[1], rows(first)[1])
+  const finished = rows(second)
+  assert.deepEqual(
+    finished.map((p) => p.body),
+    [task.title, 'First result', 'Second result'],
+  )
+  assert.deepEqual(
+    finished.slice(1).map((p) => [p.author, p.parent, p.created]),
+    [
+      ['Lee', 'session-2', 10],
+      ['Sam', 'session-2', 20],
+    ],
+  )
+  assert.equal(notices(finished).length, 1)
+  assert.deepEqual(
+    rows({ ...second, outcome: 'failed' }).map((p) => p.body),
+    [task.title, 'First result'],
+  )
+  assert.deepEqual(
+    rows({ ...second, entries: [...second.entries, { kind: 'tool', text: 'pnpm test' }] }).map(
+      (p) => p.body,
+    ),
+    [task.title, 'First result'],
+  )
+})

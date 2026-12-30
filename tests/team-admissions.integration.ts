@@ -353,3 +353,46 @@ test('resume preserves the exact previous Team answer through lost acknowledgeme
   reject(rewrite(2, { text: 'Replacement answer.' }))
   assert.equal(save(resumed), 'saved')
 })
+
+test('a standalone answer cannot change author, job, time or text on resume', (t) => {
+  const { db, snapshot, save, reject } = fixture(t)
+  const job = crypto.randomUUID()
+  db.start(job, launch.access, launch)
+  db.append(job, 0, '{"type":"turn.completed"}', 'thread', 'completed')
+  const initial = snapshot()
+  assert.equal(
+    save({
+      ...initial,
+      following: false,
+      outcome: 'completed',
+      entries: [
+        ...initial.entries,
+        { kind: 'assistant', text: 'All checks passed.', time: new Date(12345).toISOString() },
+      ],
+    }),
+    'saved',
+  )
+  db.start(crypto.randomUUID(), launch.access, { ...launch, id: job, prompt: 'Continue' })
+  const row = snapshot()
+  const pin = { job, index: 1, created: 12345, author: 'Tester' }
+  assert.deepEqual(row.entries[2].previousResult, pin)
+  const rewrite = (previousResult: Row['entries'][number]['previousResult']) => ({
+    ...row,
+    entries: [...row.entries.slice(0, 2), { ...row.entries[2], previousResult }],
+  })
+  reject(rewrite(undefined))
+  assert.equal(save(row), 'saved')
+  for (const patch of [
+    { author: 'Fake' },
+    { created: 987 },
+    { job: crypto.randomUUID() },
+    { index: 0 },
+  ])
+    reject(rewrite({ ...pin, ...patch }))
+  assert.equal(save(), 'saved')
+  reject({
+    ...row,
+    entries: row.entries.map((e, i) => (i === 1 ? { ...e, text: 'Rewritten.' } : e)),
+  })
+  assert.equal(save(row), 'saved')
+})

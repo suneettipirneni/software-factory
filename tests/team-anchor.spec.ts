@@ -100,3 +100,68 @@ test('a live update appears once, stays in its thread and survives reload', asyn
     }
   }
 })
+
+test('a long standalone answer expands in place and can be found past its preview', async ({
+  page,
+}) => {
+  const job = randomUUID()
+  const repo = 'local/cart'
+  const answer =
+    'The migration is safe. ' +
+    'This step was verified. '.repeat(45) +
+    '\n\n**Rollback instructions**'
+  await page.route('**/api/info', async (r) => {
+    const response = await r.fetch()
+    await r.fulfill({ response, json: { ...(await response.json()), project: repo } })
+  })
+  await page.route('**/api/state', (r) =>
+    r.fulfill({
+      json: r.request().postDataJSON().key
+        ? { revision: '1' }
+        : {
+            tasks: [
+              {
+                id: 104,
+                job,
+                repo,
+                createdAt: Date.now() - 20000,
+                source: 'Codex',
+                agent: 'Codex',
+                profile: 'Lee',
+                branch: 'main',
+                title: 'Audit migration',
+                stage: 'Review',
+                outcome: 'completed',
+                seconds: 10,
+                following: false,
+                base: 1,
+                entries: [
+                  { kind: 'user', text: 'Private instructions' },
+                  { kind: 'assistant', text: answer },
+                ],
+              },
+            ],
+          },
+    }),
+  )
+  await page.goto('/')
+  await page.getByTitle('Team', { exact: true }).click()
+  await page
+    .locator('.team-channels')
+    .getByRole('button', { name: /^engineering/i })
+    .click()
+  const result = page.locator('[data-message-id="session-result-' + job + '"]')
+  const button = result.getByRole('button', { name: 'Full result' })
+  await expect(button).toHaveAttribute('aria-expanded', 'false')
+  await expect(result).not.toContainText('Rollback instructions')
+  await button.press('Enter')
+  await expect(result.getByText('Rollback instructions', { exact: true })).toBeVisible()
+  await expect(result.getByText(/^The migration is safe/).filter({ visible: true })).toHaveCount(1)
+  await button.press('Space')
+  await expect(button).toHaveAttribute('aria-expanded', 'false')
+  const search = page.getByRole('searchbox', { name: 'Search messages' })
+  await search.fill('Rollback instructions')
+  await expect(result.getByText('Rollback instructions', { exact: true })).toBeVisible()
+  await search.clear()
+  await expect(button).toHaveAttribute('aria-expanded', 'false')
+})

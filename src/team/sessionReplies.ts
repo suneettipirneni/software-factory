@@ -1,10 +1,11 @@
-import { completedResult } from '../../shared/sessionResult.ts'
+import { completedResult, type SessionResult } from '../../shared/sessionResult.ts'
 import { canGuide } from '../transcript/steeringDelivery.ts'
 import type { TeamUpdate } from '../../shared/teamUpdate.ts'
 import type { Entry, Task } from '../tasks/types.ts'
 import type { Update } from './feed.ts'
 
 export type SessionReply =
+  | { type: 'result'; job: string }
   | { type: 'steering'; requestId: string; blockerId?: string }
   | {
       type: 'note'
@@ -51,6 +52,28 @@ export function sessionReplies(
   const replies: Update[] = []
   if (task.source !== 'Codex' || task.side || !task.job) return replies
   const source = { repo: task.repo, channel, parent, task: task.id }
+  function publish(pin: Extract<SessionResult, { author: string }>) {
+    const final = task.entries[pin.index]
+    const id = 'session-result-' + pin.job
+    if (seen.has(id) || final?.kind !== 'assistant' || final.streaming || !final.text.trim()) return
+    const text = final.text.trim()
+    const long = text.length > 900
+    seen.add(id)
+    replies.push({
+      ...source,
+      id,
+      author: pin.author,
+      created: pin.created,
+      body: long
+        ? text
+            .slice(0, 899)
+            .replace(/[\uD800-\uDBFF]$/, '')
+            .trimEnd() + '…'
+        : text,
+      sessionResult: long ? text : undefined,
+      reply: { type: 'result', job: pin.job },
+    })
+  }
   const blockers = new Map<string, Extract<SessionReply, { type: 'note' }>>()
   const prior = new Map<number, Update>()
   let start = 0
@@ -63,22 +86,27 @@ export function sessionReplies(
         !task.goal &&
         !task.handoff &&
         index < (task.base ?? 0) &&
-        pin.noteIndex >= start &&
-        pin.noteIndex < pin.index &&
+        pin.job !== task.job &&
+        pin.index >= start &&
         pin.index < index
       ) {
-        const note = prior.get(pin.noteIndex)
-        const final = task.entries[pin.index]
-        if (
-          note?.reply?.type === 'note' &&
-          note.reply.update.id === pin.note &&
-          note.reply.update.job === pin.job &&
-          note.reply.update.kind !== 'blocker' &&
-          final?.kind === 'assistant' &&
-          !final.streaming &&
-          final.text.trim() !== note.body.trim()
-        )
-          note.sessionResult = final.text.trim()
+        if ('author' in pin) {
+          if (!prior.size) publish(pin)
+        } else {
+          const note = prior.get(pin.noteIndex)
+          const final = task.entries[pin.index]
+          if (
+            pin.noteIndex < pin.index &&
+            note?.reply?.type === 'note' &&
+            note.reply.update.id === pin.note &&
+            note.reply.update.job === pin.job &&
+            note.reply.update.kind !== 'blocker' &&
+            final?.kind === 'assistant' &&
+            !final.streaming &&
+            final.text.trim() !== note.body.trim()
+          )
+            note.sessionResult = final.text.trim()
+        }
       }
       prior.clear()
       start = index + 1
@@ -143,8 +171,10 @@ export function sessionReplies(
     if (history) prior.set(index, row)
     replies.push(row)
   }
-  const result = latest && completedResult(task)
-  if (result && latest?.update.id === result.note) {
+  const result = completedResult(task)
+  if (result && 'author' in result) {
+    if (!latest) publish(result)
+  } else if (result && latest?.update.id === result.note) {
     const target = replies.find((row) => row.reply === latest)
     if (target) target.sessionResult = task.entries[result.index].text.trim()
   }

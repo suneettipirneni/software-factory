@@ -1,5 +1,11 @@
 # Factory verification · 28 December 2026
 
+## 30 December 2026 · Standalone answers without Team notes
+
+The local fixture in `tests/admission.spec.ts` closes the sender before it can receive the launch response. After recovery it sends a follow-up, reloads and opens the original thread. The screenshot `message-navigation/standalone-history.png` shows two separate results under one assignment. Neither the assignment nor the overview repeats the answers. The private follow-up prompt stays in the transcript. The session supplies one completion notice.
+
+Answers longer than 900 characters have a preview and a **Full result** control. The keyboard and search test in `tests/team-anchor.spec.ts` finds a heading beyond the preview. A SQLite regression in `tests/team-admissions.integration.ts` checks the previous answer's original job, author, timestamp and text after resume and reimport. These runs used fixtures. Previously resumed sessions without stored result links still require the transcript for those older turns.
+
 ## 30 December 2026 · Team results across follow-ups
 
 Run `pnpm build` and `node --experimental-strip-types tests/initiative-live.cjs --follow-up` with Chromium and a local Codex login. This uses two real turns in one disposable workspace-write session. In the local journal `initiative-NHz7t0`, the first turn reproduced the negative checkout total, edited only the implementation, posted a finding and a handoff, then passed an independent rerun of the original suite. The second turn verified that an equal discount leaves zero cents and a discount one cent below the price leaves one cent. The runner recorded two completed jobs. The browser reloaded Team and compared the first expanded answer against its text before the follow-up. See `05-result.png`, `06-follow-up.png` and `07-reloaded.png`.
