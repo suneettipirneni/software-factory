@@ -1,3 +1,5 @@
+import { ArtifactList } from '../transcript/ArtifactList'
+import { cycleArtifacts } from '../transcript/artifactSources'
 import '@/components/ui/handoff-edge.css'
 import { transcriptFor } from '../team/checkAttempts'
 import {
@@ -81,6 +83,7 @@ export function CycleCrew({ goal, tasks, inspect }: Props) {
       cycleSelection(current, observed, { type: 'select', cycle, observed: goal.cycle }),
     )
   }
+  const artifacts = cycleArtifacts(goal, cycle, tasks)
   const turns = goal.steps.filter((s) => s.cycle === cycle)
   const lastSlot = turns.at(-1)?.slot
   const upcoming =
@@ -370,6 +373,11 @@ export function CycleCrew({ goal, tasks, inspect }: Props) {
           </span>
         )}
       </div>
+      {!!artifacts.length && (
+        <div className="border-t bg-card px-3 py-2">
+          <ArtifactList compact key={cycle} items={artifacts} />
+        </div>
+      )}
     </section>
   )
 }

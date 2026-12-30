@@ -5,3 +5,7 @@
 - When interacting with Cloudflare, use the cf CLI unless the project has a Wrangler configuration file.
 - Use GPT-6.3-Astra with medium reasoning for current and future forked Codex goal threads, including follow-ups. Leave the UI work thread's reasoning setting unchanged.
 - Fork the current Codex chat for specialized work. Keep forks in the same checkout on the current branch. Coordinate file ownership before editing shared files. Do not create separate worktrees or branches for these chats.
+
+## Standing Factory goal
+
+Build an open-source-quality local application for building and maintaining real software. Continue coordinated goal threads and evaluate the harness against the [seven-layer workflow](https://x.com/0xcodez/status/2137946611636490336). Carry the acceptance targets in [docs/FACTORY_FLOW.md](docs/FACTORY_FLOW.md) into relevant forks. Prioritize end-to-end proof, independent feedback and durable prevention of repeated mistakes. Keep execution local and Codex-only. Preserve explicit human control of merges and publication. Record gaps and real-run evidence separately from simulations.

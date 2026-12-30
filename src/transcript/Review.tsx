@@ -1,4 +1,5 @@
-import { ArtifactFile } from './ArtifactFile'
+import { ArtifactList } from './ArtifactList'
+import { cycleArtifacts, turnArtifacts } from './artifactSources'
 import { validReview, reviewNarrative } from '../team/checkAttempts'
 import { acceptanceChecks } from '../../shared/rechecks'
 import { sessionCode } from '../../shared/sessionCode.ts'
@@ -143,27 +144,8 @@ function ReviewDesk({
               : goal.title,
         }
       : latest.findLast((e) => e.kind === 'assistant')
-  const sources =
-    report && goal
-      ? goal.steps
-          .filter((s) => s.cycle === final?.cycle)
-          .flatMap((step) =>
-            tasks.filter(
-              (t) =>
-                t.goal === goal.id &&
-                t.repo === goal.repo &&
-                t.id === step.id &&
-                t.job === step.job,
-            ),
-          )
-      : [task]
-  const filesForReview = sources.flatMap((t) =>
-    t.entries
-      .slice(t.base ?? 0)
-      .flatMap((e) =>
-        e.artifact && e.artifact.job === t.job ? [{ file: e.artifact, source: t }] : [],
-      ),
-  )
+  const filesForReview =
+    report && goal && final ? cycleArtifacts(goal, final.cycle, tasks) : turnArtifacts(task)
   const [log, setLog] = useState<'summary' | 'expanded'>('summary')
   const decision = reviewDecision(task, failed, waiting, goalBlock)
   const done = decision.phase === 'recorded'
@@ -306,18 +288,7 @@ function ReviewDesk({
             </Button>
           )}
           {repairStatus}
-          {!!filesForReview.length && (
-            <div className="grid min-w-0 gap-1.5" role="group" aria-label="Delivery artifacts">
-              {filesForReview.map(({ file, source }) => (
-                <ArtifactFile
-                  key={file.id}
-                  file={file}
-                  task={source}
-                  context={source.profile || source.agent}
-                />
-              ))}
-            </div>
-          )}
+          <ArtifactList items={filesForReview} />
           <div className="review-links">
             {files.size > 0 && (
               <Button

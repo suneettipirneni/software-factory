@@ -1,3 +1,5 @@
+import { ArtifactList } from '../transcript/ArtifactList'
+import { cycleArtifacts, turnArtifacts } from '../transcript/artifactSources'
 import { arrival, type Tail } from './arrival'
 import { ChannelOverview } from './ChannelOverview'
 import { ChangingText } from '@/components/ui/changing-text'
@@ -683,7 +685,18 @@ export function Team({
         >
           <DeliveryReply
             update={update}
-            history={goal && <ReviewTrail goal={goal} tasks={tasks} show={show} />}
+            history={
+              goal && (
+                <>
+                  <ArtifactList
+                    compact
+                    key={goal.cycle}
+                    items={cycleArtifacts(goal, goal.cycle, tasks)}
+                  />
+                  <ReviewTrail goal={goal} tasks={tasks} show={show} />
+                </>
+              )
+            }
             expandedNotes={chat.threadNotes}
             show={show}
             open={() => openGoal(update.goal)}
@@ -1195,6 +1208,9 @@ export function Team({
             >
               {p.guidance?.displayText ?? p.guidance?.text ?? p.body}
             </MessageResponse>
+          )}
+          {p.work && p.work.repo === repo && !mirror && (
+            <ArtifactList compact key={p.work.job} items={turnArtifacts(p.work)} />
           )}
           {p.guidance?.offer && open && !mirror && !filtered && (
             <PromoteGuide

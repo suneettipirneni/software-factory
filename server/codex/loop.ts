@@ -1,3 +1,4 @@
+import { collectSample, sampleBrief } from './workSamples.ts'
 import { assertPlanPolicy, assessPlan, planBrief } from './intent.ts'
 import { initiativeByRole } from './initiative.ts'
 import { suiteResult } from './testCases.ts'
@@ -100,6 +101,7 @@ function history(g: Goal, available: number, targets: string[]) {
       'Commands: ' + step.commands.slice(-3).join(', ').slice(-500),
       'Failed: ' + step.failed,
       step.verification?.reason,
+      ...(step.artifacts?.length ? [sampleBrief(step)] : []),
       'Changed paths: ' + step.files.slice(0, 15).join(', ').slice(0, 350),
       'Output excerpts: ' + (step.evidence || []).join('\n').slice(-1700),
       summary?.slice(-3500),
@@ -243,6 +245,7 @@ export function results(job: Pick<Job, 'outcome' | 'events'>, step: Step, repo?:
     }
   }
   step.outcome = job.outcome
+  const samples: NonNullable<Step['artifacts']> = []
   const notes: TeamUpdate[] = []
   let channel: 'collecting' | 'closed' = 'collecting'
   const pending = new Set<string>()
@@ -269,8 +272,12 @@ export function results(job: Pick<Job, 'outcome' | 'events'>, step: Step, repo?:
     failure ||= reason
   }
   for (const line of job.events) {
-    const { type, item, update } = JSON.parse(line)
+    const { type, item, update, artifact } = JSON.parse(line)
     if (type === 'turn.completed' || type === 'error') channel = 'closed'
+    if (type === 'artifact.saved') {
+      if (channel === 'collecting') collectSample(samples, step.job, artifact)
+      continue
+    }
     if (type === 'team.update') {
       if (channel === 'closed' || !repo || notes.length >= 4) continue
       const note = admittedUpdate(update, step, repo)
@@ -353,6 +360,8 @@ export function results(job: Pick<Job, 'outcome' | 'events'>, step: Step, repo?:
   }
   if (tracksDiscovery && proof.state === 'empty')
     step.discovery = { state: 'empty', command: proof.command }
+  if (samples.length) step.artifacts = samples
+  else delete step.artifacts
   if (notes.length) step.teamUpdates = notes
   else delete step.teamUpdates
   if (pending.size) fail('Missing completion for ' + pending.size + ' tool calls')

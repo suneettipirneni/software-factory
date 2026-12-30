@@ -159,6 +159,7 @@ export type Step = {
   outcome?: string
   summary?: string
   evidence?: string[]
+  artifacts?: import('./artifacts.ts').Artifact[]
   teamUpdates?: import('./teamUpdate.ts').TeamUpdate[]
   planning?: 'retry' | 'blocked' | 'ready'
   discovery?: { state: 'empty' | 'restored'; command: string }
