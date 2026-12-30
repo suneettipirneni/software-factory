@@ -227,10 +227,17 @@ export function parseTranscript(input: string, patches = patchJournal()) {
         }
       }
     } else if (type === 'turn.completed' || payload.type === 'task_complete') {
+      if (event.verification === 'unconfirmed')
+        add(
+          'status',
+          'Behavioral verification incomplete. Check the final report before relying on this change.',
+        )
       stage = 'Review'
     } else if (type === 'turn.started' || payload.type === 'task_started') {
       started.clear()
-      stage = 'Planning'
+      if (event.verification === 'checking')
+        add('status', 'Checking the latest changes and unresolved test failures')
+      stage = event.verification === 'checking' ? 'Testing' : 'Planning'
     } else if (type === 'turn.failed' || type === 'error' || type === 'task_complete') {
       add('status', str(event.message) || describe(event.error))
       stage = 'Review'

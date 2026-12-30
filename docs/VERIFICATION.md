@@ -1,5 +1,11 @@
 # Factory verification · 28 December 2026
 
+## 30 December 2026 · Checking edits before handoff
+
+Before the fix, a Builder kept credit for a check completed before an edit or started in parallel with it. A search also cleared the ordinary session's verification reminder. The regression tests now require a fresh behavioral probe after observed edits. Common literal assertions such as `assert 2==2` no longer qualify. Command recognition is heuristic and cannot establish relevance.
+
+The subprocess fixture exercised a missing check, an already verified change, an unsuccessful follow-up, a blocker, a testing restriction, a queued launch and a browser grant. Live AI SDK rendering and journal replay both retained the verification status. Chromium showed one launch for two turns in `tests/verification-pass.spec.ts`, with local screenshot `message-navigation/verification-pass.png`. Two automatic review browser checks covered revision and missing Builder files. All 896 unit and 29 focused integration checks passed. The build passed with the existing chunk-size warning. These runs used fixture answers. Live model behavior remains unverified in the new isolated profile.
+
 ## 30 December 2026 · Isolated checkout profiles
 
 Using Codex CLI 0.180.0-alpha.5.1 with a disposable unsigned-in home, started an app-server thread, injected a synthetic message locally and restarted the process. Checkout A resumed its own ID. B rejected it with "no rollout found". No model turn was requested. A real login status probe returned signed out. Desktop history and a signed-in model turn were not inspected.

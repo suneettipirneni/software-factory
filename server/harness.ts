@@ -1,3 +1,9 @@
+import {
+  passTransition,
+  permitsVerification,
+  verificationPrompt,
+  type Pass,
+} from './codex/verificationPass.ts'
 import { codexEnvironment } from './codex/home.ts'
 import { artifactInput, artifactTool } from '../shared/artifacts.ts'
 import { workCoach, workInstructions } from './codex/initiative.ts'
@@ -111,6 +117,7 @@ export function launch(
     stop: () => finish('stopped', 'Codex run stopped.'),
   }
   let inbox: ReturnType<typeof steering> | undefined
+  let pass: Pass = { phase: 'working' }
   let phase: 'initialize' | 'thread' | 'starting' | 'running' = 'initialize'
   let size = 0,
     turnId: string | undefined,
@@ -140,6 +147,19 @@ export function launch(
   }
   function send(data: object) {
     if (child.stdin.writable) child.stdin.write(JSON.stringify(data) + '\n')
+  }
+  function startTurn(id: 3 | 5, threadId: string, text: string) {
+    if (job.done) return
+    send({
+      id,
+      method: 'turn/start',
+      params: {
+        threadId,
+        input: [{ type: 'text', text }],
+        effort: request.effort,
+        model: request.model,
+      },
+    })
   }
   function shutdown() {
     inbox?.close()
@@ -177,6 +197,7 @@ export function launch(
   }
   function finish(outcome: string, message?: string) {
     if (job.done) return
+    pass = passTransition(pass, { type: 'stop' })
     job.done = true
     job.outcome = outcome
     if (
@@ -188,7 +209,14 @@ export function launch(
     )
       message =
         'Sign in to this checkout in Settings → Checkout profile. Run the copied command in Terminal, then recheck sign-in.'
-    emit(message ? { type: 'error', message } : { type: 'turn.completed' })
+    emit(
+      message
+        ? { type: 'error', message }
+        : {
+            type: 'turn.completed',
+            ...(coach?.needsVerification() && { verification: 'unconfirmed' }),
+          },
+    )
   }
   child.on('error', () => finish('failed', 'Could not launch the local Codex process.'))
   child.on('close', (code, signal) => {
@@ -375,21 +403,15 @@ export function launch(
             job.thread = thread
             emit({ type: 'thread.started', thread_id: thread })
           }
-          if (!job.done)
-            send({
-              id: 3,
-              method: 'turn/start',
-              params: {
-                threadId: thread,
-                input: [{ type: 'text', text: request.prompt }],
-                effort: request.effort,
-                model: request.model,
-              },
-            })
+          startTurn(3, thread, request.prompt)
           return
         }
         if (!method || (p?.threadId && p.threadId !== activeThread)) return
         if (method === 'turn/started' && phase === 'starting') {
+          if (pass.phase === 'requested') {
+            pass = passTransition(pass, { type: 'started', turn: p.turn?.id })
+            if (pass.phase !== 'verifying') return
+          }
           phase = 'running'
           turnId = p.turn?.id
           heartbeat()
@@ -400,12 +422,51 @@ export function launch(
             })
             job.steer = inbox.submit
           }
-          emit({ type: 'turn.started', steerable: !!inbox })
+          emit({
+            type: 'turn.started',
+            steerable: !!inbox,
+            ...(pass.phase === 'verifying' && { verification: 'checking' }),
+          })
           return
         }
         if (phase !== 'running' || (turnId && p?.turnId && p.turnId !== turnId)) return
         if (method === 'turn/completed') {
-          if (turnId && p.turn.id && p.turn.id !== turnId) return
+          if (turnId && (p.turn.id || pass.phase === 'verifying') && p.turn.id !== turnId) return
+          if (
+            p.turn.status === 'completed' &&
+            turnId &&
+            p.turn.id === turnId &&
+            coach &&
+            activeThread
+          ) {
+            pass = passTransition(pass, {
+              type: 'complete',
+              turn: turnId,
+              gap: coach.needsVerification(),
+              permitted:
+                request.access === 'workspace-write' &&
+                !request.browser &&
+                !options.browser &&
+                !!options.interactive &&
+                !!inbox?.canVerify() &&
+                !pendingArtifacts &&
+                permitsVerification(request.prompt),
+            })
+            if (pass.phase === 'requested') {
+              inbox?.close()
+              job.steer = undefined
+              inbox = undefined
+              turnId = undefined
+              phase = 'starting'
+              clearTimeout(timer)
+              timer = setTimeout(
+                () => finish('failed', 'Verification did not start.'),
+                limits.startup,
+              )
+              startTurn(5, activeThread, verificationPrompt)
+              return
+            }
+          }
           if (p.turn.status === 'completed') finish('completed')
           else finish('failed', p.turn.error?.message || 'Codex turn ' + p.turn.status)
           return

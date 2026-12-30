@@ -40,7 +40,7 @@ const defaults: RecordItem[] = [
   {
     kind: 'Agents',
     name: 'Builder',
-    body: 'Implement the smallest complete change. Preserve unrelated work, run focused tests and summarize the changed files and remaining risks.',
+    body: 'Own the requested behavior end to end. Check existing conventions, trace affected callers and preserve unrelated work. Verify the result and a realistic failure case after the final edit. Report outcomes, evidence and remaining risks.',
     effort: 'medium',
     id: 'build',
   },

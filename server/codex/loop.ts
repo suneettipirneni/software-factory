@@ -289,6 +289,22 @@ export function results(job: Pick<Job, 'outcome' | 'events'>, step: Step, repo?:
   // slot, a cancelled job or a prose verdict cannot close one.
   const probes = g?.proofPolicy && step.role !== 'Lead' ? priorProbes(g, step) : undefined
   let repeated = false
+  // A passing baseline is useful context, but cannot verify changes made later.
+  // Preserve failures and empty-suite obligations across every edit.
+  let edit: { state: 'unmodified' } | { state: 'changed'; earlier: Set<string> } = {
+    state: 'unmodified',
+  }
+  function changed() {
+    if (!probes || step.role !== 'Builder' || !g?.write) return
+    edit = { state: 'changed', earlier: new Set(pending) }
+    if (proof.state === 'checked') proof = { state: 'initial' }
+  }
+  function edited() {
+    return edit.state === 'changed'
+  }
+  function beforeEdit(key: string) {
+    return edit.state === 'changed' && edit.earlier.has(key)
+  }
   const tracksDiscovery = step.role === 'Tester' || (step.role === 'Reviewer' && g?.factoryFlow)
   const prior =
     tracksDiscovery &&
@@ -354,7 +370,10 @@ export function results(job: Pick<Job, 'outcome' | 'events'>, step: Step, repo?:
       const command = typeof item.command === 'string' ? item.command.trim() : ''
       if (g?.proofPolicy && step.role === 'Builder' && g.write && !failedTool(item)) {
         const file = literalOutput(command)
-        if (file && !step.files.includes(file)) step.files.push(file)
+        if (file) {
+          changed()
+          if (!step.files.includes(file)) step.files.push(file)
+        }
       }
       const qualifies = command && checkCommand(command)
       const reportedFailure = failedSuite(output)
@@ -396,6 +415,7 @@ export function results(job: Pick<Job, 'outcome' | 'events'>, step: Step, repo?:
         proof = discoveryGap(command.slice(0, 120), pending)
       } else if (
         qualifies &&
+        !beforeEdit(item.type + ':' + item.id) &&
         (proof.state !== 'empty' ||
           (coverage === 'executed' && !proof.earlier.has(item.type + ':' + item.id)))
       ) {
@@ -413,7 +433,10 @@ export function results(job: Pick<Job, 'outcome' | 'events'>, step: Step, repo?:
       fail('Tool failed · ' + String(item.tool || item.id || 'MCP').slice(0, 120))
     if (item.type === 'file_change') {
       if (failedTool(item)) fail('File change ' + item.status)
-      else for (const change of item.changes || []) step.files.push(change.path)
+      else {
+        changed()
+        for (const change of item.changes || []) step.files.push(change.path)
+      }
     }
   }
   if (tracksDiscovery && proof.state === 'empty')
@@ -438,9 +461,11 @@ export function results(job: Pick<Job, 'outcome' | 'events'>, step: Step, repo?:
                 ? proof.reason
                 : repeated
                   ? repeatedProbe
-                  : probes
-                    ? 'Run a distinct test or assertion for the assigned risk.'
-                    : 'No qualifying check was run',
+                  : edited()
+                    ? 'Run a relevant test or executable assertion after the latest edit.'
+                    : probes
+                      ? 'Run a distinct test or assertion for the assigned risk.'
+                      : 'No qualifying check was run',
           }
   if (g && required.size && step.verification?.state === 'checked') {
     // Replay the completed reservation before publishing the Tester result.

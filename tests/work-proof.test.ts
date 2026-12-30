@@ -19,6 +19,11 @@ test('independent specialist checks must exercise a distinct target', () => {
   const previous = new Set(['pnpm test'])
   for (const cmd of [
     'rg assert',
+    'python -c "assert 2==2"',
+    'python -c "assert True"',
+    'node -e "assert.strictEqual(42,42)"',
+    'node -e "assert(true)"',
+    'node -e "assert.ok(false === false)"',
     'git diff --check',
     'node --check test.mjs',
     '/bin/zsh -lc "pnpm test"',
@@ -30,7 +35,7 @@ test('independent specialist checks must exercise a distinct target', () => {
     assert.notEqual(workProof(cmd, false, previous), 'distinct')
   for (const cmd of [
     'pnpm test --filter cart',
-    'python -c "assert 2==2"',
+    'python -c "from cart import price; assert price(2)==2"',
     'node --test tax.test.mjs',
   ])
     assert.equal(workProof(cmd, false, previous), 'distinct')

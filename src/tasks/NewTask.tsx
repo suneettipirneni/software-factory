@@ -630,6 +630,12 @@ export function NewTask({
                             )}
                             {access !== 'Read only' &&
                               'This allows direct file changes before review.'}
+                            {access !== 'Read only' &&
+                              !draft.queued &&
+                              !manual &&
+                              !draft.browser &&
+                              !sharedPage &&
+                              ' Factory may use one extra turn to verify edits.'}
                           </FieldDescription>
                         </Field>
                       ) : (

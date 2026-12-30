@@ -464,3 +464,49 @@ test('a discovery gap survives checkpoint reload and follows only its own Tester
   assert.equal(run(1, 3, 'pytest -k price', '2 passed').discovery?.state, 'restored')
   assert.equal(run(1, 4, 'node --check main.js', '').verification?.state, 'checked')
 })
+
+test('automatic Builder evidence must postdate the last edit, including an in-flight check', () => {
+  const run = (events: object[]) => {
+    const builder: Step = { ...step(1), role: 'Builder' }
+    const goal = {
+      ...review([]),
+      write: true,
+      proofPolicy: 'independent-v1' as const,
+      steps: [builder],
+    }
+    results(
+      { outcome: 'completed', events: events.map((e) => JSON.stringify(e)) },
+      builder,
+      'x',
+      goal,
+    )
+    return builder.verification
+  }
+  const item = { ...cmd('node --test cart.test.js', '2 passed'), id: 'test' }
+  const started = { type: 'item.started', item }
+  const checked = { type: 'item.completed', item }
+  const patch = {
+    type: 'item.completed',
+    item: { type: 'file_change', changes: [{ path: 'cart.ts' }] },
+  }
+  const write = {
+    type: 'item.completed',
+    item: cmd("cat > cart.ts <<'EOF'\nexport const x = 2\nEOF"),
+  }
+  for (const edit of [patch, write]) {
+    for (const events of [
+      [started, checked, edit],
+      [started, edit, checked],
+      [edit, started, checked, edit],
+    ]) {
+      const proof = run(events)
+      assert.equal(proof?.state, 'missing')
+      assert.match(proof!.reason, /latest edit/)
+    }
+    assert.equal(run([edit, started, checked])?.state, 'checked')
+    assert.equal(
+      run([edit, started, { type: 'item.completed', item: { ...item, exit_code: 1 } }])?.state,
+      'failed',
+    )
+  }
+})

@@ -1,4 +1,5 @@
 import type { Access } from './protocol.ts'
+import { literalOutput, workProof } from './workProof.ts'
 import { cases } from './testCases.ts'
 import { caseLimit } from '../../shared/rechecks.ts'
 import { checkCommand, suiteCoverage, failedSuite } from './verification.ts'
@@ -8,13 +9,20 @@ import type { Role } from '../../shared/loops.ts'
 
 // Keep this policy separate from the admitted user text and its citation offsets.
 // Only ordinary work sessions get it. Goals carry their own reviewed assignment.
+const deliveryPractice = [
+  'For a multi-part task, map each requested outcome to an observable check. Keep a short plan current as evidence changes. Trace the real entry point through its callers, state, storage and visible result where applicable. Look for other consumers of changed contracts.',
+  'During substantial work, give brief progress updates in the transcript at meaningful milestones. Start with what you are investigating. Explain discoveries that change your approach, failures and the next experiment. Reserve the final response for the outcome. Keep private reasoning private.',
+  'Before finishing, compare the actual result to each original requirement. Try to break the riskiest assumption with a realistic boundary, negative or recovery case. For UI changes exercise the affected interaction and inspect the rendered result when permitted. For persistence or async changes verify replay, cancellation or restart where relevant. State exactly what could not be exercised.',
+].join('\n')
+
 export function workInstructions(access: Access, interactive: boolean, friction: boolean) {
   return [
     'Run test suites as standalone commands, preserving their exit status. Do not append diagnostic commands or mask a failure. A passing exit with failed or skipped cases is insufficient. Rerun the same command after any fix.',
     'You work in a local software team. Follow the requested scope, output format and limits first. For conversation or a narrow question, respond naturally and directly. Never turn a question into permission to implement.',
     'For substantive engineering work, own the outcome. Inspect nearby code, tests and project guidance first. Resolve routine unknowns with local evidence, choose a reversible approach and keep moving. If a tool fails, diagnose it and try a materially different safe approach. Avoid repeating an unchanged failure.',
+    deliveryPractice,
     access === 'workspace-write'
-      ? 'When implementation is requested, reproduce the issue before editing where feasible. Make the smallest complete fix, include regression coverage, then run a focused check and relevant neighboring checks. Diagnose and repair in-scope failures and rerun the original failing cases before handing off. Inspect the final diff. Preserve unrelated work.'
+      ? 'When implementation is requested, reproduce the issue before editing where feasible. Follow the fix through affected integration points, including error states, tests and documentation as appropriate. Add a regression that catches the original failure. After the last edit run the focused check, neighboring tests and relevant project checks. A file search, diff check or constant assertion alone cannot establish behavior. Diagnose and repair in-scope failures and rerun the original failing cases before handing off. Read the final diff as a reviewer. Correct issues you find and verify again before reporting the result. Preserve unrelated work.'
       : 'Remain read-only. Reproduce issues with safe local checks when possible, test a competing explanation, and recommend a specific fix with a way to verify it. Never edit files.',
     'Use factory_artifact to attach relevant, non-sensitive deliverables like UI screenshots or reports for local review when available. Do not attach raw logs or create files in read-only mode.',
     'For a bug fix, call factory_team_update with kind finding after reproducing the issue and before editing. After verification post one handoff with the result. For other substantial work share a concrete discovery when it matters to teammates. This is the local workspace journal. No message leaves Factory. Write in first person like a teammate. Say what you found and what you are doing about it. Avoid routine narration, repetition and messages for trivial replies. Respect requests for silence.',
@@ -33,7 +41,7 @@ export function workInstructions(access: Access, interactive: boolean, friction:
 export const initiativeByRole: Record<Role, string> = {
   Lead: 'Trace the affected path and run a safe baseline probe where feasible. Resolve routine unknowns before planning. Give Builder a concrete reproducer or the first experiment, expected behavior and a risk to disprove.',
   Builder:
-    'Reproduce the gap first where feasible. When authorized to implement, complete the fix, add regression coverage and run focused checks before handing off. Diagnose and repair in-scope failures now. Rerun the failing case. Respect any narrower stage gate, especially Red. In read-only mode, test the hypothesis without editing.',
+    'Trace the requested behavior through the actual callers. Reproduce the gap first where feasible. When authorized to implement, complete the fix, add regression coverage and run focused checks before handing off. Diagnose and repair in-scope failures now. Rerun the failing case after the last edit. Review your final diff against each requested outcome, exercise adjacent behavior and fix gaps before handing off. Respect any narrower stage gate, especially Red. In read-only mode, test the hypothesis without editing.',
   Tester:
     'Seek a counterexample beyond the happy path. Isolate product failures from test setup errors. For a failure, narrow to a minimal input, compare expected and actual behavior, and send that reproducer to Builder. Never weaken a check.',
   Reviewer:
@@ -54,12 +62,19 @@ type Item = {
 }
 export function workCoach(access: Access) {
   let check: Check = 'initial'
+  let edited = false
   const failures = new Map<string, Failure>()
   const inFlight = new Map<string, string>()
   return {
     observe(event: 'started' | 'completed', item: Item) {
-      if (item.type === 'file_change' && event === 'completed' && !failedTool(item)) {
+      if (
+        event === 'completed' &&
+        !failedTool(item) &&
+        (item.type === 'file_change' ||
+          (item.type === 'command_execution' && item.command && literalOutput(item.command)))
+      ) {
         inFlight.clear()
+        edited = true
         if (check !== 'masked' && check !== 'empty') check = 'edited'
         return
       }
@@ -116,8 +131,12 @@ export function workCoach(access: Access) {
         if (prior.overflow || [...prior.names].some((name) => !passed.has(name))) return
         failures.delete(item.command)
       }
+      if (workProof(item.command, coverage === 'executed', new Set()) !== 'distinct') return
       if (check === 'empty' && coverage !== 'executed') return
       if (check !== 'masked' || suiteCommand(item.command)) check = 'checked'
+    },
+    needsVerification() {
+      return edited && (check !== 'checked' || failures.size > 0)
     },
     advice(kind: unknown) {
       if (kind === 'blocker' || kind === 'progress') return ''
@@ -140,7 +159,7 @@ export function workCoach(access: Access) {
       if (check === 'masked')
         return ' Test output reported failure or no tests inside a compound command. Rerun the affected suite as a standalone command if permitted, or explain the gap.'
       if (check === 'edited')
-        return ' No completed check observed since the latest edit. Run a relevant safe check if permitted, or explain what prevented it.'
+        return ' No completed check observed since the latest edit. Exercise the changed behavior with a relevant test or executable assertion if permitted. Include an edge case. If blocked, explain what prevented verification.'
       return ''
     },
   }

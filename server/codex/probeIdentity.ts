@@ -34,6 +34,11 @@ export function executableProbe(command: string, executed: boolean) {
   )
     return false
   if (/^(?:node (?:--check|-c)|python3? -m py_compile)\b/.test(command)) return false
+  const inline =
+    /^(?:node|deno|bun|python[\d.]*|ruby|php|tsx|ts-node|perl|bash|sh|zsh) (?:[\w=.-]+ )*-(?:e|c|p|-eval) (.*)$/s.exec(
+      command,
+    )
+  if (inline) return inlineProbe(inline[1])
   if (executed) return true
   // Match the runner itself. Seeing a suite name in a command argument or
   // importing an assertion module is insufficient.
@@ -54,4 +59,23 @@ export function executableProbe(command: string, executed: boolean) {
   return /\b(?:assert(?:\.\w+)*|expect)\s*\(|\b(?:throw|raise)\s+\w|\bassert\s+(?!from\b)[\w(]/.test(
     command,
   )
+}
+
+// Do not treat constant comparisons, quoted examples or a printed runner
+// summary as a behavioral probe. The Reviewer still judges relevance.
+function inlineProbe(raw: string) {
+  const code = raw
+    .replace(/^(['"])(.*)\1$/s, '$2')
+    .replace(/'(?:\\.|[^'\\])*'|"(?:\\.|[^"\\])*"/g, '0')
+  for (const statement of code.split(/[;\n]/)) {
+    const assertion = /\b(?:assert(?:\.\w+)*|expect)\s*\(|\bassert\s+(?!from\b)/.exec(statement)
+    if (assertion) {
+      const expression = statement
+        .slice(assertion.index + assertion[0].length)
+        .replace(/\b(?:true|false|null|undefined|None|and|or|not|is|in)\b/gi, '')
+      if (/\b[A-Za-z_]\w*/.test(expression)) return true
+    }
+    if (/\bif\b.*\b(?:throw|raise)\b/.test(statement)) return true
+  }
+  return false
 }

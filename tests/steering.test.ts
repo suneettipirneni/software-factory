@@ -21,7 +21,9 @@ function inbox(timeout = 1000, healthy = true) {
 }
 test('one active instruction, matching receipt and no duplicate on HTTP retry', async () => {
   const agent = inbox()
+  assert.equal(agent.canVerify(), true)
   const first = agent.submit('a', 'Inspect tests')
+  assert.equal(agent.canVerify(), false)
   assert.equal(first, agent.submit('a', 'Inspect tests'))
   assert.throws(() => agent.submit('a', 'different'), /already used/)
   assert.throws(() => agent.submit('b', 'more'), /Waiting/)
@@ -40,6 +42,7 @@ test('one active instruction, matching receipt and no duplicate on HTTP retry', 
   assert.equal(agent.events.length, 0)
   agent.reply('steer:a', 'current', null)
   await first
+  assert.equal(agent.canVerify(), false)
   agent.reply('steer:a', 'current', null)
   await agent.submit('a', 'Inspect tests')
   assert.equal(agent.events.length, 1)

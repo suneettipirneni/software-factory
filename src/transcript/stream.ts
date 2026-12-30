@@ -22,7 +22,7 @@ export function codexStream(onMessage: (entries: Entry[], stage: Stage) => void)
   let stage: Stage = 'Planning',
     seq = 0
   function write(line: string) {
-    const { type, item, delta, item_id, timestamp } = JSON.parse(line)
+    const { type, item, delta, item_id, timestamp, verification } = JSON.parse(line)
     const id = String(item?.id || item_id || 'event-' + seq++)
     if (timestamp && !times.has(id)) times.set(id, timestamp)
     if (type === 'item.completed' && timestamp && times.has(id))
@@ -39,12 +39,12 @@ export function codexStream(onMessage: (entries: Entry[], stage: Stage) => void)
       })
       return
     }
-    if (type === 'turn.started') {
+    if (type === 'turn.started' && !verification) {
       patches.boundary(type)
       stage = 'Planning'
       return
     }
-    if (type === 'turn.completed') {
+    if (type === 'turn.completed' && !verification) {
       patches.boundary(type)
       stage = 'Review'
       return

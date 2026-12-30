@@ -3,7 +3,7 @@ import {createInterface} from 'node:readline'
 if(process.argv.includes('--version')){console.log('codex-cli test-fixture');process.exit()}
 if(process.argv[2]==='login'&&process.argv[3]==='status'){console.error('Not logged in');process.exit(1)}
 const emit=event=>console.log(JSON.stringify(event))
-let policy,artifacts,paired
+let policy,artifacts,paired,verificationCase
 let resumed=false,preview=false,active,team=false
 createInterface({input:process.stdin}).on('line',line=>{
  const {method,id,params,result,error}=JSON.parse(line)
@@ -62,6 +62,27 @@ createInterface({input:process.stdin}).on('line',line=>{
  }
  if(method!=='turn/start')return
  const prompt=params.input[0].text
+ if(prompt.includes('Depth fixture')||verificationCase){
+  const second=!!verificationCase
+  if(second&&(!prompt.startsWith('Factory verification pass.')||active!==params.threadId))process.exit(2)
+  if(!second){active=params.threadId;verificationCase=prompt}
+  const turnId=second?'verify':'build'
+  const event=(method,item)=>emit({method,params:{threadId:active,turnId,item}})
+  const finish=id=>emit({method:'turn/completed',params:{threadId:active,turn:{id,status:'completed'}}})
+  if(second)emit({method:'turn/started',params:{threadId:active,turn:{id:'build'}}})
+  emit({method:'turn/started',params:{threadId:active,turn:{id:turnId}}})
+  if(second)finish('build')
+  if(!second)event('item/completed',{type:'fileChange',id:'patch',changes:[{path:'cart.ts',kind:{type:'update'},diff:'@@ -1 +1 @@\n-a\n+b'}]})
+  if(verificationCase.includes('already checked')||(second&&!verificationCase.includes('unresolved'))){
+   const item={type:'commandExecution',id:'suite',command:'node --test cart.test.js'}
+   event('item/started',item)
+   event('item/completed',{...item,exitCode:0,aggregatedOutput:'2 passed'})
+  }
+  if(!second&&verificationCase.includes('blocked'))emit({method:'item/tool/call',id:86,params:{threadId:active,turnId,callId:'approval',tool:'factory_team_update',arguments:{kind:'blocker',body:'Which rounding policy?'}}})
+  event('item/completed',{type:'agentMessage',id:turnId,text:second?'Checked boundaries.':'Edited.'})
+  finish(turnId)
+  return
+ }
  if(prompt==='Verify harness policy'){
   emit({method:'turn/started',params:{threadId:params.threadId,turn:{id:'fixture-live'}}})
   emit({method:'item/completed',params:{item:{type:'agentMessage',id:'policy',text:policy||'No policy'}}})
@@ -146,14 +167,16 @@ createInterface({input:process.stdin}).on('line',line=>{
  const item={type:'commandExecution',id:'01',command:prompt.includes('Objective: Verify Lead reproduction with missing file')?'node --test price.test.mjs':'pnpm test'}
  emit({method:'turn/started',params:{}})
  if(independent) emit({method:'item/completed',params:{item:{type:'commandExecution',id:'probe',command:'node --test risk-'+independent[1]+'.test.mjs',aggregatedOutput:'1 passed',exitCode:0}}})
- emit({method:'item/started',params:{item}})
+ const patch=prompt.includes('Audit patch lineage')&&prompt.startsWith('Local Factory delivery loop. You are the Builder.')
+ if(!patch)emit({method:'item/started',params:{item}})
  if(prompt.includes('Hold this run'))return
  if(prompt.includes('Objective: Interrupt Behavior')&&prompt.startsWith('Local Factory delivery loop. You are the Tester. Cycle 1 ')&&!prompt.includes('Continue the price check')&&!prompt.includes('Outcome: stopped'))return
  if(prompt==='Oversized'){console.log('x'.repeat(5000));return}
  if(prompt.startsWith('Local Factory delivery loop.')){
- if(prompt.includes('Audit patch lineage')&&prompt.startsWith('Local Factory delivery loop. You are the Builder.')){
+ if(patch){
  const cycle=prompt.startsWith('Local Factory delivery loop. You are the Builder. Cycle 1')?1:2
  emit({method:'item/completed',params:{item:{type:'fileChange',id:'edit',changes:[{path:'src/cart.ts',kind:{type:'update'},diff:'@@ -1 +1 @@\n-const n = '+(cycle-1)+'\n+const n = '+cycle+'\n'}]}}})
+  emit({method:'item/started',params:{item}})
  }
  const baselineGap=prompt.includes('Objective: Verify Lead reproduction')
  if(prompt.startsWith('Local Factory delivery loop. You are the Lead.')&&prompt.includes('## Work split')){

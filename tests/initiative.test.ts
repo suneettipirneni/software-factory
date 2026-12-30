@@ -106,3 +106,47 @@ test('a fresh passing summary replaces an empty selection, without erasing named
   check(c, { ...command('fixed'), aggregated_output: '✔ checkout\nℹ pass 1' })
   assert.equal(c.advice('handoff'), '')
 })
+
+test('a text search or constant assertion cannot verify a change', () => {
+  const c = workCoach('workspace-write')
+  c.observe('completed', edit)
+  for (const raw of [
+    'rg total',
+    'git diff --check',
+    'node --check cart.js',
+    'python -c "assert 2==2"',
+    'node -e "assert.strictEqual(42,42)"',
+  ]) {
+    check(c, command(raw, raw))
+    assert.match(c.advice('handoff'), /latest edit/, raw)
+  }
+  check(c, command('real', 'python -c "from cart import total; assert total(2,3)==5"'))
+  assert.equal(c.advice('handoff'), '')
+})
+
+test('verification stays bounded, ignores stale starts and never revives a cancelled run', async () => {
+  const { passTransition, permitsVerification } =
+    await import('../server/codex/verificationPass.ts')
+  const done = { type: 'complete' as const, turn: 'one', gap: true, permitted: true }
+  const queued = passTransition({ phase: 'working' }, done)
+  assert.equal(queued.phase, 'requested')
+  assert.equal(passTransition(queued, done), queued)
+  assert.equal(passTransition(queued, { type: 'started', turn: 'one' }), queued)
+  const running = passTransition(queued, { type: 'started', turn: 'two' })
+  assert.equal(running.phase, 'verifying')
+  assert.equal(passTransition(running, done), running)
+  assert.equal(passTransition(running, { ...done, turn: 'two' }).phase, 'finished')
+  for (const current of [queued, running]) {
+    const stopped = passTransition(current, { type: 'stop' })
+    assert.equal(passTransition(stopped, done), stopped)
+  }
+  for (const request of [
+    'Do not run tests',
+    'Skip verification',
+    'Edit only',
+    'no follow-up',
+    'single turn',
+  ])
+    assert.equal(permitsVerification(request), false)
+  assert.ok(permitsVerification('Fix the checkout regression.' + workspaceReminder))
+})

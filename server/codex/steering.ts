@@ -1,6 +1,6 @@
 import type { TeamUpdate } from '../../shared/teamUpdate.ts'
 
-// Each Factory job owns one turn. Keep receipts for its lifetime so an HTTP
+// Keep receipts for the lifetime of a steered job so an HTTP
 // retry cannot silently deliver the same instruction twice.
 export class UnconfirmedSteer extends Error {}
 
@@ -115,5 +115,8 @@ export function steering(
     }
     state = { phase: 'closed' }
   }
-  return { submit, reply, close, observeNote }
+  function canVerify() {
+    return state.phase === 'ready' && blocker.phase === 'clear' && receipts.size === 0
+  }
+  return { submit, reply, close, observeNote, canVerify }
 }
