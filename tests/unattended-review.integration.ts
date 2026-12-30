@@ -66,6 +66,8 @@ test('unattended review retries a failed criterion, records once and respects re
   for (let i = 0; i < 300 && checkpoint().status === 'running'; i++) await delay(100)
   const goal = checkpoint()
   assert.equal(goal.status, 'review', goal.steps.at(-1)?.summary)
+  assert.doesNotMatch(goal.note, /approval pending/i)
+  assert.equal(goal.steps[0].baseline?.phase, 'matched')
   assert.equal(goal.steps.length, 11)
   assert.equal(pending().length, 1)
   const receipt = JSON.parse(String(pending()[0].body))

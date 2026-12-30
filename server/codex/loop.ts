@@ -1,3 +1,4 @@
+import { baselineObservation } from './baseline.ts'
 import { standaloneSuite } from '../../shared/suiteInvocation.ts'
 import { collectSample, sampleBrief } from './workSamples.ts'
 import { assertPlanPolicy, assessPlan, planBrief } from './intent.ts'
@@ -374,6 +375,8 @@ export function results(job: Pick<Job, 'outcome' | 'events'>, step: Step, repo?:
   }
   if (tracksDiscovery && proof.state === 'empty')
     step.discovery = { state: 'empty', command: proof.command }
+  if (g?.baselinePolicy && step.role === 'Lead')
+    step.baseline = baselineObservation(step.summary, job.events)
   if (samples.length) step.artifacts = samples
   else delete step.artifacts
   if (notes.length) step.teamUpdates = notes
@@ -490,7 +493,7 @@ function reviewDecision(g: Goal, step: Step) {
       note: g.visualReview
         ? 'Checks passed. Review the demo or document alternative proof before local approval.'
         : g.factoryFlow === 'automatic-v1'
-          ? 'Independent checks passed. Local approval pending. Review manually if the record has changed.'
+          ? 'Independent checks passed. The delivery record shows the current decision.'
           : 'Reviewer accepted the evidence. Operator approval is still required.',
     } as const
   if (g.cycle >= g.budget)
@@ -1038,6 +1041,7 @@ export function createLoops(
       }
       const g: Goal = {
         ...request.input,
+        ...(request.input.factoryFlow && { baselinePolicy: 'observed-v1' as const }),
         ...(request.requestId && { requestId: request.requestId }),
         id: randomUUID(),
         started: Date.now(),

@@ -148,7 +148,7 @@ createInterface({input:process.stdin}).on('line',line=>{
  emit({method:'item/completed',params:{item:{type:'fileChange',id:'edit',changes:[{path:'src/cart.ts',kind:{type:'update'},diff:'@@ -1 +1 @@\n-const n = '+(cycle-1)+'\n+const n = '+cycle+'\n'}]}}})
  }
  if(prompt.startsWith('Local Factory delivery loop. You are the Lead.')&&prompt.includes('## Work split')){
-  const text='## Intent\nKeep discounted prices nonnegative.\n## Baseline\nprice.mjs subtracts without a lower bound.\n## Work split\n- Builder: clamp the result.\n- Tester: check the zero boundary after the fix.\n## Proof\nRun node --test price.test.mjs and expect all cases to pass.\n## Risk\nKeep ordinary discounts unchanged with a regression test.'
+  const text='## Intent\nKeep discounted prices nonnegative.\n## Baseline\nprice.mjs subtracts without a lower bound.\nObserved: subtotal - discount\n## Work split\n- Builder: clamp the result.\n- Tester: check the zero boundary after the fix.\n## Proof\nRun node --test price.test.mjs and expect all cases to pass.\n## Risk\nKeep ordinary discounts unchanged with a regression test.'
   emit({method:'item/completed',params:{item:{...item,command:'cat price.mjs',aggregatedOutput:'subtotal - discount',exitCode:0}}})
   emit({method:'item/completed',params:{item:{type:'agentMessage',id:'02',text}}})
   emit({method:'turn/completed',params:{turn:{status:'completed'}}})

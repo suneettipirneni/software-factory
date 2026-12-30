@@ -77,3 +77,24 @@ export function parseIntent(text: string | undefined): Report {
     risk: body('Risk'),
   }
 }
+
+// Keep the cited output literal in the plan, including Markdown punctuation.
+export function observation(baseline: string) {
+  const lines = baseline.split('\n')
+  const matches = lines.filter((line) => /^Observed:/i.test(line.trim()))
+  if (matches.length !== 1) return
+  const excerpt = matches[0].trim().slice('Observed:'.length).trim()
+  if (
+    excerpt.length < 6 ||
+    excerpt.length > 160 ||
+    /[\u0000-\u001f\u007f-\u009f\u2028\u2029]/.test(excerpt)
+  )
+    return
+  return {
+    excerpt,
+    description: lines
+      .filter((line) => line !== matches[0])
+      .join('\n')
+      .trim(),
+  }
+}

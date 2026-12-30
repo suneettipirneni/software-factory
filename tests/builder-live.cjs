@@ -351,6 +351,13 @@ async function main() {
   await shot('02-compact', 'Review the assignment and permissions before opening the plan')
   await plan.getByRole('button', { name: /Plan and proof/ }).click()
   await expect(plan.getByText('Current behavior', { exact: true })).toBeVisible()
+  const witness = plan.getByRole('group', { name: 'Observed command output' })
+  await expect(witness).toBeVisible()
+  assert.equal(first.goal.steps[0].baseline.phase, 'matched')
+  await expect(witness).toContainText(
+    first.goal.steps[0].commands[first.goal.steps[0].baseline.command - 1],
+  )
+  if (!signed) await expect(witness).toContainText('subtotal - discount')
   await shot('02-proposal', 'Lead completed, Builder held before dispatch')
   await button('Full prompt').click()
   assert.equal(await label('Full Builder prompt').textContent(), first.goal.proposal.prompt)

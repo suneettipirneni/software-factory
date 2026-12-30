@@ -1,3 +1,4 @@
+import { baselineInstructions } from './baseline.ts'
 import { automaticReview } from '../../shared/pipelines.ts'
 import type { Goal, Step } from '../../shared/loops.ts'
 import { supportsFactoryFlow } from '../../shared/factoryFlow.ts'
@@ -9,13 +10,22 @@ type Plan = { phase: 'ready'; report: string } | { phase: 'retry' | 'blocked'; r
 export function assessPlan(goal: Goal, lead: Step): Plan {
   const report = lead.summary?.trim() ?? ''
   const parsed = parseIntent(report)
-  if (parsed.phase === 'ready' && report.length <= limit) return { phase: 'ready', report }
+  if (
+    parsed.phase === 'ready' &&
+    report.length <= limit &&
+    (!goal.baselinePolicy || lead.baseline?.phase === 'matched')
+  )
+    return { phase: 'ready', report }
   const issue =
     report.length > limit
       ? 'Shorten the plan to 2500 characters.'
       : parsed.phase === 'incomplete'
         ? 'Correct these sections: ' + parsed.missing.join(', ') + '.'
-        : 'Use all five required headings.'
+        : parsed.phase === 'legacy'
+          ? 'Use all five required headings.'
+          : lead.baseline?.phase === 'unmatched'
+            ? 'The observation did not match this turn’s inspection. Run a standalone command and quote its output exactly.'
+            : 'Add one Observed: line in Baseline with a 6–160 character output excerpt.'
   const retry = !goal.steps.some((s) => s.planning === 'retry' || s.planning === 'blocked')
   return { phase: retry ? 'retry' : 'blocked', reason: 'Incomplete Lead plan. ' + issue }
 }
@@ -55,6 +65,7 @@ export function planBrief(g: Goal, measure: boolean) {
       'Lead → Builder → Tester → Reviewer'
     return [
       'Inspect the workspace before planning. Use this fixed sequence: ' + owners,
+      ...(g.baselinePolicy ? [baselineInstructions] : []),
       g.factoryFlow === 'automatic-v1' ? automaticIntent : intentInstructions,
     ]
   }

@@ -467,7 +467,7 @@ export function Goals({
                           </p>
                         )}
                         {plan?.phase === 'ready' ? (
-                          <IntentReview plan={plan} />
+                          <IntentReview plan={plan} lead={s} />
                         ) : s.criteria && s.summary ? (
                           <TraceCollapsible>
                             <TraceCollapsibleTrigger>Full reviewer report</TraceCollapsibleTrigger>

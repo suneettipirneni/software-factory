@@ -134,6 +134,8 @@ export type GoalGuide = {
 }
 
 export type Step = {
+  baseline?:
+    { phase: 'missing' | 'unmatched' } | { phase: 'matched'; command: number; exit: number }
   blockerId?: string
   criteria?: import('./rechecks.ts').Criterion[]
   suites?: import('./rechecks.ts').SuiteResult[]
@@ -194,6 +196,7 @@ export type BuilderDecision = {
   job?: string
 }
 export type Goal = GoalInput & {
+  baselinePolicy?: 'observed-v1'
   best?: Measurement
   misses?: number
   requestId?: string

@@ -1,7 +1,8 @@
-import { ChevronRight, ListChecks } from 'lucide-react'
+import { ChevronRight, ListChecks, Terminal } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible'
-import { parseIntent } from '../../shared/intent'
+import type { Step } from '../../shared/loops'
+import { parseIntent, observation } from '../../shared/intent'
 
 // Only inline code is supported here. Reports cannot embed links or remote media.
 function PlanText({ text }: { text: string }) {
@@ -22,9 +23,14 @@ function PlanText({ text }: { text: string }) {
 
 export function IntentReview({
   plan,
+  lead,
 }: {
+  lead?: Step
   plan: Extract<ReturnType<typeof parseIntent>, { phase: 'ready' }>
 }) {
+  const match = lead?.baseline?.phase === 'matched' ? lead.baseline : undefined
+  const command = match && lead?.commands[match.command - 1]
+  const quote = command && match ? observation(plan.baseline) : undefined
   return (
     <section
       aria-label="Proposed delivery plan"
@@ -66,7 +72,23 @@ export function IntentReview({
           <dl className="grid gap-0.5 pt-1">
             <dt className="font-medium">Current behavior</dt>
             <dd className="whitespace-pre-wrap text-muted-foreground">
-              <PlanText text={plan.baseline} />
+              <PlanText text={quote?.description ?? plan.baseline} />
+              {quote && match && command && (
+                <div
+                  className="my-1.5 grid gap-1 rounded-md border bg-muted/30 px-2 py-1.5"
+                  role="group"
+                  aria-label="Observed command output"
+                >
+                  <div className="flex items-center gap-1.5 text-xs">
+                    <Terminal className="size-3.5 shrink-0" />
+                    <code className="min-w-0 truncate" title={command}>
+                      {command}
+                    </code>
+                    <span className="ml-auto shrink-0">Exit {match.exit}</span>
+                  </div>
+                  <code className="text-xs leading-5 text-foreground">{quote.excerpt}</code>
+                </div>
+              )}
             </dd>
             <dt className="font-medium">Risk and guard</dt>
             <dd className="whitespace-pre-wrap text-muted-foreground">

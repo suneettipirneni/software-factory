@@ -865,7 +865,7 @@ test('a saved instruction can become mandatory during review without rewriting p
 })
 
 const report =
-  '## Intent\nBound prices\n## Baseline\nNegative total\n## Work split\n- Builder clamps total\n## Proof\nRun pnpm test\n## Risk\nDiscount boundary'
+  '## Intent\nBound prices\n## Baseline\nNegative total\nObserved: 12 tests passed\n## Work split\n- Builder clamps total\n## Proof\nRun pnpm test\n## Risk\nDiscount boundary'
 
 test('reviewed plan retries read-only once, stops and resumes with a pinned plan', async (t) => {
   const w = setup(t)
@@ -1021,4 +1021,32 @@ test('Builder work samples reach independent checks as labels only and survive c
   assert.match(w.calls.at(-1)!.req.prompt, /Artifact labels are not evidence/)
   await w.finish('completed', 'VERDICT: PASS')
   assert.equal(g.next, 'Builder')
+})
+
+test('automatic planning retries ungrounded claims read-only and blocks before the Builder across restart', async (t) => {
+  const w = setup(t)
+  const goal = w.start({
+    factoryFlow: 'automatic-v1',
+    reviewBuilders: false,
+    pipeline: freezeTeam(automaticReview, []),
+  })
+  const invented = report.replace('12 tests passed', '30 tests passed')
+  await w.finish('completed', invented)
+  assert.equal(goal.steps[0].baseline?.phase, 'unmatched')
+  assert.equal(goal.steps[0].planning, 'retry')
+  assert.match(w.calls.at(-1)!.req.prompt, /observation did not match/)
+  await w.finish('completed', report.replace('Observed: 12 tests passed', ''))
+  assert.equal(goal.status, 'blocked')
+  assert.equal(goal.steps[1].baseline?.phase, 'missing')
+  const restored = w.restart()
+  assert.equal(restored.status, 'blocked')
+  assert.equal(restored.baselinePolicy, 'observed-v1')
+  assert.deepEqual(
+    w.calls.map((c) => c.req.access),
+    ['read-only', 'read-only'],
+  )
+  w.resume(restored)
+  await w.finish('completed', report)
+  assert.equal(restored.steps[2].baseline?.phase, 'matched')
+  assert.equal(w.calls[3].req.access, 'workspace-write')
 })

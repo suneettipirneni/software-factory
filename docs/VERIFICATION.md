@@ -1,5 +1,11 @@
 # Factory verification · 28 December 2026
 
+## 30 December 2026 · Lead baseline evidence
+
+In a new disposable Git checkout, a signed-in Lead read the coupon implementation and reproduced the failing balance. Factory matched the cited expression to the second command in the Lead journal before starting the Builder. Only `total.mjs` changed. Three Testers and the Reviewer independently verified the result. Six jobs completed in 154 seconds with local approval before Chromium opened. The host reran `node --test total.test.mjs` and passed both cases. The command match proves that the excerpt occurred in output. It cannot prove the plan addresses every relevant risk.
+
+In a separate Team fixture, the expanded Builder proposal displayed the matched command, its exit status and the source excerpt. Branch drift invalidated the first approval. A unit test injected a fabricated observation, then omitted the citation during correction. The goal remained blocked across restart and granted no workspace write until a new read-only Lead supplied a matched observation.
+
 ## 30 December 2026 · Unattended automatic review
 
 A signed-in Codex run started over localhost with no renderer connected. The Lead reproduced a negative coupon balance. The Builder changed only the calculation in `total.mjs`. Behavior, Boundaries, Regression and Reviewer ran independent checks. The service recorded approval in SQLite before Chromium opened. Six jobs completed in 169 seconds. An independent `node --test total.test.mjs` passed both cases. On first load, Goals showed local approval, three verified Tester stages and two passed criteria. No merge or publication occurred.

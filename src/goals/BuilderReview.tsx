@@ -294,7 +294,7 @@ function Handoff({
         <span>{proposal.effort} effort</span>
       </div>
       {plan?.phase === 'ready' ? (
-        <IntentReview plan={plan} />
+        <IntentReview plan={plan} lead={previous} />
       ) : (
         <BuilderReport
           sender={sender}
