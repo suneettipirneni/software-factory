@@ -1,5 +1,10 @@
 import { pendingSuites } from './rechecks.ts'
-import { revisionRequest, recheckRequest, type RecheckRequest } from './reviewRevision.ts'
+import {
+  resumeRevision,
+  revisionRequest,
+  recheckRequest,
+  type RecheckRequest,
+} from './reviewRevision.ts'
 import { repairContext } from './repairs.ts'
 import { goalSource } from './goalSource.ts'
 import type { Runtime } from './models.ts'
@@ -31,6 +36,7 @@ const guideSource = z
   .optional()
 export const loopRequest = z.discriminatedUnion('action', [
   revisionRequest,
+  resumeRevision,
   recheckRequest,
   z.strictObject({
     action: z.literal('extend-cycle'),

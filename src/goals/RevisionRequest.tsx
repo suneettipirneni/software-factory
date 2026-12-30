@@ -1,7 +1,7 @@
 import { ArrowRight, MessageSquareReply, ShieldCheck, Pencil, ChevronRight } from 'lucide-react'
 import type { Goal } from '../../shared/loops'
 import { repeatSlot, standard } from '../../shared/pipelines'
-import { reviewRevision } from '../../shared/reviewRevision'
+import { pendingRevision, reviewRevision } from '../../shared/reviewRevision'
 import type { Task } from '../tasks/types'
 import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
@@ -14,10 +14,12 @@ type Props = {
   control: ReturnType<typeof useGoals>
   available: boolean
   edit: () => void
+  team?: { confirmed: (job: string) => void }
 }
 
-export function RevisionRequest({ goal, task, control, available, edit }: Props) {
-  const revision = reviewRevision(goal, task)
+export function RevisionRequest({ goal, task, control, available, edit, team }: Props) {
+  const saved = team && pendingRevision(goal)
+  const revision = saved ? { phase: 'ready' as const, request: saved } : reviewRevision(goal, task)
   const pipeline = goal.pipeline ?? standard
   const steps = pipeline.steps.slice(repeatSlot(goal.pipeline))
   const gated = goal.reviewBuilders && steps.some((s) => s.role === 'Builder')
@@ -37,19 +39,21 @@ export function RevisionRequest({ goal, task, control, available, edit }: Props)
         <strong>Revision handoff</strong>
         {revision.phase === 'ready' && (
           <Badge variant="outline">
-            Cycle {goal.cycle + 1} of {goal.budget}
+            Cycle {saved?.cycle ?? goal.cycle + 1} of {goal.budget}
           </Badge>
         )}
-        <Button
-          className="ml-auto"
-          variant="ghost"
-          size="xs"
-          onClick={edit}
-          disabled={control.busy}
-        >
-          <Pencil />
-          Edit review
-        </Button>
+        {!saved && (
+          <Button
+            className="ml-auto"
+            variant="ghost"
+            size="xs"
+            onClick={edit}
+            disabled={control.busy}
+          >
+            <Pencil />
+            Edit review
+          </Button>
+        )}
       </div>
       {revision.phase === 'unavailable' ? (
         <span>{revision.reason}</span>
@@ -58,18 +62,20 @@ export function RevisionRequest({ goal, task, control, available, edit }: Props)
           <div className="scroll-fade-y max-h-44 overflow-y-auto rounded-md border bg-background/60 p-2.5 text-[13px] whitespace-pre-wrap wrap-anywhere">
             {revision.request.guidance}
           </div>
-          <div
-            className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs"
-            aria-label="Next assignments"
-          >
-            {steps.map((step, i) => (
-              <span key={i} className="inline-flex max-w-full items-center gap-1.5">
-                {i > 0 && <ChevronRight aria-hidden className="size-3 text-muted-foreground" />}
-                <Portrait name={step.role} />
-                <span className="truncate">{'name' in step ? String(step.name) : step.role}</span>
-              </span>
-            ))}
-          </div>
+          {!team && (
+            <div
+              className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs"
+              aria-label="Next assignments"
+            >
+              {steps.map((step, i) => (
+                <span key={i} className="inline-flex max-w-full items-center gap-1.5">
+                  {i > 0 && <ChevronRight aria-hidden className="size-3 text-muted-foreground" />}
+                  <Portrait name={step.role} />
+                  <span className="truncate">{'name' in step ? String(step.name) : step.role}</span>
+                </span>
+              ))}
+            </div>
+          )}
           <div className="flex flex-wrap items-center justify-between gap-2 border-t pt-2">
             <span className="flex items-center gap-1.5 text-xs text-muted-foreground">
               <ShieldCheck className="size-3.5" />
@@ -78,9 +84,11 @@ export function RevisionRequest({ goal, task, control, available, edit }: Props)
             <Button
               size="sm"
               disabled={control.busy || !available || active}
-              onClick={() => void control.load(revision.request)}
+              onClick={async () => {
+                if (await control.load(revision.request)) team?.confirmed(revision.request.job)
+              }}
             >
-              {gated ? 'Prepare revision' : 'Start revision'}
+              {saved ? 'Resume revision' : gated ? 'Prepare revision' : 'Start revision'}
               <ArrowRight />
             </Button>
           </div>
@@ -89,7 +97,9 @@ export function RevisionRequest({ goal, task, control, available, edit }: Props)
               ? 'Wait for the running goal to finish.'
               : !available
                 ? 'Reconnect Codex to continue.'
-                : 'Posts to #goals. Each later review must include evidence for this request.'}
+                : saved
+                  ? 'Already saved in #goals. Resume uses the original request.'
+                  : 'Posts to #goals. Each later review must include evidence for this request.'}
           </span>
         </>
       )}

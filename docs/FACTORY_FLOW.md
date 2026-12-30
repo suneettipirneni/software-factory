@@ -24,15 +24,24 @@ The running local service records a passing, untouched delivery alongside the fi
 
 In **Team → Waiting on you**, open a visual review or checkout recheck. Type a correction in the goal thread. **Enter** posts a normal message. **Send to Builder** requests changes and starts the displayed cycle with the original Builder access. The team receives your note, and the next Reviewer must verify the correction. A restored draft or a change of turn requires you to confirm the recipient first. Text written while the handoff is saving stays in the composer.
 
-This shortcut accepts up to 3,000 characters of plain feedback for an untouched automatic review with a remaining cycle. Clear any reply quote or file references first. For edited reviews, use **Review delivery**. If the request is unconfirmed, check the saved handoff in Goals before trying again.
+This shortcut accepts up to 3,000 characters of plain feedback for an untouched automatic review with a remaining cycle. Clear any reply quote or file references first. For edited reviews, use **Review delivery**. If the request is unconfirmed, check **Team → Waiting on you** before trying again.
 
 For an untouched automatic review with visual proof enabled, Factory fills in the passed checks and evidence from the final Reviewer and three independent Testers. Opening the review saves nothing. If there is a single Builder demo, play it from the final Team message, the latest cycle in Goals or the review desk. After playback starts, select the passed check count to see the criteria. **Verify demo & approve locally** records the visual confirmation and approval together without leaving the current page. Use this only after checking the behavior. Closing the viewer leaves approval pending. The full review remains available for individual checks, missing recordings, operator edits and discussion.
 
-If another cycle is available, select **Request changes** while playing the demo. Factory pauses the video and pins the current time. Describe the correction, check the next cycle’s permissions, then choose **Send to Builder**. The Team revision links to that moment in the original recording. The next Builder, Testers and Reviewer receive the timestamp and your note. Describe what you saw in words because the agents receive a text reference to the recording. If dispatch fails after saving, open **Goals → Revision handoff** to check and retry the saved request.
+If another cycle is available, select **Request changes** while playing the demo. Factory pauses the video and pins the current time. Describe the correction, check the next cycle’s permissions, then choose **Send to Builder**. The Team revision links to that moment in the original recording. The next Builder, Testers and Reviewer receive the timestamp and your note. Describe what you saw in words because the agents receive a text reference to the recording. A saved request can be recovered from the original Reviewer message.
 
 When the next recording is ready, start playback to see the last requested change beside the approval controls. Open the check count for the full notes. To compare against the original, expand **Verify all changes requested** under **Goals → Acceptance criteria** and replay the marked moment. This historical clip cannot approve the new delivery. The full review also shows the correction under **Checks & evidence**.
 
 You can also add review notes or leave unresolved patch comments. On an eligible automatic review, **Send to Builder** posts the feedback to Team and starts another cycle with the original workspace permissions. The correction becomes a required check for later reviews. Factory verifies the saved feedback and final job before dispatch. If the response is lost, it looks for that exact request before reporting success. A gated Builder, unavailable cycle or concurrent goal keeps the separate handoff path.
+
+### Recovering a revision
+
+Open **Team → Waiting on you → Revision** and check the feedback, access and cycle number on the Reviewer’s message. New text in the composer stays separate.
+
+- **Start revision** sends the saved review for a new cycle. **Edit review** returns to the review desk first. A gated Builder shows **Prepare revision** and still needs approval.
+- **Resume revision** appears when the handoff is already saved but the next assignment has not started. It uses the original feedback and permissions. It cannot resume a different cycle or add a second handoff.
+
+If the next assignment already started, check its status in the thread. Open Goals for later interruptions, exhausted budgets or unavailable requests.
 
 ### Independent reruns
 

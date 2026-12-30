@@ -1,3 +1,4 @@
+import { repeatSlot } from './pipelines.ts'
 import { z } from 'zod'
 import type { Goal } from './loops.ts'
 import { sessionCode } from './sessionCode.ts'
@@ -41,6 +42,60 @@ export const revisionRequest = z.strictObject({
   guidance: z.string().min(1).max(4000),
 })
 export type RevisionRequest = z.infer<typeof revisionRequest>
+export const resumeRevision = revisionRequest.extend({
+  action: z.literal('resume-revision'),
+  receipt: z.uuid(),
+  cycle: z.int().positive(),
+  write: z.boolean(),
+  gated: z.boolean(),
+})
+
+// A lost commit response can leave the revision durable without a reservation.
+// Only this exact boundary is recoverable. A later pause belongs to another turn.
+export function pendingRevision(goal: Goal) {
+  const last = goal.steps.at(-1)
+  const guide = goal.guides?.at(-1)
+  if (
+    goal.status !== 'paused' ||
+    goal.slot !== repeatSlot(goal.pipeline) ||
+    goal.next !== (goal.pipeline?.steps[goal.slot]?.role ?? 'Builder') ||
+    goal.proposal ||
+    goal.stall ||
+    goal.cycle > goal.budget ||
+    last?.role !== 'Reviewer' ||
+    last.outcome !== 'completed' ||
+    last.cycle + 1 !== goal.cycle ||
+    goal.steps.slice(0, -1).some((s) => s.job === last.job || s.id === last.id) ||
+    !guide?.revision ||
+    guide.job !== last.job ||
+    guide.thread !== 'goal' ||
+    guide.index !== goal.feedback.length - 1 ||
+    goal.guides
+      ?.slice(0, -1)
+      .some(
+        (g) =>
+          g.receipt === guide.receipt ||
+          g.index === guide.index ||
+          (g.revision && g.job === guide.job),
+      )
+  )
+    return
+  const guidance = goal.feedback[guide.index]
+  const heading = reviewHeading(last.id, last.cycle)
+  if (!guidance?.startsWith(heading) || !guidance.slice(heading.length).trim()) return
+  const request = resumeRevision.safeParse({
+    action: 'resume-revision',
+    id: goal.id,
+    job: last.job,
+    receipt: guide.receipt,
+    cycle: goal.cycle,
+    write: goal.write,
+    gated: !!goal.reviewBuilders,
+    guidance,
+  })
+  return request.success ? request.data : undefined
+}
+
 export const recheckRequest = z.strictObject({
   action: z.literal('recheck-delivery'),
   id: z.string().min(1),

@@ -1,3 +1,4 @@
+import { RevisionRequest } from '../goals/RevisionRequest'
 import { threadReviewer, type ThreadReview } from './threadRevision'
 import { ThreadRecheck } from './ThreadRecheck'
 import { TurnControl } from '../goals/TurnControl'
@@ -527,6 +528,15 @@ export function Team({
     </Button>
   )
   const filtered = !!search || pinned
+  const pendingHandoff =
+    !filtered &&
+    threadGoal &&
+    waiting.some(
+      (item) =>
+        item.kind === 'revision' &&
+        item.post.work?.goal === threadGoal.id &&
+        item.post.parent === open?.id,
+    )
   const reviewer =
     threadGoal &&
     checkout &&
@@ -1287,6 +1297,20 @@ export function Team({
             ) : (
               <ArtifactList compact key={p.work.job} items={turnArtifacts(p.work)} />
             ))}
+          {requestKind === 'revision' &&
+            !mirror &&
+            threadGoal &&
+            p.work &&
+            threadGoal.id === p.work.goal && (
+              <RevisionRequest
+                goal={threadGoal}
+                task={p.work}
+                control={control}
+                available={!!checkout && connection?.runnerStatus?.phase !== 'unavailable'}
+                edit={() => show(p.work!, 'Review')}
+                team={{ confirmed: (job) => followRevision({ key, job }) }}
+              />
+            )}
           {checkout &&
             !mirror &&
             !filtered &&
@@ -1312,7 +1336,7 @@ export function Team({
               control={control}
             />
           )}
-          {summary && (
+          {summary && requestKind !== 'revision' && (
             <Button
               variant="ghost"
               size="xs"
@@ -1474,6 +1498,7 @@ export function Team({
                 Review delivery
               </Button>
             ) : (
+              requestKind !== 'revision' &&
               !p.issue &&
               task &&
               (p.phase === 'Review' || p.phase === 'Blocked') && (
@@ -1998,6 +2023,7 @@ export function Team({
                       key={'goal:' + key + ':' + threadGoal.id}
                       control={control}
                       id={threadGoal.id}
+                      pendingHandoff={pendingHandoff}
                       review={
                         reviewer && sendReviewNote
                           ? { task: reviewer, send: sendReviewNote }

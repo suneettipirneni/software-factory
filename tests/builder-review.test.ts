@@ -4,7 +4,7 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { automaticEvidence } from '../shared/automaticReview.ts'
-import { reviewRevision } from '../shared/reviewRevision.ts'
+import { pendingRevision, reviewRevision } from '../shared/reviewRevision.ts'
 import assert from 'node:assert/strict'
 import { EventEmitter } from 'node:events'
 import test, { type TestContext } from 'node:test'
@@ -546,6 +546,54 @@ test('a lost revision commit acknowledgement never launches the next turn', asyn
   w.resume(g)
   assert.equal(goalPhase(g), 'approval')
   assert.ok(g.proposal?.prompt.includes(review.request.guidance))
+})
+
+test('a saved revision resumes once after restart with exact receipt, access and feedback', async (t) => {
+  const { w, g, row } = await requested(t)
+  const plan = reviewRevision(g, row)
+  assert.ok(plan.phase === 'ready')
+  w.fault.writes = 'after'
+  assert.throws(() => w.handle(plan.request), /lost acknowledgement/)
+  w.fault.writes = 'normal'
+  const saved = w.restart()
+  const request = pendingRevision(saved)
+  assert.ok(request)
+  for (const change of [
+    { job: 'other' },
+    { receipt: crypto.randomUUID() },
+    { cycle: 3 },
+    { write: !request.write },
+    { gated: false },
+    { guidance: 'edited' },
+  ])
+    assert.throws(() => w.handle({ ...request, ...change }), /no longer current/)
+  assert.equal(w.calls.length, 3)
+  w.handle(request)
+  assert.equal(goalPhase(saved), 'approval')
+  assert.ok(saved.proposal?.prompt.includes(plan.request.guidance))
+  assert.equal(pendingRevision(saved), undefined)
+  assert.throws(() => w.handle(request), /no longer current/)
+  w.decide(saved)
+  assert.throws(() => w.handle(request), /no longer current/)
+  assert.equal(w.calls.length, 4)
+  assert.equal(saved.guides?.length, 1)
+})
+
+test('a stale runtime cannot replace a stopped revision with a proposal', async (t) => {
+  const { w, g, row } = await requested(t)
+  const plan = reviewRevision(g, row)
+  assert.ok(plan.phase === 'ready')
+  w.fault.writes = 'after'
+  assert.throws(() => w.handle(plan.request), /lost acknowledgement/)
+  w.fault.writes = 'normal'
+  const saved = w.restart()
+  const request = pendingRevision(saved)
+  assert.ok(request)
+  w.db.saveGoal({ ...saved, status: 'stopped' })
+  assert.throws(() => w.handle(request))
+  assert.equal(w.db.goals()[0].status, 'stopped')
+  assert.equal(w.db.goals()[0].proposal, undefined)
+  assert.equal(w.calls.length, 3)
 })
 
 test('a passing verdict without evidence for human feedback triggers another gated cycle', async (t) => {

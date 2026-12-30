@@ -23,6 +23,7 @@ import { recipientTransition, type Recipient } from './sessionReplies'
 import { steer } from './feed'
 
 type Props = {
+  pendingHandoff?: boolean
   review?: ThreadReview
   control: ReturnType<typeof useGoals>
   id: string
@@ -31,7 +32,16 @@ type Props = {
   locations?: string[]
   sent: (text: string, job?: string) => void
 }
-export function GoalDirection({ control, id, draft, sent, from, locations, review }: Props) {
+export function GoalDirection({
+  control,
+  id,
+  draft,
+  sent,
+  from,
+  locations,
+  review,
+  pendingHandoff,
+}: Props) {
   const [status, dispatch] = useReducer(steer, { state: 'idle' })
   const goal = control.goals.find((g) => g.id === id)
   const step = goal?.steps.at(-1)
@@ -79,6 +89,12 @@ export function GoalDirection({ control, id, draft, sent, from, locations, revie
         sent={sent}
       />
     )
+  if (pendingHandoff)
+    return (
+      <div role="status" className="team-direction">
+        Revision pending · Replies stay in Team. Only the saved feedback goes to the next cycle.
+      </div>
+    )
   if (review && !from && goal.status === 'review' && step.job === review.task.job) {
     const text = draft.trim()
     const bound = binding.phase === 'bound'
@@ -92,7 +108,7 @@ export function GoalDirection({ control, id, draft, sent, from, locations, revie
         const ok = await review.send({ goal, task: review.task, text })
         dispatch({ type: ok ? 'accept' : 'reject', job })
         if (ok) sent(text, job)
-        else toast.error('Revision unconfirmed. Check the handoff in Goals before retrying.')
+        else toast.error('Revision unconfirmed. Check Waiting on you before retrying.')
       } catch (error) {
         dispatch({ type: 'reject', job })
         toast.error(error instanceof Error ? error.message : 'Could not send the revision.')

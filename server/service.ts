@@ -455,6 +455,11 @@ export async function startFactory(
           )
             requireRunner()
         }
+        if (body.action === 'resume-revision') {
+          if (!loops.handle({ action: 'list' }).some((g) => g.id === body.id && g.repo === project))
+            throw Error('Open the original checkout to resume this revision.')
+          requireRunner()
+        }
         if (body.action === 'resume' || body.action === 'approve-builder') requireRunner()
         res.end(JSON.stringify(loops.handle(body, verified)))
         return

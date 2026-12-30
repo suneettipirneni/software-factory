@@ -16,6 +16,7 @@ import type { Waiting } from './waiting'
 import './waiting.css'
 
 const requests = {
+  revision: { icon: RotateCcw, label: 'Revision' },
   review: { icon: ClipboardCheck, label: 'Review' },
   retry: { icon: RotateCcw, label: 'Retry' },
   inspect: { icon: FileSearch, label: 'Inspect' },

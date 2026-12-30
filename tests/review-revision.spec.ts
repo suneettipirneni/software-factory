@@ -1,5 +1,5 @@
 import { test } from './fixtures/workspace'
-import { expect } from '@playwright/test'
+import { expect, type Page } from '@playwright/test'
 
 test('human feedback goes back to Builder, Tester and Reviewer once after a lost response', async ({
   page,
@@ -147,9 +147,11 @@ test('automatic visual review sends feedback straight to the next cycle once aft
   await expect(desk.getByRole('button', { name: 'Approve delivery' })).toBeDisabled()
 })
 
-test('a Team draft becomes a verified correction only through Send to Builder', async ({
-  page,
-}) => {
+test('a Team draft becomes a verified correction only through Send to Builder', ({ page }) =>
+  teamRevision(page, false))
+test('Team recovers an undelivered revision without sending the newer draft', ({ page }) =>
+  teamRevision(page, true))
+async function teamRevision(page: Page, recover: boolean) {
   const click = (name: string) => page.getByRole('button', { name, exact: true }).click()
   await page.goto('/')
   await page.getByTitle('Goals', { exact: true }).click()
@@ -187,12 +189,13 @@ test('a Team draft becomes a verified correction only through Send to Builder', 
   await page.route('**/api/goals', async (route) => {
     if (route.request().postDataJSON().action !== 'revise-delivery') return route.continue()
     count++
+    if (recover && count === 1) return route.abort()
     const response = await route.fetch()
     if (!response.ok()) return route.fulfill({ response })
-    await editor.fill(newer)
+    if (!recover) await editor.fill(newer)
     await route.abort()
   })
-  if (process.env.FACTORY_EVIDENCE)
+  if (!recover && process.env.FACTORY_EVIDENCE)
     await page.screenshot({ path: process.env.FACTORY_EVIDENCE + '/team-correction.png' })
   const reviewed = page.waitForResponse(
     async (r) =>
@@ -206,10 +209,25 @@ test('a Team draft becomes a verified correction only through Send to Builder', 
       ),
   )
   await button.click()
+  if (recover) {
+    const request = page
+      .getByRole('region', { name: 'Waiting on you' })
+      .getByRole('button', { name: /Review changes for cycle 3/ })
+    await request.click()
+    const handoff = page.getByRole('region', { name: 'Revision handoff' })
+    await expect(handoff).toContainText(text)
+    await expect(page.locator('.team-direction')).toContainText('Revision pending')
+    await expect(handoff).toContainText('Read only')
+    await editor.fill(newer)
+    if (process.env.FACTORY_EVIDENCE)
+      await page.screenshot({ path: process.env.FACTORY_EVIDENCE + '/team-revision-retry.png' })
+    await handoff.getByRole('button', { name: 'Start revision' }).click()
+    await expect(request).toHaveCount(0)
+  }
   const goal = (await (await reviewed).json()).find(
     (g: { instructions: string }) => g.instructions === 'Implement cart pricing from Team',
   )
-  expect(count).toBe(1)
+  expect(count).toBe(recover ? 2 : 1)
   expect(goal.guides).toHaveLength(1)
   for (const step of goal.steps.slice(-5)) expect(step.prompt).toContain(text)
   await expect(editor).toHaveText(newer)
@@ -219,6 +237,6 @@ test('a Team draft becomes a verified correction only through Send to Builder', 
   })
   await expect(page.getByRole('button', { name: /Cycle 3 · 3\/3 checks passed/ })).toBeVisible()
   await expect(button).toHaveCount(0)
-  if (process.env.FACTORY_EVIDENCE)
+  if (!recover && process.env.FACTORY_EVIDENCE)
     await page.screenshot({ path: process.env.FACTORY_EVIDENCE + '/team-correction-verified.png' })
-})
+}

@@ -1,5 +1,13 @@
 # Factory verification · 28 December 2026
 
+## 30 December 2026 · Recovering revisions from Team
+
+Chromium exercised two failures with the fixture runner. In `tests/review-revision.spec.ts`, the first revision request never reached the service. The operator reopened the saved review from **Waiting on you**, composed a different draft and retried. The successful response was lost. Only the saved feedback reached the new cycle, one guide was recorded and the newer draft survived.
+
+In `tests/team-revision-restart.spec.ts` a trigger in a disposable SQLite journal rejected the first cycle-three reservation after the revision committed. The service stopped with the original steps and one saved guide. After restart **Resume revision** launched one Builder, three Testers and one Reviewer. Local captures are `team-revision-retry.png` and `team-revision-resume.png`.
+
+The harness tests also reproduced a stale runtime replacing a stopped revision with a fresh proposal. The reservation now compares the full checkpoint inside the SQLite write. Replaying an old receipt, changing feedback or permissions and bypassing the gated Builder are covered in `tests/builder-review.test.ts`.
+
 ## 30 December 2026 · Requesting corrections in Team
 
 The Chromium composer case in `tests/review-revision.spec.ts` posted ordinary chat with Enter, then sent a different note to the Builder from an automatic visual review. The test replaced the draft while the response was in flight and dropped the successful response. The journal returned one revision. All five fresh prompts contained the correction, the thread showed the new Reviewer’s 3/3 result in the viewport and the newer draft survived. The original run left the viewport on the previous review. The corrected run follows the submitted handoff. Local screenshots are `team-correction.png` and `team-correction-verified.png`. These checks used a fixture runner and read-only Builder. The visual signoff remained pending.

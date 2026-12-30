@@ -527,7 +527,42 @@ test('Team offers only the current, unsnoozed delivery or cancelled assignment',
       items.map((i) => i.kind),
       [final ? 'review' : role === 'Builder' ? 'inspect' : 'retry'],
     )
-    if (final) assert.equal(items[0].detail, 'Check visual proof')
+    if (final) {
+      assert.equal(items[0].detail, 'Check visual proof')
+      const review = { ...goal, budget: 2 }
+      const changes: Task = { ...work, decision: 'Changes requested', feedback: 'Check cents' }
+      assert.equal(digest(changes, review)[0]?.detail, 'Review changes for cycle 2')
+      assert.deepEqual(digest({ ...changes, snooze: 6 }, review), [])
+      assert.deepEqual(digest({ ...changes, feedback: '' }, review), [])
+      assert.deepEqual(digest(changes, { ...review, budget: 1 }), [])
+      const saved: Goal = {
+        ...review,
+        cycle: 2,
+        next: 'Builder',
+        slot: 1,
+        status: 'paused',
+        feedback: ['Changes requested on SF-2 · Cycle 1\nCheck cents'],
+        guides: [
+          {
+            thread: 'goal',
+            revision: true,
+            index: 0,
+            job: 'second',
+            receipt: crypto.randomUUID(),
+            created: 1,
+          },
+        ],
+      }
+      assert.equal(digest(changes, saved)[0]?.detail, 'Resume saved cycle 2')
+      for (const patch of [
+        { next: 'Lead' as const },
+        { slot: 0 },
+        { feedback: ['wrong session'] },
+        { guides: [] },
+        { status: 'running' as const },
+      ])
+        assert.deepEqual(digest(changes, { ...saved, ...patch }), [])
+    }
     for (const patch of [
       { goalCycle: 2 },
       { following: true },

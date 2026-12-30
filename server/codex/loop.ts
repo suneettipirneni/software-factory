@@ -1,4 +1,8 @@
-import { recheckMatches, type RecheckRequest } from '../../shared/reviewRevision.ts'
+import {
+  pendingRevision,
+  recheckMatches,
+  type RecheckRequest,
+} from '../../shared/reviewRevision.ts'
 import { capture, guardOutputs, readCheckout, type CheckoutRead } from './outputGuard.ts'
 import type { TestWorkspace } from './fileDigest.ts'
 import { guardReview } from './testGuard.ts'
@@ -982,10 +986,20 @@ export function createLoops(
     const status = goalTransition(candidate, 'dispatch')
     if (closing || !status) return
     assertPlanPolicy(candidate)
+    // Reserve the first turn of a saved revision against its exact durable
+    // checkpoint. A stale resume must not overwrite a stop or another launch.
+    function reserve(next: Goal) {
+      if (pendingRevision(g)) {
+        save(next, g)
+        Object.assign(g, next)
+        return true
+      }
+      return checkpoint(g, next)
+    }
     const approved = approval?.proposal
     if (candidate.reviewBuilders && candidate.next === 'Builder' && !approved) {
       const next = proposeBuilder(candidate, briefing(candidate))
-      if (!checkpoint(g, next) && candidate !== g) throw Error(g.note)
+      if (!reserve(next) && candidate !== g) throw Error(g.note)
       return
     }
     const agent = candidate.pipeline?.steps[candidate.slot ?? 0]
@@ -1031,7 +1045,7 @@ export function createLoops(
     const note = 'Running ' + (step.agent || step.role) + ' · Cycle ' + candidate.cycle + '.'
     const reservation = { ...candidate, status, steps: [...candidate.steps, step], note }
     if (approved) commitDecision(g, reservation)
-    else if (!checkpoint(g, reservation)) {
+    else if (!reserve(reservation)) {
       if (candidate !== g) throw Error(g.note)
       return
     }
@@ -1281,6 +1295,26 @@ export function createLoops(
       }
       checkContextCapacity(next)
       commitHandoff(g, next, request.job, () => db.reviseGoal!(g, next))
+      return goals
+    }
+    if (request.action === 'resume-revision') {
+      const saved = g && pendingRevision(g)
+      if (
+        !g ||
+        !saved ||
+        saved.receipt !== request.receipt ||
+        saved.job !== request.job ||
+        saved.cycle !== request.cycle ||
+        saved.guidance !== request.guidance ||
+        saved.write !== request.write ||
+        saved.gated !== request.gated
+      )
+        throw Error('This saved revision is no longer current. Refresh the thread.')
+      if (goals.some((goal) => goal.status === 'running' || active.has(goal)))
+        throw Error('Wait for the current turn to finish.')
+      const status = goalTransition(g, 'resume')
+      if (!status) throw Error('This revision cannot resume.')
+      drive(g, { ...g, status })
       return goals
     }
     if (request.action === 'revise-delivery') {

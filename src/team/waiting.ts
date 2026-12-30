@@ -1,3 +1,4 @@
+import { pendingRevision, reviewRevision } from '../../shared/reviewRevision.ts'
 import { stallLabel } from './retryTrace.ts'
 import { outputHold } from '../../shared/automaticReview.ts'
 import { goalPhase, goalTransition, waitingQuestion, type Goal } from '../../shared/loops.ts'
@@ -6,7 +7,7 @@ import { activeReview, goalThread } from './builderMessages.ts'
 import type { Update } from './feed.ts'
 
 export type Waiting = {
-  kind: 'answer' | 'approval' | 'resume' | 'extend' | 'review' | 'retry' | 'inspect'
+  kind: 'revision' | 'answer' | 'approval' | 'resume' | 'extend' | 'review' | 'retry' | 'inspect'
   title: string
   detail: string
   post: Update
@@ -94,22 +95,42 @@ export function waitingRequests(repo: string, rows: Update[], actions: Attention
     if (
       task.source === 'Codex' &&
       !task.side &&
-      step.cycle === goal.cycle &&
       task.goal === goal.id &&
       task.id === post.task &&
       task.goalRole === step.role &&
       task.goalCycle === step.cycle &&
       !task.following &&
-      task.stage === 'Review'
+      task.stage === 'Review' &&
+      !goal.steps.slice(0, -1).some((s) => s.id === step.id || s.job === step.job)
     ) {
+      if (
+        kind === 'Decision' &&
+        task.decision === 'Changes requested' &&
+        step.role === 'Reviewer' &&
+        step.outcome === 'completed' &&
+        task.outcome === 'completed'
+      ) {
+        const saved = pendingRevision(goal)
+        if (saved || (step.cycle === goal.cycle && reviewRevision(goal, task).phase === 'ready')) {
+          waiting.push({
+            kind: 'revision',
+            title: goal.title,
+            detail: saved
+              ? 'Resume saved cycle ' + saved.cycle
+              : 'Review changes for cycle ' + (goal.cycle + 1),
+            post,
+          })
+        }
+        continue
+      }
+      if (step.cycle !== goal.cycle) continue
       if (
         kind === 'Decision' &&
         goalPhase(goal) === 'review' &&
         step.role === 'Reviewer' &&
         step.outcome === 'completed' &&
         task.outcome === 'completed' &&
-        !task.decision &&
-        !goal.steps.slice(0, -1).some((s) => s.id === step.id || s.job === step.job)
+        !task.decision
       ) {
         const hold = outputHold(goal)
         const detail = hold
