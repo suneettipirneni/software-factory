@@ -1,3 +1,5 @@
+import { RecentAnswers } from './RecentAnswers'
+import { recentAnswers } from './answerPicker'
 import { PendingReplies } from './PendingReplies'
 import { pendingReplies } from './replyStatus'
 import { channelReply } from './channelReply'
@@ -235,7 +237,8 @@ export function Team({
   const [pinned, toggle] = useState(false)
   const target = useRef<HTMLElement>(null)
   const navigation = useRef<ReplyNavigation>({ phase: 'idle' })
-  function replyTo(message: Update, button: HTMLElement) {
+  const recentTrigger = useRef<HTMLButtonElement>(null)
+  function replyTo(message: Update, button?: HTMLElement) {
     const location = {
       channel,
       parent: message.parent || message.id,
@@ -251,7 +254,7 @@ export function Team({
       repo,
       location,
       source: message.id,
-      top: button.closest('article')!.getBoundingClientRect().top,
+      top: button?.closest('article')?.getBoundingClientRect().top,
     })
     inbox.visit(location)
   }
@@ -284,6 +287,10 @@ export function Team({
         request.repo === repo &&
         location === request.location
       ) {
+        if (request.top === undefined) {
+          recentTrigger.current?.focus({ preventScroll: true })
+          return
+        }
         view.scrollTop += row.getBoundingClientRect().top - request.top
         row.querySelector<HTMLButtonElement>('[data-reply]')?.focus({ preventScroll: true })
       } else {
@@ -340,6 +347,8 @@ export function Team({
       ? channelAsk(repo, channel, draft, agents, !!checkout, !!team.live)
       : undefined
   const relays = discussionLinks(repo, posts, tasks)
+  const recent =
+    !parent && !privateChat ? recentAnswers(repo, channel, relays.parents, relays.recipients) : []
   const context =
     parent && (draft.trim() || setup.phase === 'compose')
       ? threadContext(repo, channel, parent, posts, replyingTo, relays.parents)
@@ -1336,7 +1345,28 @@ export function Team({
             </Button>
           ))}
         </aside>
-        <section className="team-conversation" ref={pane}>
+        <section
+          className="team-conversation"
+          ref={pane}
+          onKeyDownCapture={(event) => {
+            if (
+              event.target === composer.current &&
+              event.altKey &&
+              event.key === 'ArrowUp' &&
+              !event.ctrlKey &&
+              !event.metaKey &&
+              !event.shiftKey &&
+              !event.nativeEvent.isComposing &&
+              recentTrigger.current &&
+              !draft &&
+              !pending
+            ) {
+              event.preventDefault()
+              event.stopPropagation()
+              if (!event.repeat) recentTrigger.current.click()
+            }
+          }}
+        >
           <header>
             {open && (
               <Button
@@ -1399,6 +1429,15 @@ export function Team({
                 {repo}
               </small>
             </div>
+            {!parent && !privateChat && (
+              <RecentAnswers
+                key={'answers:' + key}
+                trigger={recentTrigger}
+                rows={recent}
+                open={replyTo}
+                compact={compact}
+              />
+            )}
             {!parent && (
               <UnreadMenu
                 key={key}

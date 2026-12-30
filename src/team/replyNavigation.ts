@@ -3,10 +3,10 @@ import type { Location } from './feed'
 type Visit = { repo: string; location: Location }
 export type ReplyNavigation =
   | { phase: 'idle' }
-  | (Visit & { phase: 'opening' | 'reading' | 'returning'; source: string; top: number })
+  | (Visit & { phase: 'opening' | 'reading' | 'returning'; source: string; top?: number })
 
 type Event =
-  | (Visit & { type: 'open'; source: string; top: number })
+  | (Visit & { type: 'open'; source: string; top?: number })
   | (Visit & { type: 'back' })
   | { type: 'arrive'; repo: string; location?: Location }
 

@@ -541,3 +541,11 @@ Run `pnpm build` then `node --experimental-strip-types tests/builder-live.cjs --
 The 122-second signed-in run restored a saved brief after restart. During Lead, the operator sent guidance to verify a one-cent balance and made it mandatory. The original receipt remained intact. Switching branches invalidated the first approval. After refreshing and approving the updated proposal, only Builder wrote files. Each later agent replied to the previous speaker. The checkout retained its original tests and commit, and only `price.mjs` changed. All three tests passed and an independent assertion verified that 200 minus 199 returned one cent. Reviewer recorded passing evidence for the new check. After reload, Team opened the exact Builder and Reviewer transcripts. The goal awaited human approval.
 
 The live screenshots showed the original and required versions of the same instruction separately. A subsequent UI change combined those same-turn receipts. The project chat browser fixture covers this presentation and lost HTTP acknowledgements. The SQLite Builder tests cover promotion during an already running review, rejection of stale or changed instructions and a fresh review cycle after restart.
+
+## Continuing a channel exchange · December 30, 2026
+
+After a production build, `node --experimental-strip-types tests/team-picker-live.cjs --channel --recent --signed-in` used two real, read-only Codex turns in a temporary checkout. Omit `--signed-in` for the local fixture. Set `FACTORY_EVIDENCE` to keep the screenshot journal in a chosen directory.
+
+The first answer was −300 for `payable(200, 500)`. Searching for `payable` and opening the answer started no work. The follow-up asked to swap the arguments and returned 300. SQLite held two completed ephemeral jobs. After a full service restart the quote still led back to the question, no additional job appeared and the source file was unchanged.
+
+For UI review, exercise `src/team/RecentAnswers.tsx` in the Team channel header with `tests/recent-answers.spec.ts`. Check the empty composer shortcut, search, focus after selection and Escape, channel and thread draft preservation, and two different speakers in one conversation. The picker lists up to 30 verified answers per public channel. A changed selection requires reopening the picker.

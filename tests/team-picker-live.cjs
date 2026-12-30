@@ -100,7 +100,16 @@ async function publicChat(editor) {
   await expect(answers()).toHaveCount(1, { timeout: 120000 })
   await expect(page.locator('.team-typing')).toHaveCount(0)
   await shot('03-answer', 'First answer in the channel')
-  await answers().first().getByTitle('Reply to thread').click()
+  if (process.argv.includes('--recent')) {
+    await button('Recent answers').click()
+    const search = page.getByRole('combobox', { name: 'Recent answers' })
+    await search.fill('payable')
+    await expect(page.getByRole('option')).toHaveCount(1)
+    await shot('03-recent', 'Found the original exchange in Recent answers')
+    await search.press('Enter')
+    await expect(editor).toBeFocused()
+    assert.equal(requests.length, 1)
+  } else await answers().first().getByTitle('Reply to thread').click()
   await expect(button('Clear reply target')).toBeVisible()
   await editor.fill(
     'What if we swap those two arguments? Give just the new number. No edits or network.',
