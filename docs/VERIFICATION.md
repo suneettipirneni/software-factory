@@ -1,5 +1,11 @@
 # Factory verification · 28 December 2026
 
+## 30 December 2026 · Default Factory profile
+
+A production build passed. Nine focused Node tests passed across `codex-home.test.ts`, `codex-home.integration.ts` and `profile-login.integration.ts`. Two localhost services in a disposable home shared one fixture login while rejecting each other's request IDs. Upgrade checks covered empty and populated checkout folders, an explicit override, and a symlink in place of a previous checkout home.
+
+Three Chromium Settings cases passed at 1440 × 900 with an isolated home. The default profile command targeted the app folder. The checkout fallback, cancellation, failed login and retry used intercepted responses. No real account authorization or credential migration was performed.
+
 ## 30 December 2026 · Team handoffs and session records
 
 Reopened a copy of the completed eight-assignment queue journal in Chromium at 1440 × 900. Before the change, the thread counted nine agent messages plus seven completed session records as 16 replies. With the new renderer, both the overview and thread showed nine replies. The root remained visible, the Reviewer kept the link to compare checks, and the progress panel retained all eight assignments. The original SQLite journal was left untouched. The temporary depth-UJHGqj directory contains Team.png and compact-Team.png for comparison. This was a renderer replay of real work, without another model call.

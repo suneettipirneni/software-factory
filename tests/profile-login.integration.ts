@@ -10,8 +10,16 @@ import { profileId } from '../server/codex/home.ts'
 
 function setup(t: TestContext) {
   const root = realpathSync(mkdtempSync(join(tmpdir(), 'factory-login-')))
-  const env = { HOME: process.env.HOME, FACTORY_DB: process.env.FACTORY_DB }
-  Object.assign(process.env, { HOME: root, FACTORY_DB: ':memory:' })
+  const env = {
+    FACTORY_CODEX_PROFILE: process.env.FACTORY_CODEX_PROFILE,
+    HOME: process.env.HOME,
+    FACTORY_DB: process.env.FACTORY_DB,
+  }
+  Object.assign(process.env, {
+    FACTORY_CODEX_PROFILE: 'checkout',
+    HOME: root,
+    FACTORY_DB: ':memory:',
+  })
   t.after(() => {
     for (const [k, v] of Object.entries(env))
       if (v === undefined) delete process.env[k]
@@ -109,14 +117,9 @@ test('model discovery shares in-flight loads and rejects an invalidated result',
   assert.equal((await fresh)[0].id, 'before')
 })
 
-test('one app login covers sibling projects without sharing the login request identity', async (t) => {
+test('one app login by default covers sibling projects without sharing the login request identity', async (t) => {
   const { root, binary } = setup(t)
-  const old = process.env.FACTORY_CODEX_PROFILE
-  process.env.FACTORY_CODEX_PROFILE = 'app'
-  t.after(() => {
-    if (old === undefined) delete process.env.FACTORY_CODEX_PROFILE
-    else process.env.FACTORY_CODEX_PROFILE = old
-  })
+  delete process.env.FACTORY_CODEX_PROFILE
   const a = mkdtempSync(join(root, 'a-')),
     b = mkdtempSync(join(root, 'b-'))
   writeFileSync(

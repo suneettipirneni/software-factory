@@ -1,4 +1,4 @@
-import { lstatSync, mkdirSync, realpathSync } from 'node:fs'
+import { type Stats, lstatSync, mkdirSync, readdirSync, realpathSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
 import { checkoutId, identity } from '../scopes.ts'
@@ -14,9 +14,16 @@ export function profileId(cwd: string) {
 
 const failure =
   'Cannot open the private Codex profile. Check Factory storage permissions and links.'
-function privateHome(home: string, id: string) {
+type ProfileMode = 'app' | 'checkout' | 'automatic'
+function profileMode(setting: string | undefined): ProfileMode {
+  if (setting === undefined) return 'automatic'
+  // An unknown override must never silently enable sharing.
+  return setting === 'app' ? 'app' : 'checkout'
+}
+
+function privateHome(home: string, checkout: string, mode: ProfileMode) {
   let dir = realpathSync(home)
-  for (const name of ['.software-factory', 'codex', id]) {
+  function enter(name: string) {
     dir = join(dir, name)
     try {
       mkdirSync(dir, { mode: 0o700 })
@@ -24,6 +31,9 @@ function privateHome(home: string, id: string) {
       if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw Error(failure)
     }
     const stat = lstatSync(dir)
+    validateDirectory(stat, name)
+  }
+  function validateDirectory(stat: Stats, name: string) {
     if (
       !stat.isDirectory() ||
       (process.getuid && (stat.uid !== process.getuid() || stat.mode & 0o022))
@@ -31,6 +41,22 @@ function privateHome(home: string, id: string) {
       throw Error(failure)
     if (name !== '.software-factory' && process.getuid && stat.mode & 0o077) throw Error(failure)
   }
+  enter('.software-factory')
+  enter('codex')
+  let shared = mode === 'app'
+  if (mode === 'automatic') {
+    // Older availability checks created empty checkout homes before login.
+    // Preserve populated profiles, including sessions and custom CLI settings.
+    const previous = join(dir, checkout)
+    const stat = lstatSync(previous, { throwIfNoEntry: false })
+    if (stat) validateDirectory(stat, checkout)
+    try {
+      shared = !stat || readdirSync(previous).length === 0
+    } catch {
+      throw Error(failure)
+    }
+  }
+  enter(shared ? 'app' : checkout)
   for (const file of [
     'auth.json',
     'config.toml',
@@ -43,13 +69,12 @@ function privateHome(home: string, id: string) {
     if (lstatSync(join(dir, file), { throwIfNoEntry: false })?.isSymbolicLink())
       throw Error(failure)
   }
-  return dir
+  return { dir, shared }
 }
 
 export function codexProfile(cwd: string, home = homedir(), inherited = process.env) {
   const checkout = profileId(cwd)
-  const shared = inherited.FACTORY_CODEX_PROFILE === 'app'
-  const dir = privateHome(home, shared ? 'app' : checkout)
+  const { dir, shared } = privateHome(home, checkout, profileMode(inherited.FACTORY_CODEX_PROFILE))
   const env: NodeJS.ProcessEnv = {}
   // Keep host tools and certificates available without inheriting the parent
   // Codex session, API keys, connected services, or Factory database settings.

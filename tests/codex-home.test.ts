@@ -12,7 +12,7 @@ import {
 } from 'node:fs'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
-import { codexEnvironment } from '../server/codex/home.ts'
+import { codexEnvironment, codexProfile, profileId } from '../server/codex/home.ts'
 import { profileState, initialProfile, loginCommand } from '../src/workspace/profileState.ts'
 
 test('profiles isolate sibling checkouts, replaced directories and parent credentials', (t) => {
@@ -25,7 +25,9 @@ test('profiles isolate sibling checkouts, replaced directories and parent creden
   const old = join(root, '.codex')
   mkdirSync(old)
   writeFileSync(join(old, 'auth.json'), 'desktop')
+  const isolated = { FACTORY_CODEX_PROFILE: 'checkout' }
   const env = codexEnvironment(a, root, {
+    ...isolated,
     PATH: '/bin',
     CODEX_HOME: old,
     CODEX_SQLITE_HOME: old,
@@ -37,18 +39,18 @@ test('profiles isolate sibling checkouts, replaced directories and parent creden
   const path = env.CODEX_HOME
   assert.deepEqual(env, { PATH: '/bin', HOME: root, CODEX_HOME: path, CODEX_SQLITE_HOME: path })
   assert.equal(existsSync(join(path, 'auth.json')), false)
-  assert.equal(codexEnvironment(a, root).CODEX_HOME, path)
-  assert.notEqual(codexEnvironment(b, root).CODEX_HOME, path)
+  assert.equal(codexEnvironment(a, root, isolated).CODEX_HOME, path)
+  assert.notEqual(codexEnvironment(b, root, isolated).CODEX_HOME, path)
   renameSync(a, join(root, 'removed'))
   mkdirSync(a)
-  assert.notEqual(codexEnvironment(a, root).CODEX_HOME, path)
+  assert.notEqual(codexEnvironment(a, root, isolated).CODEX_HOME, path)
   mkdirSync(join(a, '.git'))
-  const git = codexEnvironment(a, root).CODEX_HOME
+  const git = codexEnvironment(a, root, isolated).CODEX_HOME
   symlinkSync(old, join(git, 'sessions'), 'dir')
-  assert.throws(() => codexEnvironment(a, root), /private Codex profile/)
+  assert.throws(() => codexEnvironment(a, root, isolated), /private Codex profile/)
   renameSync(git, git + '-old')
   symlinkSync(old, git, 'dir')
-  assert.throws(() => codexEnvironment(a, root), /private Codex profile/)
+  assert.throws(() => codexEnvironment(a, root, isolated), /private Codex profile/)
 })
 test('profile checks reject stale responses, do not insert server text into commands and recover', () => {
   const id = 'a'.repeat(24)
@@ -110,7 +112,7 @@ test('login requires a signed-out profile, binds replies to it and drops cancele
   assert.equal(profileState(signing, success).phase, 'signed-in')
 })
 
-test('the app profile is opt-in and its checkout binding is never a shell path', (t) => {
+test('the app profile is the default and its checkout binding is never a shell path', (t) => {
   const home = realpathSync(mkdtempSync(join(tmpdir(), 'factory-shared-')))
   t.after(() => rmSync(home, { recursive: true, force: true }))
   const checkout = join(home, 'project')
@@ -149,4 +151,28 @@ test('the app profile is opt-in and its checkout binding is never a shell path',
     }).phase,
     'failed',
   )
+})
+
+test('automatic selection keeps old sessions private and ignores empty probe folders', (t) => {
+  const home = realpathSync(mkdtempSync(join(tmpdir(), 'factory-upgrade-')))
+  t.after(() => rmSync(home, { recursive: true, force: true }))
+  const a = join(home, 'a'),
+    b = join(home, 'b')
+  mkdirSync(a)
+  mkdirSync(b)
+  const old = codexProfile(a, home, { FACTORY_CODEX_PROFILE: 'checkout' })
+  const fresh = codexProfile(b, home, {})
+  assert.equal(fresh.env.CODEX_HOME, join(home, '.software-factory', 'codex', 'app'))
+  assert.equal(codexProfile(a, home, {}).env.CODEX_HOME, fresh.env.CODEX_HOME)
+  assert.notEqual(codexProfile(a, home, {}).id, fresh.id)
+  mkdirSync(join(old.env.CODEX_HOME, 'sessions'))
+  assert.deepEqual(codexProfile(a, home, {}), old)
+  assert.equal(old.id, profileId(a))
+  const forced = codexProfile(a, home, { FACTORY_CODEX_PROFILE: 'app' })
+  assert.equal(forced.env.CODEX_HOME, fresh.env.CODEX_HOME)
+  assert.equal(existsSync(join(forced.env.CODEX_HOME, 'sessions')), false)
+  assert.deepEqual(codexProfile(a, home, {}), old)
+  renameSync(old.env.CODEX_HOME, old.env.CODEX_HOME + '-saved')
+  symlinkSync(fresh.env.CODEX_HOME, old.env.CODEX_HOME, 'dir')
+  assert.throws(() => codexProfile(a, home, {}), /private Codex profile/)
 })

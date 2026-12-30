@@ -23,6 +23,7 @@ test('all Codex entry points use the same private home and never retry a missing
     rmSync(temp, { recursive: true, force: true })
   })
   const overrides = {
+    FACTORY_CODEX_PROFILE: 'checkout',
     HOME: temp,
     CODEX_HOME: join(temp, 'desktop'),
     CODEX_SQLITE_HOME: join(temp, 'shared'),

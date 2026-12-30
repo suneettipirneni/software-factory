@@ -3,6 +3,9 @@ import { expect } from '@playwright/test'
 test('settings shows the isolated checkout login command, then clears it after rechecking', async ({
   page,
 }) => {
+  await page.route('**/api/codex-profile', (r) =>
+    r.fulfill({ json: { id: 'a'.repeat(24), phase: 'signed-out' } }),
+  )
   await page.goto('/')
   await page.getByTitle('Settings', { exact: true }).click()
   const profile = page.getByLabel('Isolated Codex profile')
@@ -54,10 +57,10 @@ test('browser sign-in can be canceled, retried and confirmed without showing CLI
 })
 
 test('Settings identifies shared history and targets only the Factory home', async ({ page }) => {
-  const id = 'app-' + 'f'.repeat(24)
-  await page.route('**/api/codex-profile', (r) => r.fulfill({ json: { id, phase: 'signed-out' } }))
+  let id = ''
   await page.route('**/api/codex-login', (r) => {
-    expect(r.request().postDataJSON()).toEqual({ id })
+    id = r.request().postDataJSON().id
+    expect(id).toMatch(/^app-[a-f0-9]{24}$/)
     return r.fulfill({ json: { id, phase: 'signed-in' } })
   })
   await page.goto('/')
