@@ -1,5 +1,13 @@
 # Factory verification · 28 December 2026
 
+## 30 December 2026 · Verification across follow-ups
+
+Before this change, asking a question after a failed regression cleared the warning. The six-turn subprocess scenario in `tests/verification-resume.integration.ts` reopens an on-disk SQLite journal for each turn. A question, a different passing command and a skipped case preserve the failure. A matching pass clears it and the next question stays clear. Each request produced exactly one turn.
+
+The desktop scenario in `tests/verification-pass.spec.ts` checks the warning in Review after the question and checks that it disappears after a matching rerun. Set `FACTORY_EVIDENCE` to capture `verification-resume.png` at the unresolved step. This used a scripted Codex process.
+
+Factory replays the immediately preceding journal within the checkout. Older sessions without a checkpoint can recover only what that journal contains. The checkpoint matches exact command and case identities, with up to 32 failed commands and 64 names per command. Exceeding the retained window requires manual evidence. No prior command is automatically executed.
+
 ## 30 December 2026 · Unfinished work in ordinary sessions
 
 A failed Python assertion after a passing suite used to leave the edit verified. The focused regression also starts an overlapping identical command and runs an unrelated suite. Only a fresh rerun clears that failure. Evidence recognition remains heuristic. Factory cannot determine whether a passing assertion covers the intended behavior.

@@ -62,6 +62,20 @@ createInterface({input:process.stdin}).on('line',line=>{
  }
  if(method!=='turn/start')return
  const prompt=params.input[0].text
+ if(prompt.includes('Carry fixture ')){
+  const turnId='carry'
+  const event=(method,item)=>emit({method,params:{threadId:params.threadId,turnId,item}})
+  emit({method:'turn/started',params:{threadId:params.threadId,turn:{id:turnId}}})
+  const failed=prompt.includes('Carry fixture fail')
+  if(failed)event('item/completed',{type:'fileChange',id:'change',changes:[{path:'cart.ts',kind:{type:'update'},diff:'@@ -1 +1 @@\n-a\n+b'}]})
+  if(!prompt.includes('Carry fixture explain')){
+   const item={type:'commandExecution',id:'check',command:prompt.includes('Carry fixture unrelated')?'node --test unrelated.js':'node --test cart.js'}
+   event('item/started',item)
+   event('item/completed',{...item,exitCode:failed?1:0,aggregatedOutput:failed?'✖ refund\n1 failed':prompt.includes('Carry fixture skipped')?'✔ refund # SKIP\n✔ tax\n1 passed':'✔ refund\n1 passed'})
+  }
+  event('item/completed',{type:'agentMessage',id:'answer',text:prompt.includes('Carry fixture explain')?'The refund case failed.':prompt.includes('Carry fixture fixed')?'The refund case passed.':'I checked the result.'})
+  return emit({method:'turn/completed',params:{threadId:params.threadId,turn:{id:turnId,status:'completed'}}})
+ }
  if(prompt.includes('Depth fixture')||verificationCase){
   const second=!!verificationCase
   if(second&&(!prompt.startsWith('Factory verification pass.')||active!==params.threadId))process.exit(2)

@@ -1,3 +1,9 @@
+import {
+  checkpoint,
+  fingerprint,
+  failureLimit,
+  type VerificationHistory,
+} from './verificationHistory.ts'
 import type { VerificationGap } from '../../shared/verificationGap.ts'
 import type { Access } from './protocol.ts'
 import { literalOutput, workProof } from './workProof.ts'
@@ -61,14 +67,17 @@ type Item = {
   status?: string
   exit_code?: number
 }
-export function workCoach(access: Access) {
-  let check: Check = 'initial'
+export function workCoach(access: Access, priorState?: VerificationHistory) {
+  let check: Check = priorState?.check ?? 'initial'
   let edited = false
-  let openSteps = false
+  let openSteps = priorState?.openSteps ?? false
   const failures = new Map<string, Failure>()
+  for (const { key, names, ...failure } of priorState?.failures ?? [])
+    failures.set(key, { ...failure, names: new Set(names) })
   const inFlight = new Map<string, string>()
   function gap(): VerificationGap | undefined {
-    if (!edited) return
+    if (!edited && !priorState) return
+    if (priorState?.overflow || [...failures.values()].some((f) => f.overflow)) return 'overflow'
     if (failures.size) return 'failed'
     if (check === 'empty' || check === 'masked') return check
     if (check !== 'checked') return 'unchecked'
@@ -76,6 +85,20 @@ export function workCoach(access: Access) {
   }
   return {
     gap,
+    checkpoint(): VerificationHistory | undefined {
+      if (!gap() || check === 'initial') return
+      return {
+        check,
+        openSteps,
+        overflow: !!priorState?.overflow || failures.size > failureLimit,
+        failures: Array.from(failures)
+          .slice(0, failureLimit)
+          .map(([key, f]) => ({ key, ...f, names: [...f.names] })),
+      }
+    },
+    editedThisTurn() {
+      return edited
+    },
     plan(steps: { status: string }[]) {
       openSteps = steps.some((s) => s.status === 'pending' || s.status === 'inProgress')
     },
@@ -120,7 +143,8 @@ export function workCoach(access: Access) {
         check = 'empty'
         return
       }
-      const prior = failures.get(item.command)
+      const key = fingerprint(item.command)
+      const prior = failures.get(key)
       if (failedTool(item) || reported) {
         if (
           suiteCommand(item.command) ||
@@ -130,14 +154,15 @@ export function workCoach(access: Access) {
         ) {
           const failure = prior ?? { attempts: 0, names: new Set<string>(), overflow: false }
           failure.attempts++
-          for (const name of cases(output, true)) {
+          for (const label of cases(output, true)) {
+            const name = fingerprint(label)
             if (failure.names.size === caseLimit && !failure.names.has(name)) {
               failure.overflow = true
               break
             }
             failure.names.add(name)
           }
-          failures.set(item.command, failure)
+          failures.set(key, failure)
           // A passing check started before this failure cannot resolve it.
           for (const [id, cmd] of inFlight) if (cmd === item.command) inFlight.delete(id)
         }
@@ -145,9 +170,9 @@ export function workCoach(access: Access) {
       }
       if (!fresh) return
       if (prior) {
-        const passed = cases(output, false)
+        const passed = new Set(Array.from(cases(output, false), fingerprint))
         if (prior.overflow || [...prior.names].some((name) => !passed.has(name))) return
-        failures.delete(item.command)
+        failures.delete(key)
       }
       if (workProof(item.command, coverage === 'executed', new Set()) !== 'distinct') return
       if (check === 'empty' && coverage !== 'executed') return
@@ -158,6 +183,8 @@ export function workCoach(access: Access) {
     },
     advice(kind: unknown) {
       if (kind === 'blocker' || kind === 'progress') return ''
+      if (gap() === 'overflow')
+        return ' The failure list exceeded automatic matching limits. Report actual rerun results and any cases you could not verify.'
       if (failures.size) {
         const repeat = [...failures.values()].some((f) => f.attempts > 1)
         return (
@@ -183,4 +210,21 @@ export function workCoach(access: Access) {
       return ''
     },
   }
+}
+
+// Only replay the immediate predecessor, including incomplete journals.
+// A previous in-flight command can never complete in the new process.
+export function verificationHistory(access: Access, thread: string, lines: string[]) {
+  if (!lines.length) return
+  const first = JSON.parse(lines[0])
+  if (first.type !== 'thread.started' || first.thread_id !== thread)
+    throw Error('Cannot verify the prior session journal.')
+  const coach = workCoach(access, checkpoint.optional().parse(first.verificationHistory))
+  for (let i = 1; i < lines.length; i++) {
+    const event = JSON.parse(lines[i])
+    if (event.type === 'plan') coach.plan(event.steps)
+    if (event.type === 'item.started' || event.type === 'item.completed')
+      coach.observe(event.type === 'item.started' ? 'started' : 'completed', event.item)
+  }
+  return coach.checkpoint()
 }

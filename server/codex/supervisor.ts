@@ -1,3 +1,4 @@
+import { verificationHistory } from './initiative.ts'
 import { noticeReporter } from './friction.ts'
 import { randomUUID } from 'node:crypto'
 import { EventEmitter } from 'node:events'
@@ -161,6 +162,14 @@ export function supervisor(
     )
       throw Error('Workspace is busy. Wait for the current run to finish.')
     verifyCheckout?.()
+    const history =
+      admission?.origin &&
+      admission.id &&
+      input.thread &&
+      !input.side &&
+      !admission.session?.handoff
+        ? verificationHistory(input.access, input.thread, db.events(admission.id))
+        : undefined
     const browser = input.browser ? preview?.claim(input.browser, id) : undefined
     if (input.browser && !browser) throw Error('Preview unavailable.')
     let job: Job
@@ -174,6 +183,7 @@ export function supervisor(
       job = launch(cwd, input, binary, {
         id,
         browser,
+        history,
         // Goals and Team discussions construct their next prompt from the local
         // journal. Only interactive sessions need a durable Codex resume handle.
         ephemeral:

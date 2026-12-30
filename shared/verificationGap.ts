@@ -1,6 +1,13 @@
 import { z } from 'zod'
 
-export const verificationGap = z.enum(['unchecked', 'failed', 'empty', 'masked', 'plan'])
+export const verificationGap = z.enum([
+  'unchecked',
+  'failed',
+  'empty',
+  'masked',
+  'plan',
+  'overflow',
+])
 export type VerificationGap = z.infer<typeof verificationGap>
 
 // Fixed descriptions only. Never promote model or command output into instructions.
@@ -9,5 +16,7 @@ export const gapReason: Record<VerificationGap, string> = {
   failed: 'A failing check still needs a successful rerun.',
   empty: 'The test selection ran no cases.',
   masked: 'A combined command obscured a test failure.',
+  overflow:
+    'Too many failures to match every rerun automatically. Review the full results and record manual evidence.',
   plan: 'The agent left steps open in its plan.',
 }

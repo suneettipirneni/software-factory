@@ -166,3 +166,46 @@ test('a failed behavioral assertion survives unrelated passes until a fresh succ
   check(c, command('retry', probe))
   assert.equal(c.needsVerification(), false)
 })
+
+test('verification checkpoints retain open steps across interruptions without copying journal text', async () => {
+  const { verificationHistory } = await import('../server/codex/initiative.ts')
+  const thread = 'checkout-thread'
+  const events = [
+    { type: 'thread.started', thread_id: thread },
+    { type: 'plan', steps: [{ step: 'private plan', status: 'inProgress' }] },
+    { type: 'item.completed', item: edit },
+    {
+      type: 'item.completed',
+      item: { ...command('bad'), exit_code: 1, aggregated_output: '✖ private failure\n1 failed' },
+    },
+    { type: 'item.started', item: command('old') },
+  ].map((e) => JSON.stringify(e))
+  assert.throws(() => verificationHistory('workspace-write', 'other', events), /journal/)
+  const state = verificationHistory('workspace-write', thread, events)
+  assert.ok(state)
+  assert.doesNotMatch(JSON.stringify(state), /private|node --test|ledger/)
+  const resumed = workCoach('workspace-write', state)
+  assert.equal(resumed.editedThisTurn(), false)
+  const rerun = { ...command('old'), aggregated_output: '✔ private failure\n1 passed' }
+  resumed.observe('completed', rerun)
+  assert.equal(resumed.gap(), 'failed')
+  check(resumed, rerun)
+  assert.equal(resumed.gap(), 'plan')
+  resumed.plan([{ status: 'completed' }])
+  assert.equal(resumed.checkpoint(), undefined)
+  resumed.observe('completed', edit)
+  assert.equal(resumed.editedThisTurn(), true)
+  assert.equal(resumed.gap(), 'unchecked')
+})
+test('checkpoint overflow never allows a partial rerun to clear the remaining failures', () => {
+  const coach = workCoach('workspace-write')
+  coach.observe('completed', edit)
+  for (let i = 0; i < 33; i++)
+    check(coach, { ...command('bad' + i, 'node --test ' + i + '.js'), exit_code: 1 })
+  const state = coach.checkpoint()
+  assert.equal(state?.failures.length, 32)
+  assert.equal(state?.overflow, true)
+  const resumed = workCoach('workspace-write', state)
+  for (let i = 0; i < 33; i++) check(resumed, command('good' + i, 'node --test ' + i + '.js'))
+  assert.equal(resumed.gap(), 'overflow')
+})
