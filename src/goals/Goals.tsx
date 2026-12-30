@@ -1,3 +1,4 @@
+import { ChangingText } from '@/components/ui/changing-text'
 import { ContinueCycle } from './ContinueCycle'
 import { GoalNavigator, GoalTemplates } from './GoalNavigator'
 import { DecisionHistory } from './DecisionHistory'
@@ -277,8 +278,10 @@ export function Goals({
                   Cycle {goal.cycle} of {goal.budget}
                 </strong>
                 <span>
-                  {progress.completed} {progress.completed === 1 ? 'turn' : 'turns'} complete ·{' '}
-                  {progress.checked}/{progress.testers} Tester checks
+                  <ChangingText>{progress.completed}</ChangingText>{' '}
+                  {progress.completed === 1 ? 'turn' : 'turns'} complete ·{' '}
+                  <ChangingText>{progress.checked}</ChangingText>/
+                  <ChangingText>{progress.testers}</ChangingText> Tester checks
                 </span>
               </div>
               <Progress

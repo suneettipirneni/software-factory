@@ -1,9 +1,11 @@
+import { ChangingText } from '@/components/ui/changing-text'
+import { continuation, followUp } from './continuation'
 import { RecentAnswers } from './RecentAnswers'
 import { recentAnswers } from './answerPicker'
 import { PendingReplies } from './PendingReplies'
 import { pendingReplies } from './replyStatus'
 import { channelReply } from './channelReply'
-import { TypingIndicator } from './TypingIndicator'
+import { ReplyActivity, TypingIndicator } from './TypingIndicator'
 import { waitingQuestion } from '../../shared/loops'
 import { PromoteGuide } from './PromoteGuide'
 import { MessageTime } from './MessageTime'
@@ -57,7 +59,7 @@ import { TeamKnowledge } from './TeamKnowledge'
 import { canReference, referenceDraft, type ReferenceDraft } from './knowledgeDraft'
 import { Decision } from './Decision'
 import { Portrait } from '../workspace/Crew'
-import { Fragment, useLayoutEffect, useRef, useState } from 'react'
+import { Fragment, useReducer, useLayoutEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import {
   BookPlus,
@@ -99,7 +101,7 @@ import { MessageResponse } from '@/components/ai-elements/message'
 import { Dialog } from '../ui'
 import { DiscussionDirection } from './DiscussionDirection'
 import { DiscussionSetup } from './DiscussionSetup'
-import { existingThread, speaker, type Plan } from './discussion'
+import { previousAssignment, existingThread, speaker, type Plan } from './discussion'
 import type { TeamPost, Connection } from '../../shared/contracts'
 import type { Task } from '../tasks/types'
 import type { TeamState } from './useTeam'
@@ -204,8 +206,10 @@ export function Team({
   const savedHere = !rowDraft && team.receipt?.id === key
   const possibleDuplicate = rowDraft && !pending && possiblePost(rowDraft, posts)
   const draft = rowDraft?.body ?? ''
+  const [link, updateLink] = useReducer(continuation, { phase: 'fresh' })
+  const askButton = useRef<HTMLButtonElement>(null)
   function set(message: string) {
-    return team.editDraft(
+    const edited = team.editDraft(
       destination,
       message,
       steering.pending
@@ -215,6 +219,9 @@ export function Team({
           : undefined,
       replyingTo,
     )
+    if (edited && !draft.trim() && message.trim())
+      updateLink({ type: 'begin', key, latest, now: Date.now() })
+    return edited
   }
   const channelsRef = useRef<HTMLElement>(null)
   // The sidebar becomes a horizontal strip when the editor narrows.
@@ -344,7 +351,7 @@ export function Team({
   const orphan = !!parent && !open
   const ask =
     !orphan && !privateChat && !pending
-      ? channelAsk(repo, channel, draft, agents, !!checkout, !!team.live)
+      ? channelAsk(repo, channel, draft, agents, !!checkout, !!team.live && (!canQueue || !!parent))
       : undefined
   const relays = discussionLinks(repo, posts, tasks)
   const recent =
@@ -367,6 +374,15 @@ export function Team({
           (g) =>
             g.repo === repo && chat.deliveries.some((d) => d.goal === g.id) && waitingQuestion(g),
         ))
+  const latest =
+    !search && !pinned && !live && recent[0] && recent[0].answer === scope.at(-1)
+      ? recent[0]
+      : undefined
+  const suggested = followUp(link, key, draft, latest)
+  const followContext =
+    suggested && latest?.answer.parent
+      ? threadContext(repo, channel, latest.answer.parent, posts, suggested, relays.parents)
+      : undefined
   const automatic =
     checkout &&
     (!team.live || (canQueue && (!parent || savedRoots.has(parent)))) &&
@@ -382,7 +398,7 @@ export function Team({
     !(open && chat.deliveries.length) &&
     !waitingForAnswer &&
     !possibleDuplicate
-      ? channelReply(repo, channel, agents, context, relays.recipients)
+      ? channelReply(repo, channel, agents, context ?? followContext, relays.recipients)
       : undefined
   const shift = shiftMessages(chat.live, posts, inbox.actions)
   const timeline =
@@ -434,6 +450,10 @@ export function Team({
   }
   const active = live?.root.channel === channel
   const inDiscussion = active && (!open || open.id === (live.root.parent ?? live.root.id))
+  const previousReply =
+    inDiscussion && live.previous !== undefined
+      ? previousAssignment(live, posts, tasks)?.reply
+      : undefined
   const guiding = inDiscussion && team.canGuide && !live.canceled && live.turns + 1 < live.limit
   const stopReply = live && (
     <Button
@@ -458,6 +478,23 @@ export function Team({
     find('')
     toggle(false)
   }
+  // Follow a send even when the operator scrolled back to read history.
+  // Incoming replies alone should never take control of the scroll position.
+  const sentHere = useRef<{ key: string; id: string } | null>(null)
+  useLayoutEffect(() => {
+    const sent = sentHere.current
+    if (!sent) return
+    if (sent.key === key && !visible.some((p) => p.id === sent.id)) return
+    sentHere.current = null
+    if (sent.key === key) void conversation.current?.scrollToBottom('instant')
+  }, [key, visible])
+  const missingMention = ask?.phase === 'local' && draft.trimStart().startsWith('@')
+  const holdSend = !!(
+    missingMention ||
+    ask?.phase === 'blocked' ||
+    automatic?.phase === 'unavailable' ||
+    (ask?.phase === 'ready' && context?.phase === 'unavailable')
+  )
   function send(run?: Plan, channelSend = false) {
     if (privateChat) {
       if (dm.phase !== 'ready' || interrupted) return
@@ -478,9 +515,13 @@ export function Team({
       repo,
       body: draft.trim(),
       locations: rowDraft.locations,
-      quoted: rowDraft.quoted,
+      quoted:
+        rowDraft.quoted ??
+        (run?.thread?.focus === suggested?.id && run?.thread ? suggested : undefined),
       parent: run ? run.thread?.parent : parent,
     })
+    sentHere.current = { key, id: root.id }
+    updateLink({ type: 'clear' })
     selectReply(undefined)
     if (rowDraft.answerTo) steering.select({ phase: 'idle' })
     if (run) {
@@ -711,6 +752,7 @@ export function Team({
         data-branch={nested ? (linked ? 'joined' : 'detached') : undefined}
         data-continues={(nested && visible[index + 1]?.parent === p.parent) || undefined}
       >
+        {nested && <span aria-hidden className="reply-rail" />}
         <div className="portrait" data-person={p.author}>
           {p.author === 'You' && p.reply?.type !== 'note' ? (
             <UserRound aria-hidden size={16} />
@@ -1381,7 +1423,7 @@ export function Team({
             <div className="team-location">
               <h3 title={'#' + channel}>
                 {privateChat ? (
-                  person?.name || 'Profile unavailable'
+                  <ChangingText>{person?.name || 'Profile unavailable'}</ChangingText>
                 ) : open ? (
                   <Popover key={key}>
                     <PopoverTrigger asChild>
@@ -1421,7 +1463,7 @@ export function Team({
                     </PopoverContent>
                   </Popover>
                 ) : (
-                  '#' + channel
+                  <ChangingText>{'#' + channel}</ChangingText>
                 )}
               </h3>
               <small title={repo}>
@@ -1518,7 +1560,12 @@ export function Team({
             initial={inbox.location?.focus ? false : 'instant'}
             className="min-h-0"
           >
-            <ConversationContent className="team-timeline grid gap-0 p-0">
+            <ConversationContent
+              className={
+                'team-timeline grid gap-0 p-0' +
+                (visible.length && !filtered && !open ? ' team-chat-bottom' : '')
+              }
+            >
               {!visible.length && (
                 <div className="welcome">
                   {pinned || search ? (
@@ -1542,8 +1589,9 @@ export function Team({
                       </div>
                       <h2>Start a conversation in #{channel}</h2>
                       <p>
-                        Post an update to {repo} or start a read-only discussion with a pair or a
-                        saved team.
+                        {checkout
+                          ? 'Press Enter to get a reply. Mention two agents to have them compare notes, or use Post to share without a reply.'
+                          : 'Local posts only. Connect this project to chat with agents.'}
                       </p>
                       <div className="team-prompts">
                         {starters.map(({ title, body, Icon }) => (
@@ -1571,6 +1619,7 @@ export function Team({
               )}
               {inDiscussion && !filtered && (
                 <article
+                  data-live-reply=""
                   className={privateChat ? 'team-message' : 'team-message reply'}
                   data-branch={
                     privateChat
@@ -1580,13 +1629,16 @@ export function Team({
                         : 'detached'
                   }
                 >
+                  {!privateChat && <span aria-hidden className="reply-rail" />}
                   <div className="portrait">
                     <Portrait name={agentRole(speaker(live).agent)} />
                   </div>
                   <div className="min-w-0 flex-1">
                     <header className="team-message-heading">
                       <div className="team-byline">
-                        <strong>{speaker(live).agent.name}</strong>
+                        <strong>
+                          <ChangingText>{speaker(live).agent.name}</ChangingText>
+                        </strong>
                         {live.canceled ? (
                           'Stopping…'
                         ) : (
@@ -1613,8 +1665,11 @@ export function Team({
                         {stopReply}
                       </div>
                     </header>
-                    {!privateChat && visible.at(-1)?.id !== live.root.id && (
-                      <QuotedNote note={live.root} open={jump} />
+                    {!privateChat && (previousReply || visible.at(-1)?.id !== live.root.id) && (
+                      <QuotedNote note={previousReply || live.root} open={jump} />
+                    )}
+                    {current && !live.canceled && (
+                      <ReplyActivity task={current} inspect={() => show(current, 'Transcript')} />
                     )}
                     {team.stream && (
                       <MessageResponse
@@ -1661,6 +1716,9 @@ export function Team({
                     )
                   }
                 >
+                  {!live.canceled && (
+                    <TypingIndicator name={speaker(live).agent.name} session={current?.id} />
+                  )}
                   {live.limit > 1 && (
                     <span className="shrink-0 tabular-nums">
                       {live.turns + 1}/{live.limit}
@@ -1669,7 +1727,9 @@ export function Team({
                   <span className="truncate">
                     {live.limit === 1
                       ? speaker(live).agent.name + ' · ' + live.root.body.slice(0, 90)
-                      : live.team || live.root.body.slice(0, 90)}
+                      : speaker(live).agent.name +
+                        ' · ' +
+                        (live.team || live.root.body.slice(0, 90))}
                   </span>
                 </Button>
                 {stopReply}
@@ -1756,6 +1816,17 @@ export function Team({
                 </span>
               </div>
             )}
+            {suggested && automatic?.phase === 'ready' && latest && (
+              <ReplyTarget
+                quote={suggested}
+                recipient={automatic.name}
+                jump={() => jump(latest.answer)}
+                clear={() => {
+                  updateLink({ type: 'clear' })
+                  composer.current?.focus()
+                }}
+              />
+            )}
             {replyingTo && !pending && (
               <ReplyTarget
                 quote={replyingTo}
@@ -1772,7 +1843,19 @@ export function Team({
               />
             )}
             {ask?.phase === 'ready' && (
-              <AskBar key={key} plan={ask.plan} context={context} send={send} />
+              <AskBar
+                key={key}
+                trigger={askButton}
+                queued={!!live}
+                plan={ask.plan}
+                context={context}
+                send={(run) => send(run, true)}
+              />
+            )}
+            {missingMention && (
+              <div className="team-direction" role="status">
+                Choose a matching @agent and add a message, or use Post only.
+              </div>
             )}
             {ask?.phase === 'blocked' && (
               <div className="team-direction" role="status">
@@ -1785,6 +1868,15 @@ export function Team({
               </p>
             )}
             <MessageBar
+              holdSend={holdSend}
+              ask={
+                ask?.phase === 'ready' &&
+                !rowDraft?.answerTo &&
+                !waitingForAnswer &&
+                !possibleDuplicate
+                  ? () => askButton.current?.click()
+                  : undefined
+              }
               automatic={
                 automatic?.phase === 'ready'
                   ? { name: automatic.name, queued: !!live, send: () => send(automatic.plan, true) }
@@ -1793,7 +1885,7 @@ export function Team({
               recipients={
                 !privateChat && !orphan && checkout && !team.live ? { repo, agents } : undefined
               }
-              postOnly={!!waitingForAnswer || ask?.phase === 'ready'}
+              postOnly={holdSend || !!waitingForAnswer || ask?.phase === 'ready'}
               direct={privateChat ? (canQueue ? 'queue' : 'send') : undefined}
               blocked={privateChat && (dm.phase !== 'ready' || interrupted)}
               key={'composer:' + key}
@@ -1951,7 +2043,7 @@ function ChannelUnread({ inbox, channel }: { inbox: Inbox; channel: string }) {
   const count = inbox.unread.filter((p) => p.channel === channel).length
   return count ? (
     <small className="unread-count" aria-label={count + ' unread'}>
-      {count}
+      <ChangingText>{count}</ChangingText>
     </small>
   ) : null
 }

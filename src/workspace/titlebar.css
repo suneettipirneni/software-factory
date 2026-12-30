@@ -1,0 +1,71 @@
+/* The native traffic lights live at window coordinates (14,14). The
+   workspace and sidebar share one title row, even while the rail animates. */
+html[data-titlebar='mac'] .factory[data-compact] {
+  --bar-height: 42px;
+  --window-controls: 90px;
+}
+html[data-titlebar='mac'] .factory .topbar {
+  -webkit-app-region: drag;
+  user-select: none;
+  background: var(--background);
+  /* The difference between window and workspace width is the current
+     sidebar width, including the splitter. Never cover a native control. */
+  padding-left: max(10px, calc(var(--window-controls) + 100% - 100vw));
+}
+html[data-titlebar='mac']
+  .topbar
+  :is(button, a, input, select, [role='button'], [tabindex], .desk-option),
+html[data-titlebar='mac'] .rail .logo[data-slot] {
+  -webkit-app-region: no-drag;
+}
+html[data-titlebar='mac'] .rail::before {
+  content: '';
+  flex: none;
+  height: var(--bar-height);
+  margin-inline: -10px;
+  -webkit-app-region: drag;
+}
+html[data-titlebar='mac'] .factory .rail .logo[data-slot] {
+  height: 28px;
+  flex: none;
+  align-self: flex-end;
+  justify-content: center;
+  padding: 0;
+  width: 32px;
+  margin-block: -35px 7px;
+  position: relative;
+}
+html[data-titlebar='mac'] .rail .logo :is(img, span) {
+  display: none;
+}
+html[data-titlebar='mac'] .rail .logo svg {
+  margin: 0;
+  color: var(--muted-foreground);
+}
+html[data-titlebar='mac'] .rail .logo[data-slot]:hover {
+  background: var(--accent);
+}
+@container (max-width: 130px) {
+  html[data-titlebar='mac'] .factory .rail .logo[data-slot] {
+    margin-block: 4px;
+    align-self: center;
+  }
+  html[data-titlebar='mac'] .rail .logo svg {
+    display: block;
+    transform: scaleX(-1);
+  }
+}
+html[data-titlebar='mac']:has([data-state='open'][role='dialog']) .topbar,
+html[data-titlebar='mac']:has([data-state='open'][role='dialog']) .rail::before {
+  -webkit-app-region: no-drag;
+}
+
+/* A collapsed splitter runs directly behind the yellow window control.
+   End its visible and interactive area below the title row. */
+html[data-titlebar='mac'] .shell-group > .sidebar-grip {
+  clip-path: inset(var(--bar-height) -5px 0);
+}
+html[data-titlebar='mac'] .rail::before {
+  background: var(--background);
+  border-bottom: 1px solid var(--hairline);
+}

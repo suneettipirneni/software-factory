@@ -7,6 +7,7 @@ import { Toaster } from '@/components/ui/sonner'
 import './style.css'
 import '@/components/ui/workspace.css'
 import App from './App'
+import './workspace/titlebar.css'
 import { connected, flushWrites, hydrate, workspaceId } from './workspace/storage'
 
 type Startup = { phase: 'ready' } | { phase: 'unavailable' | 'changed'; message: string }

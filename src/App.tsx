@@ -1,3 +1,4 @@
+import { ChangingText } from '@/components/ui/changing-text'
 import type { CiTopic } from '../shared/ciTopic'
 import type { GitHubTopic } from '../shared/githubTopic'
 import type { BranchTopic } from '../shared/branchTopic'
@@ -320,7 +321,11 @@ export default function App() {
       reducedMotion={moving ? 'user' : 'always'}
       transition={{ duration: 0.19, ease: 'easeOut' }}
     >
-      <div className="factory" data-compact={desk.layout.compact}>
+      <div
+        className="factory"
+        data-motion={moving ? 'on' : 'off'}
+        data-compact={desk.layout.compact}
+      >
         <Navigation
           view={view}
           navigate={navigate}
@@ -383,7 +388,7 @@ export default function App() {
             <ChevronRight className="path-arrow" />
             <h2>
               <PageIcon />
-              {view}
+              <ChangingText>{view}</ChangingText>
             </h2>
             <div className="flex-1" />
             {view === 'Factory floor' && (

@@ -1,3 +1,4 @@
+import { ChangingText } from "./changing-text"
 import * as React from "react"
 import { cva, type VariantProps } from "class-variance-authority"
 import { cn } from "cn"
@@ -30,6 +31,7 @@ function Badge({
   className,
   variant = "default",
   asChild = false,
+  children,
   ...props
 }: React.ComponentProps<"span"> &
   VariantProps<typeof badgeVariants> & { asChild?: boolean }) {
@@ -41,7 +43,11 @@ function Badge({
       data-variant={variant}
       className={cn(badgeVariants({ variant }), className)}
       {...props}
-    />
+    >
+      {!asChild && (typeof children === "number" || typeof children === "string") ? (
+        <ChangingText>{children}</ChangingText>
+      ) : children}
+    </Comp>
   )
 }
 

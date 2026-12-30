@@ -38,6 +38,8 @@ const options = [
 const preview = { img: () => null }
 type Props = {
   recipients?: { repo: string; agents: RecordItem[] }
+  holdSend: boolean
+  ask?: () => void
   postOnly?: boolean
   automatic?: { queued: boolean; name: string; send: () => void }
   direct?: 'queue' | 'send'
@@ -72,6 +74,8 @@ function preserveNewFocus(event: Event) {
 export function MessageBar({
   direct,
   recipients,
+  holdSend,
+  ask,
   postOnly,
   automatic,
   blocked,
@@ -100,7 +104,7 @@ export function MessageBar({
     draft,
     edit,
     send: () => {
-      if (!blocked) (automatic?.send ?? send)()
+      if (!blocked && !holdSend) (ask ?? automatic?.send ?? send)()
     },
     back,
     locked,
@@ -161,7 +165,14 @@ export function MessageBar({
           ))}
           <DropdownMenuSeparator />
           <p className="px-2 py-1 text-xs text-muted-foreground">
-            {automatic || direct ? 'Enter sends' : 'Enter posts'} · ⇧ Enter adds a line
+            {holdSend
+              ? 'Post only skips an agent reply'
+              : ask
+                ? 'Enter asks'
+                : automatic || direct
+                  ? 'Enter sends'
+                  : 'Enter posts'}{' '}
+            · ⇧ Enter adds a line
           </p>
         </DropdownMenuContent>
       </DropdownMenu>
@@ -216,7 +227,7 @@ export function MessageBar({
         className="team-post"
         data-saved={saved || undefined}
         title={
-          automatic
+          automatic || ask || holdSend
             ? 'Post without an agent reply'
             : direct
               ? direct === 'queue'
@@ -231,7 +242,7 @@ export function MessageBar({
           <Spinner aria-hidden className="motion-reduce:animate-none" />
         ) : saved ? (
           <Check />
-        ) : !automatic ? (
+        ) : !automatic && !postOnly ? (
           <Send />
         ) : null}
         {saving

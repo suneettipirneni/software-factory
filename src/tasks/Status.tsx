@@ -1,3 +1,4 @@
+import { ChangingText } from '@/components/ui/changing-text'
 import { Badge } from '@/components/ui/badge'
 import { outcome } from './display'
 import { colors, type Task } from './types'
@@ -15,7 +16,7 @@ export function Status({ task: t }: { task: Task }) {
   return (
     <Badge variant="secondary" className="status">
       <i style={{ background: tone }} />
-      {status}
+      <ChangingText>{status}</ChangingText>
     </Badge>
   )
 }

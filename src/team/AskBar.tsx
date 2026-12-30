@@ -9,10 +9,14 @@ import type { Plan } from './discussion'
 import { selection, type ThreadContext } from './threadAsk'
 
 export function AskBar({
+  trigger,
+  queued,
   plan,
   context,
   send,
 }: {
+  trigger: React.RefObject<HTMLButtonElement | null>
+  queued: boolean
   plan: Plan
   context?: ThreadContext
   send: (plan: Plan) => void
@@ -44,7 +48,9 @@ export function AskBar({
           {changed ? 'Thread changed' : 'Read-only · ' + (plan.limit === 1 ? '1 turn' : '2 turns')}
         </span>
       </span>
-      <span className="team-local-hint">Enter posts without a reply</span>
+      <span className="team-local-hint">
+        {current ? 'Enter reviews context' : queued ? 'Enter queues' : 'Enter sends'}
+      </span>
       {current && messages && (
         <Popover
           onOpenChange={(open) => {
@@ -52,7 +58,7 @@ export function AskBar({
           }}
         >
           <PopoverTrigger asChild>
-            <Button size="sm" title="Review thread context">
+            <Button ref={trigger} size="sm" title="Review thread context">
               <MessagesSquare />
               {label}
             </Button>
@@ -130,7 +136,7 @@ export function AskBar({
         </Popover>
       )}
       {!current && (
-        <Button size="sm" onClick={() => send(plan)}>
+        <Button ref={trigger} size="sm" onClick={() => send(plan)}>
           <MessagesSquare />
           {label}
         </Button>

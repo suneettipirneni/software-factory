@@ -4,7 +4,6 @@
   --inset: 12px;
   --face: 30px;
   --space: 10px;
-  --rail: color-mix(in srgb, var(--muted-foreground) 32%, transparent);
   display: grid;
   grid-template-columns:
     var(--inset) [avatar] var(--face) var(--space)
@@ -46,31 +45,35 @@
 .team-timeline > .team-message.reply > .portrait + div {
   grid-column: body / -2;
 }
-.team-timeline > .team-message.reply::before,
-.team-timeline > .team-message.reply[data-continues]::after {
-  content: '';
+/* Composite the opaque elbow and spine together. Alpha on each stroke
+   separately makes their shared vertical segment visibly brighter. */
+.team-timeline .reply-rail {
   pointer-events: none;
   grid-column: avatar / reply;
-  grid-row: 1;
   position: absolute;
-  left: calc(var(--face) / 2);
-  right: 4px;
-  top: -8px;
+  inset: 0 4px 0 calc(var(--face) / 2);
+  color: var(--muted-foreground);
+  opacity: 0.32;
+}
+.team-timeline .reply-rail::before {
+  content: '';
+  display: block;
   height: calc(var(--face) / 2 + 7px);
-  border: solid var(--rail);
+  border: solid currentColor;
   border-width: 0 0 1px 1px;
   border-bottom-left-radius: 9px;
 }
-.team-timeline > .team-message.reply[data-branch='detached']::before {
-  top: 2px;
+.team-timeline [data-branch='detached'] > .reply-rail {
+  top: 10px;
+}
+.team-timeline [data-branch='detached'] > .reply-rail::before {
   height: calc(var(--face) / 2 - 3px);
 }
-.team-timeline > .team-message.reply[data-continues]::after {
-  top: 3px;
-  bottom: -8px;
-  height: auto;
-  border-width: 0 0 0 1px;
-  border-radius: 0;
+.team-timeline [data-continues] > .reply-rail::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-left: 1px solid currentColor;
 }
 .team-page .team-timeline .team-message-heading {
   display: grid;
@@ -93,5 +96,51 @@
     --inset: 8px;
     --face: 24px;
     --space: 6px;
+  }
+}
+
+/* Keep short exchanges beside the editor. Tall histories still scroll from
+   their first line, and focused threads retain their own reading position. */
+.team-timeline.team-chat-bottom {
+  min-height: 100%;
+  align-content: end;
+}
+
+.team-timeline [data-live-reply] .team-typing {
+  color: var(--primary);
+  width: 26px;
+  height: 16px;
+}
+.team-timeline [data-live-reply] > .portrait {
+  position: relative;
+}
+.team-timeline [data-live-reply] > .portrait::after {
+  content: '';
+  position: absolute;
+  bottom: -1px;
+  right: -1px;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--primary);
+  box-shadow: 0 0 0 2px var(--background);
+}
+@media (prefers-reduced-motion: no-preference) {
+  .team-timeline [data-live-reply] > .portrait::after {
+    animation: team-pulse 1.6s ease-in-out infinite;
+  }
+  .team-timeline [data-live-reply] {
+    animation: team-arrive 150ms ease-out;
+  }
+}
+@keyframes team-pulse {
+  50% {
+    opacity: 0.5;
+  }
+}
+@keyframes team-arrive {
+  from {
+    opacity: 0.4;
+    transform: translateY(3px);
   }
 }

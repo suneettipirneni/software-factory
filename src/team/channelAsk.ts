@@ -20,7 +20,7 @@ export function addressedProfiles(text: string, profiles: string[]) {
   return { names, end }
 }
 
-// Mentions decorate ordinary posts too. Only an explicit Ask action spends turns.
+// Only leading, unambiguous names with a message can address a turn.
 export function channelAsk(
   repo: string,
   channel: string,

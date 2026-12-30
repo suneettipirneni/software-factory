@@ -1,3 +1,4 @@
+import { ChangingText } from '@/components/ui/changing-text'
 import {
   Archive,
   CheckCheck,
@@ -60,7 +61,9 @@ export function SessionPulse({
           >
             <Icon />
             <span>{name}</span>
-            <strong>{count}</strong>
+            <strong>
+              <ChangingText>{count}</ChangingText>
+            </strong>
             <i style={{ width: (rows.length ? (count / rows.length) * 100 : 0) + '%' }} />
           </Button>
         )

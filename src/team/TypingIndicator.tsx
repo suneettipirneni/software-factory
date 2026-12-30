@@ -1,4 +1,6 @@
-import { currentWork } from '../tasks/activity'
+import { Button } from '@/components/ui/button'
+import { Terminal } from 'lucide-react'
+import { commandPhase, isTestCommand, currentWork } from '../tasks/activity'
 import type { Task } from '../tasks/types'
 
 export function WorkActivity({
@@ -41,5 +43,31 @@ export function TypingIndicator({ name, session }: { name: string; session?: num
         <circle cx="18" cy="8" r="2" />
       </svg>
     </span>
+  )
+}
+
+// Command output and arguments can contain private data. Keep them inside
+// the transcript and project only observed activity into the channel.
+export function ReplyActivity({ task, inspect }: { task: Task; inspect: () => void }) {
+  const steps = task.entries.slice(task.base || 0).filter((e) => e.kind === 'tool')
+  const last = steps.at(-1)
+  if (!last) return null
+  const phase = commandPhase(last)
+  const label =
+    phase === 'running'
+      ? isTestCommand(last.text)
+        ? 'Running tests'
+        : 'Running a command'
+      : phase === 'failed'
+        ? 'Command failed'
+        : steps.length === 1
+          ? '1 command'
+          : steps.length + ' commands'
+  return (
+    <Button size="xs" variant="ghost" className="text-muted-foreground" onClick={inspect}>
+      <Terminal />
+      {label}
+      <span className="sr-only"> · Open transcript</span>
+    </Button>
   )
 }

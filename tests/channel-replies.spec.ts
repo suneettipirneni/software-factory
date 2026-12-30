@@ -233,7 +233,7 @@ test('a quoted reply queues behind unrelated work and retains only its selected 
     await expect(page.getByText('Reply queued · Lead')).toBeVisible()
     await expect(field).toHaveText('')
     await field.fill('Later note for humans only')
-    await button('Post').click()
+    await button('Post only').click()
     await expect(field).toHaveText('')
     expect(prompts).toHaveLength(2)
     if (process.env.FACTORY_EVIDENCE)
@@ -298,6 +298,52 @@ test('a reply stays with the original agent when another profile takes its forme
   await field.fill('Check that again')
   await expect(page.getByText(/original agent is unavailable/)).toBeVisible()
   await field.press('Enter')
+  await expect(field).toHaveText('Check that again')
+  await page.getByRole('button', { name: 'Post only' }).click()
   await expect(field).toHaveText('')
   expect(sessions).toHaveLength(2)
+})
+
+test('Enter queues a named pair, then continues the last agent’s answer in place', async ({
+  page,
+}) => {
+  const sent: string[] = []
+  let release!: () => void
+  const gate = new Promise<void>((resolve) => {
+    release = resolve
+  })
+  await page.route('**/api/start', async (route) => {
+    sent.push(route.request().postDataJSON().prompt)
+    if (sent.length === 1) await gate
+    await route.continue()
+  })
+  await page.goto('/')
+  await page.getByTitle('Team', { exact: true }).click()
+  const field = page.getByLabel('Team message', { exact: true })
+  const replies = page.locator('[data-chat-receipt^="discussion-"]')
+  await field.fill('@Lead Check prices')
+  await field.press('Enter')
+  try {
+    await expect(page.getByRole('status', { name: 'Lead is typing' })).toBeVisible()
+    await field.fill('@Builder @Reviewer Check the discount')
+    await field.press('Enter')
+    await expect(field).toHaveText('')
+    await expect.poll(() => sent.length).toBe(1)
+  } finally {
+    release()
+  }
+  await expect(replies).toHaveCount(3, { timeout: 30000 })
+  await field.fill('What if we swap those?')
+  await expect(page.getByText('Replying to Reviewer', { exact: true })).toBeVisible()
+  await page.getByLabel('Clear reply target').click()
+  await expect(page.getByLabel('Send to Lead', { exact: true })).toBeVisible()
+  await field.fill('')
+  await field.fill('Why is that?')
+  await expect(page.getByLabel('Send to Reviewer', { exact: true })).toBeVisible()
+  await field.press('Enter')
+  await expect(replies).toHaveCount(4, { timeout: 15000 })
+  expect(sent).toHaveLength(4)
+  expect(sent[3]).toContain('"replyTarget":true')
+  expect(sent[3]).toContain('Check the discount')
+  expect(sent[3]).not.toContain('Check prices')
 })

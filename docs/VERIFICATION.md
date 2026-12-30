@@ -549,3 +549,31 @@ After a production build, `node --experimental-strip-types tests/team-picker-liv
 The first answer was −300 for `payable(200, 500)`. Searching for `payable` and opening the answer started no work. The follow-up asked to swap the arguments and returned 300. SQLite held two completed ephemeral jobs. After a full service restart the quote still led back to the question, no additional job appeared and the source file was unchanged.
 
 For UI review, exercise `src/team/RecentAnswers.tsx` in the Team channel header with `tests/recent-answers.spec.ts`. Check the empty composer shortcut, search, focus after selection and Escape, channel and thread draft preservation, and two different speakers in one conversation. The picker lists up to 30 verified answers per public channel. A changed selection requires reopening the picker.
+
+## Team replies, motion and macOS window controls · December 30, 2026
+
+Two signed-in checks ran against disposable checkouts. The first used
+`node --experimental-strip-types tests/team-picker-live.cjs --channel --continue --signed-in`.
+Lead returned −300 for the original checkout and 300 when asked to swap the arguments.
+The second message carried the selected exchange automatically. Both answers survived
+a restart with two jobs total. The test took 24.7 seconds.
+
+In the second check, `node --experimental-strip-types tests/team-picker-live.cjs --signed-in`,
+Enter sent the question to Builder and Reviewer. Reviewer received Builder's exact
+answer and the live quotation pointed to Builder. Both replies survived reload.
+The two read-only turns took 39.8 seconds including restart. Both tests verified
+that the original source was unchanged. Real response times vary.
+
+For UI review, open Team and exercise `src/team/Team.tsx`, `AskBar.tsx`,
+`MessageBar.tsx` and `messageGrid.css`. Send a typo, correct it, queue a pair,
+then type “What if we swap those?” and clear the suggested reply. Check the
+thread branches at 1× and 2× with `tests/reply-rail.spec.ts`, including the
+reduced-motion path for `src/components/ui/changing-text.tsx`. Follow-up
+recognition uses English phrases and only the most recent eligible exchange.
+
+Run `pnpm desktop:build && node tests/mac-titlebar.cjs` on macOS to exercise
+`desktop/main.ts`, `desktop/update.cjs` and `src/workspace/titlebar.css`.
+The development Electron window reported native controls at (14,14), a 42px
+toolbar and clickable search with the rail expanded, collapsed, narrowed to
+an 800px window and restored. Renderer screenshots omit native traffic lights.
+Check the packaged build visually in fullscreen and windowed mode before release.

@@ -109,12 +109,14 @@ async function publicChat(editor) {
     await search.press('Enter')
     await expect(editor).toBeFocused()
     assert.equal(requests.length, 1)
-  } else await answers().first().getByTitle('Reply to thread').click()
-  await expect(button('Clear reply target')).toBeVisible()
+  } else if (!process.argv.includes('--continue'))
+    await answers().first().getByTitle('Reply to thread').click()
   await editor.fill(
     'What if we swap those two arguments? Give just the new number. No edits or network.',
   )
-  await button('Send to Lead').click()
+  await expect(button('Clear reply target')).toBeVisible()
+  await shot('03-context', 'Follow-up linked to Lead')
+  await editor.press('Enter')
   await expect(answers()).toHaveCount(2, { timeout: 120000 })
   await page.evaluate(() => window.__factoryFlushWrites())
   const bodies = verifyJournal()
@@ -159,9 +161,15 @@ async function run() {
   await expect(button('Ask both')).toBeVisible()
   await shot('02-draft', 'Draft ready with no launches')
   assert.equal(requests.length, 0)
-  await button('Ask both').click()
+  await editor.press('Enter')
   await expect(answers()).toHaveCount(1, { timeout: 120000 })
-  await shot('03-first', 'First reply visible')
+  await expect(
+    page
+      .locator('.team-message')
+      .filter({ has: page.locator('.team-typing') })
+      .locator('.quoted-note'),
+  ).toContainText('Builder')
+  await shot('03-first', 'Reviewer picked up Builder’s reply')
   await expect(answers()).toHaveCount(2, { timeout: 120000 })
   await expect(answers().last().locator('.quoted-note')).toContainText('Builder')
   await page.evaluate(() => window.__factoryFlushWrites())

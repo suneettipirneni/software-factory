@@ -1,3 +1,4 @@
+import { ChangingText } from '@/components/ui/changing-text'
 import { useWorkspaceSignal } from './useWorkspaceHealth'
 import { Fragment, useState, useLayoutEffect, useRef, type ReactNode } from 'react'
 import { usePanelRef } from 'react-resizable-panels'
@@ -209,7 +210,12 @@ export function Navigation({
                         >
                           <Icon />
                           <span>{name === 'Team' ? 'Team chat' : name}</span>
-                          {!!counts[name] && <small> {counts[name]}</small>}
+                          {!!counts[name] && (
+                            <small>
+                              {' '}
+                              <ChangingText>{counts[name] ?? 0}</ChangingText>
+                            </small>
+                          )}
                         </Button>
                       </TooltipTrigger>
                       <TooltipContent side="right">
@@ -242,7 +248,10 @@ export function Navigation({
             {health.tone === 'normal' ? <Monitor /> : <TriangleAlert />}
             <span>
               {folder}
-              <small> {status}</small>
+              <small>
+                {' '}
+                <ChangingText>{status}</ChangingText>
+              </small>
             </span>
             <i data-connected={!!workspace} />
           </Button>

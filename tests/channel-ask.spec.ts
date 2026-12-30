@@ -1,6 +1,6 @@
 import { test } from './fixtures/workspace'
 import { expect } from '@playwright/test'
-test('channel mentions stay local until explicitly asked, then the two replies use the same thread', async ({
+test('Post only stays local and Enter addresses channel mentions, then the two replies use the same thread', async ({
   page,
 }) => {
   const sent: Array<{
@@ -15,7 +15,7 @@ test('channel mentions stay local until explicitly asked, then the two replies u
   await page.getByTitle('Team', { exact: true }).click()
   const field = page.getByLabel('Team message', { exact: true })
   await field.fill('@Builder FYI, local only')
-  await field.press('Enter')
+  await page.getByRole('button', { name: 'Post only' }).click()
   await expect(field).toHaveText('')
   await expect(page.getByText('@Builder FYI, local only', { exact: true })).toBeVisible()
   expect(sent).toHaveLength(0)
@@ -26,7 +26,7 @@ test('channel mentions stay local until explicitly asked, then the two replies u
   expect(
     await page.locator('.team-ask').evaluate((e) => e.scrollWidth - e.clientWidth),
   ).toBeLessThanOrEqual(1)
-  await ask.click()
+  await field.press('Enter')
   const answers = page
     .locator('[data-chat-receipt^="discussion-"] p')
     .filter({ hasText: /^Factory ready$/ })
@@ -223,4 +223,23 @@ test('switching channels preserves folded findings and unread navigation opens t
   )
   await expect(page.locator('.team-message[data-jump]')).toBeFocused()
   await expect(channels.locator('.unread-count')).toHaveCount(0)
+})
+
+test('a mistyped recipient keeps the draft until corrected or explicitly posted', async ({
+  page,
+}) => {
+  const starts: string[] = []
+  page.on('request', (r) => {
+    if (r.url().endsWith('/api/start')) starts.push(r.postDataJSON().prompt)
+  })
+  await page.goto('/')
+  await page.getByTitle('Team', { exact: true }).click()
+  const field = page.getByLabel('Team message', { exact: true })
+  await field.fill('@Buildre can you check this?')
+  await field.press('Enter')
+  await expect(field).toHaveText('@Buildre can you check this?')
+  await expect(page.getByText(/Choose a matching @agent/)).toBeVisible()
+  await page.getByRole('button', { name: 'Post only', exact: true }).click()
+  await expect(field).toHaveText('')
+  expect(starts).toHaveLength(0)
 })

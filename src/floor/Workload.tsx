@@ -1,3 +1,4 @@
+import { ChangingText } from '@/components/ui/changing-text'
 import { useState } from 'react'
 import { ChevronDown, Crosshair } from 'lucide-react'
 import { Button } from '@/components/ui/button'
@@ -40,13 +41,22 @@ export function Workload({
           title="Inspect workload by phase"
         >
           <span>
-            <b>{active}</b> active
+            <b>
+              <ChangingText>{active}</ChangingText>
+            </b>{' '}
+            active
           </span>
           <span>
-            <b>{queued}</b> queued
+            <b>
+              <ChangingText>{queued}</ChangingText>
+            </b>{' '}
+            queued
           </span>
           <span data-alert={pending.length > 0}>
-            <b>{pending.length}</b> {pending.length === 1 ? 'needs' : 'need'} attention
+            <b>
+              <ChangingText>{pending.length}</ChangingText>
+            </b>{' '}
+            {pending.length === 1 ? 'needs' : 'need'} attention
           </span>
           <ChevronDown />
         </Button>

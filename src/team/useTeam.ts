@@ -205,7 +205,7 @@ export function useTeam(store: ReturnType<typeof useTasks>) {
     if (!running) return discuss(root, plan)
     if (
       !existingThread(root, latest.current, root.repo, root.channel, plan.thread) ||
-      plan.limit !== 1 ||
+      (plan.limit !== 1 && !(plan.limit === 2 && plan.askedIn === root.channel)) ||
       (plan.askedIn !== root.channel && !root.channel.startsWith('@')) ||
       (active.current.phase !== 'starting' && active.current.phase !== 'running') ||
       root.repo !== running.root.repo
