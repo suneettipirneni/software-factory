@@ -123,3 +123,66 @@ test('canceling, multi-agent, direct or nested sends cannot capture a fresh draf
     'unavailable',
   )
 })
+
+test('the third question gets both verified exchanges and no unrelated comments', () => {
+  const first = queued()
+  const second = resolveFollowUp(first, [root, answer, question], [task])
+  assert.equal(second.root.quoted?.id, answer.id)
+  const secondTask: Task = {
+    ...task,
+    id: 2,
+    job: 'second',
+    entries: [{ kind: 'assistant', text: 'Zero payments cannot be refunded.' }],
+    handoff: {
+      ...task.handoff!,
+      discussion: question.id,
+      topic: question.body,
+      attempt: first.attempt,
+    },
+  }
+  const secondAnswer = replyPost(second, secondTask)
+  const unrelated = { ...question, id: 'other', body: 'Private review note' }
+  const target = continuation({ phase: 'fresh' }, { ...begin, live: second })
+  assert.equal(target.phase, 'waiting')
+  const route = pendingFollowUp(
+    target,
+    'web',
+    'general',
+    [agent],
+    [root, answer, second.root, unrelated],
+  )
+  assert.equal(route.phase, 'ready')
+  const third = { ...question, id: 'third', created: 18, body: 'Why is that?' }
+  const queuedThird = { ...route.plan, root: third, turns: 0, attempt: crypto.randomUUID() }
+  const saved = checkpoint(queuedThird, { phase: 'paused' })
+  const next = restoreTurn({ ...third, discussion: saved })
+  assert.ok(next)
+  const rows = [root, answer, second.root, unrelated, secondAnswer, third]
+  const tasks = [task, secondTask]
+  const resolved = resolveFollowUp(next, rows, tasks)
+  assert.deepEqual(
+    resolved.thread?.messages.map((row) => row.id),
+    [root.id, answer.id, question.id, secondAnswer.id],
+  )
+  assert.equal(resolved.thread?.focus, secondAnswer.id)
+  assert.equal(resolved.root.quoted?.id, secondAnswer.id)
+  assert.throws(
+    () =>
+      resolveFollowUp(
+        next,
+        rows.filter((row) => row !== answer),
+        tasks,
+      ),
+    /unavailable/,
+  )
+  assert.throws(
+    () =>
+      resolveFollowUp(
+        next,
+        rows.map((row) => (row === answer ? { ...row, body: 'edited' } : row)),
+        tasks,
+      ),
+    /unavailable/,
+  )
+  assert.throws(() => resolveFollowUp(next, rows, [secondTask]), /unavailable/)
+})

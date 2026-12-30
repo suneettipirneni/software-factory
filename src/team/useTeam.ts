@@ -92,6 +92,24 @@ export function useTeam(store: ReturnType<typeof useTasks>) {
   async function launch(turn: DiscussionTurn) {
     const retry = turn.attempt && receipts.current.get(turn.attempt)
     try {
+      // Save the same quote a manual reply would have carried. This lets a
+      // subsequent question follow the exchange, even after a restart.
+      if (turn.after && !retry) {
+        const resolved = resolveFollowUp(turn, latest.current, store.tasks)
+        const matches = latest.current.filter(
+          (p) => p.repo === turn.root.repo && p.id === turn.root.id,
+        )
+        const row = matches[0]
+        if (
+          matches.length !== 1 ||
+          row.discussion?.attempt !== turn.attempt ||
+          row.body !== turn.root.body ||
+          row.parent !== turn.root.parent ||
+          row.channel !== turn.root.channel
+        )
+          throw Error('The queued question changed. Reopen the thread before sending.')
+        save(latest.current.map((p) => (p === row ? { ...p, quoted: resolved.root.quoted } : p)))
+      }
       // Journal the intent and previous reply before spending another turn.
       await flushWrites()
       const now = active.current

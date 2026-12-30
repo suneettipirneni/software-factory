@@ -1,0 +1,69 @@
+.thread-workspace {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+  min-width: 0;
+  container: thread-workspace / inline-size;
+}
+.thread-workspace:not([data-split]) > .inner-group > :not(:last-child) {
+  display: none !important;
+}
+.thread-workspace:not([data-split]) > .inner-group > :last-child {
+  flex: 1 !important;
+}
+@container thread-workspace (max-width: 759px) {
+  .inner-group[data-space='thread'] > :not(:last-child) {
+    display: none !important;
+  }
+  .inner-group[data-space='thread'] > :last-child {
+    flex: 1 !important;
+  }
+}
+.thread-workspace .editor-pane > div:has(.channel-overview) {
+  height: 100%;
+  min-height: 0;
+}
+.channel-overview {
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+}
+.channel-overview > button[data-slot] {
+  height: 46px;
+  flex: none;
+  border-radius: 0;
+  border-bottom: 1px solid var(--border);
+  padding-inline: 16px;
+}
+.channel-overview button.channel-summary[data-slot] {
+  display: grid;
+  grid-template-columns: 30px minmax(0, 1fr);
+  align-items: start;
+  text-align: left;
+  padding: 10px 16px;
+  width: 100%;
+  height: auto;
+  border-radius: 0;
+  font-size: 14px;
+  line-height: 20px;
+  font-weight: 400;
+  white-space: normal;
+}
+.channel-summary time {
+  color: var(--muted-foreground);
+  font-size: 11px;
+  white-space: nowrap;
+}
+.channel-overview .channel-summary[aria-current] {
+  background: #b399ff16;
+  box-shadow: inset 3px 0 #b69cec;
+}
+.team-page .team-channels button[aria-current='page'] {
+  background: #b99af92b;
+  color: #e4d9ff;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .channel-overview {
+    animation: enter-pane 160ms ease-out;
+  }
+}

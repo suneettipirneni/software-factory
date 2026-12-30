@@ -9,6 +9,7 @@ type Continuation =
       key: string
       profile: string
       attempt: string
+      parent?: string
       question: ReturnType<typeof quoteReply>
     }
   | { phase: 'linked'; key: string; profile: string; quote: ReturnType<typeof quoteReply> }
@@ -26,7 +27,7 @@ export function continuation(state: Continuation, event: Event): Continuation {
     live?.attempt &&
     live.askedIn === live.root.channel &&
     live.limit === 1 &&
-    !live.root.parent &&
+    (!live.root.parent || live.thread?.focus || live.after) &&
     !live.canceled
   )
     return {
@@ -34,6 +35,7 @@ export function continuation(state: Continuation, event: Event): Continuation {
       key: event.key,
       profile: live.speakers[0].agent.id,
       attempt: live.attempt,
+      parent: live.root.parent,
       question: quoteReply(live.root),
     }
   const row = event.latest

@@ -356,9 +356,14 @@ test('an in-flight follow-up waits for the named agent and uses only their answe
   const held = new Promise<void>((resolve) => {
     release = resolve
   })
+  let continueSecond!: () => void
+  const second = new Promise<void>((resolve) => {
+    continueSecond = resolve
+  })
   await page.route('**/api/start', async (route) => {
     calls.push(route.request().postDataJSON())
     if (calls.length === 1) await held
+    if (calls.length === 2) await second
     await route.continue()
   })
   await page.goto('/')
@@ -383,10 +388,30 @@ test('an in-flight follow-up waits for the named agent and uses only their answe
   } finally {
     release()
   }
-  await expect(page.locator('[data-chat-receipt^="discussion-"]')).toHaveCount(2, {
+  try {
+    await expect.poll(() => calls.length, { timeout: 15000 }).toBe(2)
+    await field.fill('And if it is below zero?')
+    await page.getByLabel('Preview reply context').click()
+    const preview = page.getByRole('dialog', { name: 'Reply context' })
+    await expect(preview).toContainText('Inspect the refund calculation')
+    await expect(preview).toContainText('What if the price is zero?')
+    await expect(preview).not.toContainText('Unrelated billing data')
+    await page.keyboard.press('Escape')
+    await expect(page.getByText('Follow up with Builder')).toBeVisible()
+    await expect(page.getByRole('button', { name: 'Queue for Builder' })).toBeVisible()
+    await field.press('Enter')
+    await expect(page.getByText('Reply queued · Builder')).toBeVisible()
+  } finally {
+    continueSecond()
+  }
+  await expect(page.locator('[data-chat-receipt^="discussion-"]')).toHaveCount(3, {
     timeout: 18000,
   })
-  expect(calls.map((c) => c.origin.reporter)).toEqual(['Builder', 'Builder'])
+  expect(calls.map((c) => c.origin.reporter)).toEqual(['Builder', 'Builder', 'Builder'])
+  expect(calls[2].prompt.match(/\*\*Factory\*\* ready/g)).toHaveLength(2)
+  expect(calls[2].prompt).toContain('What if the price is zero?')
+  expect(calls[2].prompt).toContain('And if it is below zero?')
+  expect(calls[2].prompt).not.toContain('Unrelated billing data')
   expect(calls[1].prompt).toContain('Inspect the refund calculation')
   expect(calls[1].prompt).toContain('**Factory** ready')
   expect(calls[1].prompt).toContain('"replyTarget":true')

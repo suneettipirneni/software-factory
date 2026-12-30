@@ -5,7 +5,12 @@ import { discussionLinks } from './discussionQuotes.ts'
 import { threadContext, quoteReply, matchesQuote } from './threadAsk.ts'
 import { directChat } from './directChat.ts'
 
-type Target = { profile: string; attempt: string; question: ReturnType<typeof quoteReply> }
+type Target = {
+  parent?: string
+  profile: string
+  attempt: string
+  question: ReturnType<typeof quoteReply>
+}
 type Route = { phase: 'ready'; plan: Plan; name: string } | { phase: 'unavailable'; reason: string }
 
 // Only pin the question at send time. The answer may not exist yet.
@@ -15,13 +20,14 @@ export function pendingFollowUp(
   channel: string,
   agents: RecordItem[],
   posts: TeamPost[],
+  parents?: ReadonlyMap<TeamPost, TeamPost>,
 ): Route {
   const roots = posts.filter((p) => p.repo === repo && p.id === target.question.id)
   const root = roots[0]
   const chat = directChat('@' + target.profile, repo, agents, true, false)
   if (
     roots.length !== 1 ||
-    root.parent ||
+    root.parent !== target.parent ||
     root.author !== 'You' ||
     root.channel !== channel ||
     !matchesQuote(root, target.question) ||
@@ -32,7 +38,17 @@ export function pendingFollowUp(
       phase: 'unavailable',
       reason: 'The original question or recipient changed. Clear the reply target to start fresh.',
     }
-  const context = threadContext(repo, channel, root.id, [{ ...root, discussion: undefined }])
+  const question = { ...root, discussion: undefined }
+  const context = root.parent
+    ? threadContext(
+        repo,
+        channel,
+        root.parent,
+        posts.map((row) => (row === root ? question : row)),
+        target.question,
+        parents,
+      )
+    : threadContext(repo, channel, root.id, [question])
   if (context.phase !== 'ready') return context
   return {
     phase: 'ready',
@@ -67,7 +83,7 @@ export function resolveFollowUp(
     matches.length !== 1 ||
     task.profileId !== turn.speakers[0].agent.id ||
     task.handoff?.limit !== 1 ||
-    task.handoff.discussion !== thread.parent
+    task.handoff.discussion !== (thread.focus ?? thread.parent)
   )
     return reject()
   const { parents } = discussionLinks(root.repo, posts, tasks)
@@ -75,23 +91,49 @@ export function resolveFollowUp(
   if (!pair) return reject()
   const [answer, question] = pair
   if (
-    question.parent ||
-    question.id !== thread.parent ||
+    (question.parent ?? question.id) !== thread.parent ||
+    question.id !== (thread.focus ?? thread.parent) ||
     question.channel !== root.channel ||
     question.discussion ||
     question.created > root.created ||
-    thread.messages.length !== 1 ||
-    thread.messages[0].body !== quoteReply(question).body
+    thread.messages.at(-1)?.id !== question.id
   )
     return reject()
+  // Reconstruct only the chain selected at send time. A sibling reply can
+  // arrive while we wait, but it cannot join the prompt.
+  const ids = new Set(thread.messages.map((m) => m.id))
+  const chain = posts.filter((p) => p.repo === root.repo && ids.has(p.id))
+  if (chain.length !== ids.size) return reject()
+  for (const row of chain) {
+    const saved = thread.messages.find((m) => m.id === row.id)
+    if (
+      !saved ||
+      row.author !== saved.author ||
+      row.channel !== root.channel ||
+      quoteReply(row).body !== saved.body ||
+      (row.author !== 'You' && !parents.has(row))
+    )
+      return reject()
+  }
+  const quote = quoteReply(answer)
+  if (root.quoted && !matchesQuote(answer, root.quoted)) return reject()
   const context = threadContext(
     root.repo,
     root.channel,
-    question.id,
-    [question, answer],
-    quoteReply(answer),
+    thread.parent,
+    [...chain, answer],
+    quote,
     parents,
   )
   if (context.phase !== 'ready') return reject()
-  return { ...turn, after: undefined, thread: context.brief }
+  const expected = [
+    thread.parent,
+    ...[...thread.messages.slice(1).map((m) => m.id), answer.id].slice(-6),
+  ]
+  if (
+    context.brief.messages.length !== expected.length ||
+    context.brief.messages.some((m, i) => m.id !== expected[i])
+  )
+    return reject()
+  return { ...turn, root: { ...root, quoted: quote }, after: undefined, thread: context.brief }
 }

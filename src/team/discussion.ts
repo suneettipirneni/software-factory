@@ -136,7 +136,10 @@ function inScope(plan: Plan, root: TeamPost) {
   if (!plan.speakers.length) return false
   if (
     plan.after &&
-    (!plan.askedIn || plan.limit !== 1 || plan.thread?.messages.length !== 1 || plan.thread.focus)
+    (!plan.askedIn ||
+      plan.limit !== 1 ||
+      !plan.thread ||
+      (plan.thread.messages.length !== 1 && plan.thread.focus !== plan.thread.messages.at(-1)?.id))
   )
     return false
   if (plan.askedIn !== undefined) {

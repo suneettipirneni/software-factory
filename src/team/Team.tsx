@@ -1,3 +1,4 @@
+import { ChannelOverview } from './ChannelOverview'
 import { ChangingText } from '@/components/ui/changing-text'
 import { pendingFollowUp } from './pendingFollowUp'
 import { continues, continuation, followUp } from './continuation'
@@ -186,7 +187,7 @@ export function Team({
     (t) =>
       t.repo === repo && t.stage !== 'Done' && t.stage !== 'Queued' && t.source !== 'Transcript',
   )
-  const { pane, compact } = useCompactActions()
+  const { pane, compact, menu } = useCompactActions()
   const conversation = useRef<StickToBottomContext>(null)
   const reducedMotion = useReducedMotion()
   const composer = useRef<HTMLDivElement>(null)
@@ -232,7 +233,9 @@ export function Team({
           !pinned &&
           canQueue &&
           live?.root.channel === channel &&
-          scope.at(-1)?.id === live.root.id
+          (scope.at(-1)?.id === live.root.id ||
+            (live.after &&
+              scope.some((row) => row.id === live.root.id && row.quoted?.id === scope.at(-1)?.id)))
             ? live
             : undefined,
       })
@@ -276,7 +279,10 @@ export function Team({
       repo,
       location,
       source: message.id,
-      top: button?.closest('article')?.getBoundingClientRect().top,
+      top: button?.closest('.channel-overview')
+        ? button.getBoundingClientRect().top
+        : button?.closest('article')?.getBoundingClientRect().top,
+      overview: !!button?.closest('.channel-overview'),
     })
     inbox.visit(location)
   }
@@ -416,7 +422,7 @@ export function Team({
     !waitingForAnswer &&
     !possibleDuplicate
       ? waitingTarget
-        ? pendingFollowUp(waitingTarget, repo, channel, agents, posts)
+        ? pendingFollowUp(waitingTarget, repo, channel, agents, posts, relays.parents)
         : channelReply(repo, channel, agents, context ?? followContext, relays.recipients)
       : undefined
   const shift = shiftMessages(chat.live, posts, inbox.actions)
@@ -868,7 +874,7 @@ export function Team({
               {p.reaction && <ThumbsUp size={12} aria-label="Acknowledged" />}
             </div>
             <div className="team-row-actions" data-compact={compact || undefined}>
-              <MessageActions compact={compact}>
+              <MessageActions compact={menu}>
                 {open &&
                   !mirror &&
                   !privateChat &&
@@ -1406,558 +1412,604 @@ export function Team({
             </Button>
           ))}
         </aside>
-        <section
-          className="team-conversation"
-          ref={pane}
-          onKeyDownCapture={(event) => {
-            if (
-              event.target === composer.current &&
-              event.altKey &&
-              event.key === 'ArrowUp' &&
-              !event.ctrlKey &&
-              !event.metaKey &&
-              !event.shiftKey &&
-              !event.nativeEvent.isComposing &&
-              recentTrigger.current &&
-              !draft &&
-              !pending
-            ) {
-              event.preventDefault()
-              event.stopPropagation()
-              if (!event.repeat) recentTrigger.current.click()
-            }
-          }}
-        >
-          <header>
-            {open && (
-              <Button
-                variant="ghost"
-                size="icon-sm"
-                title="Back to channel"
-                onClick={backToChannel}
-              >
-                <ArrowLeft />
-              </Button>
-            )}
-            <div className="team-location">
-              <h3 title={'#' + channel}>
-                {privateChat ? (
-                  <ChangingText>{person?.name || 'Profile unavailable'}</ChangingText>
-                ) : open ? (
-                  <Popover key={key}>
-                    <PopoverTrigger asChild>
-                      <Button
-                        size="xs"
-                        variant="ghost"
-                        aria-label={'Thread · #' + channel + ', show details'}
-                        className="team-topic max-w-full px-0 text-[inherit]"
-                      >
-                        <span className="truncate">Thread · #{channel}</span>
-                        <ChevronDown />
-                      </Button>
-                    </PopoverTrigger>
-                    <PopoverContent
-                      aria-label="Thread details"
-                      align="start"
-                      collisionPadding={10}
-                      className="max-w-[calc(100vw-20px)] motion-reduce:animate-none"
-                    >
-                      <div className="flex items-center gap-2 text-xs">
-                        <strong className="truncate">{open.author}</strong>
-                        <time className="shrink-0 text-muted-foreground">
-                          {Number.isFinite(new Date(open.created).getTime())
-                            ? new Date(open.created).toLocaleString()
-                            : 'Time unavailable'}
-                        </time>
-                      </div>
-                      <p
-                        tabIndex={0}
-                        className="max-h-[min(36dvh,16rem)] overflow-auto whitespace-pre-wrap wrap-anywhere"
-                      >
-                        {open.body}
-                      </p>
-                      <small className="text-muted-foreground">
-                        Esc in the composer returns to #{channel}
-                      </small>
-                    </PopoverContent>
-                  </Popover>
-                ) : (
-                  <ChangingText>{'#' + channel}</ChangingText>
-                )}
-              </h3>
-              <small title={repo}>
-                {privateChat ? 'Read only · ' : ''}
-                {repo}
-              </small>
-            </div>
-            {!parent && !privateChat && (
-              <RecentAnswers
-                key={'answers:' + key}
-                trigger={recentTrigger}
-                rows={recent}
-                open={replyTo}
-                compact={compact}
-              />
-            )}
-            {!parent && (
-              <UnreadMenu
-                key={key}
-                inbox={inbox}
-                channel={channel}
-                open={(post) => {
-                  if (
-                    !privateChat &&
-                    post.parent &&
-                    scope.some((row) => row.id === post.parent && !row.parent)
-                  )
-                    return jump(post)
-                  find('')
-                  toggle(false)
-                  inbox.visit({ channel, focus: post.id })
-                }}
-              />
-            )}
-            <span ref={setHeaderJump} className="contents" />
-            <Button
-              size="icon-sm"
-              variant={pinned ? 'secondary' : 'ghost'}
-              title="View pinned messages"
-              aria-pressed={pinned}
-              onClick={() => toggle(!pinned)}
-            >
-              <Pin />
-            </Button>
-            <label className="team-search">
-              <Search />
-              <Input
-                type="search"
-                aria-label="Search messages"
-                placeholder="Search messages…"
-                value={search}
-                onChange={(e) => find(e.target.value)}
-              />
-            </label>
-          </header>
-          {!privateChat && !filtered && !parent && (
-            <OnShift rows={shift.rows} messages={shift.messages} open={jump} />
-          )}
-          {origin && threadGoal && (
-            <div className="team-banner">
-              <Button
-                size="xs"
-                variant="ghost"
-                onClick={() =>
-                  inbox.visit({
-                    channel: origin.channel,
-                    parent: origin.root,
-                    focus: 'delivery-' + threadGoal.id,
-                  })
-                }
-              >
-                <ArrowLeft data-icon="inline-start" />
-                Return to source thread
-              </Button>
-              <span className="truncate">#{origin.channel}</span>
-            </div>
-          )}
-          {filtered && (
-            <div className="team-filters">
-              <span role="status">
-                {visible.length} {pinned ? 'pinned ' : ''}
-                {visible.length === 1 ? 'message' : 'messages'}
-              </span>
-              <Button size="xs" variant="ghost" onClick={() => navigate(channel, parent)}>
-                <X />
-                Clear filters
-              </Button>
-            </div>
-          )}
-          <Conversation
-            contextRef={conversation}
-            resize={reducedMotion ? 'instant' : 'smooth'}
-            key={JSON.stringify([channel, parent, search, pinned, inbox.location?.focus])}
-            initial={inbox.location?.focus ? false : 'instant'}
-            className="min-h-0"
-          >
-            <ConversationContent
-              className={
-                'team-timeline grid gap-0 p-0' +
-                (visible.length && !filtered && !open ? ' team-chat-bottom' : '')
-              }
-            >
-              {!visible.length && (
-                <div className="welcome">
-                  {pinned || search ? (
-                    'No matching messages'
-                  ) : privateChat ? (
-                    <>
-                      {person && <Portrait name={agentRole(person)} />}
-                      <h2>{person ? 'Message ' + person.name : 'Profile unavailable'}</h2>
-                      <p>
-                        Ask about the project or talk through an idea. Each send runs one read-only
-                        Codex turn with up to six recent exchanges. Messages are stored in this
-                        workspace.
-                      </p>
-                    </>
-                  ) : (
-                    <>
-                      <div className="team-crew">
-                        {agents.slice(0, 4).map((a) => (
-                          <Portrait key={a.id} name={agentRole(a)} />
-                        ))}
-                      </div>
-                      <h2>Start a conversation in #{channel}</h2>
-                      <p>
-                        {checkout
-                          ? 'Press Enter to get a reply. Mention two agents to have them compare notes, or use Post to share without a reply.'
-                          : 'Local posts only. Connect this project to chat with agents.'}
-                      </p>
-                      <div className="team-prompts">
-                        {starters.map(({ title, body, Icon }) => (
-                          <Button
-                            key={title}
-                            variant="outline"
-                            onClick={() => {
-                              set([draft, body].filter(Boolean).join('\n').slice(0, 9000))
-                              composer.current?.focus()
-                            }}
-                          >
-                            <Icon />
-                            <span>{title}</span>
-                            <ArrowUpRight />
-                          </Button>
-                        ))}
-                      </div>
-                    </>
-                  )}
-                </div>
-              )}
-              {visible.map(row)}
-              {open && !filtered && (
-                <OnShift thread rows={chat.threadLive} open={(p) => show(p.work!, 'Transcript')} />
-              )}
-              {inDiscussion && !filtered && (
-                <article
-                  data-live-reply=""
-                  className={privateChat ? 'team-message' : 'team-message reply'}
-                  data-branch={
-                    privateChat
-                      ? undefined
-                      : visible.at(-1)?.id === live.root.id
-                        ? 'joined'
-                        : 'detached'
-                  }
-                >
-                  {!privateChat && <span aria-hidden className="reply-rail" />}
-                  <div className="portrait">
-                    <Portrait name={agentRole(speaker(live).agent)} />
-                  </div>
-                  <div className="min-w-0 flex-1">
-                    <header className="team-message-heading">
-                      <div className="team-byline">
-                        <strong>
-                          <ChangingText>{speaker(live).agent.name}</ChangingText>
-                        </strong>
-                        {live.canceled ? (
-                          'Stopping…'
-                        ) : (
-                          <TypingIndicator name={speaker(live).agent.name} session={current?.id} />
-                        )}
-                        {live.limit > 1 && (
-                          <span>
-                            Turn {live.turns + 1} of {live.limit}
-                          </span>
-                        )}
-                      </div>
-                      <div className="team-row-actions">
-                        {current && (
-                          <Button
-                            size="icon-xs"
-                            variant="ghost"
-                            title={'Open transcript ' + sessionCode(current.id)}
-                            aria-label={'Open transcript ' + sessionCode(current.id)}
-                            onClick={() => show(current)}
-                          >
-                            <FileCode2 />
-                          </Button>
-                        )}
-                        {stopReply}
-                      </div>
-                    </header>
-                    {!privateChat && (previousReply || visible.at(-1)?.id !== live.root.id) && (
-                      <QuotedNote note={previousReply || live.root} open={jump} />
-                    )}
-                    {current && !live.canceled && (
-                      <ReplyActivity task={current} inspect={() => show(current, 'Transcript')} />
-                    )}
-                    {team.stream && (
-                      <MessageResponse
-                        components={components}
-                        mode="streaming"
-                        isAnimating
-                        animated={!reducedMotion}
-                      >
-                        {team.stream}
-                      </MessageResponse>
-                    )}
-                  </div>
-                </article>
-              )}
-            </ConversationContent>
-            {!parent && !filtered && <ChannelReadMarker inbox={inbox} channel={channel} />}
-            {open && !filtered && <ThreadReadMarker inbox={inbox} root={open} />}
-            {/* Keep the jump control clear of approval and reply actions, even on a phone. */}
-            {headerJump &&
-              createPortal(
-                <ConversationScrollButton
-                  aria-label="Latest message"
-                  title="Latest message"
-                  size="icon-sm"
-                  variant="ghost"
-                  className="static translate-x-0"
-                />,
-                headerJump,
-              )}
-          </Conversation>
-          <div className="team-composer">
-            {live && (!inDiscussion || filtered) && (
-              <div className="team-banner">
-                <Button
-                  size="xs"
-                  variant="ghost"
-                  className="min-w-0 flex-1 justify-start overflow-hidden"
-                  title={live.root.body}
-                  onClick={() =>
-                    navigate(
-                      live.root.channel,
-                      live.root.parent ??
-                        (live.limit === 1 || live.askedIn ? undefined : live.root.id),
-                    )
-                  }
-                >
-                  {!live.canceled && (
-                    <TypingIndicator name={speaker(live).agent.name} session={current?.id} />
-                  )}
-                  {live.limit > 1 && (
-                    <span className="shrink-0 tabular-nums">
-                      {live.turns + 1}/{live.limit}
-                    </span>
-                  )}
-                  <span className="truncate">
-                    {live.limit === 1
-                      ? speaker(live).agent.name + ' · ' + live.root.body.slice(0, 90)
-                      : speaker(live).agent.name +
-                        ' · ' +
-                        (live.team || live.root.body.slice(0, 90))}
-                  </span>
-                </Button>
-                {stopReply}
-              </div>
-            )}
-            {guiding && !orphan && (
-              <DiscussionDirection
-                key={key}
-                live={live}
-                draft={draft}
-                pending={!!pending}
-                send={() => rowDraft && team.guide(live, rowDraft)}
-              />
-            )}
-            {open && (checkout || steering.held) && (
-              <TeamSteer
-                key={'steer:' + key}
-                control={steering}
-                focus={() => composer.current?.focus({ preventScroll: true })}
-                draft={pending ? '' : draft}
-                sent={(text) => {
-                  // The receipt itself is a journal reply. Only clear the exact
-                  // matching draft while the same thread and job are active.
-                  if (rowDraft && rowDraft.body.trim() === text.trim() && team.posting(rowDraft))
-                    void team.acknowledge(rowDraft)
-                }}
-              />
-            )}
-            {open && !threadGoal && !privateChat && !rowDraft?.answerTo && !direct.length && (
-              <DeliveryDirection
-                key={'deliveries:' + key}
-                control={control}
-                from={{ repo, channel, root: open.id }}
-                ids={chat.deliveries.map((d) => d.goal)}
-                draft={pending ? '' : draft}
-                locations={rowDraft?.locations}
-                sent={recordGuidance}
-              />
-            )}
-            {open &&
-              threadGoal &&
-              !rowDraft?.answerTo &&
-              !direct.length &&
-              !threadGoal.proposal && (
-                <GoalDirection
-                  key={'goal:' + key + ':' + threadGoal.id}
-                  control={control}
-                  id={threadGoal.id}
-                  draft={pending ? '' : draft}
-                  locations={rowDraft?.locations}
-                  sent={recordGuidance}
+        <div className="thread-workspace" data-split={(!!open && !privateChat) || undefined}>
+          <EditorSplit name="thread">
+            <div>
+              {open && !privateChat && (
+                <ChannelOverview
+                  rows={scope}
+                  selected={open}
+                  visit={replyTo}
+                  back={backToChannel}
                 />
               )}
-            {possibleDuplicate && (
-              <p role="status" className="px-3 text-xs text-muted-foreground">
-                A matching post already exists. Check the thread before posting again or discard
-                this copy in Drafts.
-              </p>
-            )}
-            {orphan && (
-              <p role="status" className="px-3 text-xs">
-                Thread unavailable. Open Drafts to move your reply.
-              </p>
-            )}
-            {pending?.phase === 'retry' && (
-              <div role="alert" className="flex items-center gap-1 px-3 text-xs">
-                Post not confirmed. Draft retained.
-                <Button size="xs" variant="ghost" onClick={() => team.retryDraft(pending.draft)}>
-                  Retry save
-                </Button>
-              </div>
-            )}
-            {!privateChat && unavailable && (
-              <p className="px-3 text-xs text-muted-foreground">{unavailable}</p>
-            )}
-            {privateChat && !active && (
-              <div className="team-direction">
-                <span role="status">
-                  {'reason' in dm
-                    ? dm.reason
-                    : interrupted
-                      ? 'Resume or dismiss the interrupted chat first.'
-                      : (canQueue ? 'Queue for ' : 'Send to ') + person?.name + ' · Read only'}
-                </span>
-              </div>
-            )}
-            {waitingTarget && automatic && (
-              <ReplyTarget
-                quote={waitingTarget.question}
-                after={automatic.phase === 'ready' ? automatic.name : 'earlier reply'}
-                clear={() => {
-                  updateLink({ type: 'clear' })
-                  composer.current?.focus()
-                }}
-              />
-            )}
-            {suggested && automatic?.phase === 'ready' && latest && (
-              <ReplyTarget
-                quote={suggested}
-                recipient={automatic.name}
-                jump={() => jump(latest.answer)}
-                clear={() => {
-                  updateLink({ type: 'clear' })
-                  composer.current?.focus()
-                }}
-              />
-            )}
-            {replyingTo && !pending && (
-              <ReplyTarget
-                quote={replyingTo}
-                recipient={
-                  automatic?.phase === 'ready' && relays.recipients.has(replyingTo.id)
-                    ? automatic.name
-                    : undefined
+            </div>
+            <section
+              className="team-conversation"
+              ref={pane}
+              onKeyDownCapture={(event) => {
+                if (
+                  event.target === composer.current &&
+                  event.altKey &&
+                  event.key === 'ArrowUp' &&
+                  !event.ctrlKey &&
+                  !event.metaKey &&
+                  !event.shiftKey &&
+                  !event.nativeEvent.isComposing &&
+                  recentTrigger.current &&
+                  !draft &&
+                  !pending
+                ) {
+                  event.preventDefault()
+                  event.stopPropagation()
+                  if (!event.repeat) recentTrigger.current.click()
                 }
-                jump={resolveQuote(replyingTo, parent)}
-                clear={() => {
-                  if (!rowDraft || team.editDraft(destination, draft, undefined, null))
-                    selectReply(undefined)
-                }}
-              />
-            )}
-            {ask?.phase === 'ready' && (
-              <AskBar
-                key={key}
-                trigger={askButton}
-                queued={!!live}
-                plan={ask.plan}
-                context={context}
-                send={(run) => send(run, true)}
-              />
-            )}
-            {missingMention && (
-              <div className="team-direction" role="status">
-                Choose a matching @agent and add a message, or use Post only.
-              </div>
-            )}
-            {ask?.phase === 'blocked' && (
-              <div className="team-direction" role="status">
-                {ask.reason} Post stays local.
-              </div>
-            )}
-            {automatic?.phase === 'unavailable' && (
-              <p role="status" className="px-2 text-xs text-muted-foreground">
-                {automatic.reason} Post stays local.
-              </p>
-            )}
-            <MessageBar
-              holdSend={holdSend}
-              ask={
-                ask?.phase === 'ready' &&
-                !rowDraft?.answerTo &&
-                !waitingForAnswer &&
-                !possibleDuplicate
-                  ? () => askButton.current?.click()
-                  : undefined
-              }
-              automatic={
-                automatic?.phase === 'ready'
-                  ? { name: automatic.name, queued: !!live, send: () => send(automatic.plan, true) }
-                  : undefined
-              }
-              recipients={
-                !privateChat && !orphan && checkout && !team.live ? { repo, agents } : undefined
-              }
-              postOnly={holdSend || !!waitingForAnswer || ask?.phase === 'ready'}
-              direct={privateChat ? (canQueue ? 'queue' : 'send') : undefined}
-              blocked={privateChat && (dm.phase !== 'ready' || interrupted)}
-              key={'composer:' + key}
-              composer={composer}
-              catalog={{
-                profiles: [...new Set(agents.map((agent) => agent.name))],
-                channels,
-                locations: rowDraft?.locations ?? [],
               }}
-              draft={draft}
-              edit={set}
-              send={() => send()}
-              back={open ? backToChannel : undefined}
-              compact={compact}
-              status={pending?.phase ?? (savedHere ? 'saved' : 'ready')}
-              orphan={orphan}
-              placeholder={
-                privateChat
-                  ? 'Message ' + (person?.name || 'agent') + '…'
-                  : waitingForAnswer
-                    ? 'Write a decision or post a thread reply…'
-                    : open
-                      ? 'Reply or @mention an agent…'
-                      : 'Message #' + channel + ' or @mention an agent…'
-              }
-              discuss={
-                privateChat || team.live || !checkout || orphan || pending
-                  ? undefined
-                  : () => {
-                      const first = agents.find((a) => draft.startsWith('@' + a.name + ' '))
-                      if (first) assign(first.name)
-                      plan({
-                        phase: 'compose',
-                        key,
-                        context: parent
-                          ? threadContext(repo, channel, parent, posts, replyingTo, relays.parents)
-                          : undefined,
+            >
+              <header>
+                {open && (
+                  <Button
+                    variant="ghost"
+                    size="icon-sm"
+                    title="Back to channel"
+                    onClick={backToChannel}
+                  >
+                    <ArrowLeft />
+                  </Button>
+                )}
+                <div className="team-location">
+                  <h3 title={'#' + channel}>
+                    {privateChat ? (
+                      <ChangingText>{person?.name || 'Profile unavailable'}</ChangingText>
+                    ) : open ? (
+                      <Popover key={key}>
+                        <PopoverTrigger asChild>
+                          <Button
+                            size="xs"
+                            variant="ghost"
+                            aria-label={'Thread · #' + channel + ', show details'}
+                            className="team-topic max-w-full px-0 text-[inherit]"
+                          >
+                            <span className="truncate">Thread · #{channel}</span>
+                            <ChevronDown />
+                          </Button>
+                        </PopoverTrigger>
+                        <PopoverContent
+                          aria-label="Thread details"
+                          align="start"
+                          collisionPadding={10}
+                          className="max-w-[calc(100vw-20px)] motion-reduce:animate-none"
+                        >
+                          <div className="flex items-center gap-2 text-xs">
+                            <strong className="truncate">{open.author}</strong>
+                            <time className="shrink-0 text-muted-foreground">
+                              {Number.isFinite(new Date(open.created).getTime())
+                                ? new Date(open.created).toLocaleString()
+                                : 'Time unavailable'}
+                            </time>
+                          </div>
+                          <p
+                            tabIndex={0}
+                            className="max-h-[min(36dvh,16rem)] overflow-auto whitespace-pre-wrap wrap-anywhere"
+                          >
+                            {open.body}
+                          </p>
+                          <small className="text-muted-foreground">
+                            Esc in the composer returns to #{channel}
+                          </small>
+                        </PopoverContent>
+                      </Popover>
+                    ) : (
+                      <ChangingText>{'#' + channel}</ChangingText>
+                    )}
+                  </h3>
+                  <small title={repo}>
+                    {privateChat ? 'Read only · ' : ''}
+                    {repo}
+                  </small>
+                </div>
+                {!parent && !privateChat && (
+                  <RecentAnswers
+                    key={'answers:' + key}
+                    trigger={recentTrigger}
+                    rows={recent}
+                    open={replyTo}
+                    compact={compact}
+                  />
+                )}
+                {!parent && (
+                  <UnreadMenu
+                    key={key}
+                    inbox={inbox}
+                    channel={channel}
+                    open={(post) => {
+                      if (
+                        !privateChat &&
+                        post.parent &&
+                        scope.some((row) => row.id === post.parent && !row.parent)
+                      )
+                        return jump(post)
+                      find('')
+                      toggle(false)
+                      inbox.visit({ channel, focus: post.id })
+                    }}
+                  />
+                )}
+                <span ref={setHeaderJump} className="contents" />
+                <Button
+                  size="icon-sm"
+                  variant={pinned ? 'secondary' : 'ghost'}
+                  title="View pinned messages"
+                  aria-pressed={pinned}
+                  onClick={() => toggle(!pinned)}
+                >
+                  <Pin />
+                </Button>
+                <label className="team-search">
+                  <Search />
+                  <Input
+                    type="search"
+                    aria-label="Search messages"
+                    placeholder="Search messages…"
+                    value={search}
+                    onChange={(e) => find(e.target.value)}
+                  />
+                </label>
+              </header>
+              {!privateChat && !filtered && !parent && (
+                <OnShift rows={shift.rows} messages={shift.messages} open={jump} />
+              )}
+              {origin && threadGoal && (
+                <div className="team-banner">
+                  <Button
+                    size="xs"
+                    variant="ghost"
+                    onClick={() =>
+                      inbox.visit({
+                        channel: origin.channel,
+                        parent: origin.root,
+                        focus: 'delivery-' + threadGoal.id,
                       })
                     }
-              }
-            />
-          </div>
-        </section>
+                  >
+                    <ArrowLeft data-icon="inline-start" />
+                    Return to source thread
+                  </Button>
+                  <span className="truncate">#{origin.channel}</span>
+                </div>
+              )}
+              {filtered && (
+                <div className="team-filters">
+                  <span role="status">
+                    {visible.length} {pinned ? 'pinned ' : ''}
+                    {visible.length === 1 ? 'message' : 'messages'}
+                  </span>
+                  <Button size="xs" variant="ghost" onClick={() => navigate(channel, parent)}>
+                    <X />
+                    Clear filters
+                  </Button>
+                </div>
+              )}
+              <Conversation
+                contextRef={conversation}
+                resize={reducedMotion ? 'instant' : 'smooth'}
+                key={JSON.stringify([channel, parent, search, pinned, inbox.location?.focus])}
+                initial={inbox.location?.focus ? false : 'instant'}
+                className="min-h-0"
+              >
+                <ConversationContent
+                  className={
+                    'team-timeline grid gap-0 p-0' +
+                    (visible.length && !filtered && !open ? ' team-chat-bottom' : '')
+                  }
+                >
+                  {!visible.length && (
+                    <div className="welcome">
+                      {pinned || search ? (
+                        'No matching messages'
+                      ) : privateChat ? (
+                        <>
+                          {person && <Portrait name={agentRole(person)} />}
+                          <h2>{person ? 'Message ' + person.name : 'Profile unavailable'}</h2>
+                          <p>
+                            Ask about the project or talk through an idea. Each send runs one
+                            read-only Codex turn with up to six recent exchanges. Messages are
+                            stored in this workspace.
+                          </p>
+                        </>
+                      ) : (
+                        <>
+                          <div className="team-crew">
+                            {agents.slice(0, 4).map((a) => (
+                              <Portrait key={a.id} name={agentRole(a)} />
+                            ))}
+                          </div>
+                          <h2>Start a conversation in #{channel}</h2>
+                          <p>
+                            {checkout
+                              ? 'Press Enter to get a reply. Mention two agents to have them compare notes, or use Post to share without a reply.'
+                              : 'Local posts only. Connect this project to chat with agents.'}
+                          </p>
+                          <div className="team-prompts">
+                            {starters.map(({ title, body, Icon }) => (
+                              <Button
+                                key={title}
+                                variant="outline"
+                                onClick={() => {
+                                  set([draft, body].filter(Boolean).join('\n').slice(0, 9000))
+                                  composer.current?.focus()
+                                }}
+                              >
+                                <Icon />
+                                <span>{title}</span>
+                                <ArrowUpRight />
+                              </Button>
+                            ))}
+                          </div>
+                        </>
+                      )}
+                    </div>
+                  )}
+                  {visible.map(row)}
+                  {open && !filtered && (
+                    <OnShift
+                      thread
+                      rows={chat.threadLive}
+                      open={(p) => show(p.work!, 'Transcript')}
+                    />
+                  )}
+                  {inDiscussion && !filtered && (
+                    <article
+                      data-live-reply=""
+                      className={privateChat ? 'team-message' : 'team-message reply'}
+                      data-branch={
+                        privateChat
+                          ? undefined
+                          : visible.at(-1)?.id === live.root.id
+                            ? 'joined'
+                            : 'detached'
+                      }
+                    >
+                      {!privateChat && <span aria-hidden className="reply-rail" />}
+                      <div className="portrait">
+                        <Portrait name={agentRole(speaker(live).agent)} />
+                      </div>
+                      <div className="min-w-0 flex-1">
+                        <header className="team-message-heading">
+                          <div className="team-byline">
+                            <strong>
+                              <ChangingText>{speaker(live).agent.name}</ChangingText>
+                            </strong>
+                            {live.canceled ? (
+                              'Stopping…'
+                            ) : (
+                              <TypingIndicator
+                                name={speaker(live).agent.name}
+                                session={current?.id}
+                              />
+                            )}
+                            {live.limit > 1 && (
+                              <span>
+                                Turn {live.turns + 1} of {live.limit}
+                              </span>
+                            )}
+                          </div>
+                          <div className="team-row-actions">
+                            {current && (
+                              <Button
+                                size="icon-xs"
+                                variant="ghost"
+                                title={'Open transcript ' + sessionCode(current.id)}
+                                aria-label={'Open transcript ' + sessionCode(current.id)}
+                                onClick={() => show(current)}
+                              >
+                                <FileCode2 />
+                              </Button>
+                            )}
+                            {stopReply}
+                          </div>
+                        </header>
+                        {!privateChat && (previousReply || visible.at(-1)?.id !== live.root.id) && (
+                          <QuotedNote note={previousReply || live.root} open={jump} />
+                        )}
+                        {current && !live.canceled && (
+                          <ReplyActivity
+                            task={current}
+                            inspect={() => show(current, 'Transcript')}
+                          />
+                        )}
+                        {team.stream && (
+                          <MessageResponse
+                            components={components}
+                            mode="streaming"
+                            isAnimating
+                            animated={!reducedMotion}
+                          >
+                            {team.stream}
+                          </MessageResponse>
+                        )}
+                      </div>
+                    </article>
+                  )}
+                </ConversationContent>
+                {!parent && !filtered && <ChannelReadMarker inbox={inbox} channel={channel} />}
+                {open && !filtered && <ThreadReadMarker inbox={inbox} root={open} />}
+                {/* Keep the jump control clear of approval and reply actions, even on a phone. */}
+                {headerJump &&
+                  createPortal(
+                    <ConversationScrollButton
+                      aria-label="Latest message"
+                      title="Latest message"
+                      size="icon-sm"
+                      variant="ghost"
+                      className="static translate-x-0"
+                    />,
+                    headerJump,
+                  )}
+              </Conversation>
+              <div className="team-composer">
+                {live && (!inDiscussion || filtered) && (
+                  <div className="team-banner">
+                    <Button
+                      size="xs"
+                      variant="ghost"
+                      className="min-w-0 flex-1 justify-start overflow-hidden"
+                      title={live.root.body}
+                      onClick={() =>
+                        navigate(
+                          live.root.channel,
+                          live.root.parent ??
+                            (live.limit === 1 || live.askedIn ? undefined : live.root.id),
+                        )
+                      }
+                    >
+                      {!live.canceled && (
+                        <TypingIndicator name={speaker(live).agent.name} session={current?.id} />
+                      )}
+                      {live.limit > 1 && (
+                        <span className="shrink-0 tabular-nums">
+                          {live.turns + 1}/{live.limit}
+                        </span>
+                      )}
+                      <span className="truncate">
+                        {live.limit === 1
+                          ? speaker(live).agent.name + ' · ' + live.root.body.slice(0, 90)
+                          : speaker(live).agent.name +
+                            ' · ' +
+                            (live.team || live.root.body.slice(0, 90))}
+                      </span>
+                    </Button>
+                    {stopReply}
+                  </div>
+                )}
+                {guiding && !orphan && (
+                  <DiscussionDirection
+                    key={key}
+                    live={live}
+                    draft={draft}
+                    pending={!!pending}
+                    send={() => rowDraft && team.guide(live, rowDraft)}
+                  />
+                )}
+                {open && (checkout || steering.held) && (
+                  <TeamSteer
+                    key={'steer:' + key}
+                    control={steering}
+                    focus={() => composer.current?.focus({ preventScroll: true })}
+                    draft={pending ? '' : draft}
+                    sent={(text) => {
+                      // The receipt itself is a journal reply. Only clear the exact
+                      // matching draft while the same thread and job are active.
+                      if (
+                        rowDraft &&
+                        rowDraft.body.trim() === text.trim() &&
+                        team.posting(rowDraft)
+                      )
+                        void team.acknowledge(rowDraft)
+                    }}
+                  />
+                )}
+                {open && !threadGoal && !privateChat && !rowDraft?.answerTo && !direct.length && (
+                  <DeliveryDirection
+                    key={'deliveries:' + key}
+                    control={control}
+                    from={{ repo, channel, root: open.id }}
+                    ids={chat.deliveries.map((d) => d.goal)}
+                    draft={pending ? '' : draft}
+                    locations={rowDraft?.locations}
+                    sent={recordGuidance}
+                  />
+                )}
+                {open &&
+                  threadGoal &&
+                  !rowDraft?.answerTo &&
+                  !direct.length &&
+                  !threadGoal.proposal && (
+                    <GoalDirection
+                      key={'goal:' + key + ':' + threadGoal.id}
+                      control={control}
+                      id={threadGoal.id}
+                      draft={pending ? '' : draft}
+                      locations={rowDraft?.locations}
+                      sent={recordGuidance}
+                    />
+                  )}
+                {possibleDuplicate && (
+                  <p role="status" className="px-3 text-xs text-muted-foreground">
+                    A matching post already exists. Check the thread before posting again or discard
+                    this copy in Drafts.
+                  </p>
+                )}
+                {orphan && (
+                  <p role="status" className="px-3 text-xs">
+                    Thread unavailable. Open Drafts to move your reply.
+                  </p>
+                )}
+                {pending?.phase === 'retry' && (
+                  <div role="alert" className="flex items-center gap-1 px-3 text-xs">
+                    Post not confirmed. Draft retained.
+                    <Button
+                      size="xs"
+                      variant="ghost"
+                      onClick={() => team.retryDraft(pending.draft)}
+                    >
+                      Retry save
+                    </Button>
+                  </div>
+                )}
+                {!privateChat && unavailable && (
+                  <p className="px-3 text-xs text-muted-foreground">{unavailable}</p>
+                )}
+                {privateChat && !active && (
+                  <div className="team-direction">
+                    <span role="status">
+                      {'reason' in dm
+                        ? dm.reason
+                        : interrupted
+                          ? 'Resume or dismiss the interrupted chat first.'
+                          : (canQueue ? 'Queue for ' : 'Send to ') + person?.name + ' · Read only'}
+                    </span>
+                  </div>
+                )}
+                {waitingTarget && automatic && (
+                  <ReplyTarget
+                    thread={automatic?.phase === 'ready' ? automatic.plan.thread : undefined}
+                    quote={waitingTarget.question}
+                    after={automatic.phase === 'ready' ? automatic.name : 'earlier reply'}
+                    clear={() => {
+                      updateLink({ type: 'clear' })
+                      composer.current?.focus()
+                    }}
+                  />
+                )}
+                {suggested && automatic?.phase === 'ready' && latest && (
+                  <ReplyTarget
+                    thread={automatic?.phase === 'ready' ? automatic.plan.thread : undefined}
+                    quote={suggested}
+                    recipient={automatic.name}
+                    jump={() => jump(latest.answer)}
+                    clear={() => {
+                      updateLink({ type: 'clear' })
+                      composer.current?.focus()
+                    }}
+                  />
+                )}
+                {replyingTo && !pending && (
+                  <ReplyTarget
+                    thread={automatic?.phase === 'ready' ? automatic.plan.thread : undefined}
+                    quote={replyingTo}
+                    recipient={
+                      automatic?.phase === 'ready' && relays.recipients.has(replyingTo.id)
+                        ? automatic.name
+                        : undefined
+                    }
+                    jump={resolveQuote(replyingTo, parent)}
+                    clear={() => {
+                      if (!rowDraft || team.editDraft(destination, draft, undefined, null))
+                        selectReply(undefined)
+                    }}
+                  />
+                )}
+                {ask?.phase === 'ready' && (
+                  <AskBar
+                    key={key}
+                    trigger={askButton}
+                    queued={!!live}
+                    plan={ask.plan}
+                    context={context}
+                    send={(run) => send(run, true)}
+                  />
+                )}
+                {missingMention && (
+                  <div className="team-direction" role="status">
+                    Choose a matching @agent and add a message, or use Post only.
+                  </div>
+                )}
+                {ask?.phase === 'blocked' && (
+                  <div className="team-direction" role="status">
+                    {ask.reason} Post stays local.
+                  </div>
+                )}
+                {automatic?.phase === 'unavailable' && (
+                  <p role="status" className="px-2 text-xs text-muted-foreground">
+                    {automatic.reason} Post stays local.
+                  </p>
+                )}
+                <MessageBar
+                  holdSend={holdSend}
+                  ask={
+                    ask?.phase === 'ready' &&
+                    !rowDraft?.answerTo &&
+                    !waitingForAnswer &&
+                    !possibleDuplicate
+                      ? () => askButton.current?.click()
+                      : undefined
+                  }
+                  automatic={
+                    automatic?.phase === 'ready'
+                      ? {
+                          name: automatic.name,
+                          queued: !!live,
+                          send: () => send(automatic.plan, true),
+                        }
+                      : undefined
+                  }
+                  recipients={
+                    !privateChat && !orphan && checkout && !team.live ? { repo, agents } : undefined
+                  }
+                  postOnly={holdSend || !!waitingForAnswer || ask?.phase === 'ready'}
+                  direct={privateChat ? (canQueue ? 'queue' : 'send') : undefined}
+                  blocked={privateChat && (dm.phase !== 'ready' || interrupted)}
+                  key={'composer:' + key}
+                  composer={composer}
+                  catalog={{
+                    profiles: [...new Set(agents.map((agent) => agent.name))],
+                    channels,
+                    locations: rowDraft?.locations ?? [],
+                  }}
+                  draft={draft}
+                  edit={set}
+                  send={() => send()}
+                  back={open ? backToChannel : undefined}
+                  compact={compact}
+                  status={pending?.phase ?? (savedHere ? 'saved' : 'ready')}
+                  orphan={orphan}
+                  placeholder={
+                    privateChat
+                      ? 'Message ' + (person?.name || 'agent') + '…'
+                      : waitingForAnswer
+                        ? 'Write a decision or post a thread reply…'
+                        : open
+                          ? 'Reply or @mention an agent…'
+                          : 'Message #' + channel + ' or @mention an agent…'
+                  }
+                  discuss={
+                    privateChat || team.live || !checkout || orphan || pending
+                      ? undefined
+                      : () => {
+                          const first = agents.find((a) => draft.startsWith('@' + a.name + ' '))
+                          if (first) assign(first.name)
+                          plan({
+                            phase: 'compose',
+                            key,
+                            context: parent
+                              ? threadContext(
+                                  repo,
+                                  channel,
+                                  parent,
+                                  posts,
+                                  replyingTo,
+                                  relays.parents,
+                                )
+                              : undefined,
+                          })
+                        }
+                  }
+                />
+              </div>
+            </section>
+          </EditorSplit>
+        </div>
       </EditorSplit>
       {reference &&
         reference.repo === repo &&

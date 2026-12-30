@@ -9,6 +9,10 @@ const layouts = {
     ['Source viewer', 57, 300],
     ['Task brief', 24, 252],
   ],
+  thread: [
+    ['Channel overview', 52, 315],
+    ['Thread', 48, 400],
+  ],
   team: [
     ['Channels', 19, 166],
     ['Conversation', 81, 370],

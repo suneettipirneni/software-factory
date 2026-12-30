@@ -1,4 +1,4 @@
-export type Format = 'bold' | 'italic' | 'code' | 'block' | 'quote'
+export type Format = 'bold' | 'italic' | 'code' | 'block' | 'quote' | 'bullet' | 'number' | 'strike'
 export type Selection = { body: string; start: number; end: number }
 
 export function formatDraft(
@@ -14,7 +14,15 @@ export function formatDraft(
   let left: string
   let right: string
   let content = selected
-  if (format === 'quote') {
+  if (format === 'bullet' || format === 'number') {
+    const marker = (index: number) => (format === 'bullet' ? '- ' : String(index + 1) + '. ')
+    left = line + marker(0)
+    content = selected
+      .split('\n')
+      .map((text, i) => (i ? marker(i) + text : text))
+      .join('\n')
+    right = !after || after.startsWith('\n') ? '' : '\n'
+  } else if (format === 'quote') {
     left = line + '> '
     content = selected.replaceAll('\n', '\n> ')
     right = !after || after.startsWith('\n') ? '' : '\n'
@@ -25,7 +33,12 @@ export function formatDraft(
     left = line + fence + '\n'
     right = '\n' + fence + (!after || after.startsWith('\n') ? '' : '\n')
   } else {
-    const token = { bold: '**', italic: '_', code: selected.includes('`') ? '``' : '`' }[format]
+    const token = {
+      strike: '~~',
+      bold: '**',
+      italic: '_',
+      code: selected.includes('`') ? '``' : '`',
+    }[format]
     const unwrap = before.endsWith(token) && after.startsWith(token)
     if (unwrap)
       return {

@@ -1,3 +1,4 @@
+import { EmojiPicker } from './EmojiPicker'
 import { RecipientPicker } from './RecipientPicker'
 import type { RecordItem } from '../../shared/contracts'
 import type { Selection } from './formatDraft'
@@ -6,6 +7,10 @@ import { useMessageEditor } from './useMessageEditor'
 import type { Catalog } from './completions'
 import {
   Bold,
+  List,
+  ListOrdered,
+  Strikethrough,
+  CaseSensitive,
   Italic,
   Code,
   SquareCode,
@@ -31,6 +36,9 @@ import { MessageResponse } from '@/components/ai-elements/message'
 const options = [
   ['bold', 'Bold', Bold, 'B'],
   ['italic', 'Italic', Italic, 'I'],
+  ['strike', 'Strikethrough', Strikethrough, ''],
+  ['bullet', 'Bulleted list', List, ''],
+  ['number', 'Numbered list', ListOrdered, ''],
   ['code', 'Inline code', Code, 'E'],
   ['block', 'Code block', SquareCode, ''],
   ['quote', 'Quote', Quote, ''],
@@ -91,6 +99,7 @@ export function MessageBar({
   orphan,
   status,
 }: Props) {
+  const [formatting, setFormatting] = useState(true)
   const locked = status === 'posting' || status === 'retry'
   const saving = status === 'posting'
   const saved = status === 'saved'
@@ -113,6 +122,25 @@ export function MessageBar({
   })
   return (
     <div className="team-write">
+      {formatting && (
+        <div role="group" aria-label="Text formatting" className="team-format">
+          {options.map(([kind, label, Icon]) => (
+            <Button
+              key={kind}
+              variant="ghost"
+              size="icon-xs"
+              title={label}
+              aria-label={label}
+              disabled={locked}
+              onMouseDown={(e) => e.preventDefault()}
+              onClick={() => format(kind)}
+            >
+              <Icon />
+            </Button>
+          ))}
+        </div>
+      )}
+      {input}
       <DropdownMenu
         modal={false}
         key={locked ? 'locked' : 'editing'}
@@ -183,7 +211,19 @@ export function MessageBar({
           apply={(body) => replace({ body, start: body.length, end: body.length })}
         />
       )}
-      {input}
+      <Button
+        variant="ghost"
+        size="icon-sm"
+        title="Formatting"
+        aria-label="Formatting"
+        aria-pressed={formatting}
+        disabled={locked}
+        onMouseDown={(e) => e.preventDefault()}
+        onClick={() => setFormatting(!formatting)}
+      >
+        <CaseSensitive />
+      </Button>
+      {!locked && <EmojiPicker selection={selection} replace={replace} />}
       {draft.trim() && !locked && (
         <Popover>
           <PopoverTrigger asChild>
@@ -212,8 +252,17 @@ export function MessageBar({
           </PopoverContent>
         </Popover>
       )}
-      {!compact && !direct && (
-        <Button size="sm" variant="ghost" disabled={!discuss} onClick={discuss}>
+      <span className="team-write-space" />
+      {!direct && (
+        <Button
+          className="team-discuss"
+          size="sm"
+          variant="ghost"
+          title="Start discussion"
+          aria-label="Start discussion"
+          disabled={!discuss}
+          onClick={discuss}
+        >
           <MessagesSquare />
           Start discussion
         </Button>

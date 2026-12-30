@@ -77,8 +77,8 @@ export const discussionCheckpoint = z
         (c.after !== c.attempt &&
           c.askedIn === c.channel &&
           c.limit === 1 &&
-          c.thread?.messages.length === 1 &&
-          !c.thread.focus)) &&
+          !!c.thread &&
+          (c.thread.messages.length === 1 || c.thread.focus === c.thread.messages.at(-1)?.id))) &&
       unique.size === c.speakers.length &&
       c.turns < c.limit &&
       (c.turns === 0) === (c.previous === undefined) &&

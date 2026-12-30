@@ -1,3 +1,6 @@
+import type { ThreadBrief } from '../../shared/discussionCheckpoint'
+import { Popover, PopoverTrigger, PopoverContent, PopoverTitle } from '@/components/ui/popover'
+import { MessagesSquare } from 'lucide-react'
 import { InlineExcerpt } from './InlineExcerpt'
 import { CornerDownRight, X } from 'lucide-react'
 import { Button } from '@/components/ui/button'
@@ -5,17 +8,23 @@ import type { QuotedReply } from '../../shared/contracts'
 
 export function ReplyTarget({
   quote,
+  thread,
   recipient,
   after,
   jump,
   clear,
 }: {
+  thread?: ThreadBrief
   quote: QuotedReply
   recipient?: string
   after?: string
   jump?: () => void
   clear?: () => void
 }) {
+  const messages =
+    after && thread && thread.messages.length > 6
+      ? [thread.messages[0], ...thread.messages.slice(-5)]
+      : thread?.messages
   const label =
     recipient && recipient !== quote.author
       ? recipient + ' (formerly ' + quote.author + ')'
@@ -36,6 +45,45 @@ export function ReplyTarget({
           <InlineExcerpt text={quote.body} />
         </span>
       </button>
+      {messages && (
+        <Popover>
+          <PopoverTrigger asChild>
+            <Button
+              variant="ghost"
+              size="xs"
+              aria-label="Preview reply context"
+              title="Preview reply context"
+            >
+              <MessagesSquare />
+              {messages.length}
+            </Button>
+          </PopoverTrigger>
+          <PopoverContent
+            side="top"
+            align="end"
+            aria-label="Reply context"
+            className="w-[min(24rem,90vw)]"
+          >
+            <PopoverTitle>Reply context</PopoverTitle>
+            <div className="scroll-fade-y max-h-[40dvh] overflow-auto text-sm" tabIndex={0}>
+              {messages.map((message) => (
+                <div
+                  key={message.id}
+                  className="border-l-2 px-3 py-1.5 wrap-anywhere whitespace-pre-wrap"
+                >
+                  <strong className="block text-xs text-muted-foreground">{message.author}</strong>
+                  <InlineExcerpt text={message.body} />
+                </div>
+              ))}
+            </div>
+            {after && (
+              <p className="text-xs text-muted-foreground">
+                {after}’s answer will be added once verified.
+              </p>
+            )}
+          </PopoverContent>
+        </Popover>
+      )}
       {clear && (
         <Button
           className="ml-auto"

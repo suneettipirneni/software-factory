@@ -36,3 +36,23 @@ test('replacement visits, unread redirects and project switches cancel reply foc
     'idle',
   )
 })
+test('switching threads keeps the channel anchor only within the same project and channel', () => {
+  const change = {
+    type: 'open',
+    repo: 'app',
+    location: { channel: 'engineering', parent: 'other' },
+    source: 'other',
+    top: 123,
+    overview: true,
+  } as const
+  for (const event of [
+    change,
+    { ...change, repo: 'elsewhere' },
+    { ...change, location: { channel: 'general', parent: 'other' } },
+  ]) {
+    const next = replyNavigation(reading, event)
+    assert.equal(next.phase, 'opening')
+    assert.equal(next.top, event === change ? 85 : 123)
+    assert.equal(next.source, 'other')
+  }
+})

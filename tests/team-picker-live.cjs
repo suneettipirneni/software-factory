@@ -1,4 +1,4 @@
-// Uses the local fixture unless explicitly launched with --signed-in (two read-only turns).
+// Uses the local fixture unless explicitly launched with --signed-in (two read-only turns, three with --channel --queued --chain).
 const { chromium, expect } = require('@playwright/test')
 const { mkdirSync, mkdtempSync, writeFileSync, appendFileSync, readFileSync } = require('node:fs')
 const { DatabaseSync } = require('node:sqlite')
@@ -126,10 +126,23 @@ async function publicChat(editor) {
     assert.equal(requests.length, 1)
     await shot('03-queue', 'Follow-up sent before the first answer')
   }
-  await expect(answers()).toHaveCount(2, { timeout: 120000 })
+  const chain = queued && process.argv.includes('--chain')
+  const count = chain ? 3 : 2
+  if (chain) {
+    await expect(answers()).toHaveCount(1, { timeout: 120000 })
+    await expect.poll(() => requests.length).toBe(2)
+    await editor.fill(
+      'And what is the second result minus the first result? Give only the number. No edits or network.',
+    )
+    await expect(button('Queue for Lead')).toBeVisible()
+    await editor.press('Enter')
+    await expect(page.getByText('Reply queued · Lead')).toBeVisible()
+    await shot('03-third', 'Third question queued before the second answer')
+  }
+  await expect(answers()).toHaveCount(count, { timeout: 120000 })
   await page.evaluate(() => window.__factoryFlushWrites())
   const bodies = verifyJournal()
-  assert.equal(requests.length, 2)
+  assert.equal(requests.length, count)
   assert.ok(requests[1].prompt.includes('"replyTarget":true'))
   assert.ok(requests[1].prompt.includes(draft))
   assert.ok(requests[1].prompt.includes('swap those two'))
@@ -137,19 +150,30 @@ async function publicChat(editor) {
     assert.match(bodies[0], /[-−]300/)
     assert.match(bodies[1], /(?<![-−0-9])300(?![0-9])/)
   }
-  await shot('04-follow-up', 'The second answer references the selected message')
+  if (chain) {
+    assert.ok(requests[2].prompt.includes('swap those two'))
+    for (const body of bodies.slice(0, 2))
+      assert.ok(requests[2].prompt.includes(JSON.stringify(body)))
+    if (signed) assert.match(bodies[2], /\b600\b/)
+  }
+  await shot('04-follow-up', 'The answers reference the selected messages')
   await page.close()
   server.close()
   await boot()
-  await expect(answers()).toHaveCount(2)
+  await expect(answers()).toHaveCount(count)
   await answers().last().locator('.quoted-note').click()
-  await expect(page.locator('[data-jump=true]')).toContainText('swap those two')
+  await expect(page.locator('[data-jump=true]')).toContainText(
+    chain ? 'second result minus' : 'swap those two',
+  )
   await shot('05-restart', 'Quote navigation after a full restart')
-  assert.equal(requests.length, 2)
+  assert.equal(requests.length, count)
   assert.deepEqual(verifyJournal(), bodies)
   assert.deepEqual(errors, [])
   assert.equal(readFileSync(file, 'utf8'), code)
-  log('Two channel sends, two ephemeral read-only jobs. No replay after restart. Source unchanged.')
+  log(
+    count +
+      ' channel sends and matching ephemeral read-only jobs. No replay after restart. Source unchanged.',
+  )
 }
 async function run() {
   browser = await chromium.launch({ args: ['--enable-unsafe-swiftshader'] })

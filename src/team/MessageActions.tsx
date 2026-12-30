@@ -6,12 +6,19 @@ import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover
 // Measure the pane once for the entire feed. It can be narrower than the window.
 export function useCompactActions() {
   const pane = useRef<HTMLElement>(null)
-  const [compact, setCompact] = useState(false)
+  const [layout, setLayout] = useState<'menu' | 'floating' | 'inline'>('inline')
   useLayoutEffect(() => {
     const view = pane.current
     if (!view) return
     const touch = matchMedia('(hover: none), (pointer: coarse)')
-    const measure = () => setCompact(touch.matches || view.clientWidth < 640)
+    const measure = () =>
+      setLayout(
+        touch.matches || view.clientWidth < 390
+          ? 'menu'
+          : view.clientWidth < 640
+            ? 'floating'
+            : 'inline',
+      )
     measure()
     const observer = new ResizeObserver(measure)
     observer.observe(view)
@@ -21,7 +28,7 @@ export function useCompactActions() {
       touch.removeEventListener('change', measure)
     }
   }, [])
-  return { pane, compact }
+  return { pane, compact: layout !== 'inline', menu: layout === 'menu' }
 }
 
 export function MessageActions({ compact, children }: { compact: boolean; children: ReactNode }) {

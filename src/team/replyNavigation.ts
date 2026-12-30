@@ -6,7 +6,7 @@ export type ReplyNavigation =
   | (Visit & { phase: 'opening' | 'reading' | 'returning'; source: string; top?: number })
 
 type Event =
-  | (Visit & { type: 'open'; source: string; top?: number })
+  | (Visit & { type: 'open'; source: string; top?: number; overview?: boolean })
   | (Visit & { type: 'back' })
   | { type: 'arrive'; repo: string; location?: Location }
 
@@ -14,8 +14,15 @@ type Event =
 // through another entry point must not reuse its previous focus request.
 export function replyNavigation(state: ReplyNavigation, event: Event): ReplyNavigation {
   const { type, repo, location } = event
-  if (type === 'open' && location.parent)
-    return { phase: 'opening', repo, location, source: event.source, top: event.top }
+  if (type === 'open' && location.parent) {
+    const switching =
+      event.overview &&
+      state.phase === 'reading' &&
+      state.repo === repo &&
+      state.location.channel === location.channel
+    const top = switching ? (state.top ?? event.top) : event.top
+    return { phase: 'opening', repo, location, source: event.source, top }
+  }
   if (state.phase === 'idle' || state.repo !== repo) return { phase: 'idle' }
   if (
     type === 'back' &&

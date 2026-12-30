@@ -595,3 +595,42 @@ also posts an unrelated billing note and checks that it stays out of the request
 Only single-agent, top-level channel questions offer this pending target.
 A missing answer, replaced job, ambiguous source or wrong project must never
 fall back to a fresh unrelated question.
+
+## 30 December 2026 · Channel threads and queued follow-ups
+
+The single-question restriction above now extends to a chain of single-agent
+answers. In two signed-in runs of
+`node --experimental-strip-types tests/team-picker-live.cjs --signed-in --channel --queued --chain`,
+the operator asked for the result of a local cart calculation, swapped the
+arguments, then asked for the second result minus the first. Both follow-ups
+were submitted while the preceding answer was pending. The three results
+were −300, 300 and 600. Each run recorded three ephemeral read-only jobs,
+unchanged checkout bytes and no replay on restart. The second run used the
+new composer and took 33 seconds through restart. The screenshot journal
+is local under `message-navigation/picker-LQW4hP`. The test uses a disposable
+project and does not verify write-capable sessions.
+
+UI review covers `src/team/ChannelOverview.tsx`, `MessageBar.tsx`,
+`EmojiPicker.tsx`, `ReplyTarget.tsx` and `Team.tsx`. At 1440px, open Reply,
+switch between two channel messages with unsent drafts, and press Escape.
+Check restored focus, scroll position and each draft. Resize the thread and
+check that formatting, emoji insertion and the discussion action stay reachable.
+At narrow widths the overview moves out of view. Use the queued follow-up case
+in `tests/channel-replies.spec.ts` to inspect the context preview with an
+unrelated post in the channel. The unrelated post must be absent in both
+the preview and request. The preview can only show the earlier answer once
+it has been verified.
+
+## 30 December 2026 · Handoff navigation
+
+Open the Team rerun fixture in `tests/team-rerun.spec.ts`. Expand Agent
+handoffs and select the Builder session following operator guidance. Check
+the recorded sender, recipient, evidence counts, previous Reviewer and next
+Tester in `src/team/DeliveryReply.tsx` and `src/transcript/Handoff.tsx`.
+The local screenshots are `message-navigation/retry-assignment.png` and
+`retry-assignment-mobile.png`. The specialists case in `tests/factory.spec.ts`
+also follows the Reviewer link back to the Builder in a two-speaker chat.
+The browser runs here use the fixture runner. The source resolver in
+`src/team/handoffView.ts` treats missing, ambiguous and mismatched sessions
+as unavailable. The evidence counts summarize recorded work and do not
+certify the current checkout.

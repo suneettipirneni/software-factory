@@ -4,7 +4,7 @@ import { formatDraft } from '../src/team/formatDraft.ts'
 
 test('inline formatting toggles around the selection and preserves surrounding text', () => {
   const draft = { body: 'check cache', start: 6, end: 11 }
-  for (const kind of ['bold', 'italic', 'code'] as const) {
+  for (const kind of ['bold', 'italic', 'strike', 'code'] as const) {
     const applied = formatDraft(draft, kind)
     assert.equal(applied.phase, 'ready')
     assert.equal(applied.body.slice(applied.start, applied.end), 'cache')
@@ -23,4 +23,19 @@ test('block formatting handles embedded fences and selected lines', () => {
 test('stale ranges and edits exceeding the draft limit are rejected', () => {
   assert.equal(formatDraft({ body: 'a', start: 0, end: 2 }, 'code').phase, 'invalid')
   assert.equal(formatDraft({ body: 'a'.repeat(8999), start: 0, end: 1 }, 'bold').phase, 'too-long')
+})
+test('lists only format the selected lines and keep a caret after the marker', () => {
+  const draft = { body: 'a\nb\nc', start: 2, end: 5 }
+  assert.deepEqual(formatDraft(draft, 'number'), {
+    phase: 'ready',
+    body: 'a\n1. b\n2. c',
+    start: 5,
+    end: 11,
+  })
+  assert.deepEqual(formatDraft({ body: '', start: 0, end: 0 }, 'bullet'), {
+    phase: 'ready',
+    body: '- ',
+    start: 2,
+    end: 2,
+  })
 })

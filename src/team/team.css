@@ -795,3 +795,86 @@
     opacity: 1;
   }
 }
+
+.team-write {
+  flex-wrap: wrap;
+  align-items: center;
+}
+.team-write .team-editor {
+  flex: 1 0 100%;
+  padding: 4px 3px 6px;
+}
+.team-write .team-write-space {
+  flex: 1;
+}
+.team-write .team-format {
+  flex: 1 0 100%;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding: 2px 4px;
+  background: #ffffff07;
+  border-radius: 6px;
+}
+.team-write .team-format button[data-slot] {
+  height: 26px;
+  flex: 0 1 28px;
+  min-width: 20px;
+}
+.team-format button:is(:nth-child(4), :nth-child(6)) {
+  margin-left: 6px;
+  box-shadow: -4px 0 0 -3px var(--border);
+}
+.team-write button[aria-pressed='true'] {
+  color: var(--primary);
+  background: #b99af91a;
+}
+.team-write button[aria-label='Message tools'] {
+  background: #ffffff0b;
+  border-radius: 50%;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .team-format {
+    animation: enter-pane 140ms ease-out;
+  }
+}
+
+.team-composer {
+  container: compose / inline-size;
+}
+@container compose (max-width:620px) {
+  .team-write button.team-discuss[data-slot] {
+    font-size: 0;
+    gap: 0;
+    width: 30px;
+    padding: 0;
+  }
+}
+@container compose (max-width:335px) {
+  .team-write .team-discuss {
+    display: none;
+  }
+  .team-write button[data-slot] {
+    padding-inline: 3px;
+    max-width: 27px;
+  }
+  .team-write button.team-post {
+    min-width: 58px;
+    max-width: none;
+  }
+}
+.team-row-actions[data-compact] .team-quick-actions {
+  position: absolute;
+  top: -8px;
+  right: var(--inset);
+  z-index: 3;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 2px;
+  background: var(--popover);
+  box-shadow: 0 3px 10px #0003;
+}
+
+.team-message:has([data-reply]) .team-row-actions[data-compact] .team-quick-actions {
+  right: calc(var(--inset) + 68px);
+}
