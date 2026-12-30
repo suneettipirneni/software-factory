@@ -27,10 +27,10 @@ export function visor(head: Parent) {
   const lens = new Mesh(
     glass,
     new MeshStandardMaterial({
-      color: 0x04101b,
+      color: 0x010716,
       roughness: 0.18,
       metalness: 0.48,
-      envMapIntensity: 0.63,
+      envMapIntensity: 0.34,
     }),
   )
   lens.position.z = 0.244
@@ -51,18 +51,32 @@ export function visor(head: Parent) {
       iris.addColorStop(1, '#44e6ff')
       c.fillStyle = iris
       c.beginPath()
-      c.roundRect(x - 29, 62, 58, 120, 29)
+      c.roundRect(x - 31, 54, 62, 132, 31)
       c.fill()
       c.shadowBlur = 0
     }
-    c.lineWidth = 11
-    c.lineCap = 'round'
-    c.strokeStyle = '#a9fbff'
-    c.beginPath()
-    c.moveTo(224, 170)
-    c.quadraticCurveTo(256, 204, 288, 170)
-    c.stroke()
   })
+  // The mouth has its own small display so eyelids can close independently.
+  const mouth = new Mesh(
+    new PlaneGeometry(0.114, 0.063),
+    new MeshBasicMaterial({
+      map: texture(96, 52, (c) => {
+        c.lineWidth = 11
+        c.lineCap = 'round'
+        c.strokeStyle = '#a9fbff'
+        c.beginPath()
+        c.moveTo(16, 15)
+        c.quadraticCurveTo(48, 49, 80, 15)
+        c.stroke()
+      }),
+      transparent: true,
+      depthWrite: false,
+      toneMapped: false,
+    }),
+  )
+  mouth.name = 'mouth'
+  mouth.position.set(0, -0.066, 0.427 - sag(0, 0.066))
+  head.add(mouth)
   const screen = new PlaneGeometry(0.65, 0.325, 12, 6)
   const pixels = screen.attributes.position
   for (let i = 0; i < pixels.count; i++) pixels.setZ(i, -sag(pixels.getX(i), pixels.getY(i)))

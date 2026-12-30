@@ -1,3 +1,4 @@
+import { loadStudio, release } from './studio'
 import { waitForFirstFrame } from './firstFrame'
 import { staffed } from './staffing'
 import { taskRole } from '../tasks/identity'
@@ -16,16 +17,6 @@ import { colors, type Task } from '../tasks/types'
 import type { FloorProps, CameraAction } from './Floor'
 import { points } from './markers'
 
-function release(obj: T.Object3D) {
-  obj.traverse((o) => {
-    if (o instanceof T.Mesh || o instanceof T.Sprite || o instanceof T.LineSegments) {
-      o.geometry.dispose()
-      o.material.map?.dispose()
-      o.material.dispose()
-    }
-    if (o instanceof T.DirectionalLight) o.shadow.dispose()
-  })
-}
 function SetPieces({
   skin,
   moving,
@@ -63,12 +54,17 @@ function SetPieces({
     preparation.current?.setPaused(covered)
   }, [covered])
   useEffect(() => {
+    let disposed = false
     const model = new T.Scene()
     grid(model)
     setupLighting(model, software)
+    const assets = skin === 'Factory' ? loadStudio() : undefined
     const pending = prepareScene(
       world(model, skin),
-      async () => gl.compileAsync(model, camera),
+      async () => {
+        await assets?.attach(model)
+        if (!disposed) await gl.compileAsync(model, camera)
+      },
       (animate) => {
         animate(0)
         setModel({ model, animate })
@@ -79,7 +75,9 @@ function SetPieces({
     pending.setPaused(hidden.current)
     return () => {
       preparation.current = null
+      disposed = true
       pending.cancel()
+      assets?.dispose()
       release(model)
       model.environment?.dispose()
     }
@@ -162,7 +160,7 @@ function Agent({
     () => position(task.stage === 'Done' ? 'Review' : task.stage, index),
     [task.stage, index],
   )
-  const animate = useMemo(() => pose(bot), [bot])
+  const animate = useMemo(() => pose(bot, task.id), [bot, task.id])
   const initial = useRef(target)
   const time = useRef(0)
   useFrame(({ gl, camera }, dt) => {
@@ -177,7 +175,16 @@ function Agent({
     const yaw = walking
       ? Math.atan2(target.x - b.position.x, target.z - b.position.z)
       : 0.21 + Math.sin(time.current * 1.92 + index) * 0.23
-    animate(camera.position, b.position, portrait, moving, Math.min(dt, 0.1), yaw, time.current)
+    animate(
+      camera.position,
+      b.position,
+      portrait,
+      moving,
+      Math.min(dt, 0.1),
+      yaw,
+      time.current,
+      Boolean(task.paused),
+    )
     bot.scale.setScalar(task.stage === 'Planning' ? 1 : 1.075)
     if (focus) {
       const location = [task.stage, b.position.x.toFixed(2), b.position.z.toFixed(2)].join(':')

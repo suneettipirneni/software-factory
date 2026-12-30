@@ -17,7 +17,7 @@ export function rendererFile(name: string) {
   return (
     name === 'index.html' ||
     publicFiles.includes(name) ||
-    /^assets\/[-\w.]+\.(js|css|woff2)$/.test(name)
+    /^assets\/[-\w.]+\.(js|css|woff2|glb|hdr)$/.test(name)
   )
 }
 

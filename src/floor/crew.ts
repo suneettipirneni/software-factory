@@ -19,14 +19,14 @@ export function worker(parent: Parent, color: number, hat: Skin = 'Factory') {
   // Nested shoulder hubs, rubber boots and a ceramic housing. Tilt the
   // visor up so the expression is visible from the default vantage point.
   for (const side of [-1, 1]) {
-    box(suit, black, side * 0.152, 0.107, 0.014, 0.257, 0.202, 0.36, 0.097)
+    box(suit, white, side * 0.152, 0.107, 0.014, 0.257, 0.202, 0.36, 0.097)
     box(suit, trim, side * 0.152, 0.056, 0.014, 0.267, 0.101, 0.368, 0.05)
     const arm = group(root, side * 0.335, 0.477, 0)
     arm.name = side === 1 ? 'wave' : 'rest'
     arm.rotation.z = 0.22 * side
     oval(arm, trim, 0, -0.02, 0, 0.198, 0.22, 0.22, [12, 8])
-    box(arm, color, 0, -0.055, 0, 0.211, 0.208, 0.252, 0.091)
-    cyl(arm, steel, 0, -0.161, 0.025, 0.092, 0.056)
+    box(arm, white, 0, -0.055, 0, 0.211, 0.208, 0.252, 0.091)
+    cyl(arm, color, 0, -0.161, 0.025, 0.092, 0.056)
     cyl(arm, trim, side * 0.105, -0.05, 0, 0.062, 0.015).rotation.z = Math.PI / 2
     oval(arm, white, -side * 0.057, -0.207, 0.102, 0.078, 0.106, 0.094, [10, 7])
     oval(arm, white, 0, -0.217, 0.026, 0.182, 0.174, 0.199, [14, 9])
@@ -43,11 +43,11 @@ export function worker(parent: Parent, color: number, hat: Skin = 'Factory') {
   head.name = 'head'
   head.rotation.x = -0.254
   box(head, white, 0, 0, 0, 0.889, 0.626, 0.585, 0.206)
-  box(head, steel, 0, 0, 0.152, 0.857, 0.566, 0.352, 0.172)
+  box(head, white, 0, 0, 0.152, 0.857, 0.566, 0.352, 0.172)
 
   for (const side of [-1, 1]) {
-    cyl(head, color, side * 0.439, 0, -0.048, 0.186, 0.098).rotation.z = Math.PI / 2
-    cyl(head, black, side * 0.495, 0, -0.048, 0.122, 0.028).rotation.z = Math.PI / 2
+    cyl(head, white, side * 0.439, 0, -0.048, 0.186, 0.098).rotation.z = Math.PI / 2
+    cyl(head, color, side * 0.495, 0, -0.048, 0.122, 0.028).rotation.z = Math.PI / 2
     cyl(head, cyan, side * 0.512, 0, -0.048, 0.062, 0.012).rotation.z = Math.PI / 2
   }
   const cap = group(head, 0, -0.785, 0)

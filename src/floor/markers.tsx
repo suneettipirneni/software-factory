@@ -6,19 +6,19 @@ type Point = { stage: Zone; at: [number, number, number]; icon: typeof Crown; na
 export const points: Point[] = [
   {
     stage: 'Queued',
-    at: [-5.84, 3.42, -1.4],
+    at: [-5.39, 4.43, 1.32],
     icon: Layers,
     names: ['Queue', 'Orders', 'Requests', 'Inbox'],
   },
   {
     stage: 'Planning',
-    at: [0, 5.39, -2.48],
+    at: [0, 5.88, -2.48],
     icon: Crown,
     names: ['Lead', 'Chef', 'Director', 'Manager'],
   },
   {
     stage: 'Testing',
-    at: [5.1, 3.62, -3.76],
+    at: [5.1, 4.19, -3.76],
     icon: ShieldCheck,
     names: ['Checks', 'Ovens', 'Soundcheck', 'Checks'],
   },

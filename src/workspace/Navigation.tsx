@@ -1,3 +1,4 @@
+import { motion } from 'motion/react'
 import { ChangingText } from '@/components/ui/changing-text'
 import { useWorkspaceSignal } from './useWorkspaceHealth'
 import { Fragment, useState, useLayoutEffect, useRef, type ReactNode } from 'react'
@@ -208,6 +209,14 @@ export function Navigation({
                           aria-current={view === name ? 'page' : undefined}
                           onClick={() => navigate(name)}
                         >
+                          {view === name && (
+                            <motion.b
+                              aria-hidden="true"
+                              layoutId="workspace-current"
+                              className="rail-highlight"
+                              transition={{ duration: 0.21, ease: [0.22, 0.8, 0.2, 1] }}
+                            />
+                          )}
                           <Icon />
                           <span>{name === 'Team' ? 'Team chat' : name}</span>
                           {!!counts[name] && (

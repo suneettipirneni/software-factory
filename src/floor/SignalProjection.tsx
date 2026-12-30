@@ -49,6 +49,13 @@ export function SignalProjection({ plane }: { plane: RefObject<HTMLDivElement | 
     const h = (narrow ? 48 : 71) + (bubble.childElementCount > 1 ? 27 : 0)
     const avoid: Obstacle[] = []
     if (!close) {
+      pos.set(-5.24, 2.2, 1.42).project(camera)
+      avoid.push({
+        x: ((pos.x + 1) * size.width) / 2 - 61,
+        y: ((1 - pos.y) * size.height) / 2 - 38,
+        w: 122,
+        h: 136,
+      })
       for (const point of points) {
         pos.set(...point.at).project(camera)
         const half = narrow ? 41 : 61

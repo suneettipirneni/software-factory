@@ -1,3 +1,4 @@
+import { clerestory } from './structure'
 import { box, plate, ring, turned, light, cyl, group, contact, pipe, type Parent } from './parts'
 import { black, steel, trim, yellow, cyan } from './palette'
 import { display, sign } from './stations'
@@ -103,15 +104,9 @@ export function pavilion(parent: Parent) {
   // Rounded canopy with a continuous stepped reveal and a glazed clerestory.
   plate(g, black, 0, 3.185, -0.074, 5.024, 0.178, 3.19, 0.788)
   plate(g, warm, 0, 3.209, -0.074, 5.029, 0.065, 3.197, 0.79)
-  plate(g, steel, 0, 3.321, -0.074, 5.125, 0.174, 3.289, 0.813)
+  plate(g, nickel, 0, 3.321, -0.074, 5.125, 0.174, 3.289, 0.813)
   plate(g, trim, 0, 3.433, -0.088, 4.654, 0.087, 2.803, 0.697)
-  plate(g, black, -0.49, 3.488, -0.132, 2.684, 0.092, 1.802, 0.33)
-  for (let i = 0; i < 4; i++) {
-    const panel = group(g, -1.424 + i * 0.619, 3.615, -0.132)
-    panel.rotation.z = 0.251
-    plate(panel, 0x355071, 0, 0, 0, 0.593, 0.068, 1.545, 0.105)
-    for (let j = -2; j < 3; j++) box(panel, steel, 0, 0.042, j * 0.269, 0.526, 0.013, 0.022)
-  }
+  clerestory(g)
   aerial(g)
   for (let i = 0; i < 6; i++) box(g, nickel, 1.09 + i * 0.126, 3.49, 0.679, 0.056, 0.027, 0.537)
 }

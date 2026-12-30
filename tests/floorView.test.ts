@@ -78,3 +78,25 @@ test('speech stays attached to its speaker when the near label blocks one side',
   const right = bubblePosition(1320, 850, 790, 432, 198, 71, [{ x: 708, y: 312, w: 146, h: 38 }])
   assert.equal(right.left, 866)
 })
+
+test('dispatch selection follows the same worker to a console and ignores stale queue clicks', () => {
+  const queued = [session(1, { stage: 'Queued' }), session(2)]
+  const focus = transition(initialView, { type: 'select', zone: 'Queued', worker: 1 }, queued)
+  assert.equal(resolveView(focus, queued).phase, 'Queued')
+  const working = [session(2), session(1)]
+  const { phase, chosen, index } = resolveView(focus, working)
+  assert.equal(phase, 'Building')
+  assert.equal(chosen?.id, 1)
+  assert.equal(index, 1)
+  assert.equal(transition(focus, { type: 'select', zone: 'Queued', worker: 1 }, working), focus)
+  assert.deepEqual(transition(focus, { type: 'home' }, working), initialView)
+})
+
+test('a desktop Builder update clears both the dispatch bay and the station label', () => {
+  const dock = { x: 285, y: 271, w: 122, h: 136 }
+  const marker = { x: 463, y: 312, w: 122, h: 38 }
+  const speech = bubblePosition(1320, 850, 530, 432, 198, 71, [marker, dock])
+  assert.ok(speech.left > marker.x + marker.w)
+  assert.ok(speech.left + 198 < 1320)
+  assert.ok(speech.bottom < 432)
+})

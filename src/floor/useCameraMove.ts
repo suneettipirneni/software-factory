@@ -31,13 +31,14 @@ export function useCameraMove(
         : origin
     const end = view.clone()
     if (close) {
-      target.y += action.zone === 'Queued' ? 1.04 : 0.77
+      target.y += action.zone === 'Queued' ? 0.765 : 0.77
       const angle = {
-        Queued: -0.42,
+        Queued: -0.17,
         Planning: 0.05,
         Building: 0.11,
         Testing: 0.24,
-        Review: -0.18,
+        // Keep the pick arm clear of the leftmost reviewer’s silhouette.
+        Review: action.index === 0 ? 0.37 : -0.18,
         Friction: 0.34,
       }[action.zone]
       const tilt = {

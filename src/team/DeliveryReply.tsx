@@ -1,3 +1,4 @@
+import { ChangingText } from '@/components/ui/changing-text'
 import { HandoffLine } from '@/components/ui/handoff-line'
 import { sessionCode } from '../../shared/sessionCode'
 import { directionLabel } from '../goals/assignment'
@@ -36,17 +37,19 @@ export function DeliveryReply({ history, update, open, thread, show, expandedNot
         <Badge variant="secondary">{label}</Badge>
       </div>
       <div className="flex min-w-0 flex-wrap items-center gap-2 text-xs text-muted-foreground">
-        <span>Cycle {cycle}</span>
+        <span>
+          Cycle <ChangingText>{cycle}</ChangingText>
+        </span>
         <Progress
           value={Math.min(100, (completed * 100) / total)}
           className="max-w-24"
           aria-label="Assignments completed"
         />
         <span>
-          {completed} of {total} turns complete
+          <ChangingText>{completed}</ChangingText> of {total} turns complete
         </span>
         <span>
-          {checked}/{testers} Tester checks this cycle
+          <ChangingText>{checked}</ChangingText>/{testers} Tester checks this cycle
         </span>
       </div>
       <div className="text-xs wrap-anywhere">
@@ -175,7 +178,7 @@ export function DeliveryReply({ history, update, open, thread, show, expandedNot
         <Trace>
           <TraceCollapsible>
             <TraceCollapsibleTrigger>
-              Agent handoffs · {update.handoffs.length}
+              Agent handoffs · <ChangingText>{update.handoffs.length}</ChangingText>
             </TraceCollapsibleTrigger>
             <TraceCollapsibleContent>
               <ol aria-label="Delivery assignments" className="grid gap-2">

@@ -557,8 +557,8 @@ export default function App() {
                 key={view}
                 className="view"
                 data-view={view}
-                initial={{ opacity: 0.5 }}
-                animate={{ opacity: 1 }}
+                initial={moving ? { opacity: 0.55, y: 4 } : false}
+                animate={{ opacity: 1, y: 0 }}
               >
                 <PaneBoundary
                   name={view}

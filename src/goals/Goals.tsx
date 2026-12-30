@@ -1,3 +1,5 @@
+import { parseIntent } from '../../shared/intent'
+import { IntentReview } from './IntentReview'
 import { ChangingText } from '@/components/ui/changing-text'
 import { ContinueCycle } from './ContinueCycle'
 import { GoalNavigator, GoalTemplates } from './GoalNavigator'
@@ -414,6 +416,7 @@ export function Goals({
                   const state = stepStatus(s)
                   const answer = answerFor(goal, s)
                   const unsuccessful = state === 'revise' || state === 'interrupted'
+                  const plan = s.planning === 'ready' ? parseIntent(s.summary) : undefined
                   const handoff = s.teamUpdates?.at(-1)
                   return (
                     <TraceCollapsible key={s.job} defaultOpen={!i}>
@@ -454,7 +457,9 @@ export function Goals({
                             {s.verification.reason}
                           </p>
                         )}
-                        {s.criteria && s.summary ? (
+                        {plan?.phase === 'ready' ? (
+                          <IntentReview plan={plan} />
+                        ) : s.criteria && s.summary ? (
                           <TraceCollapsible>
                             <TraceCollapsibleTrigger>Full reviewer report</TraceCollapsibleTrigger>
                             <TraceCollapsibleContent>

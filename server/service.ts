@@ -64,6 +64,8 @@ export async function startFactory(
     '.html': 'text/html',
     '.webp': 'image/webp',
     '.svg': 'image/svg+xml',
+    '.glb': 'model/gltf-binary',
+    '.hdr': 'image/vnd.radiance',
     '.woff2': 'font/woff2',
   }
 
@@ -95,7 +97,7 @@ export async function startFactory(
         res.setHeader('Content-Type', types[extname(file)] || 'application/octet-stream')
         // Only Vite's fingerprinted static assets survive a reload. The shell,
         // journal, API responses and errors must always come from this service.
-        if (/^\/assets\/[\w.-]+-[\w-]{8}\.(?:js|css|woff2)$/.test(file))
+        if (/^\/assets\/[\w.-]+-[\w-]{8}\.(?:js|css|woff2|glb|hdr)$/.test(file))
           res.setHeader('Cache-Control', 'private, max-age=31536000, immutable')
         res.end(
           file === '/index.html'

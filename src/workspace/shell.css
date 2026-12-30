@@ -90,7 +90,15 @@
   background: #1c1d23;
 }
 .rail button[data-slot][aria-current='page'] {
+  position: relative;
   color: #ded8ff;
+  background: transparent;
+}
+.rail-highlight {
+  pointer-events: none;
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
   background: color-mix(in srgb, var(--lilac) 16%, transparent);
 }
 .rail button[aria-current='page'] svg,

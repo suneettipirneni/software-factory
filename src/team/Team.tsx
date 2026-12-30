@@ -1,3 +1,4 @@
+import { arrival, type Tail } from './arrival'
 import { ChannelOverview } from './ChannelOverview'
 import { ChangingText } from '@/components/ui/changing-text'
 import { pendingFollowUp } from './pendingFollowUp'
@@ -510,6 +511,23 @@ export function Team({
     </Button>
   )
   const filtered = !!search || pinned
+  const tail = useRef<Tail | undefined>(undefined)
+  useLayoutEffect(() => {
+    const event = arrival(tail.current, key, filtered ? [] : visible)
+    tail.current = event.tail
+    if (event.phase !== 'appended' || reducedMotion) return
+    const node = conversation.current?.scrollRef.current?.querySelector<HTMLElement>(
+      '.team-timeline > article[data-message-id="' + CSS.escape(event.tail.id) + '"]',
+    )
+    if (!node || node.closest('[data-motion="off"]')) return
+    node.animate(
+      [
+        { opacity: 0.4, translate: '0 6px' },
+        { opacity: 1, translate: '0 0' },
+      ],
+      { duration: 210, easing: 'cubic-bezier(.2,.8,.2,1)' },
+    )
+  })
   function navigate(name: string, id?: string) {
     inbox.visit({ channel: name, parent: id })
     find('')
@@ -624,7 +642,7 @@ export function Team({
             >
               <Target className="text-primary" />
               <span className="truncate text-foreground">{update.title}</span>
-              <span className="truncate">{update.label}</span>
+              <ChangingText>{update.label}</ChangingText>
               <ArrowUpRight className="ml-auto" />
             </Button>
             {agentThread && (
@@ -787,6 +805,7 @@ export function Team({
           !mirror && (p.reply?.type === 'note' || p.id.startsWith('discussion-')) ? p.id : undefined
         }
         data-chat={p.reply?.type === 'note' || discussion || undefined}
+        data-message-id={p.id}
         className={nested ? 'team-message reply' : 'team-message'}
         data-branch={nested ? (linked ? 'joined' : 'detached') : undefined}
         data-continues={(nested && visible[index + 1]?.parent === p.parent) || undefined}

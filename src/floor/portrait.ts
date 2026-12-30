@@ -18,10 +18,12 @@ export function position(stage: Zone, n = 0) {
   }
 }
 
-export function pose(bot: Group) {
+export function pose(bot: Group, id: number) {
   const head = bot.getObjectByName('head')!
   const hand = bot.getObjectByName('wave')!
   const eyes = bot.getObjectByName('eyes')!
+  const mouth = bot.getObjectByName('mouth')!
+  const offset = (id * 1.618) % 4.45
   let age = 0
   let blend = 0
   return (
@@ -32,6 +34,7 @@ export function pose(bot: Group) {
     dt: number,
     yaw: number,
     time: number,
+    paused: boolean,
   ) => {
     age = selected ? age + dt : 0
     blend = moving ? MathUtils.damp(blend, Number(selected), 6, dt) : Number(selected)
@@ -52,6 +55,9 @@ export function pose(bot: Group) {
     hand.position.x = 0.335 + 0.093 * wave
     hand.rotation.x = -wave * 0.48
     hand.position.y = 0.477 + 0.12 * wave
-    eyes.scale.y = moving ? 1 - 0.91 * Math.exp(-((((time % 4.45) - 3.6) / 0.081) ** 2)) : 1
+    const blink = moving ? Math.exp(-(((((time + offset) % 4.45) - 3.6) / 0.081) ** 2)) : 0
+    eyes.scale.y = (paused ? 0.48 : 1) * (1 - 0.91 * blink)
+    mouth.scale.x = 1 + 0.24 * wave
+    mouth.scale.y = paused ? 0.36 : 1 + 0.35 * wave
   }
 }

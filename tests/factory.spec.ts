@@ -35,13 +35,18 @@ test('floor, inspector, timers, filters and task history stay linked', async ({ 
   await expect(page.getByText('100%')).toBeVisible()
   const rect = (await canvas.boundingBox())!
   // Start on bare canvas, away from the projected, clickable station labels.
-  const initialX = (await queue.boundingBox())!.x
+  // The dispatch bay is near the orbit's horizontal turning point.
+  // Its projected marker moves vertically as well as horizontally.
+  const initial = (await queue.boundingBox())!
   await page.mouse.move(rect.x + 60, rect.y + 200)
   await page.mouse.down()
   await page.mouse.move(rect.x + 200, rect.y + 200, { steps: 5 })
   await page.mouse.up()
   await expect
-    .poll(async () => Math.abs((await queue.boundingBox())!.x - initialX))
+    .poll(async () => {
+      const point = (await queue.boundingBox())!
+      return Math.hypot(point.x - initial.x, point.y - initial.y)
+    })
     .toBeGreaterThan(8)
   await page.getByTitle('Recenter camera').click()
   await page.getByTitle('Expand floor').click()
