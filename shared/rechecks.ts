@@ -36,7 +36,12 @@ export function suiteRetries(g: Goal) {
   const retries = new Map<string, Retry>()
   // Planning, building and review can flag regressions. Only Tester can certify a repair.
   const firstTester = g.pipeline?.steps.findIndex((s) => s.role === 'Tester') ?? 0
-  for (const step of g.steps) {
+  // A new checkout observation invalidates every earlier pass, including
+  // passes from this cycle. Keep all original failures and named cases.
+  const cutoff = g.verificationRetry
+    ? g.steps.findIndex((s) => s.job === g.verificationRetry?.job)
+    : -1
+  for (const [index, step] of g.steps.entries()) {
     const discovers =
       step.role === 'Builder' ||
       step.role === 'Reviewer' ||
@@ -70,6 +75,7 @@ export function suiteRetries(g: Goal) {
             : {}),
         })
       } else if (
+        index > cutoff &&
         !discovers &&
         state === 'passed' &&
         prior?.phase === 'required' &&

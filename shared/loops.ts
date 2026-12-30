@@ -1,5 +1,5 @@
 import { pendingSuites } from './rechecks.ts'
-import { revisionRequest } from './reviewRevision.ts'
+import { revisionRequest, recheckRequest, type RecheckRequest } from './reviewRevision.ts'
 import { repairContext } from './repairs.ts'
 import { goalSource } from './goalSource.ts'
 import type { Runtime } from './models.ts'
@@ -31,11 +31,7 @@ const guideSource = z
   .optional()
 export const loopRequest = z.discriminatedUnion('action', [
   revisionRequest,
-  z.strictObject({
-    action: z.literal('recheck-delivery'),
-    id: z.string().min(1),
-    job: z.string().min(1),
-  }),
+  recheckRequest,
   z.strictObject({
     action: z.literal('extend-cycle'),
     budget: z.int().min(1).max(4),
@@ -213,7 +209,7 @@ export type Goal = GoalInput & {
   assignmentPolicy?: 'slots-v1'
   testGuard?: FileGuard
   outputGuard?: FileGuard
-  verificationRetry?: { job: string; cycle: number }
+  verificationRetry?: { job: string; cycle: number; continueWith?: RecheckRequest['continueWith'] }
   baselinePolicy?: 'observed-v1' | 'observed-v2'
   best?: Measurement
   misses?: number
@@ -277,6 +273,7 @@ export type GoalEvent =
   | 'extend-cycle'
   | 'plateau'
   | 'recheck-delivery'
+  | 'repair-recheck'
   | 'request-changes'
   | 'verified'
   | 'exhausted'
@@ -304,7 +301,7 @@ const transitions: Record<GoalPhase, Partial<Record<GoalEvent, Goal['status']>>>
     advance: 'running',
   },
   pausing: { ...inFlight, 'cancel-turn': 'blocked', advance: 'paused' },
-  paused: { ...active, resume: 'running', 'retry-stall': 'paused' },
+  paused: { ...active, 'repair-recheck': 'running', resume: 'running', 'retry-stall': 'paused' },
   recovering: { ...inFlight, 'cancel-turn': 'blocked', advance: 'blocked' },
   blocked: { ...active, answer: 'paused', resume: 'running' },
   stopped: {},
@@ -395,7 +392,50 @@ export function goalTransition(g: Goal, event: GoalEvent) {
     )
       return
   }
-  if (event === 'retry-stall' || event === 'resume') {
+  if (event === 'repair-recheck') {
+    const retry = g.verificationRetry
+    if (
+      !retry ||
+      retry.cycle !== g.cycle ||
+      retry.continueWith !== (g.write ? 'workspace-write' : 'read-only') ||
+      g.factoryFlow !== 'automatic-v1' ||
+      g.repair ||
+      g.visualReview ||
+      !g.stall ||
+      g.testGuard?.phase !== 'verified' ||
+      g.outputGuard?.phase !== 'watching'
+    )
+      return
+    const start = g.steps.findIndex(
+      (s) =>
+        s.job === retry.job &&
+        s.cycle === g.cycle &&
+        s.role === 'Reviewer' &&
+        s.outcome === 'completed',
+    )
+    if (start < 0) return
+    const turns = g.steps.slice(start + 1).filter((s) => s.outcome === 'completed')
+    if (
+      turns.length !== 4 ||
+      new Set(g.steps.map((s) => s.job)).size !== g.steps.length ||
+      new Set(g.steps.map((s) => s.id)).size !== g.steps.length ||
+      !turns.every((turn, index) => {
+        const slot = index + 2
+        return (
+          turn.slot === slot &&
+          turn.role === (slot === 5 ? 'Reviewer' : 'Tester') &&
+          turn.cycle === g.cycle
+        )
+      })
+    )
+      return
+    if (
+      !lastTurn?.criteria?.some((c) => c.state === 'fail') &&
+      !turns.some((s) => s.suites?.some((suite) => suite.state === 'failed'))
+    )
+      return
+  }
+  if (event === 'retry-stall' || event === 'resume' || event === 'repair-recheck') {
     if (unanswered(g)) return
     if (event === 'retry-stall' && !g.stall) return
     if (g.stall) {

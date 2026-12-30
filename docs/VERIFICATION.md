@@ -1,5 +1,11 @@
 # Factory verification · 28 December 2026
 
+## 30 December 2026 · Automatic repair after checkout changes
+
+In Chromium, `tests/checkout-guard.spec.ts` changed a real Git checkout during cycle two and opened the diff through Team. At the two-cycle limit only the read-only recheck was available. With a third cycle available, **Return failures to the Builder** started unchecked and showed the existing read-only access. Both runs dropped the successful recheck response. SQLite recorded one set of three Testers and one Reviewer. In the second run the fixture reported failed pricing alongside PASS. The next Builder received that finding once, three new Testers and a Reviewer ran, and the local delivery record showed the criterion as fixed. Local captures are `recheck-continue.png` and `recheck-repaired.png`. The fixture simulated the check results and did not edit the checkout.
+
+Focused harness tests cover workspace-write and read-only access, rejected permission changes, repeated submissions, restart, missing evidence, manual pause and file drift. A regression reproduced a named test carrying its old pass across checkout changes. It now requires the same case to pass again.
+
 ## 30 December 2026 · Browser recording to visual review
 
 The Chromium workflow in `tests/browser-delivery.spec.ts` used a local checkout page, an isolated journal and a fixture Codex goal. Browser recorded a change from $200 to $150. The first upload committed and lost its response. Retrying the same bytes opened one operator clip in the intended review with approval disabled. Sampling the decoded 1280 × 800 video found the purple initial button followed by the green applied button. The operator verified both criteria in one action and separately approved. After reload, the decision retained both checks and exactly one recording. Local captures are `browser-to-review.png`, `browser-played.png` and `browser-verify.png`. One earlier screenshot appeared black after playback. The repeat showed the expected final frame and the test now checks decoded colors during playback.

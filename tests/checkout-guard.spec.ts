@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test'
+import { expect, test, type Page } from '@playwright/test'
 import { execFileSync } from 'node:child_process'
 import { mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -7,9 +7,13 @@ import { DatabaseSync } from 'node:sqlite'
 import { startFactory } from '../server/service'
 import type { Goal } from '../shared/loops'
 
-test('a late checkout change leads from Team to the live diff alongside the pending decision', async ({
+test('a late checkout change leads from Team to the live diff alongside the pending decision', ({
   page,
-}) => {
+}) => checkoutRecheck(page, false))
+test('a failed checkout recheck returns to the Builder and verifies the correction', ({ page }) =>
+  checkoutRecheck(page, true))
+
+async function checkoutRecheck(page: Page, repair: boolean) {
   const dir = realpathSync(mkdtempSync(join(tmpdir(), 'factory-late-')))
   const cwd = join(dir, 'shop')
   const before = process.env.FACTORY_DB
@@ -50,9 +54,15 @@ test('a late checkout change leads from Team to the live diff alongside the pend
     await page.getByTitle('Goals', { exact: true }).click()
     await click('New goal')
     await page.getByLabel('Goal title').fill('Enforce criterion retries')
-    await page.getByLabel('Desired result').fill('Check cart pricing')
+    await page
+      .getByLabel('Desired result')
+      .fill(repair ? 'Repair after the checkout recheck' : 'Check cart pricing')
     await page.getByLabel('Success criteria').fill('Price is correct\nEmpty cart works')
     await click('Use automatic review')
+    if (repair) {
+      await page.getByLabel('Maximum cycles').click()
+      await page.getByRole('option', { name: '3', exact: true }).click()
+    }
     await click('Start goal')
     await expect
       .poll(
@@ -80,7 +90,7 @@ test('a late checkout change leads from Team to the live diff alongside the pend
     await click('View unstaged cart.ts')
     await expect(page.locator('.delivery')).toContainText('Earlier result')
     await expect(page.getByRole('button', { name: 'Approve delivery' })).toBeDisabled()
-    if (process.env.FACTORY_EVIDENCE)
+    if (!repair && process.env.FACTORY_EVIDENCE)
       await page.screenshot({ path: join(process.env.FACTORY_EVIDENCE, 'late-checkout.png') })
     const original: Goal = JSON.parse(String(latest.get()?.body))
     const job = original.steps.at(-1)!.job
@@ -93,7 +103,18 @@ test('a late checkout change leads from Team to the live diff alongside the pend
       dropped = true
       await route.abort()
     })
-    await click('Recheck & auto-approve')
+    const option = page.getByRole('checkbox', { name: /Return failures to the Builder/ })
+    if (repair) {
+      await expect(option).not.toBeChecked()
+      await option.click()
+      await expect(option).toBeChecked()
+      if (process.env.FACTORY_EVIDENCE)
+        await page.screenshot({ path: join(process.env.FACTORY_EVIDENCE, 'recheck-continue.png') })
+      await click('Recheck & continue automatically')
+    } else {
+      await expect(option).toHaveCount(0)
+      await click('Recheck & auto-approve')
+    }
     await expect.poll(() => dropped).toBe(true)
     await expect
       .poll(() => JSON.parse(String(latest.get()?.body)).status, { timeout: 15000 })
@@ -101,28 +122,38 @@ test('a late checkout change leads from Team to the live diff alongside the pend
     const verified: Goal = JSON.parse(String(latest.get()?.body))
     expect(verified.verificationRetry?.job).toBe(job)
     expect(verified.outputGuard?.phase).toBe('verified')
-    expect(verified.steps.slice(original.steps.length).map((s) => s.role)).toEqual([
+    const added = verified.steps.slice(original.steps.length)
+    expect(verified.cycle).toBe(repair ? 3 : 2)
+    if (repair) {
+      expect(verified.verificationRetry?.continueWith).toBe('read-only')
+      expect(added[4].prompt).toContain('Price changed in the late checkout')
+    }
+    expect(added.map((s) => s.role)).toEqual([
       'Tester',
       'Tester',
       'Tester',
       'Reviewer',
+      ...(repair ? ['Builder', 'Tester', 'Tester', 'Tester', 'Reviewer'] : []),
     ])
-    expect(
-      verified.steps.slice(-4).every((s) => s.prompt.includes('Read-only recheck')),
-    ).toBeTruthy()
+    expect(added.slice(0, 4).every((s) => s.prompt.includes('Read-only recheck'))).toBeTruthy()
     await expect(page.getByRole('button', { name: 'View delivery record' }).first()).toBeVisible({
       timeout: 15000,
     })
-    if (process.env.FACTORY_EVIDENCE)
+    if (!repair && process.env.FACTORY_EVIDENCE)
       await page.screenshot({ path: join(process.env.FACTORY_EVIDENCE, 'recheck-passed.png') })
     const evidence = page.getByRole('region', { name: 'Acceptance evidence' })
     await evidence.getByRole('button', { name: 'Compare cycles' }).click()
-    await expect(evidence).toContainText('Cycle 2 · Superseded')
+    if (!repair) await expect(evidence).toContainText('Cycle 2 · Superseded')
     await expect(evidence).toContainText('Cycle 2 · Recheck')
-    await expect(evidence).toContainText('Earlier pass')
+    await expect(evidence).toContainText(repair ? 'Fixed' : 'Earlier pass')
     await evidence.scrollIntoViewIfNeeded()
     if (process.env.FACTORY_EVIDENCE)
-      await page.screenshot({ path: join(process.env.FACTORY_EVIDENCE, 'recheck-history.png') })
+      await page.screenshot({
+        path: join(
+          process.env.FACTORY_EVIDENCE,
+          repair ? 'recheck-repaired.png' : 'recheck-history.png',
+        ),
+      })
   } finally {
     db?.close()
     server?.close()
@@ -132,4 +163,4 @@ test('a late checkout change leads from Team to the live diff alongside the pend
     else process.env.FACTORY_PROJECTS = projects
     rmSync(dir, { recursive: true, force: true })
   }
-})
+}

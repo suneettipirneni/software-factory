@@ -1,3 +1,4 @@
+import { recheckMatches, type RecheckRequest } from '../../shared/reviewRevision.ts'
 import { capture, guardOutputs, readCheckout, type CheckoutRead } from './outputGuard.ts'
 import type { TestWorkspace } from './fileDigest.ts'
 import { guardReview } from './testGuard.ts'
@@ -496,6 +497,13 @@ function repeatedFailure(g: Goal, reviewer: Step) {
   return example
 }
 
+function replayRecheck(g: Goal, request: RecheckRequest) {
+  if (g.verificationRetry?.job !== request.job) return false
+  if (!recheckMatches(g, request))
+    throw Error('Recheck already saved with a different failure policy. Refresh Goals.')
+  return true
+}
+
 function nextCycle(g: Goal) {
   g.cycle++
   g.slot = repeatSlot(g.pipeline)
@@ -771,6 +779,25 @@ export function createLoops(
     }
     guardReview(next, completed, workspace)
     guardOutputs(next, completed, workspace, checkout)
+    // Decide only after the final checkout and assertion observations. Never
+    // turn a pause, a recovered reservation or an ordinary retry into a write.
+    if (g.status === 'running' && next.stall?.job === completed.job) {
+      const status = goalTransition(next, 'repair-recheck')
+      if (status) {
+        next.status = status
+        next.stall = undefined
+        nextCycle(next)
+        next.note = 'Recheck failed. Returning the findings to the Builder.'
+      } else if (
+        next.verificationRetry?.continueWith &&
+        next.verificationRetry.cycle === next.cycle
+      ) {
+        if (next.testGuard?.phase === 'held')
+          next.note = 'Paused before repair. Check the original test assertions before resuming.'
+        else if (next.outputGuard?.phase === 'held')
+          next.note = 'Paused before repair. Verify the current checkout before resuming.'
+      }
+    }
     return checkpoint(g, next)
   }
 
@@ -1221,7 +1248,13 @@ export function createLoops(
     }
     if (request.action === 'recheck-delivery') {
       if (!g || !db.reviseGoal) throw Error('Review unavailable.')
-      if (g.verificationRetry?.job === request.job) return goals
+      if (replayRecheck(g, request)) return goals
+      if (
+        request.continueWith &&
+        (g.cycle >= g.budget ||
+          request.continueWith !== (g.write ? 'workspace-write' : 'read-only'))
+      )
+        throw Error('Recheck access or cycle budget changed. Refresh Goals.')
       const status = goalTransition(g, 'recheck-delivery')
       if (
         !status ||
@@ -1238,7 +1271,11 @@ export function createLoops(
         status,
         next: 'Tester',
         slot: 2,
-        verificationRetry: { job: request.job, cycle: g.cycle },
+        verificationRetry: {
+          job: request.job,
+          cycle: g.cycle,
+          ...(request.continueWith && { continueWith: request.continueWith }),
+        },
         outputGuard: { ...capture(g, workspace), checkout: retryDigest },
         note: 'Read-only recheck saved. Resume to run the independent checks.',
       }
@@ -1452,7 +1489,7 @@ export function createLoops(
       if (request.action !== 'recheck-delivery') throw Error('Invalid request.')
       const goal = handle({ action: 'list' }).find((g) => g.id === request.id && g.repo === project)
       if (!goal) throw Error('Open the original checkout.')
-      if (goal.verificationRetry?.job === request.job) return goals
+      if (replayRecheck(goal, request)) return goals
       requireRunner()
       const digest = await workspace?.checkout?.()
       guard()

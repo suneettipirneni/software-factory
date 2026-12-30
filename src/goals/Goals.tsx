@@ -289,6 +289,17 @@ export function Goals({
                 tasks={tasks}
                 inspect={(t) => show(t, 'Transcript')}
               />
+              {goal.verificationRetry?.continueWith &&
+                goal.verificationRetry.cycle === goal.cycle &&
+                goal.status !== 'review' &&
+                goal.status !== 'exhausted' &&
+                goal.status !== 'stopped' &&
+                !goal.stall && (
+                  <span className="text-xs text-muted-foreground">
+                    Rechecking · If a test or criterion fails on a stable checkout, return to
+                    Builder · {goal.write ? 'Workspace write' : 'Read only'}
+                  </span>
+                )}
               <div className="cycle">
                 <strong>
                   Cycle {goal.cycle} of {goal.budget}

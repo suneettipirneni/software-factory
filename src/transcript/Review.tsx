@@ -1,3 +1,4 @@
+import { RecheckDelivery } from './RecheckDelivery'
 import { coverageAction } from './ClipPicker'
 import { DemoApproval } from './DemoApproval'
 import { demoReview } from './demoReview'
@@ -413,21 +414,13 @@ function ReviewDesk({
             <p role="alert" className="rounded-md bg-amber-500/10 px-3 py-2 text-xs text-amber-500">
               {goal.note}
               {revise && canRecheck(goal, task) && final && (
-                <span className="mt-2 flex flex-wrap items-center gap-2">
-                  <Button
-                    variant="default"
-                    size="xs"
-                    onClick={async () => {
-                      if (await revise({ action: 'recheck-delivery', id: goal.id, job: final.job }))
-                        openGoals()
-                    }}
-                  >
-                    Recheck &amp; auto-approve
-                  </Button>
-                  <span className="text-muted-foreground">
-                    4 read-only turns · Approves locally only if all pass
-                  </span>
-                </span>
+                <RecheckDelivery
+                  key={JSON.stringify([goal.id, final.job, goal.write, goal.budget])}
+                  goal={goal}
+                  job={final.job}
+                  run={revise}
+                  openGoals={openGoals}
+                />
               )}
               {inspectCheckout && outputHold(goal)?.target === 'checkout' && (
                 <Button

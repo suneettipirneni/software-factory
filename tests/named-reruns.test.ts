@@ -385,3 +385,18 @@ test('unsupported paths and oversized files route to inspection without exposing
     )
   }
 })
+
+test('a checkout recheck cannot reuse passing named tests from the superseded review', () => {
+  const g = goal()
+  g.baselinePolicy = 'observed-v2'
+  run(g, '✖ clamp (1ms)\nℹ fail 1', 1)
+  const pass = run(g, '✔ clamp (1ms)\nℹ pass 1', 0)
+  assert.equal(suiteRetries(g)[0].phase, 'cleared')
+  g.steps.push({ ...pass, job: 'review', role: 'Reviewer', id: 3, suites: [] })
+  g.verificationRetry = { job: 'review', cycle: 1 }
+  assert.equal(suiteRetries(g)[0].phase, 'required')
+  run(g, '✔ other (1ms)\nℹ pass 1', 0)
+  assert.equal(suiteRetries(g)[0].phase, 'required')
+  run(g, '✔ clamp (1ms)\nℹ pass 1', 0)
+  assert.equal(suiteRetries(g)[0].phase, 'cleared')
+})

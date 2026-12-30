@@ -41,8 +41,24 @@ export const revisionRequest = z.strictObject({
   guidance: z.string().min(1).max(4000),
 })
 export type RevisionRequest = z.infer<typeof revisionRequest>
-export type DeliveryRequest =
-  RevisionRequest | { action: 'recheck-delivery'; id: string; job: string }
+export const recheckRequest = z.strictObject({
+  action: z.literal('recheck-delivery'),
+  id: z.string().min(1),
+  job: z.string().min(1),
+  continueWith: z.enum(['read-only', 'workspace-write']).optional(),
+})
+export type RecheckRequest = z.infer<typeof recheckRequest>
+export type DeliveryRequest = RevisionRequest | RecheckRequest
+
+export function recheckMatches(goal: Goal | undefined, request: RecheckRequest) {
+  const retry = goal?.verificationRetry
+  return (
+    !!retry &&
+    goal?.id === request.id &&
+    retry.job === request.job &&
+    retry.continueWith === request.continueWith
+  )
+}
 type Revision =
   | { phase: 'unavailable'; reason: string }
   | { phase: 'ready'; request: RevisionRequest; threads: number }

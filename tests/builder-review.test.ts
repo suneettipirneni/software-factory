@@ -1266,12 +1266,30 @@ for (const event of ['pause', 'stop', 'restart', 'failure'] as const)
     }
   })
 
-for (const outcome of ['pass', 'fail', 'drift', 'lost'] as const)
+for (const outcome of [
+  'pass',
+  'fail',
+  'drift',
+  'lost',
+  'repair',
+  'read',
+  'test',
+  'held',
+  'pause',
+  'missing',
+  'limit',
+  'repair-lost',
+  'assertion-drift',
+] as const)
   test('read-only delivery recheck · ' + outcome, async (t) => {
     const cwd = mkdtempSync(join(tmpdir(), 'factory-recheck-'))
     t.after(() => rmSync(cwd, { recursive: true, force: true }))
     const w = setup(t, { cwd, check() {} })
+    const repair = !['pass', 'fail', 'drift', 'lost'].includes(outcome)
+    const access = outcome === 'read' ? 'read-only' : 'workspace-write'
     const g = w.start({
+      write: access === 'workspace-write',
+      budget: outcome === 'limit' ? 1 : 2,
       factoryFlow: 'automatic-v1',
       reviewBuilders: false,
       pipeline: freezeTeam(automaticReview, []),
@@ -1303,6 +1321,90 @@ for (const outcome of ['pass', 'fail', 'drift', 'lost'] as const)
     w.db.save({ key: 'tasks', value: [row] })
     assert.throws(() => w.handle({ ...request, job: 'stale' }), /Review changed/)
     assert.equal(w.calls.length, 6)
+    assert.throws(
+      () =>
+        w.handle({
+          ...request,
+          continueWith: access === 'read-only' ? 'workspace-write' : 'read-only',
+        }),
+      /access or cycle budget/,
+    )
+    const auto = { ...request, continueWith: access }
+    if (outcome === 'limit') {
+      assert.throws(() => w.handle(auto), /access or cycle budget/)
+      assert.equal(w.calls.length, 6)
+      return
+    }
+    if (repair) {
+      if (outcome === 'repair-lost') {
+        w.fault.writes = 'after'
+        assert.throws(() => w.handle(auto), /lost acknowledgement/)
+        w.fault.writes = 'normal'
+        const recovered = w.restart()
+        assert.equal(recovered.status, 'paused')
+        assert.equal(recovered.verificationRetry?.continueWith, access)
+        assert.throws(() => w.handle(request), /different failure policy/)
+        w.handle(auto)
+        assert.equal(w.calls.length, 6)
+        return
+      }
+      w.handle(auto)
+      w.handle(auto)
+      assert.throws(() => w.handle(request), /different failure policy/)
+      assert.equal(w.calls.length, 7)
+      const assertion = join(cwd, 'price.test.mjs')
+      if (outcome === 'assertion-drift') writeFileSync(assertion, 'original')
+      if (outcome === 'test' || outcome === 'assertion-drift')
+        w.calls.at(-1)!.job.events.push(
+          JSON.stringify({
+            type: 'item.completed',
+            item: {
+              type: 'command_execution',
+              command: outcome === 'test' ? 'pnpm test' : 'node --test price.test.mjs',
+              exit_code: 1,
+              aggregated_output: '1 failed',
+            },
+          }),
+        )
+      for (let i = 0; i < 3; i++) await w.finish()
+      if (outcome === 'assertion-drift') writeFileSync(assertion, 'edited')
+      if (outcome === 'held') writeFileSync(path, 'moved again')
+      if (outcome === 'pause') w.handle({ action: 'pause', id: g.id })
+      await w.finish(
+        'completed',
+        outcome === 'test'
+          ? pass
+          : outcome === 'missing'
+            ? 'VERDICT: REVISE'
+            : 'CHECK 1 FAIL broken price\nVERDICT: REVISE',
+      )
+      assert.ok(w.calls.slice(6, 10).every((c) => c.req.access === 'read-only'))
+      if (outcome === 'assertion-drift') {
+        assert.equal(g.testGuard?.phase, 'held')
+        assert.equal(g.status, 'paused')
+        assert.equal(w.calls.length, 10)
+        return
+      }
+      if (outcome === 'pause' || outcome === 'held' || outcome === 'missing') {
+        assert.equal(g.status, 'paused')
+        assert.equal(w.calls.length, 10)
+        return
+      }
+      assert.equal(g.cycle, 2)
+      assert.equal(w.calls.length, 11)
+      assert.equal(g.steps.at(-1)?.role, 'Builder')
+      assert.equal(w.calls.at(-1)?.req.access, access)
+      assert.match(g.steps.at(-1)!.prompt, outcome === 'test' ? /pnpm test/ : /broken price/)
+      for (let i = 0; i < 4; i++) await w.finish()
+      await w.finish('completed', pass)
+      assert.equal(g.status, 'review')
+      assert.ok(automaticEvidence(g))
+      assert.equal(w.calls.length, 15)
+      w.restart()
+      w.handle(auto)
+      assert.equal(w.calls.length, 15)
+      return
+    }
     if (outcome === 'lost') {
       w.fault.writes = 'after'
       assert.throws(() => w.handle(request), /lost acknowledgement/)

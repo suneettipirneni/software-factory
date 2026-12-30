@@ -1,3 +1,4 @@
+import { recheckMatches } from '../../shared/reviewRevision'
 import { goalTask } from './goalTask.ts'
 import { useState, useEffect, useRef } from 'react'
 import { toast } from 'sonner'
@@ -152,7 +153,7 @@ async function sendGuide(
 
   function confirmed(rows: Goal[]) {
     const goal = rows.find((g) => g.id === action.id)
-    if (action.action === 'recheck-delivery') return goal?.verificationRetry?.job === action.job
+    if (action.action === 'recheck-delivery') return recheckMatches(goal, action)
     if (action.action === 'revise-delivery')
       return goal?.guides?.some(
         (g) => g.revision && g.job === action.job && goal.feedback[g.index] === action.guidance,

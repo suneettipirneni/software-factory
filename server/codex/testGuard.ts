@@ -43,7 +43,10 @@ export function checkTests(
 
 export function guardReview(next: Goal, step: Step, workspace?: TestWorkspace) {
   if (!next.testGuard) return
-  const guard = checkTests(next.testGuard, step, next.status === 'review', workspace)
+  const final =
+    next.status === 'review' ||
+    (!!next.verificationRetry?.continueWith && next.stall?.job === step.job)
+  const guard = checkTests(next.testGuard, step, final, workspace)
   next.testGuard = guard
   if (next.status === 'review' && guard.phase === 'held') {
     next.note =
