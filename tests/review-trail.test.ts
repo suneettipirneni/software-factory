@@ -153,3 +153,44 @@ test('a criterion added mid-review is late, not a prior failure', () => {
   g.steps.push({ ...g.steps[0] })
   assert.deepEqual(reviewTrail(g, []), [])
 })
+
+test('a pinned recheck supersedes earlier evidence until the new Reviewer finishes', () => {
+  const goal = scenario()
+  brief(goal)
+  const prior = turn('Reviewer', 2, 3)
+  prior.criteria = goal.checks.map(() => ({ state: 'pass', evidence: 'First verification' }))
+  goal.steps.push(prior)
+  goal.verificationRetry = { cycle: 2, job: prior.job }
+  goal.steps.push(turn('Tester', 2, 4))
+  const pending = reviewTrail(goal, [])
+  assert.equal(pending[0].phase, 'pending')
+  assert.equal(pending[0].reviews.at(-1)?.attempt, 'superseded')
+  const fresh = turn('Reviewer', 2, 5)
+  fresh.criteria = goal.checks.map(() => ({ state: 'pass', evidence: 'New verification' }))
+  goal.steps.push(fresh)
+  const result = reviewTrail(goal, [])
+  assert.equal(result[0].phase, 'fixed')
+  assert.deepEqual(
+    result[0].reviews.map((r) => r.attempt),
+    ['ordinary', 'superseded', 'recheck'],
+  )
+  goal.verificationRetry = { cycle: 1, job: prior.job }
+  assert.deepEqual(reviewTrail(goal, []), [])
+  goal.verificationRetry = { cycle: 2, job: 'foreign' }
+  assert.deepEqual(reviewTrail(goal, []), [])
+  goal.verificationRetry = { cycle: 2, job: prior.job }
+  goal.steps.push({ ...fresh, id: 6, job: 'extra' })
+  assert.deepEqual(reviewTrail(goal, []), [])
+})
+
+test('a held checkout cannot resolve a previous failure in Team', () => {
+  const goal = scenario()
+  goal.status = 'review'
+  goal.outputGuard = { phase: 'held', reason: 'checkout-changed' }
+  const prior = turn('Reviewer', 2, 3)
+  prior.criteria = goal.checks.map(() => ({ state: 'pass', evidence: 'First verification' }))
+  goal.steps.push(prior)
+  const result = reviewTrail(goal, [])
+  assert.equal(result[0].phase, 'pending')
+  assert.equal(result[0].reviews.at(-1)?.attempt, 'held')
+})

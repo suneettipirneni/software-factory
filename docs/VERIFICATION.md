@@ -1,5 +1,13 @@
 # Factory verification · 28 December 2026
 
+## 30 December 2026 · Reviewing a correction
+
+In Chromium at 1440 × 900, the Goals case of `tests/demo-feedback.spec.ts` recovered a rejected handoff, lost the successful retry response, and showed one revision. The operator expanded the third criterion, replayed the old demo at 00:00.125, inspected the request in the delivery checklist and approved from the revised demo. The Team case verified that the historical clip had no approval action. The fixture reused the sample video with distinct Builder jobs, captions and artifact records. This verifies attribution and playback, without measuring a real model’s work.
+
+In `tests/checkout-guard.spec.ts`, the test changed cart.ts in a disposable Git repository, dropped the recheck acknowledgement, then observed three read-only Testers and one Reviewer. The two cycle-two reports remained independently visible after automatic local approval. A focused regression reproduced the stale resolved status before the fix. Held and superseded reports now leave the affected criterion pending until fresh evidence arrives.
+
+Local captures are `correction-evidence.png`, `revised-demo.png` and `recheck-history.png`.
+
 ## 30 December 2026 · Timestamped corrections
 
 The Chromium fixture in `tests/demo-feedback.spec.ts` exercised the current Builder recording from Team, Goals and Review. It used a local video, SQLite, the fixture Codex executable and a read-only three-cycle goal. At 00:00.125, cancelling discarded an unsent note. Sending the replacement and dropping the successful response produced one saved revision. The next Builder, three Testers and Reviewer received the correction and the Reviewer returned three passing criteria. The Goals case first rejected dispatch, reloaded and started the saved handoff. The Team case reopened the original recording at 0.125 seconds after cycle three, with no approval control on the historical clip.

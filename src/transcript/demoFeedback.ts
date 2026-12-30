@@ -1,7 +1,8 @@
 import { transcriptFor } from '../team/checkAttempts.ts'
 import type { Artifact } from '../../shared/artifacts.ts'
 import type { Goal } from '../../shared/loops.ts'
-import { reviewRevision } from '../../shared/reviewRevision.ts'
+import { revisionChecks } from '../../shared/rechecks.ts'
+import { reviewHeading, reviewRevision } from '../../shared/reviewRevision.ts'
 import { sessionCode } from '../../shared/sessionCode.ts'
 import { demoReview } from './demoReview.ts'
 import type { Task } from '../tasks/types.ts'
@@ -83,9 +84,7 @@ export function demoMoment(
   tasks: Task[],
 ) {
   if (!goal.visualReview || reviewer.role !== 'Reviewer' || reviewer.outcome !== 'completed') return
-  const match = /^Builder demo · (SF-\d+) · (\d{2,6}):([0-5]\d)\.(\d{3}) · ([a-f0-9-]{36})\n/.exec(
-    content,
-  )
+  const match = marker.exec(content)
   if (!match || !content.slice(match[0].length).trim()) return
   const [, session, minutes, seconds, ms, id] = match
   const at = Number(minutes) * 60 + Number(seconds) + Number(ms) / 1000
@@ -112,4 +111,32 @@ export function demoMoment(
     text: content.slice(match[0].length),
     label: minutes + ':' + seconds + '.' + ms,
   }
+}
+
+const marker = /^Builder demo · (SF-\d+) · (\d{2,6}):([0-5]\d)\.(\d{3}) · ([a-f0-9-]{36})\n/
+
+// A check label alone cannot identify a prior request. Require the saved
+// guide and its unique Reviewer before displaying any operator feedback.
+export function correctionFor(goal: Goal, index: number, text: string, tasks: Task[] = []) {
+  if (index < goal.checks.length) return
+  const check = revisionChecks(goal)[index - goal.checks.length]
+  if (!check || check.required || check.text !== text) return
+  const guides = goal.guides?.filter((g) => g.index === check.index)
+  if (guides?.length !== 1 || !guides[0].revision) return
+  const steps = goal.steps.filter((s) => s.job === guides[0].job)
+  const [reviewer] = steps
+  if (
+    steps.length !== 1 ||
+    reviewer.role !== 'Reviewer' ||
+    reviewer.outcome !== 'completed' ||
+    reviewer.cycle >= goal.cycle
+  )
+    return
+  const heading = reviewHeading(reviewer.id, reviewer.cycle)
+  const saved = goal.feedback[check.index]
+  if (!saved?.startsWith(heading)) return
+  const content = saved.slice(heading.length)
+  if (!content.trim()) return
+  const moment = demoMoment(goal, reviewer, content, tasks)
+  return { text: goal.visualReview ? content.replace(marker, '$1 · $2:$3.$4\n') : content, moment }
 }

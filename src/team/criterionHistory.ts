@@ -1,10 +1,11 @@
 import type { Goal, Step } from '../../shared/loops.ts'
 import { acceptanceChecks, gapLine, revisionChecks, type Criterion } from '../../shared/rechecks.ts'
 import type { Task } from '../tasks/types.ts'
-import { validReview, transcriptFor } from './checkAttempts.ts'
+import { reviewAttempt, validReview, transcriptFor } from './checkAttempts.ts'
 
 type Assignment = { id: number; name: string; task?: Task }
 type Review = Assignment & {
+  attempt: ReturnType<typeof reviewAttempt>
   cycle: number
   result: Criterion | { state: 'late' }
   briefs: Assignment[]
@@ -46,7 +47,8 @@ function received(source: Step, step: Step) {
 
 function phase(reviews: Review[], cycle: number): Trail['phase'] {
   const latest = reviews.at(-1)!
-  if (latest.cycle !== cycle) return 'pending'
+  if (latest.cycle !== cycle || latest.attempt === 'superseded' || latest.attempt === 'held')
+    return 'pending'
   switch (latest.result.state) {
     case 'pass':
       return 'fixed'
@@ -86,7 +88,14 @@ export function reviewTrail(goal: Goal, tasks: Task[]): Trail[] {
     }
     if (step.role !== 'Reviewer' || step.outcome !== 'completed' || !step.criteria) continue
     const report = validReview(goal, step)
-    if (!report || (previous && step.cycle <= previous.cycle)) return []
+    if (
+      !report ||
+      (previous &&
+        (step.cycle < previous.cycle ||
+          (step.cycle === previous.cycle && reviewAttempt(goal, previous) !== 'superseded')))
+    )
+      return []
+    const attempt = reviewAttempt(goal, step)
     previous = step
     const reviewer = assignment(step)
     for (const [i, row] of report.entries()) {
@@ -95,6 +104,7 @@ export function reviewTrail(goal: Goal, tasks: Task[]): Trail[] {
         added?.required && goal.guides?.some((g) => g.index === added.index && g.job === step.job)
       history[i]?.push({
         ...reviewer,
+        attempt,
         cycle: step.cycle,
         result: receivedLate ? { state: 'late' } : row,
         briefs: [],

@@ -1,3 +1,6 @@
+import { ArtifactFile } from '../transcript/ArtifactFile'
+import { correctionFor } from '../transcript/demoFeedback'
+import { reviewAttempt, reviewTitle, transcriptFor } from '../team/checkAttempts'
 import { RequiredReruns } from './RequiredReruns'
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible'
 import { useState } from 'react'
@@ -8,6 +11,7 @@ import {
   CircleDashed,
   CircleAlert,
   Columns2,
+  History,
 } from 'lucide-react'
 import type { Goal, Step } from '../../shared/loops'
 import { revisionChecks, acceptanceChecks, type Criterion } from '../../shared/rechecks'
@@ -25,18 +29,26 @@ type Props = {
 }
 type View = { phase: 'latest' } | { phase: 'compare'; job: string }
 
-function Evidence({ row }: { row?: Criterion }) {
-  const Icon = row?.state === 'pass' ? CheckCircle2 : row ? CircleAlert : CircleDashed
+function Evidence({ row, historical }: { row?: Criterion; historical?: boolean }) {
+  const Icon = historical
+    ? History
+    : row?.state === 'pass'
+      ? CheckCircle2
+      : row
+        ? CircleAlert
+        : CircleDashed
   const label =
     row?.state === 'pass'
-      ? 'Passed'
+      ? historical
+        ? 'Earlier pass'
+        : 'Passed'
       : row?.state === 'fail'
         ? 'Failed'
         : row
           ? 'Missing evidence'
           : 'Awaiting review'
   return (
-    <div className="criterion-result" data-result={row?.state}>
+    <div className="criterion-result" data-result={historical ? undefined : row?.state}>
       <span>
         <Icon aria-hidden />
         {label}
@@ -51,17 +63,18 @@ export function AcceptanceProgress({ goal, tasks, inspect }: Props) {
   const reviews = goal.steps.filter(
     (s) => s.role === 'Reviewer' && s.outcome === 'completed' && s.criteria,
   )
-  const review = reviews.at(-1)
-  const earlier = reviews.slice(0, -1).reverse()
+  const last = reviews.at(-1)
+  const attempt = last && reviewAttempt(goal, last)
+  const review = attempt === 'superseded' || attempt === 'held' ? undefined : last
+  const earlier = (review ? reviews.slice(0, -1) : reviews.slice()).reverse()
   const before = view.phase === 'compare' ? earlier.find((s) => s.job === view.job) : undefined
+  const previousAttempt = before && reviewAttempt(goal, before)
   const revisions = revisionChecks(goal)
   const checks = acceptanceChecks(goal)
   const passed = review?.criteria?.filter((r) => r.state === 'pass').length ?? 0
-  const title = (step: Step) => 'Cycle ' + step.cycle
+  const title = (step: Step) => reviewTitle(goal, step)
   function reviewer(step: Step) {
-    const task = tasks.find(
-      (t) => t.repo === goal.repo && t.goal === goal.id && t.id === step.id && t.job === step.job,
-    )
+    const task = transcriptFor(goal, step, tasks)
     return (
       <Button
         variant="ghost"
@@ -84,6 +97,11 @@ export function AcceptanceProgress({ goal, tasks, inspect }: Props) {
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex flex-wrap items-center gap-2">
           <strong className="text-sm">Acceptance criteria</strong>
+          {!review && last && (
+            <Badge variant="outline">
+              {attempt === 'held' ? 'Verification on hold' : 'Awaiting fresh evidence'}
+            </Badge>
+          )}
           {review && (
             <Badge variant="secondary">
               {passed}/{checks.length} passed
@@ -112,25 +130,31 @@ export function AcceptanceProgress({ goal, tasks, inspect }: Props) {
               }
             >
               <Columns2 />
-              Compare cycles
+              {review ? 'Compare cycles' : 'Earlier evidence'}
             </Button>
           </div>
         )}
       </div>
       <div className="criterion-grid" data-compare={!!before}>
-        {review && (
+        {(review || before) && (
           <div className="criterion-head">
             <span>
-              {review.cycle === goal.cycle ? 'Review' : 'Previous review'} · {title(review)}
+              {review
+                ? (review.cycle === goal.cycle ? 'Review' : 'Previous review') +
+                  ' · ' +
+                  title(review)
+                : 'Previous result'}
             </span>
             <div className="criterion-columns">
               {before && reviewer(before)}
-              {reviewer(review)}
+              {review ? reviewer(review) : <span>Current checkout</span>}
             </div>
           </div>
         )}
         {checks.map((text, i) => {
           const revision = revisions[i - goal.checks.length]
+          const correction = correctionFor(goal, i, text, tasks)
+          const moment = correction?.moment
           const result = review?.criteria?.[i]
           const prior = before?.criteria?.[i]
           const fixed = prior?.state === 'fail' && result?.state === 'pass'
@@ -141,7 +165,7 @@ export function AcceptanceProgress({ goal, tasks, inspect }: Props) {
                 <span className="shrink-0 font-mono text-xs text-muted-foreground">
                   {String(i + 1).padStart(2, '0')}
                 </span>
-                {revision && !revision.required ? (
+                {correction ? (
                   <Collapsible className="min-w-0">
                     <CollapsibleTrigger className="group flex items-center gap-1 text-left text-primary hover:underline">
                       {text}
@@ -149,8 +173,17 @@ export function AcceptanceProgress({ goal, tasks, inspect }: Props) {
                     </CollapsibleTrigger>
                     <CollapsibleContent>
                       <div className="scroll-fade-y mt-2 max-h-44 overflow-auto border-l-2 border-amber-300/40 pl-2 text-xs whitespace-pre-wrap text-muted-foreground">
-                        {goal.feedback[revision.index]}
+                        {moment?.text ?? correction.text}
                       </div>
+                      {moment && (
+                        <ArtifactFile
+                          key={moment.file.id}
+                          task={moment.source}
+                          file={moment.file}
+                          context={moment.label}
+                          startAt={moment.at}
+                        />
+                      )}
                     </CollapsibleContent>
                   </Collapsible>
                 ) : (
@@ -175,7 +208,10 @@ export function AcceptanceProgress({ goal, tasks, inspect }: Props) {
                     {revision && !prior ? (
                       <span className="text-xs text-muted-foreground">Requested later</span>
                     ) : (
-                      <Evidence row={prior} />
+                      <Evidence
+                        row={prior}
+                        historical={previousAttempt === 'held' || previousAttempt === 'superseded'}
+                      />
                     )}
                   </div>
                 )}

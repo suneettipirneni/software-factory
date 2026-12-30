@@ -25,6 +25,7 @@ function checkStatus(goal: Goal, ref: CheckRef, text: string): CheckStatus {
   const review = latestReview(goal)
   const attempt = checkHistory([goal], goal.repo, ref, text, [])[0]
   if (attempt?.cycle === goal.cycle && attempt.id === review?.id) {
+    if (attempt.attempt === 'held' || attempt.attempt === 'superseded') return 'Awaiting evidence'
     if (attempt.result.state === 'pass') return 'Passed'
     if (attempt.result.state === 'fail') return 'Failed'
     if (attempt.result.state === 'missing') return 'Missing evidence'

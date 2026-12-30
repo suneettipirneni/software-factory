@@ -144,7 +144,8 @@ test('inline approval binds the playing demo to one current, untouched, fully lo
         ],
       }) as Task,
   )
-  const { demoRevision, demoMoment } = await import('../src/transcript/demoFeedback.ts')
+  const { demoRevision, demoMoment, correctionFor } =
+    await import('../src/transcript/demoFeedback.ts')
   const note = {
     goal: { ...delivery, budget: 3 },
     task: rows[4],
@@ -161,6 +162,26 @@ test('inline approval binds the playing demo to one current, untouched, fully lo
   assert.equal(moment?.at, 61.125)
   assert.equal(moment?.text, 'Show the total')
   assert.equal(moment?.source, rows[0])
+  const guide = {
+    revision: true,
+    index: 0,
+    thread: 'goal',
+    job: steps[4].job,
+    receipt: 'note',
+    created: 1,
+  } as const
+  const next: Goal = { ...delivery, cycle: 3, feedback: [plan!.request.guidance], guides: [guide] }
+  const label = 'Verify all changes requested on SF-5 · Cycle 2'
+  const correction = correctionFor(next, 1, label, rows)
+  assert.equal(correction?.text, 'SF-1 · 01:01.125\nShow the total')
+  assert.deepEqual(correction?.moment, moment)
+  assert.equal(correctionFor(next, 1, label)?.moment, undefined)
+  assert.equal(correctionFor(next, 1, label + ' edited', rows), undefined)
+  assert.equal(correctionFor(next, 0, label, rows), undefined)
+  assert.equal(correctionFor({ ...next, guides: [guide, guide] }, 1, label, rows), undefined)
+  assert.equal(correctionFor({ ...next, feedback: [content] }, 1, label, rows), undefined)
+  assert.equal(correctionFor({ ...next, steps: [...steps, steps[4]] }, 1, label, rows), undefined)
+
   assert.equal(demoMoment(delivery, steps[4], content, rows.slice(1)), undefined)
   assert.equal(demoMoment(delivery, steps[4], content.replace('SF-1', 'SF-99'), rows), undefined)
   assert.equal(

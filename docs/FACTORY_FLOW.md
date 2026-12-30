@@ -26,6 +26,8 @@ For an untouched automatic review with visual proof enabled, Factory fills in th
 
 If another cycle is available, select **Request changes** while playing the demo. Factory pauses the video and pins the current time. Describe the correction, check the next cycle’s permissions, then choose **Send to Builder**. The Team revision links to that moment in the original recording. The next Builder, Testers and Reviewer receive the timestamp and your note. Describe what you saw in words because the agents receive a text reference to the recording. If dispatch fails after saving, open **Goals → Revision handoff** to check and retry the saved request.
 
+When the next recording is ready, start playback to see the last requested change beside the approval controls. Open the check count for the full notes. To compare against the original, expand **Verify all changes requested** under **Goals → Acceptance criteria** and replay the marked moment. This historical clip cannot approve the new delivery. The full review also shows the correction under **Checks & evidence**.
+
 You can also add review notes or leave unresolved patch comments. On an eligible automatic review, **Send to Builder** posts the feedback to Team and starts another cycle with the original workspace permissions. The correction becomes a required check for later reviews. Factory verifies the saved feedback and final job before dispatch. If the response is lost, it looks for that exact request before reporting success. A gated Builder, unavailable cycle or concurrent goal keeps the separate handoff path.
 
 ### Independent reruns
@@ -39,6 +41,8 @@ The check covers up to 16 regular files of at most 512 KiB each inside the check
 In a Git checkout, Factory also compares two local observations after the Builder and after each completed verification turn. These bind the branch, commit, staged entries and metadata for dirty or untracked paths, including changes made from the shell. Factory retains a digest and does not open untracked files for this check. Hidden index flags, conflicts, unsupported files, an interrupted read or a changing checkout hold the decision. The limits are 256 status entries, 1,024 path components and an 8 MiB index listing. From **Team → Waiting on you → Recheck Git checkout**, open the review and choose **Inspect working tree** to examine the current diff alongside the decision.
 
 If a file or checkout changed, choose **Recheck & auto-approve** in the review after checking the current scope. This starts three fresh Testers and one Reviewer, all read-only. They use the current files and original acceptance criteria. Only a stable, passing result can be approved locally. The previous report stays in the graph as superseded. If a check fails, Factory pauses for guidance or stops at the cycle limit. Starting a later Builder cycle uses the original permissions.
+
+While the checkout is on hold or a recheck is running, **Earlier evidence** keeps the previous report visible on request. After the new review, **Compare cycles** distinguishes the superseded report from the recheck even when both ran in the same cycle. Team keeps the earlier findings in review history.
 
 This shortcut is available once per automatic goal, including at the cycle limit. Edited reviews, visual decisions, changed test assertions, repair worktrees and unavailable file or checkout observations keep their existing manual review requirements.
 

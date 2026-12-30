@@ -70,20 +70,26 @@ export function ReviewTrail({ goal, tasks, show }: Props) {
               {row.reviews.map((review) => (
                 <div key={review.id} className="min-w-0">
                   <div className="flex flex-wrap items-center gap-1">
-                    {review.result.state === 'pass' ? (
+                    {review.attempt === 'held' || review.attempt === 'superseded' ? (
+                      <History className="size-3.5 text-muted-foreground" />
+                    ) : review.result.state === 'pass' ? (
                       <CircleCheck className="size-3.5 text-emerald-400" />
                     ) : (
                       <CircleAlert className="size-3.5 text-amber-300" />
                     )}
                     <span>
-                      Cycle {review.cycle} ·{' '}
-                      {review.result.state === 'pass'
-                        ? 'Passed'
-                        : review.result.state === 'fail'
-                          ? 'Failed'
-                          : review.result.state === 'late'
-                            ? 'Added during review'
-                            : 'No evidence'}
+                      {review.attempt === 'recheck' ? 'Recheck · ' : ''}Cycle {review.cycle} ·{' '}
+                      {review.attempt === 'superseded'
+                        ? 'Superseded'
+                        : review.attempt === 'held'
+                          ? 'On hold'
+                          : review.result.state === 'pass'
+                            ? 'Passed'
+                            : review.result.state === 'fail'
+                              ? 'Failed'
+                              : review.result.state === 'late'
+                                ? 'Added during review'
+                                : 'No evidence'}
                     </span>
                     {link(review)}
                   </div>

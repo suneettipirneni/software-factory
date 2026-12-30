@@ -10,6 +10,7 @@ import { visualProof } from '../../shared/visualProof'
 import { ArtifactList } from './ArtifactList'
 import { cycleArtifacts, turnArtifacts } from './artifactSources'
 import { validReview, reviewNarrative } from '../team/checkAttempts'
+import { correctionFor } from './demoFeedback'
 import { acceptanceChecks } from '../../shared/rechecks'
 import { sessionCode } from '../../shared/sessionCode.ts'
 import { reviewScope, reviewDecision } from './delivery'
@@ -163,6 +164,8 @@ function ReviewDesk({
     validReview(goal, final)
       ? { checks: acceptanceChecks(goal, final.cycle), criteria: final.criteria! }
       : undefined
+  const corrections =
+    goal && report ? report.checks.map((text, i) => correctionFor(goal, i, text)) : []
   const recheck = goal?.outputGuard?.phase === 'held' && !!report
   const narrative = report ? reviewNarrative(final?.summary ?? '') : ''
   const summary =
@@ -605,7 +608,14 @@ function ReviewDesk({
                     <label htmlFor={'check' + i}>
                       <span>{c.text}</span>
                       {report?.checks[i] === c.text && (
-                        <CheckResult result={report.criteria[i]} recheck={recheck} />
+                        <>
+                          {corrections[i] && (
+                            <span className="block my-1 text-xs whitespace-pre-wrap wrap-anywhere text-muted-foreground">
+                              {corrections[i].text}
+                            </span>
+                          )}
+                          <CheckResult result={report.criteria[i]} recheck={recheck} />
+                        </>
                       )}
                     </label>
                     {c.post && <DecisionSource id={c.post} />}

@@ -1,3 +1,4 @@
+import { correctionFor } from './demoFeedback'
 import { DemoFeedback, type FeedbackProps } from './DemoFeedbackForm'
 import { Check, ListChecks } from 'lucide-react'
 import { Button } from '@/components/ui/button'
@@ -20,6 +21,10 @@ export function DemoApproval({
   save: Approval
   submit: () => void
 }) {
+  const corrections = signoff.acceptance.map((check, i) =>
+    correctionFor(feedback.goal, i, check.text),
+  )
+  const latest = corrections.findLast(Boolean)
   const saving = save.phase === 'saving' || save.phase === 'confirmed'
   return (
     <div className="flex min-w-0 flex-wrap items-center gap-2">
@@ -27,6 +32,12 @@ export function DemoApproval({
         <span role="alert" className="text-xs text-destructive">
           {save.message}
         </span>
+      )}
+      {latest && (
+        <div className="max-w-sm min-w-0 border-l-2 border-primary/60 pl-2 text-xs">
+          <div className="text-muted-foreground">Last requested change</div>
+          <div className="line-clamp-2 wrap-anywhere">{latest.text}</div>
+        </div>
       )}
       <Popover>
         <PopoverTrigger asChild>
@@ -42,7 +53,12 @@ export function DemoApproval({
             {signoff.acceptance.map((check, i) => (
               <li key={i} className="flex gap-2 wrap-anywhere">
                 <Check className="size-3.5 shrink-0 text-emerald-400" />
-                {check.text}
+                <div>
+                  {check.text}
+                  <div className="mt-1 whitespace-pre-wrap text-muted-foreground empty:hidden">
+                    {corrections[i]?.text}
+                  </div>
+                </div>
               </li>
             ))}
           </ul>

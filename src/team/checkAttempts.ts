@@ -3,7 +3,33 @@ import { acceptanceChecks, revisionChecks, type Criterion } from '../../shared/r
 import type { Task } from '../tasks/types.ts'
 
 export type CheckRef = Pick<GoalGuide, 'index' | 'receipt' | 'job'> & { goal: string }
+// A verification retry is the only legal second completed review of a cycle.
+// Keep its predecessor accessible without treating either report as current
+// while the checkout is on hold.
+export function reviewAttempt(goal: Goal, step: Step) {
+  const retry = goal.verificationRetry
+  if (retry && retry.cycle === step.cycle && retry.job === step.job) return 'superseded'
+  if (goal.status === 'review' && goal.outputGuard?.phase === 'held' && goal.steps.at(-1) === step)
+    return 'held'
+  if (
+    retry?.cycle === step.cycle &&
+    goal.steps
+      .slice(0, goal.steps.indexOf(step))
+      .some((s) => s.job === retry.job && s.cycle === step.cycle && s.role === 'Reviewer')
+  )
+    return 'recheck'
+  return 'ordinary'
+}
+
+export function reviewTitle(goal: Goal, step: Step) {
+  const title = 'Cycle ' + step.cycle
+  const attempt = reviewAttempt(goal, step)
+  return attempt === 'ordinary'
+    ? title
+    : title + ' · ' + { superseded: 'Superseded', recheck: 'Recheck', held: 'On hold' }[attempt]
+}
 export type CheckAttempt = {
+  attempt: ReturnType<typeof reviewAttempt>
   cycle: number
   id: number
   reviewer: string
@@ -86,6 +112,7 @@ export function checkHistory(
     const result = validReview(goal, step)?.[goal.checks.length + offset]
     if (!result) continue
     history.push({
+      attempt: reviewAttempt(goal, step),
       cycle: step.cycle,
       id: step.id,
       reviewer: step.agent || step.role,

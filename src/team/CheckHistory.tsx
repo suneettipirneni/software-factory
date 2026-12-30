@@ -40,23 +40,38 @@ export function CheckHistory({ guide, repo, goals, tasks, show }: Props) {
           </span>
         </TraceCollapsibleTrigger>
         <TraceCollapsibleContent className="grid gap-3">
-          {attempts.map(({ cycle, id, reviewer, result, transcript }) => {
-            const Icon =
-              result.state === 'pass' ? CircleCheck : result.state === 'late' ? Clock3 : CircleAlert
+          {attempts.map(({ cycle, id, reviewer, result, transcript, attempt }) => {
+            const retired = attempt === 'held' || attempt === 'superseded'
+            const Icon = retired
+              ? History
+              : result.state === 'pass'
+                ? CircleCheck
+                : result.state === 'late'
+                  ? Clock3
+                  : CircleAlert
             return (
               <div key={id} className="min-w-0">
                 <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
                   <span className="inline-flex items-center gap-1 text-foreground">
                     <Icon
                       className={
-                        result.state === 'pass'
-                          ? 'size-3.5 text-emerald-300'
-                          : 'size-3.5 text-amber-300'
+                        retired
+                          ? 'size-3.5 text-muted-foreground'
+                          : result.state === 'pass'
+                            ? 'size-3.5 text-emerald-300'
+                            : 'size-3.5 text-amber-300'
                       }
                     />
-                    {labels[result.state]}
+                    {retired
+                      ? attempt === 'held'
+                        ? 'On hold'
+                        : 'Superseded'
+                      : labels[result.state]}
                   </span>
-                  <span>Cycle {cycle}</span>
+                  <span>
+                    Cycle {cycle}
+                    {attempt === 'recheck' ? ' · Recheck' : ''}
+                  </span>
                   {transcript ? (
                     <Button
                       size="xs"
