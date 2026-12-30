@@ -3,7 +3,12 @@ import type { End } from '../../shared/contracts.ts'
 import { teamUpdate } from '../../shared/teamUpdate.ts'
 import type { Task } from './types.ts'
 
-type Cursor = { offset: number; commands: Set<string>; terminal?: 'error' | 'turn.completed' }
+type Cursor = {
+  completion?: SessionCompletion
+  offset: number
+  commands: Set<string>
+  terminal?: 'error' | 'turn.completed'
+}
 export type ConnectionState =
   | { phase: 'connecting' | 'reading' | 'retrying'; failures: number }
   | { phase: 'finished'; end: End }
@@ -27,6 +32,7 @@ export function transition(state: ConnectionState, event: Event): ConnectionStat
   return state
 }
 
+export type SessionCompletion = 'checked' | 'answered'
 type Receiver = {
   write: (
     line: string,
@@ -36,7 +42,7 @@ type Receiver = {
     started?: boolean,
   ) => void
   status: (message: string) => void
-  finish: (end: End) => void
+  finish: (end: End, completion?: SessionCompletion) => void
 }
 
 // A cursor belongs to one journal, across all its HTTP responses. Only a
@@ -58,6 +64,14 @@ function accept(line: string, cursor: Cursor, receiver: Receiver): End | 'duplic
       throw Error('Invalid Codex event sequence.')
     if (event.seq < cursor.offset) return 'duplicate'
   }
+  if (
+    event.type === 'turn.completed' &&
+    !event.verification &&
+    !event.verificationGap &&
+    !cursor.commands.size &&
+    (event.sessionCompletion === 'answered' || event.sessionCompletion === 'checked')
+  )
+    cursor.completion = event.sessionCompletion
   if (cursor.terminal) throw Error('Unexpected record after turn completion.')
   const timestamp = event.timestamp === undefined ? undefined : Date.parse(event.timestamp)
   if (timestamp !== undefined && !Number.isFinite(timestamp))
@@ -183,7 +197,7 @@ export function readJournal(
             watch()
           } else {
             move({ type: 'end', end: result })
-            receiver.finish(result)
+            receiver.finish(result, cursor.completion)
             return
           }
         }

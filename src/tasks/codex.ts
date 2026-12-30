@@ -136,7 +136,7 @@ function events(id: string, offset: number, signal: AbortSignal) {
     signal,
   })
 }
-export function follow(task: Task, update: (id: number, patch: Partial<Task>) => void) {
+export function follow(task: Task, update: Parameters<typeof followJournal>[1]) {
   const job = task.job
   if (!job) throw Error('Missing job ID.')
   return followJournal(task, update, (offset, signal) => events(job, offset, signal))

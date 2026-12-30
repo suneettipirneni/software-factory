@@ -32,7 +32,38 @@ export function tickTasks(rows: Task[], advance: (task: Task) => Task) {
   return next
 }
 
-export function patchTask(rows: Task[], id: number, patch: Partial<Task>, job?: string) {
+// Evaluate the current row after the journal drains. The operator may have
+// added acceptance criteria or comments while the runner was working.
+export function standaloneSession(t: Task) {
+  return (
+    t.source === 'Codex' &&
+    !!t.job &&
+    !t.goal &&
+    !t.handoff &&
+    !t.side &&
+    !t.automation &&
+    !t.report &&
+    !t.requires?.length &&
+    !t.replaces &&
+    !t.decision &&
+    !t.reviewAutomation &&
+    !t.repairProof &&
+    !t.visualDecision &&
+    !t.acceptance?.length &&
+    !t.comments?.length &&
+    !t.evidence &&
+    !t.feedback &&
+    !t.failureNote
+  )
+}
+
+export function patchTask(
+  rows: Task[],
+  id: number,
+  patch: Partial<Task>,
+  job?: string,
+  completion?: import('./eventReader.ts').SessionCompletion,
+) {
   const index = rows.findIndex((t) => t.id === id)
   if (index < 0) return rows
   const task = rows[index]
@@ -40,6 +71,34 @@ export function patchTask(rows: Task[], id: number, patch: Partial<Task>, job?: 
   if ((Object.keys(patch) as (keyof Task)[]).every((key) => task[key] === patch[key])) return rows
   const next = rows.slice()
   next[index] = { ...task, ...patch }
+  const finished = next[index]
+  if (
+    job &&
+    completion &&
+    patch.stage === 'Review' &&
+    patch.following === false &&
+    patch.outcome === 'completed' &&
+    standaloneSession(finished) &&
+    finished.access === (completion === 'answered' ? 'read-only' : 'workspace-write') &&
+    !finished.browser &&
+    !finished.plan?.some((s) => s.status !== 'completed')
+  ) {
+    const turn = finished.entries.slice(finished.base ?? 0)
+    const last = turn.at(-1)
+    if (
+      last?.kind === 'assistant' &&
+      last.text.trim() &&
+      !last.streaming &&
+      !turn.some(
+        (e) =>
+          e.verificationGap ||
+          e.toolState === 'output-error' ||
+          e.teamUpdate?.kind === 'blocker' ||
+          (completion === 'answered' && e.kind === 'diff'),
+      )
+    )
+      finished.stage = 'Done'
+  }
   if (task.decision === 'Approved' && next[index].decision !== 'Approved')
     next[index].visualDecision = undefined
   if (task.reviewAutomation === 'approved' && next[index].decision !== 'Approved')

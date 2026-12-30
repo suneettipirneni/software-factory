@@ -223,3 +223,37 @@ test('only superseded cancelled attempts with no operator work can leave the rev
   ])
     assert.equal(replacedTurns([{ ...goal, steps } as typeof goal])(task), false)
 })
+
+test('terminal filing respects current review work, job identity and access without approving', () => {
+  const active = row({
+    stage: 'Building',
+    source: 'Codex',
+    job: 'a',
+    access: 'read-only',
+    following: true,
+  })
+  const patch: Partial<Task> = {
+    stage: 'Review',
+    outcome: 'completed',
+    following: false,
+    entries: [{ kind: 'assistant', text: 'Found it.' }],
+  }
+  const end = (t: Task) => patchTask([t], 1, patch, 'a', 'answered')[0]
+  assert.equal(end(active).stage, 'Done')
+  assert.equal(end(active).decision, undefined)
+  assert.equal(patchTask([active], 1, patch, 'a')[0].stage, 'Review')
+  for (const change of [
+    { acceptance: [{ text: 'check it', done: false }] },
+    { feedback: 'wait' },
+    { report: 'scheduled' },
+    { goal: 'goal' },
+    { access: 'workspace-write' as const },
+    { browser: 'app' },
+    { plan: [{ step: 'verify', status: 'pending' }] },
+  ])
+    assert.equal(end({ ...active, ...change }).stage, 'Review')
+  const newer = { ...active, job: 'b' }
+  assert.equal(end(newer), newer)
+  const reopened = { ...active, ...patch }
+  assert.equal(end(reopened), reopened)
+})

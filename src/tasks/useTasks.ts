@@ -329,8 +329,8 @@ export function useTasks() {
       if (!t.following || !t.job || watchers.current.has(t.job)) continue
       watchers.current.set(
         t.job,
-        follow(t, (id, patch) => {
-          setTasks((rows) => patchTask(rows, id, patch, t.job))
+        follow(t, (id, patch, completion) => {
+          setTasks((rows) => patchTask(rows, id, patch, t.job, completion))
         }),
       )
     }

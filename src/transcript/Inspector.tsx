@@ -1,3 +1,4 @@
+import { standaloneSession } from '../tasks/taskCollection'
 import { recordedWrites, ShellWrites } from './ShellWrites'
 import type { TranscriptJump } from '../team/transcriptJump'
 import { browserContext, localLink, linkInPrompt } from '../workspace/chatBrowser'
@@ -249,6 +250,12 @@ export function Inspector({
   const done = task.stage === 'Done',
     codex = task.source === 'Codex',
     live = codex && task.following
+  const continueChat =
+    done &&
+    standaloneSession(task) &&
+    task.outcome === 'completed' &&
+    task.resumable &&
+    !replacement
   const steerable = live && task.job && task.steerableJob === task.job && !file
   const clearDraft = useCallback(
     (sent: string) => {
@@ -574,7 +581,7 @@ export function Inspector({
             openTask={openTask}
             discussTask={!task.side && task.source !== 'Transcript' ? discussTask : undefined}
             quote={
-              !done &&
+              (!done || continueChat) &&
               task.source !== 'Transcript' &&
               task.stage !== 'Queued' &&
               (!codex || live || task.resumable)
@@ -638,7 +645,7 @@ export function Inspector({
       </Tabs>
       {(tab === 'Transcript' || done) && (
         <footer>
-          {done ? (
+          {done && !(continueChat && tab === 'Transcript') ? (
             <Button
               variant="outline"
               disabled={!!replacement}

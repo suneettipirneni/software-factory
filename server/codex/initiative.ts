@@ -204,6 +204,20 @@ export function workCoach(access: Access, priorState?: VerificationHistory, cwd 
         selection.pass(item.command)
       }
     },
+    // Completion files the session. It never grants delivery approval.
+    completion() {
+      if (
+        openSteps ||
+        inFlight.size ||
+        failures.size ||
+        gap() ||
+        check === 'empty' ||
+        check === 'masked'
+      )
+        return
+      if (access === 'read-only') return !edited && !priorState ? 'answered' : undefined
+      if ((edited || priorState) && check === 'checked') return 'checked'
+    },
     needsVerification() {
       return !!gap()
     },

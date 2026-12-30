@@ -1,13 +1,13 @@
 import { codexStream } from '../transcript/stream.ts'
 import type { Task, Entry } from './types.ts'
-import { readJournal } from './eventReader.ts'
+import { readJournal, type SessionCompletion } from './eventReader.ts'
 
 // A follow-up replaces the job on the same task. Retire the old observer even
 // if its last frame or the AI SDK's asynchronous final flush is still pending.
 const observers = new Map<number, () => void>()
 export function followJournal(
   task: Task,
-  update: (id: number, patch: Partial<Task>) => void,
+  update: (id: number, patch: Partial<Task>, completion?: SessionCompletion) => void,
   open: Parameters<typeof readJournal>[0],
 ) {
   observers.get(task.id)?.()
@@ -56,7 +56,7 @@ export function followJournal(
       notice = message
       render()
     },
-    async finish(end) {
+    async finish(end, completion) {
       phase = 'draining'
       let outcome = end.outcome
       try {
@@ -84,16 +84,20 @@ export function followJournal(
               }
             : e,
       )
-      update(task.id, {
-        stage: task.side ? 'Done' : 'Review',
-        entries,
-        lastEvent,
-        outcome,
-        startedJob: undefined,
-        steerableJob: undefined,
-        following: false,
-        resumable: end.resumable,
-      })
+      update(
+        task.id,
+        {
+          stage: task.side ? 'Done' : 'Review',
+          entries,
+          lastEvent,
+          outcome,
+          startedJob: undefined,
+          steerableJob: undefined,
+          following: false,
+          resumable: end.resumable,
+        },
+        completion,
+      )
     },
   })
   function dispose() {

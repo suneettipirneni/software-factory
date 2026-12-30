@@ -241,6 +241,14 @@ export function launch(
         ? { type: 'error', message }
         : {
             type: 'turn.completed',
+            sessionCompletion:
+              options.interactive &&
+              !request.browser &&
+              !options.browser &&
+              !pendingArtifacts &&
+              inbox?.canVerify()
+                ? coach?.completion()
+                : undefined,
             ...(coach?.needsVerification() && {
               verification: 'unconfirmed',
               verificationGap: coach.gap(),
