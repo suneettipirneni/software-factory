@@ -649,6 +649,16 @@ export default function App() {
                     />
                   ) : view === 'Browser' ? (
                     <PreviewBrowser
+                      review={
+                        connection?.project === target
+                          ? {
+                              project: target,
+                              goals: store.control.goals,
+                              tasks: store.tasks,
+                              open: (task) => show(task, 'Review'),
+                            }
+                          : undefined
+                      }
                       start={start}
                       chat={browserChat}
                       handoff={

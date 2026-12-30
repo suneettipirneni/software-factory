@@ -1,3 +1,5 @@
+import { AttachRecording } from './AttachRecording'
+import type { RecordingReview } from './recordingReview'
 import { useEffect, useLayoutEffect, useReducer, useRef, useState, type RefObject } from 'react'
 import { Video, Square, X } from 'lucide-react'
 import { Button } from '@/components/ui/button'
@@ -5,7 +7,8 @@ import { Dialog, DialogTrigger } from '@/components/ui/dialog'
 import { Lightbox } from '@/components/ui/lightbox'
 import { recordPreview, recordingTransition, maxSeconds } from './previewRecording'
 
-function Playback({ clip }: { clip: Blob }) {
+function Playback({ clip, review }: { clip: Blob; review?: RecordingReview }) {
+  const [open, toggle] = useState(false)
   const [url, set] = useState<string>()
   useEffect(() => {
     const url = URL.createObjectURL(clip)
@@ -13,7 +16,7 @@ function Playback({ clip }: { clip: Blob }) {
     return () => URL.revokeObjectURL(url)
   }, [clip])
   return (
-    <Dialog>
+    <Dialog open={open} onOpenChange={toggle}>
       <DialogTrigger asChild>
         <Button size="sm" variant="outline">
           <Video />
@@ -22,8 +25,18 @@ function Playback({ clip }: { clip: Blob }) {
       </DialogTrigger>
       {url && (
         <Lightbox
+          afterPlayback={(pause) =>
+            review && (
+              <AttachRecording
+                review={review}
+                clip={clip}
+                pause={pause}
+                close={() => toggle(false)}
+              />
+            )
+          }
           title="Preview recording"
-          caption="Silent preview frames only. Check for sensitive details before saving. Closing the preview discards this clip."
+          caption="Silent preview frames only. Check for sensitive details before saving. Closing the browser preview discards unsaved footage."
           videoLabel="Recorded browser preview"
           media={{ kind: 'video', url }}
           download={{
@@ -40,10 +53,12 @@ export function PreviewRecorder({
   screen,
   busy,
   scope,
+  review,
 }: {
   screen: RefObject<HTMLImageElement | null>
   busy: boolean
   scope: string
+  review?: RecordingReview
 }) {
   const [state, send] = useReducer(recordingTransition, { phase: 'idle' })
   const sequence = useRef(0)
@@ -112,7 +127,7 @@ export function PreviewRecorder({
         </Button>
       )}
       {state.phase === 'finishing' && <small role="status">Finishing…</small>}
-      {state.phase === 'ready' && <Playback clip={state.clip} />}
+      {state.phase === 'ready' && <Playback clip={state.clip} review={review} />}
       {state.phase === 'failed' && <small role="alert">{state.message}</small>}
       <Button
         variant="ghost"

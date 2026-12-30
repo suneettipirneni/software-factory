@@ -29,10 +29,12 @@ import { samePage } from './chatBrowser'
 import './preview.css'
 
 export function PreviewBrowser({
+  review,
   start,
   chat,
   handoff,
 }: {
+  review?: import('./recordingReview').RecordingReview
   start: (d: Draft) => void
   chat?: BrowserChat
   handoff?: BrowserHandoff
@@ -272,6 +274,7 @@ export function PreviewBrowser({
         <>
           <div className="preview-row">
             <PreviewRecorder
+              review={review}
               key={page.id}
               screen={screen}
               busy={busy}

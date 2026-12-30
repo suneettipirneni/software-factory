@@ -1,5 +1,11 @@
 # Factory verification · 28 December 2026
 
+## 30 December 2026 · Browser recording to visual review
+
+The Chromium workflow in `tests/browser-delivery.spec.ts` used a local checkout page, an isolated journal and a fixture Codex goal. Browser recorded a change from $200 to $150. The first upload committed and lost its response. Retrying the same bytes opened one operator clip in the intended review with approval disabled. Sampling the decoded 1280 × 800 video found the purple initial button followed by the green applied button. The operator verified both criteria in one action and separately approved. After reload, the decision retained both checks and exactly one recording. Local captures are `browser-to-review.png`, `browser-played.png` and `browser-verify.png`. One earlier screenshot appeared black after playback. The repeat showed the expected final frame and the test now checks decoded colors during playback.
+
+Separately, `node --experimental-strip-types tests/browser-live.cjs --diagnostics` used signed-in Codex and a disposable checkout. The journal in `factory-preview-ze69jc` recorded three page reads, one click and a diagnostics request. The transcript reported both “Added to cart” and HTTP 503. Browser control returned to the operator and the session reached review. This run tested agent control. The recording workflow above used the fixture runner.
+
 ## 30 December 2026 · Verifying checks during playback
 
 The Chromium test in `tests/clip-coverage.spec.ts` ran a two-cycle automatic visual review with the local fixture Codex process. The Builder attached the same sample WebM twice as distinct artifacts with separate captions and check suggestions. Opening the picker paused the clip with no selections. Escape cancelled the choice. Confirming one check left approval disabled. The second recording offered only the outstanding criterion. Both assignments retained their captions after approval and reload.
