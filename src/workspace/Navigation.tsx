@@ -1,4 +1,3 @@
-import { motion } from 'motion/react'
 import { ChangingText } from '@/components/ui/changing-text'
 import { useWorkspaceSignal } from './useWorkspaceHealth'
 import { Fragment, useState, useLayoutEffect, useRef, type ReactNode } from 'react'
@@ -108,6 +107,29 @@ export function Navigation({
   const status = workspace ? health.label : 'Simulation only'
   const panel = usePanelRef()
   const frame = useRef<HTMLDivElement>(null)
+  const indicator = useRef<HTMLElement>(null)
+  const previous = useRef<HTMLElement | null>(null)
+  useLayoutEffect(() => {
+    const current = indicator.current
+    const from = previous.current
+    previous.current = current?.parentElement ?? null
+    if (
+      !current ||
+      !from?.isConnected ||
+      !current.closest('[data-motion="on"]') ||
+      matchMedia('(prefers-reduced-motion: reduce)').matches
+    )
+      return
+    // Both buttons remain mounted in the same scroll container. Measure after
+    // layout so scrolling the rail never changes the travel distance.
+    const dy = from.getBoundingClientRect().top - current.getBoundingClientRect().top
+    if (!dy) return
+    const slide = current.animate([{ translate: '0 ' + dy + 'px' }, { translate: '0 0' }], {
+      duration: 210,
+      easing: 'cubic-bezier(0.22,0.8,0.2,1)',
+    })
+    return () => slide.cancel()
+  }, [view])
   const [saved, setSaved] = useState(() => {
     try {
       const width = Number(localStorage.getItem('factory.sidebarWidth'))
@@ -210,12 +232,7 @@ export function Navigation({
                           onClick={() => navigate(name)}
                         >
                           {view === name && (
-                            <motion.b
-                              aria-hidden="true"
-                              layoutId="workspace-current"
-                              className="rail-highlight"
-                              transition={{ duration: 0.21, ease: [0.22, 0.8, 0.2, 1] }}
-                            />
+                            <b ref={indicator} aria-hidden="true" className="rail-highlight" />
                           )}
                           <Icon />
                           <span>{name === 'Team' ? 'Team chat' : name}</span>

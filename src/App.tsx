@@ -28,7 +28,7 @@ import { Crew } from './workspace/Crew'
 import type { SessionView } from '../shared/contracts'
 import { lazy, Suspense, useEffect, useState } from 'react'
 import { Plus, Search, Bell, ChevronRight } from 'lucide-react'
-import { motion, MotionConfig } from 'motion/react'
+import { MotionConfig } from 'motion/react'
 import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
 import { PaneBoundary } from './workspace/PaneBoundary'
@@ -553,13 +553,7 @@ export default function App() {
                 </>
               }
             >
-              <motion.div
-                key={view}
-                className="view"
-                data-view={view}
-                initial={moving ? { opacity: 0.55, y: 4 } : false}
-                animate={{ opacity: 1, y: 0 }}
-              >
+              <div key={view} className="view" data-view={view}>
                 <PaneBoundary
                   name={view}
                   close={() => navigate(view === 'Factory floor' ? 'Sessions' : 'Factory floor')}
@@ -829,7 +823,7 @@ export default function App() {
                     />
                   )}
                 </PaneBoundary>
-              </motion.div>
+              </div>
             </SplitView>
           </main>
         </Navigation>

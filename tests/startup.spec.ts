@@ -25,6 +25,11 @@ test('floor loads without transcript tooling and caches only fingerprinted app a
     ),
   ).toEqual([])
   const bytes = scripts.reduce((sum, s) => sum + s.bytes, 0)
+  test.info().annotations.push({
+    type: 'Startup JS',
+    description: bytes + ' bytes across ' + scripts.length + ' scripts',
+  })
+  if (process.env.FACTORY_EVIDENCE) console.log('Startup scripts', bytes, scripts.length)
   expect(bytes).toBeGreaterThan(0)
   expect(bytes).toBeLessThan(2250000)
   expect(scripts.length).toBeLessThan(45)
