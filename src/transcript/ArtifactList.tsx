@@ -10,9 +10,11 @@ import type { turnArtifacts } from './artifactSources'
 export function ArtifactList({
   items,
   compact = false,
+  context,
 }: {
   items: ReturnType<typeof turnArtifacts>
   compact?: boolean
+  context?: string
 }) {
   if (!items.length) return null
   const files = (
@@ -23,7 +25,7 @@ export function ArtifactList({
           items={items}
           file={file}
           task={source}
-          context={source.profile || source.goalRole || source.agent}
+          context={context || source.profile || source.goalRole || source.agent}
         />
       ))}
     </div>

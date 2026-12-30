@@ -233,6 +233,54 @@ test('goal ownership survives stripped identifiers and only the completed final 
   }
   assert.throws(() => approve(final), /Confirm the demo/)
   approve(signed)
+  const upload = {
+    repo: goal.repo,
+    goal: goal.id,
+    job: final.job!,
+    source: final.id,
+    base64: Buffer.concat([Buffer.from([26, 69, 223, 163]), Buffer.from('webm-fixture')]).toString(
+      'base64',
+    ),
+  }
+  for (const patch of [
+    { source: builder.id },
+    { job: builder.job },
+    { repo: 'elsewhere' },
+    { goal: 'other' },
+    { base64: 'bad' },
+  ]) {
+    assert.throws(() => db.reviewClips(goal.repo, { ...upload, ...patch }))
+  }
+  assert.throws(() => db.reviewClips('elsewhere', upload))
+  assert.deepEqual(db.operatorClips(final.job!), [])
+  const [clip] = db.reviewClips(goal.repo, upload)
+  assert.deepEqual(db.reviewClips(goal.repo, upload), [clip])
+  const covered: Row = {
+    ...final,
+    visualDecision: {
+      kind: 'coverage',
+      reviewer: final.job!,
+      rows: [{ text: 'Verified', evidence: { kind: 'operator', job: final.job!, file: clip.id } }],
+    },
+  }
+  approve(covered)
+  assert.throws(
+    () =>
+      approve({
+        ...covered,
+        visualDecision: {
+          kind: 'coverage',
+          reviewer: final.job!,
+          rows: [
+            { text: 'Verified', evidence: { kind: 'operator', job: final.job!, file: file.id } },
+          ],
+        },
+      }),
+    /every check/,
+  )
+  db.saveGoal({ ...visual, status: 'running' })
+  assert.throws(() => db.reviewClips(goal.repo, upload))
+  db.saveGoal(visual)
   db.saveGoal({
     ...visual,
     steps: [{ ...visual.steps[0], artifacts: [{ ...file, name: 'cart.png' }] }, visual.steps[1]],

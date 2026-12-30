@@ -64,6 +64,7 @@ export function assertJobOwner(row: Row, owner: JobOwner | null) {
 }
 
 type Journal = {
+  operatorClips?(job: string): import('./artifacts.ts').Artifact[]
   goals(): Goal[]
   find(job: string): { id: string; outcome: string; owner: JobOwner | null } | undefined
   events(job: string): string[]
@@ -115,7 +116,7 @@ function failedTools(lines: string[]) {
   return failed
 }
 
-function checkGoal(row: Row, goals: Goal[]) {
+function checkGoal(row: Row, goals: Goal[], journal: Journal) {
   // Membership comes from the checkpoint even if the request strips the goal field.
   const owner = goals.find((g) =>
     g.steps.some((step) => step.job === row.job || step.id === row.id),
@@ -125,7 +126,13 @@ function checkGoal(row: Row, goals: Goal[]) {
     throw Error('Goal checkpoint does not match this delivery.')
   const problem = goalBlocker({ id: row.id, job: row.job, goal: owner.id }, goals)
   if (problem) throw Error(problem)
-  const visual = visualProof(owner, row.visualDecision)
+  const visual = visualProof(
+    owner,
+    row.visualDecision,
+    row.visualDecision?.kind === 'coverage' && row.job
+      ? journal.operatorClips?.(row.job)
+      : undefined,
+  )
   if (visual.phase === 'pending') throw Error(visual.message)
   if (row.reviewAutomation === 'approved') {
     const receipt = automaticEvidence(owner)
@@ -163,7 +170,7 @@ function verification(journal: Journal) {
       throw Error('No completed Codex job for this delivery.')
     assertJobOwner(row, job.owner)
     goals ??= journal.goals()
-    checkGoal(row, goals)
+    checkGoal(row, goals, journal)
     if (
       failedTools(journal.events(row.job)) &&
       !(typeof row.failureNote === 'string' && row.failureNote.trim())

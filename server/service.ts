@@ -129,7 +129,10 @@ export async function startFactory(
       req.setEncoding('utf8')
       for await (const part of req) {
         raw += part
-        if (raw.length > (url === '/api/state' ? 32000000 : 300000))
+        if (
+          raw.length >
+          (url === '/api/state' ? 32000000 : url === '/api/review-clips' ? 22400000 : 300000)
+        )
           throw Error('Request is too large.')
       }
       const body = JSON.parse(raw)
@@ -232,6 +235,11 @@ export async function startFactory(
         return
       }
       const project = 'local/' + basename(cwd)
+      if (url === '/api/review-clips') {
+        guard()
+        res.end(JSON.stringify(storage.reviewClips(project, body)))
+        return
+      }
       if (url === '/api/browser') {
         res.end(JSON.stringify(await preview.handle(body)))
         return

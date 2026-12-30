@@ -1,3 +1,4 @@
+import { useReviewClips } from './useReviewClips'
 import { VisualReview } from './VisualReview'
 import { visualProof } from '../../shared/visualProof'
 import { ArtifactList } from './ArtifactList'
@@ -149,15 +150,21 @@ function ReviewDesk({
   const filesForReview =
     report && goal && final ? cycleArtifacts(goal, final.cycle, tasks) : turnArtifacts(task)
   const [log, setLog] = useState<'summary' | 'expanded'>('summary')
-  const visual =
+  const visualEnabled =
     goal?.visualReview &&
     goal.status === 'review' &&
     final?.id === task.id &&
     final.job === task.job
-      ? visualProof(goal, task.visualDecision)
-      : undefined
+  const clips = useReviewClips(task, !!visualEnabled)
+  const visual =
+    visualEnabled && goal ? visualProof(goal, task.visualDecision, clips.files) : undefined
   const decision = reviewDecision(task, failed, waiting, goalBlock)
-  const visualBlock = visual?.phase === 'pending' ? visual.message : undefined
+  const visualBlock =
+    visual && clips.phase === 'attaching'
+      ? 'Saving recording'
+      : visual?.phase === 'pending'
+        ? visual.message
+        : undefined
   const visualSection = useRef<HTMLDivElement>(null)
   const done = decision.phase === 'recorded'
   const ready = decision.phase === 'ready' || decision.phase === 'blocked'
@@ -303,6 +310,8 @@ function ReviewDesk({
           {visual && (
             <div ref={visualSection}>
               <VisualReview
+                clips={clips}
+                task={task}
                 proof={visual}
                 readonly={done}
                 change={(visualDecision) => change({ visualDecision })}
