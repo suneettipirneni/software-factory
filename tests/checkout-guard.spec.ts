@@ -13,7 +13,11 @@ test('a late checkout change leads from Team to the live diff alongside the pend
 test('a failed checkout recheck returns to the Builder and verifies the correction', ({ page }) =>
   checkoutRecheck(page, true))
 
-async function checkoutRecheck(page: Page, repair: boolean) {
+test('Team keeps a recheck and its resulting decision on the original Reviewer message', ({
+  page,
+}) => checkoutRecheck(page, true, true))
+
+async function checkoutRecheck(page: Page, repair: boolean, team = false) {
   const dir = realpathSync(mkdtempSync(join(tmpdir(), 'factory-late-')))
   const cwd = join(dir, 'shop')
   const before = process.env.FACTORY_DB
@@ -82,16 +86,21 @@ async function checkoutRecheck(page: Page, repair: boolean) {
       .getByRole('region', { name: 'Waiting on you' })
       .getByRole('button', { name: /Recheck Git checkout/ })
       .click()
-    await page
-      .locator('.team-message[data-jump=true]')
-      .getByRole('button', { name: 'Review delivery' })
-      .click()
-    await click('Inspect working tree')
-    await click('View unstaged cart.ts')
-    await expect(page.locator('.delivery')).toContainText('Earlier result')
-    await expect(page.getByRole('button', { name: 'Approve delivery' })).toBeDisabled()
-    if (!repair && process.env.FACTORY_EVIDENCE)
-      await page.screenshot({ path: join(process.env.FACTORY_EVIDENCE, 'late-checkout.png') })
+    const inline = page.getByRole('region', { name: 'Recheck delivery' })
+    await expect(inline).toContainText('Git checkout changed')
+    await expect(page.getByRole('button', { name: 'Cycle 2 · On hold', exact: true })).toBeVisible()
+    if (!team) {
+      await page
+        .locator('.team-message[data-jump=true]')
+        .getByRole('button', { name: 'Review delivery' })
+        .click()
+      await click('Inspect working tree')
+      await click('View unstaged cart.ts')
+      await expect(page.locator('.delivery')).toContainText('Earlier result')
+      await expect(page.getByRole('button', { name: 'Approve delivery' })).toBeDisabled()
+      if (!repair && process.env.FACTORY_EVIDENCE)
+        await page.screenshot({ path: join(process.env.FACTORY_EVIDENCE, 'late-checkout.png') })
+    }
     const original: Goal = JSON.parse(String(latest.get()?.body))
     const job = original.steps.at(-1)!.job
     let dropped = false
@@ -109,13 +118,23 @@ async function checkoutRecheck(page: Page, repair: boolean) {
       await option.click()
       await expect(option).toBeChecked()
       if (process.env.FACTORY_EVIDENCE)
-        await page.screenshot({ path: join(process.env.FACTORY_EVIDENCE, 'recheck-continue.png') })
+        await page.screenshot({
+          path: join(
+            process.env.FACTORY_EVIDENCE,
+            team ? 'team-recheck.png' : 'recheck-continue.png',
+          ),
+        })
       await click('Recheck & continue automatically')
     } else {
       await expect(option).toHaveCount(0)
       await click('Recheck & auto-approve')
     }
     await expect.poll(() => dropped).toBe(true)
+    const progress = page.getByRole('status', { name: 'Recheck progress' })
+    if (team) {
+      await expect(inline).toHaveCount(0)
+      await expect(progress).toContainText('Tester checks passed')
+    }
     await expect
       .poll(() => JSON.parse(String(latest.get()?.body)).status, { timeout: 15000 })
       .toBe('review')
@@ -136,6 +155,21 @@ async function checkoutRecheck(page: Page, repair: boolean) {
       ...(repair ? ['Builder', 'Tester', 'Tester', 'Tester', 'Reviewer'] : []),
     ])
     expect(added.slice(0, 4).every((s) => s.prompt.includes('Read-only recheck'))).toBeTruthy()
+    if (team) {
+      await expect(progress).toContainText('Approved locally', { timeout: 15000 })
+      await expect(progress).toContainText('Cycle 3')
+      await expect(
+        page.getByRole('button', { name: 'Cycle 2 · Superseded', exact: true }),
+      ).toBeVisible()
+      await progress.scrollIntoViewIfNeeded()
+      if (process.env.FACTORY_EVIDENCE)
+        await page.screenshot({
+          path: join(process.env.FACTORY_EVIDENCE, 'team-recheck-approved.png'),
+        })
+      await progress.getByRole('button', { name: 'View latest review' }).click()
+      await expect(page.locator('.delivery')).toContainText('Automatically approved locally')
+      return
+    }
     await expect(page.getByRole('button', { name: 'View delivery record' }).first()).toBeVisible({
       timeout: 15000,
     })

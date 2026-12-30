@@ -1,3 +1,5 @@
+import { threadRecheck } from '../src/team/recheckState.ts'
+import { automaticReview, freezeTeam } from '../shared/pipelines.ts'
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import type { Goal, Step } from '../shared/loops.ts'
@@ -134,7 +136,7 @@ test('validated Reviewer summaries keep conversational notes and never strip ord
   const rendered = session(final)
   assert.match(rendered.body, /Check the cart before merging/)
   assert.doesNotMatch(rendered.body, /CHECK 1|VERDICT:/)
-  assert.deepEqual(rendered.reviewSummary, { goal: 'g', cycle: 3, passed: 2, total: 2 })
+  assert.deepEqual(rendered.reviewSummary, { goal: 'g', label: 'Cycle 3 · 2/2 checks passed' })
   assert.equal(final.entries[0].text, text)
   for (const override of [
     { following: true },
@@ -146,4 +148,56 @@ test('validated Reviewer summaries keep conversational notes and never strip ord
     assert.equal(other.reviewSummary, undefined)
     assert.match(other.body, /VERDICT: PASS/)
   }
+})
+
+test('only the current untouched Team decision offers a checkout recheck', () => {
+  const goal = scenario()
+  goal.factoryFlow = 'automatic-v1'
+  goal.pipeline = freezeTeam(automaticReview, [])
+  goal.outputGuard = { phase: 'held', reason: 'checkout-changed' }
+  goal.testGuard = { phase: 'verified', files: [] }
+  const current: Task = {
+    ...task,
+    base: 1,
+    outcome: 'completed',
+    acceptance: ['Original', 'Team check 1 · ' + feedback].map((text) => ({ text, done: false })),
+  }
+  assert.equal(threadRecheck(goal, 'third', [current], true)?.phase, 'offer')
+  assert.equal(threadRecheck(goal, 'third', [current], false), undefined)
+  for (const rows of [
+    [current, current],
+    [{ ...current, repo: 'b' }],
+    [{ ...current, feedback: 'hold' }],
+    [{ ...current, job: 'second' }],
+  ])
+    assert.equal(threadRecheck(goal, 'third', rows, true), undefined)
+})
+
+test('thread rechecks follow the original job through pauses and only link an unambiguous final decision', () => {
+  const goal = scenario()
+  goal.verificationRetry = { cycle: 3, job: 'third' }
+  const state = (rows: Task[] = [task]) => threadRecheck(goal, 'third', rows, false)
+  goal.status = 'running'
+  assert.equal(state()?.phase, 'active')
+  goal.status = 'paused'
+  assert.equal(state()?.note, 'Paused')
+  goal.status = 'stopped'
+  assert.equal(state()?.note, 'Stopped')
+  goal.status = 'review'
+  assert.equal(state(), undefined)
+  goal.steps.push(reviewer(4, 'fourth', 3))
+  const final: Task = { ...task, id: 4, job: 'fourth', outcome: 'completed', decision: 'Approved' }
+  for (const rows of [
+    [task],
+    [task, final, final],
+    [task, { ...final, goal: 'foreign' }],
+    [task, { ...final, following: true }],
+  ]) {
+    assert.equal(state(rows)?.phase, 'syncing')
+  }
+  assert.equal(state([task, final])?.note, 'Approved locally')
+  assert.equal(state([task, { ...final, decision: undefined }])?.note, 'Review ready')
+  assert.equal(threadRecheck(goal, 'fourth', [task, final], true), undefined)
+  goal.verificationRetry.cycle = 2
+  assert.equal(state([task, final]), undefined)
 })

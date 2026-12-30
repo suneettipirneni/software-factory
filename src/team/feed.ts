@@ -1,5 +1,5 @@
 import { parseIntent } from '../../shared/intent.ts'
-import { reviewNarrative, validReview } from './checkAttempts.ts'
+import { reviewAttempt, reviewNarrative, reviewTitle, validReview } from './checkAttempts.ts'
 import { goalGuides, type GuideDisplay } from './goalGuides.ts'
 import { currentSource } from '../goals/teamBrief.ts'
 import { delegationMatches, type Delegation } from '../../shared/delegation.ts'
@@ -15,7 +15,7 @@ import { taskName } from '../tasks/identity.ts'
 
 export type Location = { channel: string; parent?: string; focus?: string; fix?: { id: string } }
 export type Update = TeamPost & {
-  reviewSummary?: { goal: string; cycle: number; passed: number; total: number }
+  reviewSummary?: { goal: string; label: string }
   guidance?: GuideDisplay
   delivery?: ReturnType<typeof deliveryUpdate>
   builder?: BuilderMessage
@@ -240,6 +240,21 @@ export function buildFeed(
       step.summary.trim() === last.text.trim()
         ? validReview(goal, step)
         : undefined
+    let reviewSummary: Update['reviewSummary']
+    if (report && goal && step) {
+      const attempt = reviewAttempt(goal, step)
+      const title = reviewTitle(goal, step)
+      const label =
+        attempt === 'held' || attempt === 'superseded'
+          ? title
+          : title +
+            ' · ' +
+            report.filter((c) => c.state === 'pass').length +
+            '/' +
+            report.length +
+            ' checks passed'
+      reviewSummary = { goal: goal.id, label }
+    }
     const plan =
       step?.planning === 'ready' && !task.following && last?.text.trim() === step.summary?.trim()
         ? parseIntent(step.summary)
@@ -263,15 +278,7 @@ export function buildFeed(
       work: task,
       phase: state,
       goalState: goal?.status,
-      reviewSummary:
-        report && goal && step
-          ? {
-              goal: goal.id,
-              cycle: step.cycle,
-              passed: report.filter((c) => c.state === 'pass').length,
-              total: report.length,
-            }
-          : undefined,
+      reviewSummary,
       body: heading + (detail ? '\n\n' + detail : ''),
     }
     const saved = step?.teamUpdates?.filter((n) => n.author === (step.agent || step.role))

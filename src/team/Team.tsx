@@ -1,3 +1,4 @@
+import { ThreadRecheck } from './ThreadRecheck'
 import { TurnControl } from '../goals/TurnControl'
 import { ArtifactFile } from '../transcript/ArtifactFile'
 import { ArtifactList } from '../transcript/ArtifactList'
@@ -1253,6 +1254,24 @@ export function Team({
             ) : (
               <ArtifactList compact key={p.work.job} items={turnArtifacts(p.work)} />
             ))}
+          {checkout &&
+            !mirror &&
+            !filtered &&
+            threadGoal &&
+            p.work?.job &&
+            p.work.goalRole === 'Reviewer' &&
+            p.work.goal === threadGoal.id &&
+            p.work.repo === repo && (
+              <ThreadRecheck
+                goal={threadGoal}
+                job={p.work.job}
+                tasks={tasks}
+                pending={!!finalReview}
+                control={control}
+                show={show}
+                openGoal={openGoal}
+              />
+            )}
           {p.guidance?.offer && open && !mirror && !filtered && (
             <PromoteGuide
               key={p.guidance.offer.request.job}
@@ -1269,7 +1288,7 @@ export function Team({
               title="Open goal and compare reviews"
             >
               <ClipboardCheck />
-              Cycle {summary.cycle} · {summary.passed}/{summary.total} checks passed
+              {summary.label}
               <ArrowUpRight />
             </Button>
           )}
@@ -1414,7 +1433,11 @@ export function Team({
                 Inspect Builder edits
               </Button>
             ) : finalReview && task ? (
-              <Button size="xs" onClick={() => show(task, 'Review')}>
+              <Button
+                size="xs"
+                variant={finalReview.outputGuard?.phase === 'held' ? 'secondary' : 'default'}
+                onClick={() => show(task, 'Review')}
+              >
                 Review delivery
               </Button>
             ) : (

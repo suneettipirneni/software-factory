@@ -10,11 +10,13 @@ export function RecheckDelivery({
   job,
   run,
   openGoals,
+  busy,
 }: {
   goal: Goal
   job: string
   run: (request: RecheckRequest) => Promise<boolean>
-  openGoals: () => void
+  openGoals?: () => void
+  busy?: boolean
 }) {
   const [onFailure, choose] = useState<'pause' | 'continue'>('pause')
   const remaining = goal.budget - goal.cycle
@@ -29,6 +31,7 @@ export function RecheckDelivery({
         <label className="flex items-start gap-2">
           <Checkbox
             className="mt-0.5"
+            disabled={busy}
             checked={resume}
             onCheckedChange={(value) => choose(value === true ? 'continue' : 'pause')}
           />
@@ -45,6 +48,7 @@ export function RecheckDelivery({
       <Button
         className="justify-self-start"
         size="xs"
+        disabled={busy}
         onClick={async () => {
           if (
             await run({
@@ -54,7 +58,7 @@ export function RecheckDelivery({
               ...(resume && { continueWith: access }),
             })
           )
-            openGoals()
+            openGoals?.()
         }}
       >
         <RefreshCw />

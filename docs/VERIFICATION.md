@@ -1,5 +1,9 @@
 # Factory verification · 28 December 2026
 
+## 30 December 2026 · Rechecking from Team
+
+The third Chromium case in `tests/checkout-guard.spec.ts` started the recheck on the original Reviewer message under **Waiting on you**. The thread stayed open through a dropped response, fresh Tester jobs and a third cycle. The first screenshot review caught an old 2/2 pass count beside the new decision. The regression now checks **On hold**, then **Superseded**, and opens the automatically approved delivery through **View latest review**. Local captures are `team-recheck.png` and `team-recheck-approved.png`. The Git checkout and service were real. The agent responses came from the fixture.
+
 ## 30 December 2026 · Automatic repair after checkout changes
 
 In Chromium, `tests/checkout-guard.spec.ts` changed a real Git checkout during cycle two and opened the diff through Team. At the two-cycle limit only the read-only recheck was available. With a third cycle available, **Return failures to the Builder** started unchecked and showed the existing read-only access. Both runs dropped the successful recheck response. SQLite recorded one set of three Testers and one Reviewer. In the second run the fixture reported failed pricing alongside PASS. The next Builder received that finding once, three new Testers and a Reviewer ran, and the local delivery record showed the criterion as fixed. Local captures are `recheck-continue.png` and `recheck-repaired.png`. The fixture simulated the check results and did not edit the checkout.
