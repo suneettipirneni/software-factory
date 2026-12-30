@@ -1,10 +1,14 @@
 # Reviewed delivery
 
-Start in Team, select **Plan goal**, choose the messages or excerpts that matter, then enter one observable requirement per check. Select the standard team and enable **Review Builder handoffs**. Allow workspace edits only if you want the Builder to change files. Saving the draft starts no jobs.
+Start in Team, select **Plan goal**, choose the messages or excerpts that matter, then enter one observable requirement per check. For manual checkpoints, choose **Use standard delivery** and enable **Review Builder handoffs**. Allow workspace edits only if you want the Builder to change files. Saving the draft starts no jobs.
 
 ## Automatic review
 
-In **New goal**, click **Use automatic review** beside **Team pipeline**. This keeps your criteria and cycle limit. You can also choose **Automatic review** from the pipeline menu. Workspace edits start off. Enabling them authorizes the Builder for the whole run, including retries. A read-only Lead plans once, then each cycle runs a Builder, three fresh Tester jobs for behavior, boundaries and regression, and a fresh Reviewer. The four checks run serially. Two cycles allow up to eleven scheduled turns, plus any plan correction.
+Fresh goals from Goals and Team start with **Automatic review**. Saved drafts, repair worktrees and explicit pipeline choices keep their own settings. Switching between pipelines resets edit access. Workspace edits start off. Enabling them authorizes the Builder for the whole run, including retries. A read-only Lead plans once, then each cycle runs a Builder, three fresh Tester jobs for behavior, boundaries and regression, and a fresh Reviewer. The four checks run serially. Two cycles allow up to eleven scheduled turns, plus plan and evidence retries.
+
+On new automatic goals each Tester has to contribute a distinct executable check. Required reruns still count toward closing failures. A shared suite alone cannot satisfy all three assignments. Search, syntax checks and inspecting the diff are supporting work. The harness compares command invocations and runner output. The Reviewer judges whether the probes cover different risks.
+
+If evidence is missing the same agent gets one more turn in its slot with the same permissions. A second missing check stops for guidance. A Reviewer reporting all criteria passed alongside one failed tool and no recorded suite failure gets a fresh read-only review before another edit. The failed turn stays in the journal. A fresh pass still has to satisfy the review gates.
 
 Open **Team → Waiting on you** to jump to the exact message for a pending decision. A final review shows the current cycle’s artifacts alongside the Reviewer’s report. Inspect an image or recording there. For a single eligible Builder demo, approve directly in the viewer. Choose **Review delivery** for a detailed review. Viewing a file alone never signs off a change. Approval clears the request. Reopening the delivery restores it.
 

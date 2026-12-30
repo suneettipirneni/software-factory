@@ -72,6 +72,7 @@ createInterface({input:process.stdin}).on('line',line=>{
  const revisedVideo=prompt.includes('Objective: Verify cart boundaries on video') && prompt.includes('You are the Builder. Cycle 3 of') && prompt.includes('Builder demo · ')
  if(artifacts && prompt.includes('Objective: Verify cart boundaries') && (prompt.includes('You are the Builder. Cycle 2 of') || revisedVideo)){
   emit({method:'turn/started',params:{threadId:params.threadId,turn:{id:'fixture-live'}}})
+  emit({method:'item/completed',params:{item:{type:'commandExecution',id:'demo-check',command:'node --test cart.test.mjs',aggregatedOutput:'2 passed',exitCode:0}}})
   active=params.threadId
   return emit({method:'item/tool/call',id:89,params:{threadId:active,turnId:'fixture-live',callId:'image',tool:'factory_artifact',arguments:prompt.includes('Objective: Verify cart boundaries on video')?{path:'cart.webm',checks:[2],caption:revisedVideo?'Revised empty cart':'Clear cart'}:{path:'example.png',caption:'Example image'}}})
  }
@@ -140,8 +141,10 @@ createInterface({input:process.stdin}).on('line',line=>{
   emit({method:'turn/completed',params:{turn:{status:'completed'}}})
   return
  }
+ const independent=prompt.startsWith('Local Factory delivery loop. You are the Tester.') && prompt.match(/Independent probe for slot ([34])\./)
  const item={type:'commandExecution',id:'01',command:prompt.includes('Objective: Verify Lead reproduction with missing file')?'node --test price.test.mjs':'pnpm test'}
  emit({method:'turn/started',params:{}})
+ if(independent) emit({method:'item/completed',params:{item:{type:'commandExecution',id:'probe',command:'node --test risk-'+independent[1]+'.test.mjs',aggregatedOutput:'1 passed',exitCode:0}}})
  emit({method:'item/started',params:{item}})
  if(prompt.includes('Hold this run'))return
  if(prompt.includes('Objective: Interrupt Behavior')&&prompt.startsWith('Local Factory delivery loop. You are the Tester. Cycle 1 ')&&!prompt.includes('Continue the price check')&&!prompt.includes('Outcome: stopped'))return

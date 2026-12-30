@@ -26,7 +26,7 @@ test('Team resumes one durable revision after SQLite refuses the first Builder r
     await page.getByLabel('Goal title').fill('Enforce criterion retries')
     await page.getByLabel('Desired result').fill('Verify cart prices')
     await page.getByLabel('Success criteria').fill('Price exact\nEmpty cart supported')
-    await click('Use automatic review')
+    await expect(page.getByLabel('Team pipeline')).toHaveText('Automatic review')
     await page.getByRole('switch', { name: 'Review visual proof' }).click()
     await page.getByLabel('Maximum cycles').click()
     await page.getByRole('option', { name: '3', exact: true }).click()

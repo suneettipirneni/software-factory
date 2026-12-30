@@ -11,7 +11,7 @@ test('distinct Builder recordings suggest checks without deciding them', async (
   await page.getByLabel('Goal title').fill('Verify cart boundaries on video')
   await page.getByLabel('Desired result').fill('Two views of checkout')
   await page.getByLabel('Success criteria').fill('Price is correct\nEmpty cart works')
-  await click('Use automatic review')
+  await expect(page.getByLabel('Team pipeline')).toHaveText('Automatic review')
   await page.getByRole('switch', { name: 'Review visual proof' }).click()
   await click('Start goal')
   await page.getByRole('button', { name: 'Review delivery', exact: true }).click({ timeout: 32000 })

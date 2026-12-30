@@ -102,8 +102,25 @@ function setup(t: TestContext, workspace?: import('../server/codex/fileDigest.ts
   ) {
     return handle({ id: g.id, action, proposal, ...(guidance !== undefined ? { guidance } : {}) })
   }
-  async function finish(outcome = 'completed', summary = 'Done') {
-    const { job } = calls.at(-1)!
+  async function finish(outcome = 'completed', summary = 'Done', command?: string) {
+    const { job, checkpoint } = calls.at(-1)!
+    if (
+      !command &&
+      checkpoint.proofPolicy &&
+      checkpoint.next === 'Tester' &&
+      (checkpoint.slot ?? 0) > 2
+    )
+      job.events.push(
+        JSON.stringify({
+          type: 'item.completed',
+          item: {
+            type: 'command_execution',
+            command: 'node --test risk-' + checkpoint.slot + '.test.mjs',
+            exit_code: 0,
+            aggregated_output: '1 passed',
+          },
+        }),
+      )
     job.outcome = outcome
     job.done = true
     job.events.push(
@@ -111,7 +128,7 @@ function setup(t: TestContext, workspace?: import('../server/codex/fileDigest.ts
         type: 'item.completed',
         item: {
           type: 'command_execution',
-          command: 'pnpm test',
+          command: command ?? 'pnpm test',
           exit_code: 0,
           aggregated_output: '12 tests passed',
         },
@@ -1481,3 +1498,81 @@ for (const outcome of [
     assert.throws(() => w.handle({ ...request, job: saved.steps.at(-1)!.job }), /Review changed/)
     assert.equal(w.calls.length, 10)
   })
+
+test('automatic review repeats a shallow assignment once, then stops before review', async (t) => {
+  const w = setup(t)
+  const g = w.start({
+    factoryFlow: 'automatic-v1',
+    reviewBuilders: false,
+    pipeline: freezeTeam(automaticReview, []),
+  })
+  await w.finish('completed', report)
+  await w.finish()
+  await w.finish()
+  await w.finish('completed', 'Looks good', "/bin/zsh -lc 'pnpm test'")
+  assert.equal(g.slot, 3)
+  assert.equal(g.steps.at(-2)?.proofRetry, 'retry')
+  assert.match(w.calls.at(-1)!.req.prompt, /previous check did not prove/)
+  assert.equal(w.calls.at(-1)!.req.access, 'read-only')
+  await w.finish('completed', 'Looks good', 'rg checkout')
+  assert.equal(g.status, 'blocked')
+  assert.equal(g.steps.at(-1)?.proofRetry, 'blocked')
+  assert.equal(goalProgress(g).checked, 1)
+  assert.equal(w.calls.length, 5)
+})
+
+test('a fresh specialist probe can recover before the reviewer is dispatched', async (t) => {
+  const w = setup(t)
+  const g = w.start({
+    factoryFlow: 'automatic-v1',
+    reviewBuilders: false,
+    pipeline: freezeTeam(automaticReview, []),
+  })
+  await w.finish('completed', report)
+  await w.finish()
+  await w.finish('completed', 'Checked', 'git diff --check')
+  assert.equal(g.slot, 2)
+  await w.finish()
+  await w.finish()
+  await w.finish()
+  assert.equal(g.next, 'Reviewer')
+  assert.equal(goalProgress(g).checked, 3)
+  await w.finish('completed', 'CHECK 1 PASS exercised boundary\nVERDICT: PASS')
+  assert.ok(automaticEvidence(g))
+})
+
+test('a failed reviewer probe with passing criteria gets fresh read-only verification before another edit', async (t) => {
+  const w = setup(t)
+  const g = w.start({
+    factoryFlow: 'automatic-v1',
+    reviewBuilders: false,
+    pipeline: freezeTeam(automaticReview, []),
+  })
+  await w.finish('completed', report)
+  await w.finish('completed', 'Inspected', 'rg price')
+  assert.equal(g.next, 'Builder')
+  assert.equal(g.steps.at(-2)?.proofRetry, 'retry')
+  for (let i = 0; i < 4; i++) await w.finish()
+  assert.equal(g.next, 'Reviewer')
+  const pass = 'CHECK 1 PASS exercised boundary\nVERDICT: PASS'
+  w.calls.at(-1)!.job.events.push(
+    JSON.stringify({
+      type: 'item.completed',
+      item: {
+        type: 'command_execution',
+        command: 'node -e "throw Error()"',
+        exit_code: 1,
+        aggregated_output: 'fixture error',
+      },
+    }),
+  )
+  await w.finish('completed', pass)
+  assert.equal(g.cycle, 1)
+  assert.equal(g.next, 'Reviewer')
+  assert.equal(g.steps.at(-2)?.failed, 1)
+  assert.equal(w.calls.at(-1)!.req.access, 'read-only')
+  assert.equal(automaticEvidence(g), undefined)
+  await w.finish('completed', pass)
+  assert.ok(automaticEvidence(g))
+  assert.equal(goalProgress(g).completed, 6)
+})

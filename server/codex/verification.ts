@@ -5,33 +5,38 @@ import type { Goal, Step } from '../../shared/loops.ts'
 // Only a check whose exit status reaches the shell can qualify. The Reviewer
 // still has to assess whether the check actually covers the acceptance criteria.
 export function checkCommand(raw: string) {
+  return checkParts(raw).length > 0
+}
+
+export function checkParts(raw: string): string[] {
   const command = raw
     .trim()
     .replace(/^(?:\S*\/)?(?:ba|z)?sh\s+-\w*c\s+/, '')
     .replace(/^(['"])(.*)\1$/s, '$2')
     .trim()
     .replace(/;$/, '')
-  if (!command) return false
+  if (!command) return []
   // Skip quoted arguments when identifying shell sequencing. For "a && b"
   // both exits are required, while "a ; b" only establishes the exit of b.
   const structure = command.replace(/'[^']*'|"[^"]*"/g, (text) => 'x'.repeat(text.length))
   // A background list reports dispatch, not the worker's exit. Keep ordinary
   // descriptor redirects and the foreground && chain eligible.
-  if (structure.replace(/&&|&>>?|[<>]&[0-9-]+/g, '').includes('&')) return false
-  if (/(?:^|[;\n])\s*(?:if|for|while|until|case)\b/.test(structure)) return false
+  if (structure.replace(/&&|&>>?|[<>]&[0-9-]+/g, '').includes('&')) return []
+  if (/(?:^|[;\n])\s*(?:if|for|while|until|case)\b/.test(structure)) return []
   const start = Math.max(structure.lastIndexOf(';'), structure.lastIndexOf('\n')) + 1
   const chain = structure.slice(start)
-  if (chain.includes('||')) return false
+  if (chain.includes('||')) return []
   const pipefail = /(?:^|[;\n])\s*set\s+-[a-z]*o\s+pipefail\s*[;\n]\s*$/.test(
     structure.slice(0, start),
   )
+  const checks: string[] = []
   let offset = start
   for (const part of chain.split('&&')) {
     const original = command.slice(offset, offset + part.length).trim()
     offset += part.length + 2
-    if ((!part.includes('|') || pipefail) && isCheck(original)) return true
+    if ((!part.includes('|') || pipefail) && isCheck(original)) checks.push(original)
   }
-  return false
+  return checks
 }
 
 function isCheck(command: string) {

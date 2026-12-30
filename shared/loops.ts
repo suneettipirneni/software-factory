@@ -174,6 +174,7 @@ export type Step = {
   artifacts?: import('./artifacts.ts').Artifact[]
   teamUpdates?: import('./teamUpdate.ts').TeamUpdate[]
   duty?: Duty
+  proofRetry?: 'retry' | 'blocked'
   planning?: 'retry' | 'blocked' | 'ready'
   discovery?: { state: 'empty' | 'restored'; command: string }
   verification?: { state: 'checked' | 'missing' | 'failed' | 'incomplete'; reason: string }
@@ -212,6 +213,7 @@ export type FileGuard =
 
 export type Duty = { text: string; checks: number[] }
 export type Goal = GoalInput & {
+  proofPolicy?: 'independent-v1'
   assignmentPolicy?: 'slots-v1'
   testGuard?: FileGuard
   outputGuard?: FileGuard
@@ -420,7 +422,7 @@ export function goalTransition(g: Goal, event: GoalEvent) {
         s.outcome === 'completed',
     )
     if (start < 0) return
-    const turns = g.steps.slice(start + 1).filter((s) => s.outcome === 'completed')
+    const turns = g.steps.slice(start + 1).filter((s) => s.outcome === 'completed' && !s.proofRetry)
     if (
       turns.length !== 4 ||
       new Set(g.steps.map((s) => s.job)).size !== g.steps.length ||
@@ -504,6 +506,7 @@ export function goalProgress(goal: Goal) {
   const current = [...assignments.values()]
   const completed = current.filter(
     (s) =>
+      !s.proofRetry &&
       (!s.planning || s.planning === 'ready') &&
       !s.blockerId &&
       s.outcome === 'completed' &&

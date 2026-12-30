@@ -239,6 +239,7 @@ async function main() {
     await nav('Goals')
     await button('New goal').click()
   }
+  await page.getByRole('button', { name: 'Use standard delivery' }).click()
   await label('Goal title').fill('Prevent negative order totals')
   await label('Desired result').fill(brief)
   const behavior = 'Normal discounts are preserved and equal or excess discounts yield zero.'

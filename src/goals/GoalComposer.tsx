@@ -105,7 +105,12 @@ export function GoalComposer({
   ]
   const saved = original && !teamId ? draftPipeline(original, teams, agents) : undefined
   const team = options.find(
-    (t) => t.id === (teamId ?? original?.pipeline?.id ?? initialTeam ?? standard.id),
+    (t) =>
+      t.id ===
+      (teamId ??
+        original?.pipeline?.id ??
+        initialTeam ??
+        (original ? standard.id : automaticReview.id)),
   )
   const pipeline = team ? freezeTeam(team, agents) : original?.pipeline
   const check =
@@ -267,16 +272,16 @@ export function GoalComposer({
               <Field className="min-w-0 flex-[2_1_175px] gap-1">
                 <div className="flex flex-wrap items-center justify-between gap-x-2">
                   <FieldLabel>Team pipeline</FieldLabel>
-                  {!original?.repair && !needsChoice && team?.id === standard.id && (
+                  {!original?.repair && !needsChoice && (automatic || team?.id === standard.id) && (
                     <Button
                       type="button"
                       size="xs"
                       variant="link"
                       className="h-auto px-0"
-                      title="Use three independent checks and local signoff. Switching resets workspace edits to read only."
-                      onClick={() => selectPipeline(automaticReview.id)}
+                      title="Switching resets workspace edits to read only."
+                      onClick={() => selectPipeline(automatic ? standard.id : automaticReview.id)}
                     >
-                      <ShieldCheck /> Use automatic review
+                      <ShieldCheck /> {automatic ? 'Use standard delivery' : 'Use automatic review'}
                     </Button>
                   )}
                 </div>
@@ -354,8 +359,8 @@ export function GoalComposer({
                 </label>
                 {automatic ? (
                   <p>
-                    Three independent checks cover behavior, boundaries and regressions. A Reviewer
-                    reruns checks
+                    The team handles planning, fixes and retries. Three Testers check behavior,
+                    boundaries and regressions. A Reviewer reruns checks
                     {visualReview
                       ? ' before your visual review'
                       : ' and approves locally on success'}
@@ -441,7 +446,7 @@ export function GoalComposer({
                   ? 'Review before edits'
                   : 'Automatic edits'
                 : 'Read only'}{' '}
-              · Up to {turns(Number(budget), pipeline)} turns
+              · Up to {turns(Number(budget), pipeline)} turns{automatic && ' + evidence retries'}
             </span>
             <span
               className="truncate text-muted-foreground"

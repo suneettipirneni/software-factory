@@ -37,6 +37,7 @@ test('reopening a decision draft after restart requires choosing the current que
     await first.editor.fill('Review invoice rounding')
     await first.click('Post')
     await first.click('Plan goal')
+    await first.page.getByRole('button', { name: 'Use standard delivery' }).click()
     await first.page.getByLabel('Goal title').fill('Resolve tax policy')
     await first.page.getByLabel('Desired result').fill('Review rounding rules')
     await first.page.getByLabel('Success criteria').fill('Consistent tax')

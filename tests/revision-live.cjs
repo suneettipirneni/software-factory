@@ -67,6 +67,7 @@ test('excess discount',()=>assert.equal(net(500,600),0))
       await page.getByTitle('Goals', { exact: true }).click()
       await click('New goal')
     }
+    await page.getByRole('button', { name: 'Use standard delivery' }).click()
     await page.getByLabel('Goal title').fill('Clamp cart totals')
     await page
       .getByLabel('Desired result')

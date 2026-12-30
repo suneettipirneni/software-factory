@@ -1,5 +1,15 @@
 # Factory verification · 28 December 2026
 
+## 30 December 2026 · How much work precedes review?
+
+Two signed-in Codex runs used a disposable inventory module with two passing tests and a hidden partial-write defect. Reproduce with `pnpm build` and `node --experimental-strip-types tests/depth-live.cjs --signed-in`. This spends real Codex turns and permits edits only in the temporary project. The local evidence directory contains the SQLite journal, per-turn screenshots, the final decision and host checks.
+
+In the first run (`depth-1HmjL3`), the Builder wrote two files through literal shell redirections. Neither appeared in its changed-file list. A Reviewer probe failed during setup and a corrected probe passed. Despite passing all three criteria, the failed command sent the work back to the Builder. Adding one more case to a previously failing file triggered the assertion guard. All 15 tests and the independent host probe passed, but local approval was held. Replaying those recorded events against the revised policy identified both paths and selected a fresh read-only Reviewer.
+
+In the second run (`depth-0K04bJ`), Goals started in Automatic review. The only permission change was enabling workspace edits. The first three Testers exercised cumulative reservations, invalid quantities and writes to caller stock. The Reviewer found that a spread copy discarded non-enumerable own balances. An independent host check reproduced the loss. The Reviewer sent a correction in Team, the Builder added two failing cases in a separate file and fixed the copy without changing either existing suite. The extended host probe passed. See `2-8-running.png` for the reply and handoff.
+
+The second run reached local approval in 433 seconds with 11 unique jobs, 59 commands, 12 Team updates, 17 passing tests and no operator intervention after launch. Both file guards verified. The final graph and automatic decision are in `decision.png`. The live process loaded before the final command parser refactor. Replaying the six Tester journals and the final Reviewer with that parser still produced seven checked assignments. The non-enumerable host assertions were run separately and added to the audit script for future runs.
+
 ## 30 December 2026 · Recovering revisions from Team
 
 Chromium exercised two failures with the fixture runner. In `tests/review-revision.spec.ts`, the first revision request never reached the service. The operator reopened the saved review from **Waiting on you**, composed a different draft and retried. The successful response was lost. Only the saved feedback reached the new cycle, one guide was recorded and the newer draft survived.

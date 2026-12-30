@@ -304,7 +304,7 @@ Factory applies [Devin's plan review](https://docs.devin.ai/desktop/devin-local/
 
 | ID | Interaction | Acceptance evidence |
 | --- | --- | --- |
-| BH01 | Enable Workspace writes on a new goal with a Builder. | Review Builder handoffs starts selected. The operator can change it before launch. A read-only goal can opt in too. |
+| BH01 | Select Standard delivery and enable workspace writes on a new goal with a Builder. | Review Builder handoffs starts selected. The operator can change it before launch. A read-only goal can opt in too. |
 | BH02 | Run Lead and leave the page while it finishes. | Keep the report and pending handoff across restart. No Builder job exists yet. Resume cannot skip the decision. |
 | BH03 | Choose a team that starts with a Builder. | Create a stable Team thread before a job exists. Reject a pipeline belonging to a different project before launching any role. |
 | BH04 | Open Team → Needs you, read the request and mark messages read. | The assignment stays actionable. Show the sender, recipient, cycle, access, model settings, previous report when present and exact prompt. |

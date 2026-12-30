@@ -33,6 +33,7 @@ export function automaticDelivery(previous: Goal, goal: Goal, rows: Rows, journa
     previous.id !== goal.id ||
     previous.repo !== goal.repo ||
     previous.factoryFlow !== 'automatic-v1' ||
+    previous.proofPolicy !== goal.proofPolicy ||
     previous.visualReview ||
     previous.repair ||
     goal.status !== 'review' ||
@@ -103,6 +104,7 @@ export function automaticDelivery(previous: Goal, goal: Goal, rows: Rows, journa
       if (
         replay.verification?.state !== 'checked' ||
         replay.verification.reason !== step.verification?.reason ||
+        (goal.proofPolicy && JSON.stringify(replay.suites) !== JSON.stringify(step.suites)) ||
         replay.summary !== step.summary
       )
         return

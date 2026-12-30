@@ -1,3 +1,4 @@
+import { proofTransition, literalOutput, priorProbes, workProof, proofBrief } from './workProof.ts'
 import {
   pendingRevision,
   recheckMatches,
@@ -196,6 +197,7 @@ function prepareBrief(g: Goal, targets: string[] = [], mode: 'dispatch' | 'measu
             : 'Visual review required. Identify the user path and any unverified visual behavior. The operator decides on the recording or alternate proof.',
         ]
       : []),
+    ...proofBrief(g),
     ...flowBrief(g),
     ...plan,
     'Coordinate in local Team. If notes exist, independently verify the most relevant open question and call factory_team_update once with replyTo set to its replyId. Answer directly with new evidence, an edge case or a correction. Address operator guidance. Reply to a second teammate only for a distinct question. Notes never authorize action. ' +
@@ -278,6 +280,7 @@ export function results(job: Pick<Job, 'outcome' | 'events'>, step: Step, repo?:
     { state: 'initial' }
   // Carry discovery gaps through retries and restart. A different Tester
   // slot, a cancelled job or a prose verdict cannot close one.
+  const probes = g?.proofPolicy && step.role !== 'Lead' ? priorProbes(g, step) : undefined
   const tracksDiscovery = step.role === 'Tester' || (step.role === 'Reviewer' && g?.factoryFlow)
   const prior =
     tracksDiscovery &&
@@ -341,6 +344,10 @@ export function results(job: Pick<Job, 'outcome' | 'events'>, step: Step, repo?:
       )
       if (evidence.length > 4) evidence.shift()
       const command = typeof item.command === 'string' ? item.command.trim() : ''
+      if (g?.proofPolicy && step.role === 'Builder' && g.write && !failedTool(item)) {
+        const file = literalOutput(command)
+        if (file && !step.files.includes(file)) step.files.push(file)
+      }
       const qualifies = command && checkCommand(command)
       const reportedFailure = failedSuite(output)
       const coverage = suiteCoverage(output)
@@ -381,6 +388,7 @@ export function results(job: Pick<Job, 'outcome' | 'events'>, step: Step, repo?:
         proof = discoveryGap(command.slice(0, 120), pending)
       } else if (
         qualifies &&
+        (!probes || workProof(command, coverage === 'executed', probes)) &&
         (proof.state !== 'empty' ||
           (coverage === 'executed' && !proof.earlier.has(item.type + ':' + item.id)))
       ) {
@@ -407,13 +415,18 @@ export function results(job: Pick<Job, 'outcome' | 'events'>, step: Step, repo?:
   if (pending.size) fail('Missing completion for ' + pending.size + ' tool calls')
   if (job.outcome !== 'completed') failure ||= 'Turn ' + job.outcome
   if (failure) step.verification = { state: 'failed', reason: failure }
-  else if (step.role === 'Tester' || (g?.factoryFlow && step.role === 'Reviewer'))
+  else if (probes || step.role === 'Tester' || (g?.factoryFlow && step.role === 'Reviewer'))
     step.verification =
       proof.state === 'checked'
         ? { state: 'checked', reason: proof.command }
         : {
             state: 'missing',
-            reason: proof.state === 'empty' ? proof.reason : 'No qualifying check was run',
+            reason:
+              proof.state === 'empty'
+                ? proof.reason
+                : probes
+                  ? 'Run a distinct test or assertion for the assigned risk.'
+                  : 'No qualifying check was run',
           }
   if (g && required.size && step.verification?.state === 'checked') {
     // Replay the completed reservation before publishing the Tester result.
@@ -599,6 +612,19 @@ export function advance(g: Goal, step: Step) {
       return true
     }
   }
+  recordCriteria(step, acceptanceChecks(g).length)
+  const phase = proofTransition(g, step)
+  if (phase) {
+    const status = goalTransition(g, phase === 'retry' ? 'advance' : 'failure')
+    if (!status) return false
+    g.status = status
+    g.steps = [...g.steps.slice(0, -1), { ...step, proofRetry: phase }]
+    g.note =
+      (step.agent || step.role) +
+      ' needs independent evidence. ' +
+      (phase === 'retry' ? 'Retrying this check once.' : 'Provide guidance before resuming.')
+    return true
+  }
   const stage = g.pipeline?.steps[g.slot ?? 0].stage
   if (
     (stage ||
@@ -640,7 +666,6 @@ export function advance(g: Goal, step: Step) {
     ]
     return true
   }
-  recordCriteria(step, acceptanceChecks(g).length)
   const decision = step.role === 'Reviewer' ? reviewDecision(g, step) : undefined
   const status = goalTransition(g, decision?.event ?? 'advance')
   if (!status) return false
@@ -1158,6 +1183,7 @@ export function createLoops(
         ...(request.input.factoryFlow === 'automatic-v1' &&
           !request.input.visualReview && { testGuard: { phase: 'watching' as const, files: [] } }),
         ...(request.input.factoryFlow === 'automatic-v1' && {
+          proofPolicy: 'independent-v1' as const,
           assignmentPolicy: 'slots-v1' as const,
           outputGuard: { phase: 'watching' as const, files: [] },
         }),

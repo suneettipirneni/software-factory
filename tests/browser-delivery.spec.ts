@@ -30,7 +30,7 @@ test('Browser attaches a played clip to one delivery and survives a lost acknowl
     await page
       .getByLabel('Success criteria')
       .fill('Initial price is $200\nDiscount reduces the total to $150')
-    await click('Use automatic review')
+    await expect(page.getByLabel('Team pipeline')).toHaveText('Automatic review')
     await page.getByRole('switch', { name: 'Review visual proof' }).click()
     await click('Start goal')
     await expect(page.getByRole('button', { name: 'Review delivery', exact: true })).toBeVisible({

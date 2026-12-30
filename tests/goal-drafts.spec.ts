@@ -17,6 +17,7 @@ async function prepare(p: Page) {
   await p.goto('/')
   await nav(p)
   await button(p, 'New goal').click()
+  await p.getByRole('button', { name: 'Use standard delivery' }).click()
   await p.getByLabel('Goal title').fill('Edge cases')
   await p.getByLabel('Desired result').fill('Check the checkout.')
   await p.getByLabel('Success criteria').fill('Review the tests')
@@ -89,6 +90,7 @@ test('a pre-admission disconnect restores the same request and Team excerpt afte
     if (text === 'Check fees') await button(page, 'Reply').click()
   }
   await button(page, 'Plan goal').first().click()
+  await page.getByRole('button', { name: 'Use standard delivery' }).click()
   await page.getByLabel('Goal title').fill('Check fees')
   await page.getByLabel('Desired result').fill('Validate totals')
   await page.getByLabel('Success criteria').fill('Check results')

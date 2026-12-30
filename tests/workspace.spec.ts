@@ -117,7 +117,7 @@ test('handoff a team message and prepare a bounded verification goal', async ({ 
   const dialog = page.getByRole('dialog')
   const edits = dialog.getByRole('switch', { name: 'Allow Builder to edit this workspace' })
   await expect(edits).not.toBeChecked()
-  await expect(dialog.getByText('Read only · Up to 7 turns')).toBeVisible()
+  await expect(dialog.getByText('Read only · Up to 11 turns + evidence retries')).toBeVisible()
 })
 test('CI failures are scoped to the selected pull request', async ({ page }) => {
   await page.route('**/api/github', (route) =>

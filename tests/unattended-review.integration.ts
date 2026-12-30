@@ -99,6 +99,9 @@ test('unattended review retries a failed criterion, records once and respects re
         .map((r) => String(r.body)),
   }
   assert.equal(automaticDelivery(prior, goal, [live], journal)?.decision, 'Approved')
+  const stripped = structuredClone(goal)
+  delete stripped.steps.findLast((s) => s.slot === 2)!.suites
+  assert.equal(automaticDelivery(prior, stripped, [live], journal), undefined)
   const { reviewState } = await import('../shared/automaticReview.ts')
   for (const tamper of [
     'missing',

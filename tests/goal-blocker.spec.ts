@@ -12,6 +12,7 @@ test('a Team decision retries just the waiting assignment after a lost response'
   await editor.fill('Review invoice rounding')
   await click('Post')
   await click('Plan goal')
+  await page.getByRole('button', { name: 'Use standard delivery' }).click()
   await page.getByLabel('Goal title').fill('Resolve tax policy')
   await page.getByLabel('Desired result').fill('Review rounding rules')
   await page.getByLabel('Success criteria').fill('Consistent tax')

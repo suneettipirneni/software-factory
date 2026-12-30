@@ -552,6 +552,7 @@ test('goal revisions create independent sessions and a reviewable audit trail', 
 }) => {
   await page.getByTitle('Goals', { exact: true }).click()
   await page.getByText('New goal', { exact: true }).click()
+  await page.getByRole('button', { name: 'Use standard delivery' }).click()
   await page.getByLabel('Goal title').fill('Verify round trip')
   await page.getByLabel('Desired result').fill('Verify loading')
   await page.getByLabel('Success criteria').fill('Loads a transcript')
