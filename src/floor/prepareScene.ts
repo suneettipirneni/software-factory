@@ -7,12 +7,13 @@ export function prepareScene<T>(
   fail: (error: unknown) => void,
 ) {
   let phase: 'building' | 'compiling' | 'prepared' | 'failed' | 'disposed' = 'building'
-  let paused = false
+  let visibility: 'visible' | 'covered' | 'resuming' = 'visible'
+  let timer: ReturnType<typeof setTimeout> | undefined
   let frame: number | undefined
   let next: (() => void) | undefined
   function schedule(work: () => void) {
     next = work
-    if (paused) return
+    if (visibility !== 'visible') return
     frame = requestAnimationFrame(() => {
       frame = undefined
       next = undefined
@@ -36,7 +37,7 @@ export function prepareScene<T>(
         phase = 'prepared'
         publish(result)
       }
-      if (paused) schedule(complete)
+      if (visibility !== 'visible') schedule(complete)
       else complete()
     } catch (error) {
       failed(error)
@@ -59,21 +60,31 @@ export function prepareScene<T>(
     }
   }
   schedule(build)
+  function resume() {
+    visibility = 'visible'
+    if (next) schedule(next)
+  }
   return {
-    setPaused(value: boolean) {
-      if (phase === 'disposed' || value === paused) return
-      paused = value
-      if (paused && frame !== undefined) {
-        cancelAnimationFrame(frame)
+    setPaused(covered: boolean, resumeDelay = 0) {
+      if (phase !== 'building' && phase !== 'compiling') return
+      if (covered) {
+        clearTimeout(timer)
+        visibility = 'covered'
+        if (frame !== undefined) cancelAnimationFrame(frame)
         frame = undefined
+      } else if (visibility === 'covered') {
+        if (!resumeDelay) return resume()
+        visibility = 'resuming'
+        timer = setTimeout(() => {
+          if (phase !== 'disposed' && visibility === 'resuming') resume()
+        }, resumeDelay)
       }
-      if (!paused && next) schedule(next)
     },
     cancel() {
       phase = 'disposed'
+      clearTimeout(timer)
       if (frame !== undefined) cancelAnimationFrame(frame)
       next = undefined
-      paused = false
     },
   }
 }

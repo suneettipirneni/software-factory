@@ -50,9 +50,11 @@ function SetPieces({
   const preparation = useRef<ReturnType<typeof prepareScene> | null>(null)
   const hidden = useRef(covered)
   useLayoutEffect(() => {
+    // A software renderer can monopolize the compositor on its first draw.
+    // Let the newly uncovered transcript handle immediate navigation first.
     hidden.current = covered
-    preparation.current?.setPaused(covered)
-  }, [covered])
+    preparation.current?.setPaused(covered, software ? 1500 : 0)
+  }, [covered, software])
   useEffect(() => {
     let disposed = false
     const model = new T.Scene()
@@ -72,7 +74,10 @@ function SetPieces({
       (error) => setFailure(error instanceof Error ? error : Error(String(error))),
     )
     preparation.current = pending
-    pending.setPaused(hidden.current)
+    // Give first-paint navigation (including the inbox menu) a chance to
+    // finish before submitting the expensive software shader work.
+    if (software) pending.setPaused(true)
+    pending.setPaused(hidden.current, software ? 500 : 0)
     return () => {
       preparation.current = null
       disposed = true

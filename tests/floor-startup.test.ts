@@ -227,3 +227,34 @@ test('missing, failed and overdue fences fall back to browser presentation', (t)
     assert.deepEqual(f.counts(), [1, mode === 'missing' ? 0 : 1])
   }
 })
+
+test('software startup yields to navigation and cancels a pending resume on cover or exit', (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  const clock = frames()
+  t.after(clock.restore)
+  let builds = 0
+  function* world() {
+    builds++
+  }
+  for (const exit of [true, false]) {
+    const scene = prepareScene(
+      world(),
+      async () => {},
+      () => {},
+      (error) => assert.fail(String(error)),
+    )
+    scene.setPaused(true)
+    scene.setPaused(false, 1500)
+    t.mock.timers.tick(1000)
+    scene.setPaused(true)
+    scene.setPaused(false, 1500)
+    if (exit) scene.cancel()
+    t.mock.timers.tick(1499)
+    clock.frame()
+    assert.equal(builds, 0)
+    t.mock.timers.tick(1)
+    clock.frame()
+    assert.equal(builds, exit ? 0 : 1)
+    scene.cancel()
+  }
+})

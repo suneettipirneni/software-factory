@@ -1,5 +1,11 @@
 # Factory verification · 28 December 2026
 
+## 30 December 2026 · Team replies and session navigation
+
+Run `pnpm test:e2e tests/team-anchor.spec.ts tests/blocker-answers.spec.ts tests/project-chat.spec.ts tests/team-feed.spec.ts`. The browser fixture gives Lee the same sentence in a transcript and a Team finding. Check that the assignment retains its title, the finding appears once while streaming and after reload, and the activity shortcut opens the correct reply. The local evidence folder `message-navigation` includes `session-anchor.png` and the Playwright log. These checks use local fixtures. They do not spend model turns.
+
+Three blocker tests originally timed out opening Team immediately after session creation. A WebGL-disabled control passed. Two additional timeouts occurred during menu navigation immediately after reload. Software renderers now yield 500 ms when mounting the scene and 1.5 seconds when resuming unfinished scene preparation after a dialog closes. The scheduler test covers a second dialog and navigating away during that wait. This addresses early navigation while shader setup is pending. It does not measure native GPU latency.
+
 ## 30 December 2026 · How much work precedes review?
 
 Two signed-in Codex runs used a disposable inventory module with two passing tests and a hidden partial-write defect. Reproduce with `pnpm build` and `node --experimental-strip-types tests/depth-live.cjs --signed-in`. This spends real Codex turns and permits edits only in the temporary project. The local evidence directory contains the SQLite journal, per-turn screenshots, the final decision and host checks.
