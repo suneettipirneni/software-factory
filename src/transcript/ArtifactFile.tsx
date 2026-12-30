@@ -1,13 +1,8 @@
 import { useState, useEffect } from 'react'
-import { Download, File, ImageIcon, LoaderCircle } from 'lucide-react'
+import { File, ImageIcon, LoaderCircle, Film } from 'lucide-react'
 import { Button } from '@/components/ui/button'
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogHeader,
-  DialogTitle,
-} from '@/components/ui/dialog'
+import { Dialog, DialogTrigger } from '@/components/ui/dialog'
+import { Lightbox } from '@/components/ui/lightbox'
 import type { Artifact } from '../../shared/artifacts'
 import { request } from '../workspace/storage'
 import type { Task } from '../tasks/types'
@@ -25,7 +20,18 @@ const media: Record<string, string> = {
   mp4: 'video/mp4',
   webm: 'video/webm',
 }
-function PreviewFile({ file, repo, source }: { file: Artifact; repo: string; source: number }) {
+type Item = { file: Artifact; source: Task }
+function PreviewFile({
+  items,
+  index,
+  move,
+}: {
+  items: Item[]
+  index: number
+  move: (index: number) => void
+}) {
+  const { file, source: task } = items[index]
+  const { repo, id: source } = task
   const [state, set] = useState<Preview>({ phase: 'loading' })
   const [retry, attempt] = useState(0)
   useEffect(() => {
@@ -78,11 +84,13 @@ function PreviewFile({ file, repo, source }: { file: Artifact; repo: string; sou
     }
   }, [file.id, file.job, file.name, file.caption, file.bytes, source, repo, retry])
   return (
-    <DialogContent className="max-h-[86vh] overflow-auto sm:max-w-3xl">
-      <DialogHeader className="min-w-0 pr-6 wrap-anywhere">
-        <DialogTitle>{file.name}</DialogTitle>
-        <DialogDescription>{file.caption}</DialogDescription>
-      </DialogHeader>
+    <Lightbox
+      title={file.name}
+      caption={file.caption}
+      media={state.phase === 'ready' ? state : undefined}
+      gallery={items.length > 1 ? { index, count: items.length, move } : undefined}
+      download={{ name: file.name, label: 'Download · ' + file.bytes.toLocaleString() + ' bytes' }}
+    >
       {state.phase === 'loading' ? (
         <div role="status">
           <LoaderCircle className="size-4 animate-spin" />
@@ -90,7 +98,7 @@ function PreviewFile({ file, repo, source }: { file: Artifact; repo: string; sou
         </div>
       ) : state.phase === 'failed' ? (
         <div role="alert">
-          This artifact is unavailable.{' '}
+          This artifact is unavailable.
           <Button
             variant="outline"
             onClick={() => {
@@ -101,76 +109,62 @@ function PreviewFile({ file, repo, source }: { file: Artifact; repo: string; sou
             Retry
           </Button>
         </div>
-      ) : (
-        <>
-          {state.kind === 'image' ? (
-            <img
-              className="mx-auto max-h-[55vh] rounded-md object-contain"
-              src={state.url}
-              onError={() => set({ ...state, kind: 'file' })}
-              alt={file.caption}
-            />
-          ) : state.kind === 'video' ? (
-            <video
-              onError={() => set({ ...state, kind: 'file' })}
-              controls
-              className="max-h-[55vh] w-full"
-              src={state.url}
-            />
-          ) : state.kind === 'text' ? (
-            <pre className="max-h-[55vh] min-w-0 overflow-auto rounded-md bg-muted p-3 text-xs whitespace-pre-wrap wrap-anywhere">
-              {state.text}
-            </pre>
-          ) : (
-            <p className="text-sm text-muted-foreground">
-              Download this file to inspect it locally.
-            </p>
-          )}
-          <Button asChild className="justify-self-end">
-            <a href={state.url} download={file.name}>
-              <Download />
-              Download · {file.bytes.toLocaleString()} bytes
-            </a>
-          </Button>
-        </>
-      )}
-    </DialogContent>
+      ) : null}
+    </Lightbox>
   )
 }
 export function ArtifactFile({
   file,
   task,
   context,
+  items,
 }: {
   file: Artifact
   task: Task
   context?: string
+  items?: Item[]
 }) {
-  const [open, toggle] = useState(false)
-  const Icon = /\.(png|jpe?g|gif|webp)$/i.test(file.name) ? ImageIcon : File
+  const [gallery, show] = useState<{ items: Item[]; index: number }>()
+  function toggle(open: boolean) {
+    if (!open) return show(undefined)
+    const group =
+      items?.filter(
+        (i) =>
+          i.source.repo === task.repo && i.source.job === i.file.job && i.source.source === 'Codex',
+      ) ?? []
+    const index = group.findIndex((i) => i.file.id === file.id && i.file.job === file.job)
+    show(index < 0 ? { items: [{ file, source: task }], index: 0 } : { items: group, index })
+  }
+  const Icon = /\.(png|jpe?g|gif|webp)$/i.test(file.name)
+    ? ImageIcon
+    : /\.(webm|mp4)$/i.test(file.name)
+      ? Film
+      : File
   return (
-    <Dialog open={open} onOpenChange={toggle}>
-      <Button
-        variant="outline"
-        disabled={task.source !== 'Codex'}
-        className="h-auto w-full min-w-0 justify-start gap-3 px-3 py-2 text-left"
-        onClick={() => toggle(true)}
-      >
-        <Icon className="text-primary" />
-        <span className="grid min-w-0 flex-1 gap-0.5">
-          <span className="truncate">{file.name}</span>
-          <span className="truncate text-xs font-normal text-muted-foreground">{file.caption}</span>
-        </span>
-        {context && (
-          <span className="max-w-[35%] truncate text-xs text-muted-foreground">{context}</span>
-        )}
-      </Button>
-      {open && (
+    <Dialog open={!!gallery} onOpenChange={toggle}>
+      <DialogTrigger asChild>
+        <Button
+          variant="outline"
+          disabled={task.source !== 'Codex'}
+          className="h-auto w-full min-w-0 justify-start gap-3 px-3 py-2 text-left"
+        >
+          <Icon className="text-primary" />
+          <span className="grid min-w-0 flex-1 gap-0.5">
+            <span className="truncate">{file.name}</span>
+            <span className="truncate text-xs font-normal text-muted-foreground">
+              {file.caption}
+            </span>
+          </span>
+          {context && (
+            <span className="max-w-[35%] truncate text-xs text-muted-foreground">{context}</span>
+          )}
+        </Button>
+      </DialogTrigger>
+      {gallery && (
         <PreviewFile
-          key={[task.repo, task.id, file.job, file.id].join('/')}
-          file={file}
-          repo={task.repo}
-          source={task.id}
+          key={gallery.index}
+          {...gallery}
+          move={(index) => show({ ...gallery, index })}
         />
       )}
     </Dialog>

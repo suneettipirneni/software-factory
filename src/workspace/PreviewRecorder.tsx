@@ -1,13 +1,8 @@
 import { useEffect, useLayoutEffect, useReducer, useRef, useState, type RefObject } from 'react'
-import { Video, Download, Square, X } from 'lucide-react'
+import { Video, Square, X } from 'lucide-react'
 import { Button } from '@/components/ui/button'
-import {
-  Dialog,
-  DialogContent,
-  DialogTitle,
-  DialogDescription,
-  DialogTrigger,
-} from '@/components/ui/dialog'
+import { Dialog, DialogTrigger } from '@/components/ui/dialog'
+import { Lightbox } from '@/components/ui/lightbox'
 import { recordPreview, recordingTransition, maxSeconds } from './previewRecording'
 
 function Playback({ clip }: { clip: Blob }) {
@@ -25,28 +20,18 @@ function Playback({ clip }: { clip: Blob }) {
           Review clip
         </Button>
       </DialogTrigger>
-      <DialogContent className="sm:max-w-3xl">
-        <DialogTitle>Preview recording</DialogTitle>
-        <DialogDescription>
-          Silent preview frames only. Check for sensitive details before saving. Closing the preview
-          discards this clip.
-        </DialogDescription>
-        <video
-          controls
-          playsInline
-          src={url}
-          className="max-h-[60vh] w-full rounded-md bg-black"
-          aria-label="Recorded browser preview"
+      {url && (
+        <Lightbox
+          title="Preview recording"
+          caption="Silent preview frames only. Check for sensitive details before saving. Closing the preview discards this clip."
+          videoLabel="Recorded browser preview"
+          media={{ kind: 'video', url }}
+          download={{
+            name: 'factory-preview.webm',
+            label: 'Save WebM · ' + Math.ceil(clip.size / 1024) + ' KB',
+          }}
         />
-        {url && (
-          <Button asChild size="sm" className="justify-self-end">
-            <a href={url} download="factory-preview.webm">
-              <Download />
-              Save WebM · {Math.ceil(clip.size / 1024)} KB
-            </a>
-          </Button>
-        )}
-      </DialogContent>
+      )}
     </Dialog>
   )
 }

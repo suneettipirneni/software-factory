@@ -1,3 +1,5 @@
+import { Lightbox } from '@/components/ui/lightbox'
+import { Dialog as MediaDialog, DialogTrigger as MediaTrigger } from '@/components/ui/dialog'
 import { linkInPrompt } from '../workspace/chatBrowser'
 import { openLocalPage, grantFor } from '../workspace/openLocalPage'
 import { CiInvestigationCard } from './CiInvestigationCard'
@@ -359,11 +361,29 @@ export function NewTask({
                           <AlertDescription>
                             {reattached && (
                               <div role="status" className="flex items-center gap-2">
-                                <img
-                                  src={'data:image/jpeg;base64,' + reattached.image}
-                                  alt="Refreshed browser preview"
-                                  className="max-h-20 max-w-24 rounded border"
-                                />
+                                <MediaDialog>
+                                  <MediaTrigger asChild>
+                                    <button
+                                      type="button"
+                                      aria-label="Enlarge refreshed preview"
+                                      className="cursor-zoom-in"
+                                    >
+                                      <img
+                                        src={'data:image/jpeg;base64,' + reattached.image}
+                                        alt="Refreshed browser preview"
+                                        className="max-h-20 max-w-24 rounded border"
+                                      />
+                                    </button>
+                                  </MediaTrigger>
+                                  <Lightbox
+                                    title={reattached.title || 'Local preview'}
+                                    caption="Refreshed browser preview"
+                                    media={{
+                                      kind: 'image',
+                                      url: 'data:image/jpeg;base64,' + reattached.image,
+                                    }}
+                                  />
+                                </MediaDialog>
                                 <div className="min-w-0 wrap-anywhere">
                                   <strong className="block text-foreground">
                                     {reattached.title || 'Local preview'}

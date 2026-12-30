@@ -20,6 +20,7 @@ export function ArtifactList({
       {items.map(({ file, source }) => (
         <ArtifactFile
           key={file.job + ':' + file.id}
+          items={items}
           file={file}
           task={source}
           context={source.profile || source.goalRole || source.agent}
