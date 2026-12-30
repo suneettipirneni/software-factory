@@ -1,3 +1,4 @@
+import { profileDirectory } from '../../shared/codexProfile'
 import { useEffect, useReducer } from 'react'
 import { ShieldCheck, Copy, RefreshCw } from 'lucide-react'
 import { toast } from 'sonner'
@@ -32,6 +33,7 @@ export function CodexProfile() {
       })
     return () => controller.abort()
   }, [phase, attempt, loginId])
+  const shared = 'id' in state && profileDirectory(state.id) === 'app'
   const command = loginCommand(state)
   async function copy() {
     if (!command) return
@@ -46,13 +48,18 @@ export function CodexProfile() {
     <section className="settings-runtime flex-wrap border-y" aria-label="Isolated Codex profile">
       <ShieldCheck size={15} />
       <div className="min-w-0 flex-1">
-        <strong>Checkout profile</strong> · <span role="status">{labels[phase]}</span>
+        <strong>
+          {shared ? 'Factory profile' : 'id' in state ? 'Checkout profile' : 'Codex profile'}
+        </strong>{' '}
+        · <span role="status">{labels[phase]}</span>
         <p>
           {phase === 'incomplete'
             ? 'Recheck sign-in or run the command in Terminal.'
             : phase === 'authorizing'
               ? 'Keep Settings open. If no browser opens, cancel and use Terminal.'
-              : 'Live agents use your Codex account. This checkout keeps its own login and history.'}
+              : shared
+                ? 'One sign-in for Factory. Projects share Codex history and configuration. Desktop chats stay separate.'
+                : 'Live agents use your Codex account. This checkout keeps its own login and history.'}
         </p>
       </div>
       {(phase === 'signed-out' || phase === 'incomplete') && (

@@ -1,3 +1,4 @@
+import { profileDirectory } from '../shared/codexProfile.ts'
 import { inspectProfile, profileLogin } from './codex/profile.ts'
 import { withHandoff } from '../shared/handoff.ts'
 import { teamDeliveryRequest } from '../shared/teamDeliveries.ts'
@@ -185,8 +186,7 @@ export async function startFactory(
         (pin !== rootPin ||
           !contexts.has(scope) ||
           !body ||
-          typeof body.id !== 'string' ||
-          !/^[a-f0-9]{24}$/.test(body.id) ||
+          !profileDirectory(body.id) ||
           Object.keys(body).length !== 1)
       )
         throw Error('Reopen the checkout profile before signing in.')
@@ -213,7 +213,9 @@ export async function startFactory(
         if (res.destroyed) return
         const profile = await login.start(cwd, binary, body.id, controller.signal, guard)
         guard()
-        catalog.invalidate()
+        if (profileDirectory(profile.id) === 'app') {
+          for (const active of contexts.values()) active.catalog.invalidate()
+        } else catalog.invalidate()
         res.end(JSON.stringify(profile))
         return
       }

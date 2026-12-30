@@ -4,6 +4,7 @@ import {
   mkdtempSync,
   mkdirSync,
   renameSync,
+  realpathSync,
   rmSync,
   symlinkSync,
   writeFileSync,
@@ -107,4 +108,45 @@ test('login requires a signed-out profile, binds replies to it and drops cancele
     'failed',
   )
   assert.equal(profileState(signing, success).phase, 'signed-in')
+})
+
+test('the app profile is opt-in and its checkout binding is never a shell path', (t) => {
+  const home = realpathSync(mkdtempSync(join(tmpdir(), 'factory-shared-')))
+  t.after(() => rmSync(home, { recursive: true, force: true }))
+  const checkout = join(home, 'project')
+  mkdirSync(checkout)
+  const env = codexEnvironment(checkout, home, {
+    FACTORY_CODEX_PROFILE: 'app',
+    CODEX_HOME: '/other',
+  })
+  assert.equal(env.CODEX_HOME, join(home, '.software-factory', 'codex', 'app'))
+  assert.equal(env.CODEX_SQLITE_HOME, env.CODEX_HOME)
+  assert.notEqual(
+    codexEnvironment(checkout, home, { FACTORY_CODEX_PROFILE: 'other' }).CODEX_HOME,
+    env.CODEX_HOME,
+  )
+  const id = 'app-' + '1'.repeat(24)
+  const inspect = (id: string) =>
+    profileState(initialProfile, {
+      type: 'result',
+      attempt: 1,
+      profile: { id, phase: 'signed-out' },
+    })
+  assert.equal(
+    loginCommand(inspect(id)),
+    'CODEX_HOME="$HOME/.software-factory/codex/app" codex login',
+  )
+  for (const bad of ['app', id + '/', id + '$(pwd)', 'app-../other']) {
+    assert.equal(inspect(bad).phase, 'failed')
+    assert.equal(loginCommand(inspect(bad)), undefined)
+  }
+  const signing = profileState(inspect(id), { type: 'login' })
+  assert.equal(
+    profileState(signing, {
+      type: 'result',
+      attempt: 2,
+      profile: { id: id.slice(4), phase: 'signed-in' },
+    }).phase,
+    'failed',
+  )
 })

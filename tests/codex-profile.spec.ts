@@ -52,3 +52,25 @@ test('browser sign-in can be canceled, retried and confirmed without showing CLI
   await expect(profile).toContainText('Signed in')
   await expect(profile.locator('code')).toHaveCount(0)
 })
+
+test('Settings identifies shared history and targets only the Factory home', async ({ page }) => {
+  const id = 'app-' + 'f'.repeat(24)
+  await page.route('**/api/codex-profile', (r) => r.fulfill({ json: { id, phase: 'signed-out' } }))
+  await page.route('**/api/codex-login', (r) => {
+    expect(r.request().postDataJSON()).toEqual({ id })
+    return r.fulfill({ json: { id, phase: 'signed-in' } })
+  })
+  await page.goto('/')
+  await page.getByTitle('Settings', { exact: true }).click()
+  const section = page.getByLabel('Isolated Codex profile')
+  await expect(section).toContainText('Factory profile')
+  await expect(section).toContainText('Projects share Codex history')
+  await expect(section.locator('code')).toHaveText(
+    'CODEX_HOME="$HOME/.software-factory/codex/app" codex login',
+  )
+  if (process.env.FACTORY_EVIDENCE)
+    await page.screenshot({ path: process.env.FACTORY_EVIDENCE + '/app-profile.png' })
+  await section.getByRole('button', { name: 'Sign in with Codex' }).click()
+  await expect(section).toContainText('Signed in')
+  await expect(section.locator('code')).toHaveCount(0)
+})

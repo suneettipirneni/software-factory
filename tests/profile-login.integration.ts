@@ -108,3 +108,69 @@ test('model discovery shares in-flight loads and rejects an invalidated result',
   await assert.rejects(original, /profile changed/)
   assert.equal((await fresh)[0].id, 'before')
 })
+
+test('one app login covers sibling projects without sharing the login request identity', async (t) => {
+  const { root, binary } = setup(t)
+  const old = process.env.FACTORY_CODEX_PROFILE
+  process.env.FACTORY_CODEX_PROFILE = 'app'
+  t.after(() => {
+    if (old === undefined) delete process.env.FACTORY_CODEX_PROFILE
+    else process.env.FACTORY_CODEX_PROFILE = old
+  })
+  const a = mkdtempSync(join(root, 'a-')),
+    b = mkdtempSync(join(root, 'b-'))
+  writeFileSync(
+    binary,
+    `#!/usr/bin/env node
+import {existsSync,writeFileSync} from 'node:fs'
+import {join} from 'node:path'
+const marker=join(process.env.CODEX_HOME,'fixture-login')
+if(process.argv[2]==='--version'){console.log('fixture');process.exit()}
+if(process.argv[2]!=='login')process.exit(2)
+if(process.argv[3]==='status'){
+ if(existsSync(marker))process.exit()
+ console.error('Not logged in')
+ process.exit(1)
+}
+writeFileSync(marker,'fixture',{flag:'wx'})
+`,
+  )
+  const one = await startFactory(a, 0, resolve('dist'), binary)
+  t.after(() => one.close())
+  const two = await startFactory(b, 0, resolve('dist'), binary)
+  t.after(() => two.close())
+  async function client(url: string) {
+    let pin = ''
+    const post = (api: string, body: unknown = {}) =>
+      fetch(url + '/api/' + api, {
+        method: 'POST',
+        headers: {
+          Origin: url,
+          'X-Factory': '1',
+          'Content-Type': 'application/json',
+          ...(pin ? { 'X-Factory-Root': pin } : {}),
+        },
+        body: JSON.stringify(body),
+      })
+    pin = (await (await post('info')).json()).rootPin
+    return {
+      status: async () => (await post('codex-profile')).json(),
+      login: (id: string) => post('codex-login', { id }),
+    }
+  }
+  const first = await client(one.url),
+    second = await client(two.url)
+  const from = await first.status(),
+    to = await second.status()
+  assert.equal(from.phase, 'signed-out')
+  assert.equal(to.phase, 'signed-out')
+  assert.equal(from.id, 'app-' + profileId(a))
+  assert.equal(to.id, 'app-' + profileId(b))
+  assert.equal((await second.login(from.id)).status, 400)
+  assert.equal((await first.login(profileId(a))).status, 400)
+  assert.equal((await first.status()).phase, 'signed-out')
+  assert.equal((await first.login(from.id)).status, 200)
+  assert.deepEqual(await second.status(), { ...to, phase: 'signed-in' })
+  assert.ok(existsSync(join(root, '.software-factory', 'codex', 'app', 'fixture-login')))
+  assert.ok(!existsSync(join(root, '.codex')))
+})

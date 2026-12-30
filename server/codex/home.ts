@@ -3,7 +3,7 @@ import { homedir } from 'node:os'
 import { join } from 'node:path'
 import { checkoutId, identity } from '../scopes.ts'
 
-// Keep durable app-server sessions resumable within this checkout only.
+// Bind requests to this checkout even when the CLI home is shared.
 // Never seed the directory with desktop credentials, config, or rollouts.
 export function profileId(cwd: string) {
   const path = realpathSync(cwd)
@@ -46,8 +46,10 @@ function privateHome(home: string, id: string) {
   return dir
 }
 
-export function codexEnvironment(cwd: string, home = homedir(), inherited = process.env) {
-  const dir = privateHome(home, profileId(cwd))
+export function codexProfile(cwd: string, home = homedir(), inherited = process.env) {
+  const checkout = profileId(cwd)
+  const shared = inherited.FACTORY_CODEX_PROFILE === 'app'
+  const dir = privateHome(home, shared ? 'app' : checkout)
   const env: NodeJS.ProcessEnv = {}
   // Keep host tools and certificates available without inheriting the parent
   // Codex session, API keys, connected services, or Factory database settings.
@@ -59,5 +61,12 @@ export function codexEnvironment(cwd: string, home = homedir(), inherited = proc
     )
       env[key] = value
   }
-  return { ...env, HOME: home, CODEX_HOME: dir, CODEX_SQLITE_HOME: dir }
+  return {
+    id: shared ? 'app-' + checkout : checkout,
+    env: { ...env, HOME: home, CODEX_HOME: dir, CODEX_SQLITE_HOME: dir },
+  }
+}
+
+export function codexEnvironment(cwd: string, home = homedir(), inherited = process.env) {
+  return codexProfile(cwd, home, inherited).env
 }

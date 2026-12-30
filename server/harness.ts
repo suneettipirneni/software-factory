@@ -7,7 +7,7 @@ import {
   verificationPrompt,
   type Pass,
 } from './codex/verificationPass.ts'
-import { codexEnvironment } from './codex/home.ts'
+import { codexProfile } from './codex/home.ts'
 import { artifactInput, artifactTool } from '../shared/artifacts.ts'
 import { workCoach, workInstructions } from './codex/initiative.ts'
 import { steering } from './codex/steering.ts'
@@ -124,8 +124,10 @@ export function launch(
   ]
   let pendingArtifacts = 0
   const limits = { ...defaults, ...options.limits }
+  const profile = codexProfile(cwd)
+  const shared = profile.id.startsWith('app-')
   const child = spawn(binary, ['app-server', '--listen', 'stdio://'], {
-    env: codexEnvironment(cwd),
+    env: profile.env,
     cwd,
     stdio: 'pipe',
     detached: process.platform !== 'win32',
@@ -231,8 +233,9 @@ export function launch(
         message,
       )
     )
-      message =
-        'Sign in to this checkout in Settings → Checkout profile. Run the copied command in Terminal, then recheck sign-in.'
+      message = shared
+        ? 'Sign in once in Settings → Factory profile, then recheck sign-in.'
+        : 'Sign in to this checkout in Settings → Checkout profile. Run the copied command in Terminal, then recheck sign-in.'
     emit(
       message
         ? { type: 'error', message }
@@ -405,7 +408,9 @@ export function launch(
           ) {
             finish(
               'failed',
-              'This thread is unavailable in the isolated checkout profile. Start a new session. Earlier transcripts remain in Factory.',
+              'This thread is unavailable in the ' +
+                (shared ? 'Factory profile' : 'isolated checkout profile') +
+                '. Start a new session. Earlier transcripts remain in Factory.',
             )
           } else finish('failed', message)
           return

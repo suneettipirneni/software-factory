@@ -40,9 +40,28 @@ For an older build without the button, quit Factory, run `git pull --ff-only` in
 
 ### 3. Start your first session
 
-You can browse a project and queue work before signing in. To run an agent, install the [Codex CLI](https://github.com/openai/codex) and open **Settings → Checkout profile** in Factory. Choose **Sign in with Codex** and keep Settings open while you finish in the browser. The CLI handles sign-in. If the browser does not open, cancel, choose **Copy login command**, run it in Terminal and click **Recheck sign-in**. Repeat once per checkout, including new worktrees. A plain `codex login` signs into your default CLI home. In Factory, choose **New session**, keep **Read only** selected and ask Codex to explain how the project runs its tests. Review the transcript and commands before granting write access to a later task. Live runs use your Codex account.
+You can browse a project and queue work before signing in. To run an agent, install the [Codex CLI](https://github.com/openai/codex) and open **Settings → Checkout profile** in Factory. Choose **Sign in with Codex** and keep Settings open while you finish in the browser. The CLI handles sign-in. If the browser does not open, cancel, choose **Copy login command**, run it in Terminal and click **Recheck sign-in**. By default, repeat once per checkout, including new worktrees. To sign in once across projects, see [Use one Factory profile](#use-one-factory-profile). A plain `codex login` signs into your default CLI home. In Factory, choose **New session**, keep **Read only** selected and ask Codex to explain how the project runs its tests. Review the transcript and commands before granting write access to a later task. Live runs use your Codex account.
 
 If the launcher cannot find Codex, check `codex --version` and choose **Check again** in Settings or New session. If Codex works only in Terminal, launch `/Applications/Factory.app/Contents/MacOS/Factory` from that shell. GitHub views optionally use [GitHub CLI](https://cli.github.com/) with `gh auth login`.
+
+### Use one Factory profile
+
+Quit Factory first. Start it with `FACTORY_CODEX_PROFILE=app` and choose **Settings → Factory profile → Sign in with Codex**. Use the same launch setting each time. Pick the command for your installation.
+
+```sh
+# Installed macOS app
+FACTORY_CODEX_PROFILE=app /Applications/Factory.app/Contents/MacOS/Factory
+
+# Electron from source
+FACTORY_CODEX_PROFILE=app pnpm desktop
+
+# Browser from source
+FACTORY_CODEX_PROFILE=app pnpm dev
+```
+
+This mode uses `~/.software-factory/codex/app` for all projects. Use it only for projects you trust together. They share CLI authentication, configuration and resumable history. Factory keeps each checkout’s journal, jobs and worktree identity separate. Neither mode imports Codex Desktop credentials or conversations.
+
+Restart without the setting to return to per-checkout profiles. Switching modes leaves the previous profile in place. Return to that profile to resume its CLI threads. Factory transcripts remain available in either mode.
 
 ### Run in a browser
 
@@ -94,7 +113,7 @@ New UI uses the shared shadcn primitives in `src/components/ui`. Compose pages w
 - **Investigate a file.** Search contents in Codebase and open a result at its line. Pin the relevant lines and add an objective. **Discuss in Team** appends the objective and locations to the existing #engineering draft. Inspect the draft before posting. File contents stay out of the brief. Click a posted location to reopen the current file in the same checkout.
 - **Trace a regression.** In Codebase, select a tracked file and choose **File history**. Compare a recent local commit against its first parent. **Add commit to brief** adds the path and commit ID to your editable investigation. History follows the current path for up to 20 commits. It does not follow renames or fetch remote data.
 - **Ask agents in Team.** Choose agents in the channel composer, put them in speaking order and apply the mentions. **Post** saves a local message. **Ask both** sends the question to the first agent, then passes that answer to the second. Select the message count beside an answer to read the exchange. Open the thread to see intermediate findings and progress. Blockers stay visible in the channel.
-- **Codex history.** Factory sets `CODEX_HOME` and `CODEX_SQLITE_HOME` to `~/.software-factory/codex/<checkout-id>` for its CLI processes. Settings checks sign-in for that checkout. Factory does not copy your default credentials, configuration or sessions. New Team conversations, direct messages and delivery goal assignments use ephemeral threads. Work sessions and side chats keep resumable threads inside the checkout profile. Existing desktop threads stay where they are. You can read their Factory transcripts, but start a new session to continue work in the isolated profile.
+- **Codex history.** By default, Factory sets `CODEX_HOME` and `CODEX_SQLITE_HOME` to `~/.software-factory/codex/<checkout-id>` for its CLI processes. Settings checks sign-in for that checkout. Factory does not copy your default credentials, configuration or sessions. New Team conversations, direct messages and delivery goal assignments use ephemeral threads. Work sessions and side chats keep resumable threads inside the checkout profile. Existing desktop threads stay where they are. You can read their Factory transcripts, but start a new session to continue work in the isolated profile.
 - **Isolation limits.** Profiles separate CLI storage and sign-ins. They do not create separate OS accounts or block all filesystem access. Codex can still use project instructions, permitted tools and your configured provider. Keep the Factory data directory outside writable projects. Profiles may contain credentials and transcripts. Never commit or share them. Removing a worktree does not remove its profile.
 - **Start a session.** Choose New session → Codex, verify the folder, select a role, playbook or references and preview the prompt. Choose Add to queue to retain the draft without launching Codex. Review and launch rebuilds the prompt from the current library. Reports → Queue previews the saved prompt for a configured draft before a batch run. Launch read-only by default. An explicitly enabled write can change this checkout before review. Choose a separate worktree before launch for independent edits. Stopping a job leaves its edits on disk. Stop ends the turn. A follow-up resumes the thread at the same permission level.
 - **Verify edits.** An interactive workspace write with a recorded edit and missing behavioral evidence can use one extra Codex turn in the same session. It shares the original deadline, permissions and model. It can run checks and repair in-scope failures. The extra turn uses model quota. Factory skips it for browser grants, operator steering, open blockers, queued launches, automation and recognized testing restrictions. Say `single turn` in the instructions to opt out. Goals handle retries through their own pipeline. A detected check is a signal to inspect, not a guarantee of correctness.

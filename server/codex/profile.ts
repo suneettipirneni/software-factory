@@ -1,12 +1,10 @@
 import { execFile } from 'node:child_process'
 import { promisify } from 'node:util'
-import { basename } from 'node:path'
-import { codexEnvironment } from './home.ts'
+import { codexProfile } from './home.ts'
 
 const execute = promisify(execFile)
 export async function inspectProfile(cwd: string, binary: string) {
-  const env = codexEnvironment(cwd)
-  const id = basename(env.CODEX_HOME)
+  const { env, id } = codexProfile(cwd)
   try {
     await execute(binary, ['login', 'status'], {
       cwd,
@@ -51,8 +49,8 @@ export function profileLogin() {
       check()
       if (before.id !== id) throw Error('Checkout changed.')
       if (before.phase !== 'signed-out') return before
-      const env = codexEnvironment(cwd)
-      if (basename(env.CODEX_HOME) !== id) throw Error('Checkout changed.')
+      const { env, id: current } = codexProfile(cwd)
+      if (current !== id) throw Error('Checkout changed.')
       await execute(binary, ['login'], {
         cwd,
         env,
@@ -68,7 +66,7 @@ export function profileLogin() {
       if (after.id !== id) throw Error('Checkout changed.')
       return after
     } catch {
-      throw Error('Could not finish sign-in. Recheck the checkout profile or use Terminal.')
+      throw Error('Could not finish sign-in. Recheck the Codex profile or use Terminal.')
     } finally {
       active = undefined
     }

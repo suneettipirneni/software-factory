@@ -1,3 +1,4 @@
+import { profileDirectory } from '../../shared/codexProfile.ts'
 type Status = 'signed-in' | 'signed-out' | 'unknown'
 type State =
   | { phase: 'checking' | 'failed'; attempt: number }
@@ -32,12 +33,14 @@ export function profileState(state: State, event: Event): State {
   if (
     (phase !== 'signed-in' && phase !== 'signed-out' && phase !== 'unknown') ||
     typeof id !== 'string' ||
-    !/^([0-9a-f]{24})$/.test(id)
+    !profileDirectory(id)
   )
     return { phase: 'failed', attempt: state.attempt }
   return { phase, id, attempt: state.attempt }
 }
 export function loginCommand(state: State) {
-  if ('id' in state && state.phase !== 'authorizing' && state.phase !== 'signed-in')
-    return 'CODEX_HOME="$HOME/.software-factory/codex/' + state.id + '" codex login'
+  if ('id' in state && state.phase !== 'authorizing' && state.phase !== 'signed-in') {
+    const directory = profileDirectory(state.id)
+    if (directory) return 'CODEX_HOME="$HOME/.software-factory/codex/' + directory + '" codex login'
+  }
 }
