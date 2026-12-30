@@ -196,7 +196,7 @@ export type BuilderDecision = {
   job?: string
 }
 export type Goal = GoalInput & {
-  baselinePolicy?: 'observed-v1'
+  baselinePolicy?: 'observed-v1' | 'observed-v2'
   best?: Measurement
   misses?: number
   requestId?: string

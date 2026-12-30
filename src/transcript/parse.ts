@@ -58,7 +58,7 @@ export function patchJournal() {
 
 export function parseTranscript(input: string, patches = patchJournal()) {
   const entries: Entry[] = []
-  const started = new Map<string, number>()
+  const started = new Map<string, { index: number; type: unknown }>()
   let agent: Agent = 'Codex',
     stage: Stage = 'Planning',
     skipped = 0
@@ -203,22 +203,33 @@ export function parseTranscript(input: string, patches = patchJournal()) {
         }
         continue
       }
-      if (type === 'item.started' && itemId) started.set(itemId, entries.length)
-      const index = started.get(itemId)
+      const pending = started.get(itemId)
       const count = entries.length
       if (item.type === 'agent_message') add('assistant', str(item.text), undefined, time)
       if (item.type === 'command_execution')
         add('tool', 'Run  ' + str(item.command), str(item.aggregated_output) || str(item.status))
       if (item.type === 'mcp_tool_call') call(str(item.tool), item.result ?? item.arguments)
-      if (type === 'item.completed' && index !== undefined && entries.length > count) {
-        const first = entries[index]
-        if (index < count && first.kind === 'tool' && first.text === entries.at(-1)?.text)
-          entries[index] = entries.pop()!
+      if (type === 'item.started' && itemId && entries[count]?.kind === 'tool')
+        started.set(itemId, { index: count, type: item.type })
+      if (type === 'item.completed' && pending && pending.type === item.type) {
         started.delete(itemId)
+        const first = entries[pending.index]
+        const final = entries[count]
+        if (
+          first?.kind === 'tool' &&
+          final?.kind === 'tool' &&
+          entries.length === count + 1 &&
+          (item.type === 'command_execution' || first.text === final.text)
+        ) {
+          if (item.type === 'command_execution' && !str(item.command).trim())
+            final.text = first.text
+          entries[pending.index] = entries.pop()!
+        }
       }
     } else if (type === 'turn.completed' || payload.type === 'task_complete') {
       stage = 'Review'
     } else if (type === 'turn.started' || payload.type === 'task_started') {
+      started.clear()
       stage = 'Planning'
     } else if (type === 'turn.failed' || type === 'error' || type === 'task_complete') {
       add('status', str(event.message) || describe(event.error))

@@ -1040,7 +1040,7 @@ test('automatic planning retries ungrounded claims read-only and blocks before t
   assert.equal(goal.steps[1].baseline?.phase, 'missing')
   const restored = w.restart()
   assert.equal(restored.status, 'blocked')
-  assert.equal(restored.baselinePolicy, 'observed-v1')
+  assert.equal(restored.baselinePolicy, 'observed-v2')
   assert.deepEqual(
     w.calls.map((c) => c.req.access),
     ['read-only', 'read-only'],

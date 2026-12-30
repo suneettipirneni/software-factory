@@ -1,4 +1,4 @@
-import { baselineObservation } from './baseline.ts'
+import { baselineObservation, baselineSource } from './baseline.ts'
 import { standaloneSuite } from '../../shared/suiteInvocation.ts'
 import { collectSample, sampleBrief } from './workSamples.ts'
 import { assertPlanPolicy, assessPlan, planBrief } from './intent.ts'
@@ -329,10 +329,18 @@ export function results(job: Pick<Job, 'outcome' | 'events'>, step: Step, repo?:
       const qualifies = command && checkCommand(command)
       const reportedFailure = failedSuite(output)
       const coverage = suiteCoverage(output)
-      if ((step.role === 'Tester' || discovers) && qualifies) {
+      // A failing test seen before the first edit still needs an independent
+      // rerun. A source search mentioning a test command is not a test.
+      const baselineTest =
+        step.role === 'Lead' &&
+        g?.baselinePolicy === 'observed-v2' &&
+        baselineSource(command) === 'test'
+      if ((step.role === 'Tester' || discovers || baselineTest) && qualifies) {
         const failed = failedTool(item) || reportedFailure
         if (
-          failed ? suiteCommand(command) || reportedFailure : !discovers && coverage !== 'empty'
+          failed
+            ? baselineTest || suiteCommand(command) || reportedFailure
+            : step.role === 'Tester' && coverage !== 'empty'
         ) {
           const result = suiteResult(
             command,
@@ -1041,7 +1049,7 @@ export function createLoops(
       }
       const g: Goal = {
         ...request.input,
-        ...(request.input.factoryFlow && { baselinePolicy: 'observed-v1' as const }),
+        ...(request.input.factoryFlow && { baselinePolicy: 'observed-v2' as const }),
         ...(request.requestId && { requestId: request.requestId }),
         id: randomUUID(),
         started: Date.now(),

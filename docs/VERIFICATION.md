@@ -1,5 +1,11 @@
 # Factory verification · 28 December 2026
 
+## 30 December 2026 · Independent rerun of a Lead failure
+
+In a signed-in run against a disposable Git checkout the Lead reproduced `no negative balance` with `node --test total.test.mjs`. The Builder corrected the implementation without recording another failed test. The Behavior Tester reran the same command, passed the named case and cleared the obligation. Boundaries, Regression and Reviewer completed the cycle. The service approved locally after six jobs in 154 seconds. Two independent host assertions passed. The live service used the initial implementation. Replaying the six saved journals through the final `observed-v2` policy reproduced the same approval.
+
+A separate test showed that a skipped case passed the previous gate when another Tester reported success. The new gate requires the assigned Tester to verify that case and invalidates its passing evidence on a new cycle. Detection is limited to supported standalone invocations and recognizable case labels. Matching a label cannot establish that its assertion is unchanged.
+
 ## 30 December 2026 · Lead baseline evidence
 
 In a new disposable Git checkout, a signed-in Lead read the coupon implementation and reproduced the failing balance. Factory matched the cited expression to the second command in the Lead journal before starting the Builder. Only `total.mjs` changed. Three Testers and the Reviewer independently verified the result. Six jobs completed in 154 seconds with local approval before Chromium opened. The host reran `node --test total.test.mjs` and passed both cases. The command match proves that the excerpt occurred in output. It cannot prove the plan addresses every relevant risk.

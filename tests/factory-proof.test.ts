@@ -2,6 +2,7 @@ import { execFileSync } from 'node:child_process'
 import { results } from '../server/codex/loop.ts'
 import assert from 'node:assert/strict'
 import test from 'node:test'
+import { suiteRetries } from '../shared/rechecks.ts'
 import { verificationProblem } from '../server/codex/verification.ts'
 import { supportsFactoryFlow } from '../shared/factoryFlow.ts'
 import type { Goal, Step } from '../shared/loops.ts'
@@ -230,4 +231,78 @@ test('a real zero-exit skipped suite vetoes Reviewer signoff until fresh evidenc
   }
   assert.match(replay(false)!, /Reviewer · No tests executed/)
   assert.equal(replay(true), undefined)
+})
+
+test('an observed Lead failure survives a green Builder and missing named passes in the assigned Tester slot', () => {
+  const { g, reviewer } = fixture('LBTTR')
+  g.baselinePolicy = 'observed-v2'
+  const [lead, builder, behavior, boundaries] = g.steps
+  const command = 'node --test cart.test.mjs'
+  const replay = (step: Step, output: string, exit = 0, checkpoint = g) => {
+    const items = [
+      { type: 'command_execution', command, aggregated_output: output, exit_code: exit },
+      { type: 'agent_message', text: 'Checked' },
+    ]
+    results(
+      {
+        outcome: 'completed',
+        events: items.map((item) => JSON.stringify({ type: 'item.completed', item })),
+      },
+      step,
+      checkpoint.repo,
+      checkpoint,
+    )
+  }
+  replay(lead, '✖ clamps excess (1ms)\nℹ fail 1', 1)
+  replay(builder, '✔ clamps excess (1ms)\nℹ pass 1')
+  replay(behavior, '✔ normal (1ms)\n﹣ clamps excess (1ms) # SKIP\nℹ pass 1')
+  replay(boundaries, '✔ clamps excess (1ms)\nℹ pass 1')
+  assert.match(verificationProblem(g, reviewer) ?? '', /clamps excess/)
+  assert.equal(behavior.verification?.state, 'incomplete')
+  const restored: Goal = JSON.parse(JSON.stringify(g))
+  const retry: Step = { ...behavior, job: 'retry', id: 42, suites: [], commands: [], failed: 0 }
+  restored.steps.push(retry)
+  replay(retry, '✔ normal (1ms)\n✔ clamps excess (1ms)\nℹ pass 2', 0, restored)
+  assert.equal(verificationProblem(restored, reviewer), undefined)
+  assert.equal(suiteRetries(restored)[0].phase, 'cleared')
+  restored.cycle++
+  assert.equal(suiteRetries(restored)[0].phase, 'required')
+  // Old goals have no policy for planning failures or cross-cycle freshness.
+  assert.deepEqual(suiteRetries({ ...restored, baselinePolicy: 'observed-v1' }), [])
+  const second = { ...retry, cycle: 2, id: 43, job: 'second', suites: [], commands: [] }
+  restored.steps.push(second)
+  replay(second, '✔ normal (1ms)\nℹ pass 1', 0, restored)
+  assert.equal(second.verification?.state, 'incomplete')
+  const fixed = { ...second, id: 44, job: 'final', suites: [], commands: [] }
+  restored.steps.push(fixed)
+  replay(fixed, '✔ clamps excess (1ms)\nℹ pass 1', 0, restored)
+  const verified = suiteRetries(restored)[0]
+  assert.equal(verified.phase, 'cleared')
+  assert.equal(verified.failure.job, lead.job)
+  assert.equal(verified.pass.job, fixed.job)
+})
+
+test('a source search for a test and legacy planning do not create rerun obligations', () => {
+  for (const [policy, command] of [
+    ['observed-v2', "rg 'pnpm test'"],
+    ['observed-v1', 'pnpm test'],
+    [undefined, 'pnpm test'],
+  ] as const) {
+    const { g } = fixture()
+    g.baselinePolicy = policy
+    const item = {
+      type: 'command_execution',
+      command,
+      exit_code: 1,
+      aggregated_output: '✖ regression\nℹ fail 1',
+    }
+    results(
+      { outcome: 'completed', events: [JSON.stringify({ type: 'item.completed', item })] },
+      g.steps[0],
+      g.repo,
+      g,
+    )
+    assert.equal(g.steps[0].suites, undefined)
+    assert.deepEqual(suiteRetries(g), [])
+  }
 })

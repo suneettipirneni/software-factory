@@ -20,6 +20,10 @@ If a change is needed, add review notes or leave unresolved patch comments. On a
 
 ### Independent reruns
 
+New reviewed and automatic goals carry recognized standalone test failures from the Lead into the Builder and first Tester briefs. For example, if the Lead reproduces a failed checkout test, the first Tester must rerun that command and show the same case passing. A Builder pass, a different Tester or a renamed or skipped case cannot clear it. Every correction cycle needs fresh Tester evidence for earlier failures. Existing saved goals retain their original rerun policy.
+
+In **Goals → Acceptance evidence**, open **Failure** to see the originating command or **Incomplete rerun** to inspect a skipped case. After the cycle limit, choose **Guide one more cycle** to supply a correction. Team shows the linked attempts without copying command output into the channel.
+
 When a Builder appends a regression and runs it in one command, the Tester must avoid repeating the edit. For a literal single-line `echo` append followed by `&& node --test` on the same file, a named failure can be cleared by a standalone run that passes the same cases. A compound pass cannot substitute for that standalone run. Other setup, filters and environment changes are outside this equivalence rule. The original command remains in the transcript.
 
 ### Visual proof

@@ -148,3 +148,43 @@ test(
     assert.deepEqual(entries, parseTranscript(records.join('')).entries)
   },
 )
+
+test('completed command labels replace provisional input in place during streaming and replay', async () => {
+  const start = { type: 'command_execution', id: 'a', command: 'pnpm test' }
+  const finish = {
+    ...start,
+    command: 'cat price.mjs',
+    aggregated_output: 'subtotal - discount',
+    exit_code: 0,
+  }
+  const other = {
+    ...start,
+    id: 'b',
+    command: 'node --test',
+    aggregated_output: 'failure',
+    exit_code: 1,
+  }
+  const lines = [
+    { type: 'item.started', item: start },
+    { type: 'item.completed', item: other },
+    { type: 'item.completed', item: finish },
+    { type: 'turn.completed' },
+  ].map((event) => JSON.stringify(event))
+  let live: Entry[] = []
+  const stream = codexStream((entries) => {
+    live = entries
+  })
+  for (const line of lines) stream.write(line)
+  await stream.close()
+  for (const entries of [live, parseTranscript(lines.join('\n')).entries]) {
+    assert.deepEqual(
+      entries.map((e) => [e.text, e.detail]),
+      [
+        ['Run  cat price.mjs', 'subtotal - discount'],
+        ['Run  node --test', 'failure'],
+      ],
+    )
+  }
+  assert.equal(live[0].toolState, 'output-available')
+  assert.equal(live[1].toolState, 'output-error')
+})

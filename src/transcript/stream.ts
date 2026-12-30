@@ -16,7 +16,7 @@ export function codexStream(onMessage: (entries: Entry[], stage: Stage) => void)
   const outputs = new Map<string, string>()
   const durations = new Map<string, number>()
   const times = new Map<string, string>()
-  const tools = new Set<string>()
+  const tools = new Map<string, string>()
   const texts = new Map<string, string>()
   const messageTimes: string[] = []
   let stage: Stage = 'Planning',
@@ -74,7 +74,12 @@ export function codexStream(onMessage: (entries: Entry[], stage: Stage) => void)
       if (entry.kind === 'tool') {
         if (parsed.stage === 'Planning' && !/^(Run +)?(pwd|ls|cat)\b/.test(entry.text))
           stage = 'Building'
-        if (!tools.has(id)) {
+        const finalCommand =
+          type === 'item.completed' &&
+          item?.type === 'command_execution' &&
+          typeof item.command === 'string' &&
+          item.command.trim()
+        if (!tools.has(id) || (finalCommand && tools.get(id) !== entry.text)) {
           send({
             type: 'tool-input-available',
             toolCallId: id,
@@ -82,7 +87,7 @@ export function codexStream(onMessage: (entries: Entry[], stage: Stage) => void)
             dynamic: true,
             input: entry.text,
           })
-          tools.add(id)
+          tools.set(id, entry.text)
         }
         if (type === 'item.completed') {
           if (failedTool(item))

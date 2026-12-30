@@ -8,7 +8,7 @@ export const baselineInstructions =
 
 // This verifies provenance, not the relevance of the quoted observation.
 // Accept the shell wrapper Codex records, but not pipelines or command lists.
-function source(raw: string) {
+export function baselineSource(raw: string) {
   const wrapper = raw.trim().match(/^(?:\S*\/)?(?:ba|z)?sh\s+-(?:l?c)\s+(['"])(.+)\1$/)
   const command = (wrapper?.[2] ?? raw).trim()
   if (/[\n\r;`|&<>]|\$\(|(?:^|\s)--(?:help|version)\b/.test(command)) return
@@ -46,7 +46,7 @@ export function baselineObservation(
     if (item?.type !== 'command_execution') continue
     command++
     if (typeof item.command !== 'string' || typeof item.aggregated_output !== 'string') continue
-    const kind = source(item.command)
+    const kind = baselineSource(item.command)
     if (!kind || !item.aggregated_output.includes(excerpt)) continue
     if (
       failedTool(item) &&
