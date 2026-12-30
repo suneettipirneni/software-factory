@@ -1,5 +1,14 @@
 # Factory verification · 28 December 2026
 
+## 30 December 2026 · Queue concurrency through the desktop renderer
+
+Chromium at 1440 × 900 started an Automatic review goal on 14c38c4 with a disposable checkout and SQLite journal. The real CLI used its existing sign-in via a temporary launcher that unset CODEX_HOME for ephemeral assignments. This exercised model behavior without testing checkout login. The starting queue failed an independent host probe.
+
+- In 587 seconds, 12 assignments ran 89 commands and submitted 13 Team updates. The Builder changed three files. All seven tests and the host probe passed, including synchronous reentry, exact promise identity, failure recovery and replacement races. The original test stayed byte-identical.
+- The live goal exhausted both cycles without approval. The first cycle missed five passing named reruns across login and non-login shell wrappers. The second cycle retried a failed assertion and hit a sandbox denial on a heredoc. The final Reviewer accepted all three criteria, with only two of three Tester slots verified.
+- Replaying the recorded first Behavior and Reviewer events in memory with the revised matcher cleared both suites and advanced to review. No live decision was rewritten. Independent verification prompts now recommend direct commands in read-only sandboxes. The new guidance still needs a fresh model trial.
+- Local evidence in the temporary depth-TalEkr directory includes JOURNAL.md, host.txt, per-turn screenshots and decision.png. Goals.png and Team.png show a copy of the final journal on the rebuilt renderer. The Team thread showed 24 replies, the retry, three completed Builder milestones and the outstanding Tester check. The approved path used a fixture in tests/thread-progress.spec.ts.
+
 ## 30 December 2026 · Automatic queue delivery and independent recheck
 
 A disposable queue goal ran through createLoops, the supervisor and SQLite with the signed-in CLI launcher described below. The goal had a one-cycle limit, three acceptance criteria, writable Builder and read-only specialists. The seven ephemeral sessions took 339 seconds and recorded eight Team updates including six replies.

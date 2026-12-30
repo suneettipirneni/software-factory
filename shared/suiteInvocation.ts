@@ -2,7 +2,7 @@
 // Only unwrap a literal Node test invocation. Do not infer equivalence for
 // changed directories, environment settings, filters or shell expressions.
 export function standaloneSuite(command: string) {
-  const wrapper = command.match(/^\/bin\/(?:zsh|bash|sh) -lc (['"])(node --test [\w./-]+)\1$/)
+  const wrapper = command.match(/^\/bin\/(?:zsh|bash|sh) -l?c (['"])(node --test [\w./-]+)\1$/)
   return wrapper?.[2] ?? command
 }
 
@@ -11,7 +11,7 @@ export function standaloneSuite(command: string) {
 // to a single literal append to that same file. Never credit a compound pass.
 export function failureSuite(command: string, named: boolean) {
   if (named) {
-    const wrapper = command.match(/^\/bin\/(?:zsh|bash|sh) -lc "(echo .*?)"$/)
+    const wrapper = command.match(/^\/bin\/(?:zsh|bash|sh) -l?c "(echo .*?)"$/)
     const body = wrapper ? wrapper[1].replaceAll('\\"', '"') : command
     const append = body.match(
       /^echo (?:"[^"\\$`\r\n]+"|'[^'\\$`\r\n]+') >> ([\w./-]+) && (node --test \1)$/,

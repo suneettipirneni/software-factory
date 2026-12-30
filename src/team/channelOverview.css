@@ -67,3 +67,98 @@
     animation: enter-pane 160ms ease-out;
   }
 }
+
+.thread-progress {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  padding: 8px 12px 12px;
+  gap: 6px;
+  font-size: 12px;
+  line-height: 1.45;
+  border-bottom: 1px solid var(--border);
+  background: linear-gradient(
+    to bottom,
+    color-mix(in srgb, var(--primary) 3%, transparent),
+    transparent 190px
+  );
+}
+.thread-progress [data-slot='trace-collapsible-trigger'] {
+  width: 100%;
+  padding: 5px 4px;
+  gap: 7px;
+  font-weight: 500;
+  color: var(--foreground);
+}
+.thread-progress [data-slot='trace-collapsible-trigger']:hover {
+  background: var(--accent);
+}
+.thread-progress [data-slot='trace-collapsible-trigger'] > svg,
+.thread-progress ul svg {
+  width: 14px;
+  height: 14px;
+  color: var(--muted-foreground);
+}
+.thread-progress [data-slot='trace-collapsible'] {
+  border-top: 1px solid var(--border);
+  padding-top: 5px;
+}
+.thread-progress ol li {
+  position: relative;
+}
+.thread-progress ol li:not(:last-child)::after {
+  content: '';
+  position: absolute;
+  left: 17px;
+  height: 8px;
+  bottom: -4px;
+  border-left: 1px solid var(--border);
+  pointer-events: none;
+}
+.thread-progress .thread-stage[data-slot] {
+  display: grid;
+  grid-template-columns: 24px minmax(0, 1fr) minmax(0, auto) 14px;
+  gap: 7px;
+  width: 100%;
+  height: 34px;
+  padding-inline: 5px;
+  text-align: left;
+  font-size: 12px;
+}
+.thread-progress .thread-stage[data-phase='working'] {
+  background: color-mix(in srgb, var(--primary) 9%, transparent);
+}
+.thread-progress .thread-stage i {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--color-emerald-400);
+}
+.thread-progress ul li {
+  display: grid;
+  grid-template-columns: 14px minmax(0, 1fr);
+  gap: 8px;
+  padding: 4px 5px;
+  overflow-wrap: anywhere;
+  color: color-mix(in srgb, var(--foreground) 86%, transparent);
+}
+.thread-progress ul svg {
+  margin-top: 2px;
+}
+.thread-progress li:is([data-state='pass'], [data-state='completed']) svg {
+  color: var(--color-emerald-400);
+}
+.thread-progress li[data-state='fail'] svg,
+.thread-progress
+  .thread-stage:is([data-phase='revise'], [data-phase='interrupted'])
+  .text-muted-foreground {
+  color: var(--color-amber-300);
+}
+.thread-progress li[data-state='inProgress'] svg {
+  color: var(--primary);
+  fill: currentColor;
+}
+.thread-progress [data-slot='trace-collapsible-content-inner'] {
+  margin: 0;
+  padding: 0;
+  border: 0;
+}

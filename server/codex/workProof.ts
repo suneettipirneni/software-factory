@@ -81,6 +81,7 @@ export function proofBrief(g: Goal) {
       : [
           'Challenge the result with a concrete counterexample and run a relevant test or executable assertion yourself.',
         ]),
+    'Keep probes compatible with the read-only sandbox. Prefer direct commands such as node --input-type=module -e for inline JavaScript. Avoid shell heredocs and temporary files. Check expected values against the contract before asserting them. Report any sandbox denial separately from failing assertions.',
     'Report inputs, expected and actual behavior. Search, syntax checks and diff checks alone do not count. If verification is impossible, report the blocker.',
   ]
 }

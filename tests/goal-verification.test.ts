@@ -542,3 +542,69 @@ test('a Builder retry must cover the missed test file from the prior assignment'
     'checked',
   )
 })
+
+test('a login shell and a non-login shell can attest the same named Node regression only', () => {
+  const file = 'queue.dedup.test.mjs'
+  const suite = 'node --test ' + file
+  const builder = {
+    ...step(0),
+    role: 'Builder' as const,
+    job: 'build',
+    outcome: 'completed',
+    suites: [
+      {
+        command: "/bin/zsh -lc '" + suite + "'",
+        state: 'failed' as const,
+        cases: ['concurrent sends', 'reentry'],
+      },
+    ],
+  }
+  const pipeline = freezeTeam(standard, [])
+  pipeline.steps = [pipeline.steps[1], pipeline.steps[2], pipeline.steps[3]]
+  function replay(command: string, output = '✔ concurrent sends\n✔ reentry\nℹ pass 2') {
+    const tester = { ...step(1), summary: 'Reran both cases' }
+    const goal = { cycle: 1, steps: [builder, tester], pipeline } as Goal
+    results(
+      {
+        outcome: 'completed',
+        events: [JSON.stringify({ type: 'item.completed', item: cmd(command, output) })],
+      },
+      tester,
+      undefined,
+      goal,
+    )
+    return tester
+  }
+  const run = "/bin/zsh -c '" + suite + "'"
+  assert.equal(replay(run).verification?.state, 'checked')
+  assert.deepEqual(replay(run).suites?.[0].cases, ['concurrent sends', 'reentry'])
+  assert.equal(
+    replay(run, '✔ concurrent sends\n✔ reentry # SKIP\nℹ pass 1').verification?.state,
+    'incomplete',
+  )
+  for (const other of [
+    'cd src && ' + suite,
+    'ENV=other ' + suite,
+    suite + ' && true',
+    suite + ' --test-name-pattern=one',
+    'node --test other.test.mjs',
+  ]) {
+    assert.notEqual(replay("/bin/zsh -c '" + other + "'").verification?.state, 'checked')
+  }
+})
+
+test('independent verification briefs use read-only probe guidance', () => {
+  const goal = review([first])
+  for (const next of ['Tester', 'Reviewer'] as const) {
+    const prompt = briefing({
+      ...goal,
+      steps: [],
+      status: 'running',
+      next,
+      slot: next === 'Tester' ? 0 : 2,
+      proofPolicy: 'independent-v1',
+    })
+    assert.match(prompt, /Avoid shell heredocs/)
+    assert.match(prompt, /sandbox denial separately/)
+  }
+})

@@ -1,3 +1,5 @@
+import { threadProgress } from './threadProgress'
+import { ThreadProgress } from './ThreadProgressPanel'
 import { RevisionRequest } from '../goals/RevisionRequest'
 import { threadReviewer, type ThreadReview } from './threadRevision'
 import { ThreadRecheck } from './ThreadRecheck'
@@ -390,6 +392,10 @@ export function Team({
   const threadGoal = control.goals.find(
     (g) => g.repo === repo && g.id === (open?.work?.goal ?? open?.builder?.goal),
   )
+  const progress =
+    threadGoal && open && channel === 'goals' && !open.parent
+      ? threadProgress(control.goals, repo, open.id, tasks)
+      : undefined
   const origin = threadGoal && currentSource(threadGoal, team.posts)
   const orphan = !!parent && !open
   const ask =
@@ -1640,12 +1646,16 @@ export function Team({
           <EditorSplit name="thread">
             <div>
               {open && !privateChat && (
-                <ChannelOverview
-                  rows={scope}
-                  selected={open}
-                  visit={replyTo}
-                  back={backToChannel}
-                />
+                <ChannelOverview rows={scope} selected={open} visit={replyTo} back={backToChannel}>
+                  {progress && progress.goal === threadGoal && (
+                    <ThreadProgress
+                      key={JSON.stringify([repo, progress.goal.id, progress.goal.cycle])}
+                      data={progress}
+                      show={(task) => show(task, 'Transcript')}
+                      open={() => openGoal(progress.goal.id)}
+                    />
+                  )}
+                </ChannelOverview>
               )}
             </div>
             <section
