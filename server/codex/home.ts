@@ -1,0 +1,63 @@
+import { lstatSync, mkdirSync, realpathSync } from 'node:fs'
+import { homedir } from 'node:os'
+import { join } from 'node:path'
+import { checkoutId, identity } from '../scopes.ts'
+
+// Keep durable app-server sessions resumable within this checkout only.
+// Never seed the directory with desktop credentials, config, or rollouts.
+export function profileId(cwd: string) {
+  const path = realpathSync(cwd)
+  const key = identity(path)
+  if (!key) throw Error('Cannot identify the checkout for Codex.')
+  return checkoutId(path, key)
+}
+
+const failure =
+  'Cannot open the private Codex profile. Check Factory storage permissions and links.'
+function privateHome(home: string, id: string) {
+  let dir = realpathSync(home)
+  for (const name of ['.software-factory', 'codex', id]) {
+    dir = join(dir, name)
+    try {
+      mkdirSync(dir, { mode: 0o700 })
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw Error(failure)
+    }
+    const stat = lstatSync(dir)
+    if (
+      !stat.isDirectory() ||
+      (process.getuid && (stat.uid !== process.getuid() || stat.mode & 0o022))
+    )
+      throw Error(failure)
+    if (name !== '.software-factory' && process.getuid && stat.mode & 0o077) throw Error(failure)
+  }
+  for (const file of [
+    'auth.json',
+    'config.toml',
+    'sessions',
+    'archived_sessions',
+    'history.jsonl',
+    'skills',
+    'memories',
+  ]) {
+    if (lstatSync(join(dir, file), { throwIfNoEntry: false })?.isSymbolicLink())
+      throw Error(failure)
+  }
+  return dir
+}
+
+export function codexEnvironment(cwd: string, home = homedir(), inherited = process.env) {
+  const dir = privateHome(home, profileId(cwd))
+  const env: NodeJS.ProcessEnv = {}
+  // Keep host tools and certificates available without inheriting the parent
+  // Codex session, API keys, connected services, or Factory database settings.
+  for (const [key, value] of Object.entries(inherited)) {
+    if (
+      /^(PATH|USER|LOGNAME|SHELL|LANG|LC_.*|TERM|TMPDIR|TMP|TEMP|SystemRoot|ComSpec|PATHEXT|USERPROFILE|APPDATA|LOCALAPPDATA|SSL_CERT_FILE|SSL_CERT_DIR|NODE_EXTRA_CA_CERTS|HTTPS?_PROXY|NO_PROXY|ALL_PROXY)$/i.test(
+        key,
+      )
+    )
+      env[key] = value
+  }
+  return { ...env, HOME: home, CODEX_HOME: dir, CODEX_SQLITE_HOME: dir }
+}

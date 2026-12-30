@@ -1,3 +1,4 @@
+import { codexEnvironment } from './home.ts'
 import { execFile } from 'node:child_process'
 import { promisify } from 'node:util'
 import type { RunnerStatus } from '../../shared/availability.ts'
@@ -15,6 +16,7 @@ function unavailable(reason: string): RunnerStatus {
 async function probe(cwd: string, binary: string): Promise<RunnerStatus> {
   try {
     const { stdout } = await execute(binary, ['--version'], {
+      env: codexEnvironment(cwd),
       cwd,
       encoding: 'utf8',
       timeout: 3000,

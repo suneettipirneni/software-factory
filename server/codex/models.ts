@@ -1,3 +1,4 @@
+import { codexEnvironment } from './home.ts'
 import { spawn } from 'node:child_process'
 import { z } from 'zod'
 import { modelId, reasoning, type ModelChoice } from '../../shared/models.ts'
@@ -19,6 +20,7 @@ const page = z.object({
 export function listModels(cwd: string, binary: string) {
   return new Promise<ModelChoice[]>((resolve, reject) => {
     const child = spawn(binary, ['app-server', '--listen', 'stdio://'], {
+      env: codexEnvironment(cwd),
       cwd,
       stdio: ['pipe', 'pipe', 'ignore'],
     })

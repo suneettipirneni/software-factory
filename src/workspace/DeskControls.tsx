@@ -1,5 +1,5 @@
 import { sessionCode } from '../../shared/sessionCode.ts'
-import {taskRole} from '../tasks/identity.ts'
+import { taskRole } from '../tasks/identity.ts'
 import { ArrowDown, ArrowUp, GripVertical, LayoutDashboard, Radio } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Switch } from '@/components/ui/switch'
@@ -160,7 +160,7 @@ export function RunnerStatus({ tasks, online }: { tasks: Task[]; online: boolean
   return (
     <div className="runner-strip">
       <Radio />
-      <strong>{online ? 'Codex connected' : 'Offline'}</strong>
+      <strong>{online ? 'CLI available' : 'Offline'}</strong>
       <span>
         {!online ? 'Local drafts only' : writer ? 'Exclusive writer' : jobs.length + ' / 4 readers'}
       </span>

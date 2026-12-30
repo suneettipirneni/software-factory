@@ -1,3 +1,4 @@
+import { CodexProfile } from './CodexProfile'
 import { FactoryUpdate } from './FactoryUpdate'
 import { Boxes, Copy, Layers, Monitor, RefreshCw, SlidersHorizontal } from 'lucide-react'
 import { toast } from 'sonner'
@@ -107,6 +108,7 @@ export function Settings({
             </Button>
           )}
         </div>
+        {info && !runner.error && <CodexProfile key={info.cwd} />}
         <FactoryUpdate />
         <Tabs defaultValue="floor">
           <TabsList className="w-full" aria-label="Settings categories">

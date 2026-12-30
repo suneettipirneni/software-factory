@@ -1,10 +1,24 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { resolve } from 'node:path'
+import { join, resolve } from 'node:path'
+import { tmpdir } from 'node:os'
+import { mkdtempSync, rmSync } from 'node:fs'
 import { once } from 'node:events'
 import { supervisor } from '../server/codex/supervisor.ts'
 import { openStore } from '../server/storage.ts'
 import type { Job } from '../server/harness.ts'
+
+// Fixture runners must never create profiles in the operator's Codex home.
+const home = process.env.HOME
+const temporary = mkdtempSync(join(tmpdir(), 'factory-journal-'))
+test.before(() => {
+  process.env.HOME = temporary
+})
+test.after(() => {
+  if (home === undefined) delete process.env.HOME
+  else process.env.HOME = home
+  rmSync(temporary, { recursive: true, force: true })
+})
 
 const input = { prompt: 'Test', access: 'workspace-write', effort: 'low' } as const
 const binary = resolve('tests/fixtures/codex')

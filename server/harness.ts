@@ -1,3 +1,4 @@
+import { codexEnvironment } from './codex/home.ts'
 import { artifactInput, artifactTool } from '../shared/artifacts.ts'
 import { workCoach, workInstructions } from './codex/initiative.ts'
 import { steering } from './codex/steering.ts'
@@ -94,6 +95,7 @@ export function launch(
   let pendingArtifacts = 0
   const limits = { ...defaults, ...options.limits }
   const child = spawn(binary, ['app-server', '--listen', 'stdio://'], {
+    env: codexEnvironment(cwd),
     cwd,
     stdio: 'pipe',
     detached: process.platform !== 'win32',
@@ -177,6 +179,15 @@ export function launch(
     if (job.done) return
     job.done = true
     job.outcome = outcome
+    if (
+      outcome === 'failed' &&
+      message &&
+      /not logged in|sign in to codex|authentication required|missing bearer|missing api key|please run .?codex login/i.test(
+        message,
+      )
+    )
+      message =
+        'Sign in to this checkout in Settings → Checkout profile. Run the copied command in Terminal, then recheck sign-in.'
     emit(message ? { type: 'error', message } : { type: 'turn.completed' })
   }
   child.on('error', () => finish('failed', 'Could not launch the local Codex process.'))
@@ -315,7 +326,17 @@ export function launch(
           return
         }
         if (error) {
-          finish('failed', String(error.message || 'Codex protocol error').slice(0, 2000))
+          const message = String(error.message || 'Codex protocol error').slice(0, 2000)
+          if (
+            phase === 'thread' &&
+            request.thread &&
+            /no rollout|thread not found|unknown thread/i.test(message)
+          ) {
+            finish(
+              'failed',
+              'This thread is unavailable in the isolated checkout profile. Start a new session. Earlier transcripts remain in Factory.',
+            )
+          } else finish('failed', message)
           return
         }
         if (id === 1 && phase === 'initialize') {

@@ -1,0 +1,84 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import {
+  mkdtempSync,
+  mkdirSync,
+  renameSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+  existsSync,
+} from 'node:fs'
+import { join } from 'node:path'
+import { tmpdir } from 'node:os'
+import { codexEnvironment } from '../server/codex/home.ts'
+import { profileState, initialProfile, loginCommand } from '../src/workspace/profileState.ts'
+
+test('profiles isolate sibling checkouts, replaced directories and parent credentials', (t) => {
+  const root = mkdtempSync(join(tmpdir(), 'factory-homes-'))
+  t.after(() => rmSync(root, { recursive: true, force: true }))
+  const a = join(root, 'a'),
+    b = join(root, 'b')
+  mkdirSync(a)
+  mkdirSync(b)
+  const old = join(root, '.codex')
+  mkdirSync(old)
+  writeFileSync(join(old, 'auth.json'), 'desktop')
+  const env = codexEnvironment(a, root, {
+    PATH: '/bin',
+    CODEX_HOME: old,
+    CODEX_SQLITE_HOME: old,
+    CODEX_THREAD_ID: 'desktop',
+    OPENAI_API_KEY: 'desktop',
+    GITHUB_TOKEN: 'desktop',
+    FACTORY_DB: 'private',
+  })
+  const path = env.CODEX_HOME
+  assert.deepEqual(env, { PATH: '/bin', HOME: root, CODEX_HOME: path, CODEX_SQLITE_HOME: path })
+  assert.equal(existsSync(join(path, 'auth.json')), false)
+  assert.equal(codexEnvironment(a, root).CODEX_HOME, path)
+  assert.notEqual(codexEnvironment(b, root).CODEX_HOME, path)
+  renameSync(a, join(root, 'removed'))
+  mkdirSync(a)
+  assert.notEqual(codexEnvironment(a, root).CODEX_HOME, path)
+  mkdirSync(join(a, '.git'))
+  const git = codexEnvironment(a, root).CODEX_HOME
+  symlinkSync(old, join(git, 'sessions'), 'dir')
+  assert.throws(() => codexEnvironment(a, root), /private Codex profile/)
+  renameSync(git, git + '-old')
+  symlinkSync(old, git, 'dir')
+  assert.throws(() => codexEnvironment(a, root), /private Codex profile/)
+})
+test('profile checks reject stale responses, do not insert server text into commands and recover', () => {
+  const id = 'a'.repeat(24)
+  const first = profileState(initialProfile, {
+    type: 'result',
+    attempt: 1,
+    profile: { phase: 'signed-out', id },
+  })
+  assert.equal(
+    loginCommand(first),
+    'CODEX_HOME="$HOME/.software-factory/codex/' + id + '" codex login',
+  )
+  const next = profileState(first, { type: 'refresh' })
+  assert.equal(profileState(next, { type: 'refresh' }), next)
+  assert.equal(
+    profileState(next, { type: 'result', attempt: 1, profile: { phase: 'signed-in', id } }),
+    next,
+  )
+  const failed = profileState(next, {
+    type: 'result',
+    attempt: 2,
+    profile: { phase: 'unknown', id: '$(pwd)' },
+  })
+  assert.equal(failed.phase, 'failed')
+  assert.equal(loginCommand(failed), undefined)
+  assert.equal(
+    profileState(profileState(failed, { type: 'refresh' }), {
+      type: 'result',
+      attempt: 3,
+      profile: { phase: 'signed-in', id },
+    }).phase,
+    'signed-in',
+  )
+})

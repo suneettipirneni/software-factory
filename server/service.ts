@@ -1,3 +1,4 @@
+import { inspectProfile } from './codex/profile.ts'
 import { withHandoff } from '../shared/handoff.ts'
 import { teamDeliveryRequest } from '../shared/teamDeliveries.ts'
 import { teamDeliveries } from './teamDeliveries.ts'
@@ -177,6 +178,15 @@ export async function startFactory(
       const history =
         url === '/api/delivery-history' ? deliveryHistoryRequest.parse(body) : undefined
       const delivery = url === '/api/repair-delivery' ? deliveryRequest.parse(body) : undefined
+      if (
+        url === '/api/codex-profile' &&
+        (!contexts.has(scope) ||
+          !body ||
+          typeof body !== 'object' ||
+          Array.isArray(body) ||
+          Object.keys(body).length)
+      )
+        throw Error('Open the checkout before inspecting its Codex profile.')
       const runtime = await context(scope)
       const { cwd, storage, preview, runner, loops, source, catalog, backups, check } = runtime
       const guard = () => {
@@ -184,6 +194,13 @@ export async function startFactory(
           throw Error('Workspace closed.')
         if (runtime !== root) root.check()
         check()
+      }
+      if (url === '/api/codex-profile') {
+        guard()
+        const profile = await inspectProfile(cwd, binary)
+        guard()
+        res.end(JSON.stringify(profile))
+        return
       }
       if (teamDelivery) {
         res.end(

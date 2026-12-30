@@ -1,5 +1,11 @@
 # Factory verification · 28 December 2026
 
+## 30 December 2026 · Isolated checkout profiles
+
+Using Codex CLI 0.180.0-alpha.5.1 with a disposable unsigned-in home, started an app-server thread, injected a synthetic message locally and restarted the process. Checkout A resumed its own ID. B rejected it with "no rollout found". No model turn was requested. A real login status probe returned signed out. Desktop history and a signed-in model turn were not inspected.
+
+The entry-point integration test covers version, account status, model discovery, start and resume with a recording fixture. All 893 unit tests passed. Five Chromium checks covered a signed-out fixture, simulated successful sign-in refresh, direct chat and recovery. Local evidence is in `message-navigation/isolated-profile.png`.
+
 ## 30 December 2026 · Duplicate direct replies
 
 Chromium reproduced two copies of a single finding when the direct answer repeated it. After the fix, `tests/direct-chat.spec.ts` checks one answer before and after reload and one inbox item. The local screenshot is `message-navigation/direct-echo.png`. Distinct findings remain visible. Active assignments keep their heading while the transcript receives partial text. All 891 unit tests and 14 Chromium checks across direct chat, channel questions and Team anchors passed using local fixtures.
