@@ -77,6 +77,7 @@ type GoalEditor =
   | { phase: 'editing'; draft?: GoalDraft; kit?: GoalSeed; team?: string }
 
 export function Goals({
+  approveDemo,
   agents,
   teams,
   initialTeam,
@@ -91,6 +92,7 @@ export function Goals({
   show,
   connection,
 }: {
+  approveDemo?: import('../transcript/CycleArtifacts').ApproveDemo
   teams: Pipeline[]
   initialTeam?: string
   initialGoal?: string
@@ -281,6 +283,7 @@ export function Goals({
               {phase === 'approval' && <BuilderReview goal={goal} control={control} />}
               {(phase !== 'approval' || goal.proposal?.from != null) && <p>{goal.instructions}</p>}
               <CycleCrew
+                approveDemo={connection?.project === goal.repo ? approveDemo : undefined}
                 key={'crew-' + goal.id}
                 goal={goal}
                 tasks={tasks}

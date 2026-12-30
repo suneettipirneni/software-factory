@@ -1,5 +1,11 @@
 # Factory verification · 28 December 2026
 
+## 30 December 2026 · Visual approval in context
+
+In Chromium, the recording fixture in `tests/automatic-review.spec.ts` played a 320-pixel-wide Builder video from Team, Goals and the review desk. The viewer withheld the decision until playback started. The passed-check menu showed both original criteria. In Team, closing the viewer after playback left the decision pending and reopening required fresh playback. Team and Goals saved approval without opening the desk. Reloading each showed the same reviewed recording in the delivery record. Screenshots are `demo-signoff-Team.png`, `demo-signoff-Goals.png` and `demo-signoff-Review.png` in the local journal.
+
+The run used a fixture Codex process and local recording. It verifies approval routing and persistence. A human still judges whether the recording demonstrates the requested change. Focused tests reject mismatched or duplicate recordings, incomplete handoffs, edited reviews and foreign project rows.
+
 ## 30 December 2026 · Recheck after an edit
 
 In Chromium, the disposable Git fixture in `tests/checkout-guard.spec.ts` changed the checkout during cycle two. Team opened the held review alongside the diff. **Recheck & auto-approve** submitted the final job ID. Playwright dropped the successful HTTP response. Factory found the saved decision, ran exactly three new Tester jobs and one Reviewer, and showed the locally approved delivery record. The fixture used SQLite and the simulated Codex executable. Local screenshots are `late-checkout.png` and `recheck-passed.png`.

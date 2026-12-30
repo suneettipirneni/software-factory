@@ -1,6 +1,7 @@
 import { TurnControl } from '../goals/TurnControl'
 import { ArtifactList } from '../transcript/ArtifactList'
-import { cycleArtifacts, turnArtifacts } from '../transcript/artifactSources'
+import { CycleArtifacts, type ApproveDemo } from '../transcript/CycleArtifacts'
+import { turnArtifacts } from '../transcript/artifactSources'
 import { arrival, type Tail } from './arrival'
 import { ChannelOverview } from './ChannelOverview'
 import { ChangingText } from '@/components/ui/changing-text'
@@ -137,6 +138,7 @@ const starters = [
 ]
 const components = { img: () => null }
 type Props = {
+  approveDemo?: ApproveDemo
   viewFixes?: () => void
   openGoal: (id: string) => void
   start: (d: Draft) => void
@@ -155,6 +157,7 @@ type Props = {
   connection?: Connection
 }
 export function Team({
+  approveDemo,
   viewFixes,
   inspectGitHub,
   inspectBranch,
@@ -702,10 +705,12 @@ export function Team({
             history={
               goal && (
                 <>
-                  <ArtifactList
+                  <CycleArtifacts
                     compact
                     key={goal.cycle}
-                    items={cycleArtifacts(goal, goal.cycle, tasks)}
+                    goal={goal}
+                    tasks={tasks}
+                    approve={checkout ? approveDemo : undefined}
                   />
                   <ReviewTrail goal={goal} tasks={tasks} show={show} />
                 </>
@@ -1228,9 +1233,11 @@ export function Team({
             !mirror &&
             (finalReview ? (
               <div className="scroll-fade-y max-h-44 overflow-y-auto empty:hidden">
-                <ArtifactList
+                <CycleArtifacts
                   key={p.work.job}
-                  items={cycleArtifacts(finalReview, finalReview.cycle, tasks)}
+                  goal={finalReview}
+                  tasks={tasks}
+                  approve={checkout ? approveDemo : undefined}
                 />
               </div>
             ) : (

@@ -20,17 +20,19 @@ const media: Record<string, string> = {
   mp4: 'video/mp4',
   webm: 'video/webm',
 }
-export type VideoAction = (file: Artifact) => React.ReactNode
+export type VideoAction = (file: Artifact, close: () => void) => React.ReactNode
 type Item = { file: Artifact; source: Task }
 function PreviewFile({
   items,
   index,
   move,
+  close,
   videoAction,
 }: {
   items: Item[]
   index: number
   videoAction?: VideoAction
+  close: () => void
   move: (index: number) => void
 }) {
   const { file, source: task } = items[index]
@@ -88,7 +90,7 @@ function PreviewFile({
   }, [file.id, file.job, file.name, file.caption, file.bytes, source, repo, retry])
   return (
     <Lightbox
-      afterPlayback={videoAction?.(file)}
+      afterPlayback={videoAction?.(file, close)}
       title={file.name}
       caption={file.caption}
       media={state.phase === 'ready' ? state : undefined}
@@ -171,6 +173,7 @@ export function ArtifactFile({
           key={gallery.index}
           videoAction={videoAction}
           {...gallery}
+          close={() => show((active) => (active === gallery ? undefined : active))}
           move={(index) => show({ ...gallery, index })}
         />
       )}

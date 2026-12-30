@@ -98,3 +98,97 @@ test('check coverage needs exact current criteria and distinct sources for opera
     assert.equal(verify({ ...decision, rows }), 'pending')
   }
 })
+
+test('inline approval binds the playing demo to one current, untouched, fully loaded delivery', async () => {
+  const { demoReview } = await import('../src/transcript/demoReview.ts')
+  const steps: Step[] = [{ ...step, slot: 1 }]
+  for (const slot of [2, 3, 4, 5]) {
+    steps.push({
+      ...step,
+      artifacts: [],
+      slot,
+      id: slot,
+      job: 'job-' + slot,
+      role: slot === 5 ? 'Reviewer' : 'Tester',
+      summary: 'VERDICT: PASS',
+      criteria: [{ state: 'pass', evidence: 'zero total' }],
+      verification: { state: 'checked', reason: 'passed' },
+    })
+  }
+  const delivery: Goal = {
+    ...goal,
+    id: 'delivery',
+    repo: 'shop',
+    factoryFlow: 'automatic-v1',
+    status: 'review',
+    feedback: [],
+    steps,
+  }
+  const rows = steps.map(
+    (s) =>
+      ({
+        id: s.id,
+        job: s.job,
+        goal: delivery.id,
+        repo: delivery.repo,
+        goalRole: s.role,
+        goalCycle: s.cycle,
+        stage: 'Review',
+        outcome: 'completed',
+        source: 'Codex',
+        base: 1,
+        acceptance: [{ text: 'Cart total', done: false }],
+        entries: [
+          { kind: 'user', text: 'check' },
+          ...(s.role === 'Builder' ? [{ kind: 'tool', text: demo.name, artifact: demo }] : []),
+        ],
+      }) as Task,
+  )
+  const result = demoReview(delivery, rows, demo)
+  assert.equal(result?.task, rows[4])
+  assert.deepEqual(result?.signoff.visualDecision, confirmation)
+  assert.deepEqual(result?.signoff.acceptance, [{ text: 'Cart total', done: true }])
+  assert.match(result!.signoff.evidence, /zero total/)
+  for (const file of [
+    { ...demo, job: 'foreign' },
+    { ...demo, id: crypto.randomUUID() },
+    { ...demo, caption: 'altered' },
+    { ...demo, created: 2 },
+  ])
+    assert.equal(demoReview(delivery, rows, file), undefined)
+  for (const patch of [
+    { feedback: 'revise' },
+    { following: true },
+    { goalCycle: 1 },
+    { requires: [12] },
+    { side: true },
+    { decision: 'Approved' },
+  ] as Partial<Task>[])
+    assert.equal(
+      demoReview(delivery, [...rows.slice(0, -1), { ...rows[4], ...patch }], demo),
+      undefined,
+    )
+  for (const tasks of [
+    rows.slice(1),
+    [...rows, rows[4]],
+    rows.filter((r) => r.id !== 3),
+    [{ ...rows[0], entries: [] }, ...rows.slice(1)],
+    [{ ...rows[0], repo: 'other' }, ...rows.slice(1)],
+  ])
+    assert.equal(demoReview(delivery, tasks, demo), undefined)
+  assert.equal(demoReview({ ...delivery, cycle: 3 }, rows, demo), undefined)
+  assert.equal(
+    demoReview(
+      {
+        ...delivery,
+        steps: [
+          { ...steps[0], artifacts: [demo, { ...demo, id: crypto.randomUUID() }] },
+          ...steps.slice(1),
+        ],
+      },
+      rows,
+      demo,
+    ),
+    undefined,
+  )
+})

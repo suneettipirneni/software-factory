@@ -134,39 +134,84 @@ test('automatic review revises once and records a local decision without operato
 
 test.describe('recording review', () => {
   test.use({ withRecording: true })
-  test('a fresh Builder demo plays from local storage and can be confirmed', async ({ page }) => {
-    await page.goto('/')
-    await page.getByTitle('Goals', { exact: true }).click()
-    await page.getByRole('button', { name: 'New goal' }).click()
-    await page.getByLabel('Goal title').fill('Verify cart boundaries on video')
-    await page.getByLabel('Desired result').fill('Check the visible empty state.')
-    await page.getByLabel('Success criteria').fill('Price is correct\nEmpty cart works')
-    await page.getByLabel('Team pipeline').click()
-    await page.getByRole('option', { name: 'Automatic review' }).click()
-    await page.getByRole('switch', { name: 'Review visual proof' }).click()
-    await page.getByRole('button', { name: 'Start goal' }).click()
-    await page
-      .getByRole('button', { name: 'Review delivery', exact: true })
-      .click({ timeout: 32000 })
-    const desk = page.locator('.delivery')
-    await desk.getByRole('button', { name: /cart.webm/ }).click()
-    const video = page.getByRole('dialog').locator('video')
-    const signoff = page.getByRole('button', { name: 'Verify demo & approve locally' })
-    await expect(signoff).toHaveCount(0)
-    await video.evaluate(async (el: HTMLVideoElement) => {
-      el.muted = true
-      await el.play()
-    })
-    await expect.poll(() => video.evaluate((el: HTMLVideoElement) => el.videoWidth)).toBe(320)
-    await expect(signoff).toBeVisible()
-    if (process.env.FACTORY_EVIDENCE)
-      await page.screenshot({ path: process.env.FACTORY_EVIDENCE + '/demo-signoff.png' })
-    await signoff.click()
-    await page.getByRole('button', { name: 'View delivery record' }).click()
-    await expect(desk.getByRole('group', { name: 'Visual proof' })).toContainText(
-      'Reviewed · cart.webm',
+  for (const surface of ['Review', 'Team', 'Goals'])
+    test(
+      'a fresh Builder demo plays from local storage and can be confirmed in ' + surface,
+      async ({ page }) => {
+        await page.goto('/')
+        await page.getByTitle('Goals', { exact: true }).click()
+        await page.getByRole('button', { name: 'New goal' }).click()
+        await page.getByLabel('Goal title').fill('Verify cart boundaries on video')
+        await page.getByLabel('Desired result').fill('Check the visible empty state.')
+        await page.getByLabel('Success criteria').fill('Price is correct\nEmpty cart works')
+        await page.getByLabel('Team pipeline').click()
+        await page.getByRole('option', { name: 'Automatic review' }).click()
+        await page.getByRole('switch', { name: 'Review visual proof' }).click()
+        await page.getByRole('button', { name: 'Start goal' }).click()
+        const review = page.getByRole('button', { name: 'Review delivery', exact: true })
+        await expect(review).toBeVisible({ timeout: 32000 })
+        const desk = page.locator('.delivery')
+        const pending = page
+          .getByRole('region', { name: 'Waiting on you' })
+          .getByRole('button', { name: /Check visual proof/ })
+        const crew = page.getByRole('region', { name: 'Cycle sessions' })
+        if (surface === 'Team') {
+          await page.getByTitle('Team', { exact: true }).click()
+          await pending.click()
+        } else if (surface === 'Goals') {
+          await crew.getByRole('button', { name: /artifacts?/ }).click()
+        } else await review.click()
+        const scope =
+          surface === 'Review'
+            ? desk
+            : surface === 'Goals'
+              ? crew
+              : page.locator('.team-message[data-jump=true]')
+        await scope.getByRole('button', { name: /cart.webm/ }).click()
+        const video = page.getByRole('dialog').locator('video')
+        const signoff = page.getByRole('button', { name: 'Verify demo & approve locally' })
+        await expect(signoff).toHaveCount(0)
+        const play = () =>
+          video.evaluate(async (el: HTMLVideoElement) => {
+            el.muted = true
+            await el.play()
+          })
+        await play()
+        if (surface === 'Team') {
+          await expect(signoff).toBeVisible()
+          await page.keyboard.press('Escape')
+          await expect(video).toHaveCount(0)
+          await expect(pending).toBeVisible()
+          await scope.getByRole('button', { name: /cart.webm/ }).click()
+          await expect(video).toBeVisible()
+          await expect(signoff).toHaveCount(0)
+          await play()
+        }
+        await expect.poll(() => video.evaluate((el: HTMLVideoElement) => el.videoWidth)).toBe(320)
+        await expect(signoff).toBeVisible()
+        await page.getByRole('dialog').getByRole('button', { name: '2 checks passed' }).click()
+        const checks = page.locator('[data-slot=popover-content]')
+        await expect(checks).toContainText('Empty cart works')
+        await expect(checks).toContainText('Price is correct')
+        if (process.env.FACTORY_EVIDENCE)
+          await page.screenshot({
+            path: process.env.FACTORY_EVIDENCE + '/demo-signoff-' + surface + '.png',
+          })
+        await page.keyboard.press('Escape')
+        await signoff.click()
+        await expect(video).toHaveCount(0)
+        if (surface !== 'Review') {
+          await expect(desk).toHaveCount(0)
+          if (surface === 'Team') await expect(pending).toHaveCount(0)
+          await page.reload()
+          await page.getByTitle('Goals', { exact: true }).click()
+        }
+        await page.getByRole('button', { name: 'View delivery record' }).click()
+        await expect(desk.getByRole('group', { name: 'Visual proof' })).toContainText(
+          'Reviewed · cart.webm',
+        )
+      },
     )
-  })
 })
 
 test('visual proof holds a successful run for an operator and reopening clears the confirmation', async ({

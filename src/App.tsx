@@ -608,6 +608,7 @@ export default function App() {
                     />
                   ) : view === 'Goals' ? (
                     <Goals
+                      approveDemo={(task, proof) => store.approve(task, undefined, proof)}
                       key={JSON.stringify([target, goalId])}
                       launchEnabled={available}
                       initialTeam={teamId}
@@ -735,6 +736,7 @@ export default function App() {
                     />
                   ) : view === 'Team' ? (
                     <Team
+                      approveDemo={(task, proof) => store.approve(task, undefined, proof)}
                       viewFixes={viewFixes}
                       inspectBranch={
                         target === connection?.project

@@ -1,3 +1,5 @@
+import { DemoApproval } from './DemoApproval'
+import { demoReview } from './demoReview'
 import { flushSync } from 'react-dom'
 import { reviewRevision, type DeliveryRequest } from '../../shared/reviewRevision'
 import { canRecheck, outputHold, reviewState } from '../../shared/automaticReview'
@@ -446,36 +448,21 @@ function ReviewDesk({
             videoAction={(file) => {
               if (
                 !prepared ||
-                visual?.phase !== 'pending' ||
-                visual.recordings.length !== 1 ||
-                visual.recordings[0].id !== file.id ||
-                visual.recordings[0].job !== file.job ||
+                !goal ||
                 repairBlock ||
                 decision.phase !== 'ready' ||
                 clips.phase === 'attaching'
               )
                 return null
+              const review = demoReview(goal, tasks, file)
+              if (!review || review.task.job !== task.job) return null
               return (
-                <div className="flex flex-wrap items-center gap-2">
-                  {save.phase === 'rejected' && (
-                    <span role="alert" className="text-xs text-destructive">
-                      {save.message}
-                    </span>
-                  )}
-                  <Button
-                    size="sm"
-                    disabled={saving}
-                    onClick={() =>
-                      submit({
-                        ...prepared,
-                        visualDecision: { kind: 'recording', file: file.id, job: file.job },
-                      })
-                    }
-                  >
-                    <Check />
-                    {saving ? 'Saving…' : 'Verify demo & approve locally'}
-                  </Button>
-                </div>
+                <DemoApproval
+                  title={goal.title}
+                  signoff={review.signoff}
+                  save={save}
+                  submit={() => submit(review.signoff)}
+                />
               )
             }}
           />
