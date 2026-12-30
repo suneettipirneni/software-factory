@@ -15,6 +15,7 @@ export type Plan = {
   history?: string
   thread?: ThreadBrief
   askedIn?: string
+  after?: string
   repo?: string
   team?: string
   speakers: Speaker[]
@@ -133,6 +134,11 @@ function inScope(plan: Plan, root: TeamPost) {
   )
     return false
   if (!plan.speakers.length) return false
+  if (
+    plan.after &&
+    (!plan.askedIn || plan.limit !== 1 || plan.thread?.messages.length !== 1 || plan.thread.focus)
+  )
+    return false
   if (plan.askedIn !== undefined) {
     if (
       plan.askedIn !== channel ||
@@ -466,6 +472,7 @@ export function turnRequest(
     turn: turns + 1,
     limit,
   }
+  if (d.after) throw Error('The earlier answer must be verified before sending.')
   const focus =
     d.thread?.focus &&
     'The operator is replying specifically to the excerpt marked replyTarget. Resolve references against it. Answer the current operator message, not an older question.'

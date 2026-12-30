@@ -178,7 +178,7 @@ test(
       await choose('Turn limit', '3')
       await run.click()
       await message.fill('Unrelated local reply')
-      await page.getByText('Post', { exact: true }).click()
+      await page.getByRole('button', { name: 'Post only', exact: true }).click()
       await expect(message).toHaveText('')
       await message.fill('Verify accessibility')
       await page.getByRole('button', { name: 'Guide Builder', exact: true }).click()

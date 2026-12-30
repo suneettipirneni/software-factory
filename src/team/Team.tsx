@@ -1,5 +1,6 @@
 import { ChangingText } from '@/components/ui/changing-text'
-import { continuation, followUp } from './continuation'
+import { pendingFollowUp } from './pendingFollowUp'
+import { continues, continuation, followUp } from './continuation'
 import { RecentAnswers } from './RecentAnswers'
 import { recentAnswers } from './answerPicker'
 import { PendingReplies } from './PendingReplies'
@@ -220,7 +221,21 @@ export function Team({
       replyingTo,
     )
     if (edited && !draft.trim() && message.trim())
-      updateLink({ type: 'begin', key, latest, now: Date.now() })
+      updateLink({
+        type: 'begin',
+        key,
+        latest,
+        now: Date.now(),
+        live:
+          !parent &&
+          !search &&
+          !pinned &&
+          canQueue &&
+          live?.root.channel === channel &&
+          scope.at(-1)?.id === live.root.id
+            ? live
+            : undefined,
+      })
     return edited
   }
   const channelsRef = useRef<HTMLElement>(null)
@@ -378,6 +393,8 @@ export function Team({
     !search && !pinned && !live && recent[0] && recent[0].answer === scope.at(-1)
       ? recent[0]
       : undefined
+  const waitingTarget =
+    link.phase === 'waiting' && link.key === key && continues(draft) ? link : undefined
   const suggested = followUp(link, key, draft, latest)
   const followContext =
     suggested && latest?.answer.parent
@@ -398,7 +415,9 @@ export function Team({
     !(open && chat.deliveries.length) &&
     !waitingForAnswer &&
     !possibleDuplicate
-      ? channelReply(repo, channel, agents, context ?? followContext, relays.recipients)
+      ? waitingTarget
+        ? pendingFollowUp(waitingTarget, repo, channel, agents, posts)
+        : channelReply(repo, channel, agents, context ?? followContext, relays.recipients)
       : undefined
   const shift = shiftMessages(chat.live, posts, inbox.actions)
   const timeline =
@@ -1815,6 +1834,16 @@ export function Team({
                       : (canQueue ? 'Queue for ' : 'Send to ') + person?.name + ' · Read only'}
                 </span>
               </div>
+            )}
+            {waitingTarget && automatic && (
+              <ReplyTarget
+                quote={waitingTarget.question}
+                after={automatic.phase === 'ready' ? automatic.name : 'earlier reply'}
+                clear={() => {
+                  updateLink({ type: 'clear' })
+                  composer.current?.focus()
+                }}
+              />
             )}
             {suggested && automatic?.phase === 'ready' && latest && (
               <ReplyTarget

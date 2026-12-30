@@ -1,3 +1,4 @@
+import { resolveFollowUp } from './pendingFollowUp'
 import { editPost, pendingReplies } from './replyStatus'
 import { replyQueue, type PendingReply } from './channelReply'
 import { ciPost, type CiBrief } from './ciDiscussion'
@@ -101,7 +102,14 @@ export function useTeam(store: ReturnType<typeof useTasks>) {
       if (now.phase !== 'starting' || now.turn !== turn) return
       const task = retry
         ? await retry.retry()
-        : await store.create(turnRequest(turn, latest.current, store.tasks), true)
+        : await store.create(
+            turnRequest(
+              resolveFollowUp(turn, latest.current, store.tasks),
+              latest.current,
+              store.tasks,
+            ),
+            true,
+          )
       if (turn.attempt) receipts.current.delete(turn.attempt)
       send({ type: 'admitted', turn, task })
     } catch (error) {

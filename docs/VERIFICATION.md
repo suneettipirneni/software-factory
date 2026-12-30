@@ -577,3 +577,21 @@ The development Electron window reported native controls at (14,14), a 42px
 toolbar and clickable search with the rail expanded, collapsed, narrowed to
 an 800px window and restored. Renderer screenshots omit native traffic lights.
 Check the packaged build visually in fullscreen and windowed mode before release.
+
+## Queued follow-ups · December 30, 2026
+
+`node --experimental-strip-types tests/team-picker-live.cjs --signed-in --channel --queued`
+sent a follow-up at 2.3 seconds with the initial Lead turn still in progress.
+One job had been requested. The second request included the original question
+and its verified answer as the reply target. The answers were −300 and 300.
+At 25.4 seconds both replies were present after restart, with two read-only
+jobs in total, intact quote navigation and unchanged source.
+
+For UI review, use `src/team/Team.tsx` and `src/team/ReplyTarget.tsx`.
+Ask Builder a question in general, then type “What if the price is zero?”
+while Builder is typing. Check the quoted question, clear it to restore
+Lead, then retype and queue it. The browser case in `tests/channel-replies.spec.ts`
+also posts an unrelated billing note and checks that it stays out of the request.
+Only single-agent, top-level channel questions offer this pending target.
+A missing answer, replaced job, ambiguous source or wrong project must never
+fall back to a fresh unrelated question.

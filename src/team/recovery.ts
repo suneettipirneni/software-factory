@@ -15,6 +15,7 @@ export function checkpoint(turn: DiscussionTurn, status: DiscussionCheckpoint['s
     attempt: turn.attempt,
     team: turn.team,
     askedIn: turn.askedIn,
+    after: turn.after,
     history: turn.history,
     thread: turn.thread,
     // Older profiles omit effort. Persist the same fallback used by turnRequest.
@@ -49,6 +50,7 @@ export function restoreTurn(post: Topic): DiscussionTurn | undefined {
     team: c.team,
     ...(c.history !== undefined ? { history: c.history } : {}),
     ...(c.thread ? { thread: c.thread } : {}),
+    ...(c.after ? { after: c.after } : {}),
     ...(c.askedIn ? { askedIn: c.askedIn } : {}),
     speakers: c.speakers,
     turns: c.turns,

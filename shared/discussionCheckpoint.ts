@@ -52,6 +52,7 @@ export const discussionCheckpoint = z
     history: z.string().max(24000).optional(),
     thread: threadBrief.optional(),
     askedIn: z.string().regex(validChannel).optional(),
+    after: z.uuid().optional(),
     speakers: z.array(speaker).min(1).max(10),
     limit: z.number().int().min(1).max(10),
     turns: z.number().int().min(0).max(9),
@@ -72,6 +73,12 @@ export const discussionCheckpoint = z
           c.thread.channel === c.channel &&
           c.root !== c.thread.parent &&
           !c.thread.messages.some((m) => m.id === c.root))) &&
+      (!c.after ||
+        (c.after !== c.attempt &&
+          c.askedIn === c.channel &&
+          c.limit === 1 &&
+          c.thread?.messages.length === 1 &&
+          !c.thread.focus)) &&
       unique.size === c.speakers.length &&
       c.turns < c.limit &&
       (c.turns === 0) === (c.previous === undefined) &&

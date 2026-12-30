@@ -6,11 +6,13 @@ import type { QuotedReply } from '../../shared/contracts'
 export function ReplyTarget({
   quote,
   recipient,
+  after,
   jump,
   clear,
 }: {
   quote: QuotedReply
   recipient?: string
+  after?: string
   jump?: () => void
   clear?: () => void
 }) {
@@ -28,7 +30,7 @@ export function ReplyTarget({
       >
         <CornerDownRight className="size-3 shrink-0" />
         <strong className="max-w-[60%] shrink-0 truncate" title={label}>
-          Replying to {label}
+          {after ? 'Follow up with ' + after : 'Replying to ' + label}
         </strong>
         <span className="truncate">
           <InlineExcerpt text={quote.body} />

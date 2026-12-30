@@ -347,3 +347,49 @@ test('Enter queues a named pair, then continues the last agent’s answer in pla
   expect(sent[3]).toContain('Check the discount')
   expect(sent[3]).not.toContain('Check prices')
 })
+
+test('an in-flight follow-up waits for the named agent and uses only their answer', async ({
+  page,
+}) => {
+  const calls: { prompt: string; origin: { reporter: string } }[] = []
+  let release!: () => void
+  const held = new Promise<void>((resolve) => {
+    release = resolve
+  })
+  await page.route('**/api/start', async (route) => {
+    calls.push(route.request().postDataJSON())
+    if (calls.length === 1) await held
+    await route.continue()
+  })
+  await page.goto('/')
+  await page.getByTitle('Team', { exact: true }).click()
+  const field = page.getByLabel('Team message', { exact: true })
+  await field.fill('@Builder Inspect the refund calculation')
+  await field.press('Enter')
+  try {
+    await expect(page.getByRole('status', { name: 'Builder is typing' })).toBeVisible()
+    await field.fill('What if the price is negative?')
+    await expect(page.getByText('Follow up with Builder')).toBeVisible()
+    await page.getByLabel('Clear reply target').click()
+    await expect(page.getByRole('button', { name: 'Queue for Lead' })).toBeVisible()
+    await field.fill('')
+    await field.fill('What if the price is zero?')
+    await expect(page.getByRole('button', { name: 'Queue for Builder' })).toBeVisible()
+    await field.press('Enter')
+    await expect(page.getByText('Reply queued · Builder')).toBeVisible()
+    await field.fill('Unrelated billing data')
+    await page.getByRole('button', { name: 'Post', exact: true }).click()
+    expect(calls).toHaveLength(1)
+  } finally {
+    release()
+  }
+  await expect(page.locator('[data-chat-receipt^="discussion-"]')).toHaveCount(2, {
+    timeout: 18000,
+  })
+  expect(calls.map((c) => c.origin.reporter)).toEqual(['Builder', 'Builder'])
+  expect(calls[1].prompt).toContain('Inspect the refund calculation')
+  expect(calls[1].prompt).toContain('**Factory** ready')
+  expect(calls[1].prompt).toContain('"replyTarget":true')
+  expect(calls[1].prompt).toContain('What if the price is zero?')
+  expect(calls[1].prompt).not.toContain('Unrelated billing data')
+})
