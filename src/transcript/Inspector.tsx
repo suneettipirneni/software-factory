@@ -1,3 +1,4 @@
+import { sessionBrief } from '../goals/sessionBrief'
 import { standaloneSession } from '../tasks/taskCollection'
 import { recordedWrites, ShellWrites } from './ShellWrites'
 import type { TranscriptJump } from '../team/transcriptJump'
@@ -18,6 +19,7 @@ import { blockers } from '../../shared/deliveries'
 import { motion } from 'motion/react'
 import { useLayoutEffect, useMemo, useEffect, useCallback, lazy, Suspense, useState } from 'react'
 import {
+  Target,
   CornerUpRight,
   Globe,
   ClipboardList,
@@ -91,6 +93,7 @@ export function Inspector({
   queue,
   inspectCheckout,
   openGoals,
+  planGoal,
   create,
   references,
   tasks: inbox,
@@ -126,6 +129,7 @@ export function Inspector({
   queue: number[] | undefined
   inspectCheckout?: () => void
   openGoals: () => void
+  planGoal?: (brief: NonNullable<ReturnType<typeof sessionBrief>>) => void
   create: ReturnType<typeof import('../tasks/useTasks').useTasks>['create']
   references: import('../workspace/library').RecordItem[]
   tasks: Task[]
@@ -247,6 +251,7 @@ export function Inspector({
   const waiting = blockers(task, tasks)
   const blocked = waiting.length > 0
   const action = scheduleAction(task)
+  const brief = planGoal && checkoutProject ? sessionBrief(task, checkoutProject) : undefined
   const done = task.stage === 'Done',
     codex = task.source === 'Codex',
     live = codex && task.following
@@ -378,6 +383,12 @@ export function Inspector({
             {wide ? <Minimize2 /> : <Maximize2 />}
           </Button>
           <Menu label="Session actions" icon trigger={<Ellipsis />}>
+            {brief && planGoal && (
+              <DropdownMenuItem onSelect={() => planGoal(brief)}>
+                <Target />
+                Plan goal from session
+              </DropdownMenuItem>
+            )}
             {followOnFloor && task.stage !== 'Done' && (
               <DropdownMenuItem onSelect={followOnFloor}>
                 <Layers />

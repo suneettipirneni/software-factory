@@ -1,3 +1,4 @@
+import { sessionCode } from '../../shared/sessionCode'
 import { supportsFactoryFlow } from '../../shared/factoryFlow'
 import { FlowSummary } from './Flow'
 import { useReducer, useRef, useState } from 'react'
@@ -43,6 +44,7 @@ type Props = {
   initialTeam?: string
   agents: RecordItem[]
   control: ReturnType<typeof useGoals>
+  fromSession?: number
   seed?: Pick<GoalInput, 'title' | 'instructions' | 'checks' | 'source' | 'visualReview'>
   thread?: ThreadSelection
   draft?: GoalDraft
@@ -59,6 +61,7 @@ export function GoalComposer({
   agents,
   control,
   seed,
+  fromSession,
   draft,
   launchEnabled = true,
   thread,
@@ -192,6 +195,13 @@ export function GoalComposer({
   return (
     <Dialog
       wide
+      description={
+        fromSession !== undefined
+          ? 'From ' +
+            sessionCode(fromSession) +
+            ' · Edit the original brief and checks. The team starts read-only with a fresh review.'
+          : undefined
+      }
       title={draft ? 'Edit goal draft' : 'New delivery goal'}
       close={() => !busy && cancel()}
     >

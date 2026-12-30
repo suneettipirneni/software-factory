@@ -1,3 +1,5 @@
+import { NewWork } from './workspace/NewWork'
+import { sessionBrief } from './goals/sessionBrief'
 import type { TranscriptJump } from './team/transcriptJump'
 import { ChangingText } from '@/components/ui/changing-text'
 import type { CiTopic } from '../shared/ciTopic'
@@ -28,7 +30,7 @@ import './workspace/density.css'
 import { Crew } from './workspace/Crew'
 import type { SessionView } from '../shared/contracts'
 import { lazy, Suspense, useEffect, useState } from 'react'
-import { Plus, Search, Bell, ChevronRight } from 'lucide-react'
+import { Plus, Search, Bell, ChevronRight, Target } from 'lucide-react'
 import { MotionConfig } from 'motion/react'
 import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
@@ -61,6 +63,9 @@ import type { Task } from './tasks/types'
 const ProjectFixes = lazy(() => import('./team/ProjectFixes'))
 const TaskList = lazy(() => import('./tasks/TaskList').then((m) => ({ default: m.TaskList })))
 const Team = lazy(() => import('./team/Team').then((m) => ({ default: m.Team })))
+const GoalComposer = lazy(() =>
+  import('./goals/GoalComposer').then((m) => ({ default: m.GoalComposer })),
+)
 const Goals = lazy(() => import('./goals/Goals').then((m) => ({ default: m.Goals })))
 const Teams = lazy(() => import('./goals/Teams').then((m) => ({ default: m.Teams })))
 const LibraryView = lazy(() =>
@@ -228,6 +233,13 @@ export default function App() {
   function close() {
     open('')
   }
+  const [brief, setBrief] = useState<ReturnType<typeof sessionBrief>>()
+  const goalConnection = connection?.project === target ? connection : undefined
+  function planGoal(source?: ReturnType<typeof sessionBrief>) {
+    if (!goalConnection || (source && source.project !== target)) return
+    setBrief(source)
+    open('Plan goal')
+  }
   const [goalId, chooseGoal] = useState<string>()
   const [teamId, chooseTeam] = useState<string>()
   const [runVisit, visitRun] = useState(0)
@@ -296,10 +308,20 @@ export default function App() {
   useEffect(() => {
     function key(e: KeyboardEvent) {
       if (e.defaultPrevented) return
-      // Opening another composer would replace its queue identity while
-      // React retains the existing fields, including any pinned evidence.
-      if (modal === 'New session' && (e.metaKey || e.ctrlKey) && ['k', 'n'].includes(e.key)) {
+      const shortcut = e.metaKey || e.ctrlKey
+      const goalKey = shortcut && e.shiftKey && e.key.toLowerCase() === 'g'
+      // A workspace shortcut must never replace a mounted editor or its source.
+      if (
+        shortcut &&
+        (goalKey || ['k', 'n'].includes(e.key)) &&
+        (modal || document.querySelector('[role="dialog"][data-state="open"]'))
+      ) {
         e.preventDefault()
+        return
+      }
+      if (goalKey && goalConnection) {
+        e.preventDefault()
+        planGoal()
         return
       }
       if ((e.metaKey || e.ctrlKey) && e.key === 'k') {
@@ -320,7 +342,7 @@ export default function App() {
     }
     window.addEventListener('keydown', key)
     return () => window.removeEventListener('keydown', key)
-  }, [modal, expanded, wide])
+  }, [modal, expanded, wide, goalConnection, target])
   useEffect(() => {
     if (store.warning) {
       toast(store.warning)
@@ -429,10 +451,10 @@ export default function App() {
             >
               <Bell />
             </Button>
-            <Button className="new" aria-label="New session" onClick={() => start()}>
-              <Plus data-icon="inline-start" />
-              <span>New session</span>
-            </Button>
+            <NewWork
+              session={() => start()}
+              goal={goalConnection && view !== 'Goals' ? () => planGoal() : undefined}
+            />
           </header>
           <main className={'desk ' + (selected ? 'inspecting' : '')}>
             <SplitView
@@ -523,6 +545,7 @@ export default function App() {
                               }
                             : undefined
                         }
+                        planGoal={goalConnection ? planGoal : undefined}
                         openGoals={() => {
                           navigate('Goals')
                           chooseGoal(selected.goal)
@@ -880,6 +903,24 @@ export default function App() {
             />
           </Suspense>
         )}
+        {modal === 'Plan goal' && goalConnection && (!brief || brief.project === target) && (
+          <Suspense fallback={null}>
+            <GoalComposer
+              connection={goalConnection}
+              teams={library.pipelines}
+              agents={library.list('Agents')}
+              control={store.control}
+              launchEnabled={available}
+              seed={brief?.seed}
+              fromSession={brief?.session}
+              close={close}
+              started={(goal) => {
+                navigate('Goals')
+                chooseGoal(goal.id)
+              }}
+            />
+          </Suspense>
+        )}
         {modal === 'New session' && (
           <NewTask
             runner={runner}
@@ -951,6 +992,16 @@ export default function App() {
             <CommandList>
               <CommandEmpty>No results</CommandEmpty>
               <CommandGroup heading="Actions">
+                {goalConnection && (
+                  <CommandItem
+                    value="New goal delivery team build test review"
+                    onSelect={() => planGoal()}
+                  >
+                    <Target />
+                    New goal
+                    <span className="ml-auto text-xs text-muted-foreground">Team delivery</span>
+                  </CommandItem>
+                )}
                 <CommandItem onSelect={() => start()}>
                   <Plus />
                   New session

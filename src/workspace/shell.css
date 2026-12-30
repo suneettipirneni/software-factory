@@ -494,3 +494,20 @@ h3 {
 .rail button[aria-current='page'] svg {
   color: var(--lilac);
 }
+
+.topbar .new-session[data-slot] {
+  height: 31px;
+  gap: 6px;
+  padding-inline: 8px;
+  font-size: 13px;
+}
+@media (max-width: 1180px) {
+  .topbar .new-session span {
+    display: none;
+  }
+}
+@media (max-width: 760px) {
+  .topbar .new-goal[data-slot] {
+    display: none;
+  }
+}

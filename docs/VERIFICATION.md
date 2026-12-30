@@ -1,5 +1,13 @@
 # Factory verification · 28 December 2026
 
+## 30 December 2026 · From a session to a delivery goal
+
+In isolated Chromium with the fixture runner, a completed refund investigation opened an editable goal. Workspace shortcuts left the editor intact. After saving, reloading and reopening the draft, the new success criterion remained and Builder edits were off. The only launch request was the original session. The toolbar at 1100 and 1440 px, keyboard shortcut and workspace search all exposed the team workflow.
+
+The first automatic review run stopped on cycle two because the fixture tried to attach a missing image. Supplying the example image let the same scenario reach local approval. A separate open-ended goal paused on repeated failures, kept **No maximum** through reload and reached review in cycle three after guidance. These checks exercise UI and orchestration with scripted responses. They do not assess model quality.
+
+Run `tests/new-work.spec.ts` and `tests/stalled-goal.spec.ts` with `FACTORY_EVIDENCE` set to a writable directory to capture toolbar, draft and paused goal screenshots.
+
 ## 30 December 2026 · Ask the author of a goal handoff
 
 A 1440 × 900 Chromium run opened Team → #goals in a copy of the eight-assignment queue journal. I quoted a Builder handoff and asked why an older completion could not delete a replacement delivery after `forget`. The browser intercepted the launch and allowed only one read-only turn for profile `build` with the selected quote and question. The signed-in CLI used a test launcher in the disposable project. The UI showed Builder typing. The model read the numbered source and cited the promise identity guard on line 12 of `queue.mjs`, correctly explaining both fulfillment and rejection. SQLite recorded nine jobs, the new one completed with a null thread, and the goal JSON remained byte-identical. This exercised one real answer, without testing OAuth or measuring response quality across models.
