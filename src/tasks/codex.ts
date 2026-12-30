@@ -1,3 +1,4 @@
+import { sessionPrompt } from '../../shared/sessionResult.ts'
 import { request as post, headers } from '../workspace/storage'
 import { useEffect, useState, useRef } from 'react'
 import type { Task, Entry } from './types'
@@ -98,7 +99,7 @@ export async function run(
     () => post<{ id: string }>('start', payload),
     (id, signal) => events(id, 0, signal),
   )
-  const entries: Entry[] = [...(previous?.entries || []), { kind: 'user', text: payload.prompt }]
+  const entries: Entry[] = [...(previous?.entries || []), sessionPrompt(payload.prompt, previous)]
   return {
     job: id,
     startedAt: Date.now(),

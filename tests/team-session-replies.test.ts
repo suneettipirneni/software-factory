@@ -1,3 +1,4 @@
+import { sessionPrompt } from '../shared/sessionResult.ts'
 import { waitingRequests } from '../src/team/waiting.ts'
 import { projectChat, shiftMessages } from '../src/team/projectChat.ts'
 import test from 'node:test'
@@ -645,4 +646,52 @@ test('only a distinct completed result attaches to the latest current session no
     { goal: 'other' },
   ])
     assert.deepEqual(results(patch), [])
+})
+
+test('two resumed answers stay with their own note through a third running or interrupted turn', () => {
+  const turn = (job: string, prior?: Task): Task => {
+    const prefix = [...(prior?.entries ?? []), sessionPrompt('Start ' + job, prior)]
+    return {
+      ...task,
+      job,
+      following: false,
+      outcome: 'completed',
+      base: prefix.length,
+      entries: [
+        ...prefix,
+        note({ job, id: job, kind: 'finding', body: 'Same finding.' }),
+        { kind: 'assistant', text: 'Result ' + job },
+      ],
+    }
+  }
+  const first = turn('first')
+  const second = turn('second', first)
+  const third = turn('third', second)
+  const answers = (work: Task) =>
+    buildFeed(repo, [], [work], [])
+      .filter((p) => p.sessionResult)
+      .map((p) => [p.id, p.sessionResult])
+  const previous = [
+    ['team-update-first', 'Result first'],
+    ['team-update-second', 'Result second'],
+  ]
+  assert.deepEqual(answers({ ...third, following: true, outcome: 'running' }), previous)
+  assert.deepEqual(answers({ ...third, outcome: 'interrupted' }), previous)
+  assert.deepEqual(answers(third), [...previous, ['team-update-third', 'Result third']])
+  const entries = third.entries.slice()
+  const prompt = entries[6]
+  for (const previousResult of [
+    undefined,
+    entries[3].previousResult,
+    { ...prompt.previousResult!, index: 2 },
+    { ...prompt.previousResult!, note: 'first' },
+    { ...prompt.previousResult!, job: 'first' },
+  ]) {
+    entries[6] = { ...prompt, previousResult }
+    assert.deepEqual(
+      answers({ ...third, following: true, entries: entries.slice() }),
+      previous.slice(0, 1),
+    )
+  }
+  assert.equal(sessionPrompt('retry', { ...first, outcome: 'failed' }).previousResult, undefined)
 })

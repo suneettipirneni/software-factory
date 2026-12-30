@@ -1,3 +1,4 @@
+import { sessionPrompt } from '../../shared/sessionResult.ts'
 import { untouchedReview } from '../../shared/automaticReview.ts'
 import { isDeepStrictEqual } from 'node:util'
 import { revisionOf } from '../revisions.ts'
@@ -52,7 +53,7 @@ export function admissionRow(input: Admission, rows: Rows, job: string, now: num
   const action = intent(input, prior)
   const previous = action.phase === 'resume' ? action.previous : undefined
   const context = input.session
-  const entries = [...(previous?.entries ?? []), { kind: 'user' as const, text: input.prompt }]
+  const entries = [...(previous?.entries ?? []), sessionPrompt(input.prompt, previous)]
   const initial = previous ?? {
     ...context,
     automation: prior?.automation ?? context?.automation,
@@ -123,11 +124,42 @@ function evidence(row: Session) {
     ],
   )
   const base = typeof row.base === 'number' ? row.base : undefined
-  const prompts: [number, string][] = []
+  const prompts: unknown[] = []
   const limit = Math.min(base ?? 1, row.entries.length)
   for (let index = 0; index < limit; index++) {
     const entry = row.entries[index]
-    if (entry.kind === 'user') prompts.push([index, entry.text])
+    if (entry.kind !== 'user') continue
+    const pin = entry.previousResult
+    // Preserve existing launch digests for ordinary and pre-upgrade prompts.
+    if (!pin) prompts.push([index, entry.text])
+    else {
+      const result = row.entries[pin.index]
+      const source = row.entries[pin.noteIndex]
+      const note = source?.teamUpdate
+      prompts.push([
+        index,
+        entry.text,
+        pin.job,
+        pin.note,
+        pin.noteIndex,
+        pin.index,
+        result?.kind,
+        result?.text,
+        Boolean(result?.streaming),
+        source?.kind,
+        note && [
+          note.id,
+          note.job,
+          note.repo,
+          note.source,
+          note.author,
+          note.kind,
+          note.body,
+          note.created,
+          note.replyTo,
+        ],
+      ])
+    }
   }
   // Unpinned jobs retain the exact pre-investigation digest across upgrades.
   const original = [references, receipts, base, prompts]

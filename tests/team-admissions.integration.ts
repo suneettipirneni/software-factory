@@ -307,3 +307,49 @@ test('Team handoffs keep a local journal without a Codex resume handle across re
   assert.equal(events[0].thread_id, undefined)
   assert.ok(events.some((event) => event.type === 'team.update'))
 })
+
+test('resume preserves the exact previous Team answer through lost acknowledgement and reimport', (t) => {
+  const { db, snapshot, save, reject } = fixture(t)
+  const job = crypto.randomUUID()
+  db.start(job, launch.access, launch)
+  db.append(job, 0, '{"type":"turn.completed"}', 'thread', 'completed')
+  const update = {
+    job,
+    id: crypto.randomUUID(),
+    repo: root.repo,
+    author: 'Tester',
+    source: 147,
+    kind: 'finding' as const,
+    body: 'Found it.',
+    created: 140,
+  }
+  const initial = snapshot()
+  const completed: Row = {
+    ...initial,
+    following: false,
+    outcome: 'completed',
+    entries: [
+      ...initial.entries,
+      { kind: 'status', text: update.body, teamUpdate: update },
+      { kind: 'assistant', text: 'Original answer.' },
+    ],
+  }
+  assert.equal(save(completed), 'saved')
+  db.start(crypto.randomUUID(), launch.access, { ...launch, id: job, prompt: 'Try again' })
+  const resumed = snapshot()
+  const pin = resumed.entries.at(-1)?.previousResult
+  assert.deepEqual(pin, { job, note: update.id, noteIndex: 1, index: 2 })
+  const rewrite = (i: number, patch: Partial<Row['entries'][number]>) => ({
+    ...resumed,
+    entries: resumed.entries.map((e, j) => (i === j ? { ...e, ...patch } : e)),
+  })
+  reject(rewrite(3, { previousResult: undefined }))
+  assert.equal(save(resumed), 'saved')
+  reject(rewrite(2, { text: 'Replacement answer.' }))
+  reject(rewrite(1, { teamUpdate: { ...update, author: 'Someone else' } }))
+  reject(rewrite(1, { teamUpdate: { ...update, body: 'A different finding' } }))
+  reject(rewrite(2, { streaming: true }))
+  assert.equal(save(), 'saved')
+  reject(rewrite(2, { text: 'Replacement answer.' }))
+  assert.equal(save(resumed), 'saved')
+})

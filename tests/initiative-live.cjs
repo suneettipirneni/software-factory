@@ -1,5 +1,6 @@
-// One opt-in signed-in Codex turn. No prompt instruction to reproduce, run
-// tests, or post in Team. The exercise checks those choices independently.
+// The first signed-in Codex turn gets no instruction to reproduce, test or
+// post in Team. --follow-up adds a second turn that explicitly requests a
+// boundary check and a finding to verify the original result survives.
 const { chromium, expect } = require('@playwright/test')
 const {
   mkdirSync,
@@ -144,6 +145,55 @@ async function run() {
   log(
     'Failed before the edit, passed after it. Original tests intact. Independent rerun passed. Team saw the finding before the change and the handoff after verification.',
   )
+  if (process.argv.includes('--follow-up')) {
+    const first = notes.at(-1).update
+    const content = (note) =>
+      p.locator('[data-message-id="team-update-' + note.id + '"] [data-slot="collapsible-content"]')
+    const before = await content(first).innerText()
+    const code = 'SF-' + first.source
+    await p.getByRole('button', { name: 'Open ' + code, exact: true }).click()
+    const prompt =
+      'Check netCents(125,125) and netCents(125,124) with a local command. Do not edit files or use the network. Post a short finding in Team with the two results, then explain the boundary in your final answer.'
+    await label('Message').fill(prompt)
+    await label('Send to Codex').click()
+    await expect(p.locator('.inspector .log')).toContainText(prompt)
+    await expect(p.locator('.inspector .status')).toHaveText('In review', { timeout: 150000 })
+    await shot('06-follow-up', 'Follow-up verification in the original session')
+    const read = new DatabaseSync(db, { readOnly: true })
+    const runs = read.prepare('select outcome from jobs').all()
+    const follow = read
+      .prepare('select body from events order by seq')
+      .all()
+      .map((r) => JSON.parse(r.body))
+      .filter((e) => e.type === 'team.update' && e.update.job !== first.job)
+      .at(-1)?.update
+    read.close()
+    assert.deepEqual(
+      runs.map((r) => r.outcome),
+      ['completed', 'completed'],
+    )
+    assert.equal(follow?.source, first.source)
+    assert.equal(follow?.repo, first.repo)
+    await p.reload()
+    await p.getByTitle('Sessions', { exact: true }).click()
+    await p.getByText('Checkout discounts', { exact: true }).first().click()
+    await p.getByTitle('Session actions').click()
+    await p.getByText('Open team thread', { exact: true }).click()
+    await expect(result).toHaveCount(2)
+    for (const note of [first, follow]) {
+      await p
+        .locator('[data-message-id="team-update-' + note.id + '"]')
+        .getByRole('button', { name: 'Session result', exact: true })
+        .click()
+      await expect(content(note)).toContainText(/\S/)
+    }
+    assert.equal(await content(first).innerText(), before)
+    assert.notEqual(await content(follow).innerText(), before)
+    await shot('07-reloaded', 'Both answers attached to their own updates after reload')
+    log(
+      'Two completed jobs in one session. The original answer was unchanged after resume and reload.',
+    )
+  }
 }
 run()
   .catch(async (e) => {

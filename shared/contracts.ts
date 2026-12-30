@@ -231,6 +231,14 @@ export const task = z
           kind: z.enum(['user', 'assistant', 'tool', 'diff', 'status']),
           artifact: artifact.optional(),
           teamUpdate: teamUpdate.optional(),
+          previousResult: z
+            .strictObject({
+              job: z.uuid(),
+              note: z.uuid(),
+              noteIndex: z.number().int().nonnegative(),
+              index: z.number().int().nonnegative(),
+            })
+            .optional(),
           blockerId: z.uuid().optional(),
           text: z.string(),
           detail: z.string().optional(),

@@ -1,5 +1,11 @@
 # Factory verification · 28 December 2026
 
+## 30 December 2026 · Team results across follow-ups
+
+Run `pnpm build` and `node --experimental-strip-types tests/initiative-live.cjs --follow-up` with Chromium and a local Codex login. This uses two real turns in one disposable workspace-write session. In the local journal `initiative-NHz7t0`, the first turn reproduced the negative checkout total, edited only the implementation, posted a finding and a handoff, then passed an independent rerun of the original suite. The second turn verified that an equal discount leaves zero cents and a discount one cent below the price leaves one cent. The runner recorded two completed jobs. The browser reloaded Team and compared the first expanded answer against its text before the follow-up. See `05-result.png`, `06-follow-up.png` and `07-reloaded.png`.
+
+The previous answer is linked when a new prompt is admitted. Already resumed turns without a recorded link stay in the transcript. The fixture in `tests/team-publisher.spec.ts` also covers guidance while running and two reloads. SQLite coverage in `tests/team-admissions.integration.ts` rejects altered attribution or answer text after acknowledgement and reimport.
+
 ## 30 December 2026 · Reading a completed session from Team
 
 Two signed-in Codex sessions ran against separate disposable checkouts. To repeat, build with `pnpm build` and run `node --experimental-strip-types tests/initiative-live.cjs` with a local Codex login. Each invocation spends a real workspace-write turn.

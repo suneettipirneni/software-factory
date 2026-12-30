@@ -1,3 +1,4 @@
+import { completedResult } from '../../shared/sessionResult.ts'
 import { canGuide } from '../transcript/steeringDelivery.ts'
 import type { TeamUpdate } from '../../shared/teamUpdate.ts'
 import type { Entry, Task } from '../tasks/types.ts'
@@ -31,7 +32,7 @@ function indexReplies(entries: Entry[]) {
   if (cached) return cached
   const positions: Candidate[] = []
   for (let i = 0; i < entries.length; i++) {
-    if (entries[i].teamUpdate || entries[i].steeringId)
+    if (entries[i].teamUpdate || entries[i].kind === 'user')
       positions.push({ index: i, entry: entries[i] })
   }
   indexed.set(entries, positions)
@@ -51,8 +52,38 @@ export function sessionReplies(
   if (task.source !== 'Codex' || task.side || !task.job) return replies
   const source = { repo: task.repo, channel, parent, task: task.id }
   const blockers = new Map<string, Extract<SessionReply, { type: 'note' }>>()
+  const prior = new Map<number, Update>()
+  let start = 0
   let latest: Extract<SessionReply, { type: 'note' }> | undefined
   for (const { index, entry } of candidates(task.entries, saved)) {
+    if (entry.kind === 'user' && !entry.steeringId) {
+      const pin = entry.previousResult
+      if (
+        pin &&
+        !task.goal &&
+        !task.handoff &&
+        index < (task.base ?? 0) &&
+        pin.noteIndex >= start &&
+        pin.noteIndex < pin.index &&
+        pin.index < index
+      ) {
+        const note = prior.get(pin.noteIndex)
+        const final = task.entries[pin.index]
+        if (
+          note?.reply?.type === 'note' &&
+          note.reply.update.id === pin.note &&
+          note.reply.update.job === pin.job &&
+          note.reply.update.kind !== 'blocker' &&
+          final?.kind === 'assistant' &&
+          !final.streaming &&
+          final.text.trim() !== note.body.trim()
+        )
+          note.sessionResult = final.text.trim()
+      }
+      prior.clear()
+      start = index + 1
+      continue
+    }
     if (entry.kind === 'user' && entry.steeringId && entry.text.trim()) {
       const id = 'steering-' + entry.steeringId
       if (seen.has(id)) continue
@@ -101,37 +132,23 @@ export function sessionReplies(
         latest = reply
       }
     }
-    replies.push({
+    const row: Update = {
       ...source,
       id,
       author: note.author,
       body: note.body,
       created: note.created,
       reply,
-    })
+    }
+    if (history) prior.set(index, row)
+    replies.push(row)
+  }
+  const result = latest && completedResult(task)
+  if (result && latest?.update.id === result.note) {
+    const target = replies.find((row) => row.reply === latest)
+    if (target) target.sessionResult = task.entries[result.index].text.trim()
   }
   return replies
-}
-
-// Attach the final response to its own turn without changing the text
-// quoted by agents, notification identities or the number of replies.
-export function attachSessionResult(task: Task, last: Entry, current: Update, replies: Update[]) {
-  if (task.following || task.outcome !== 'completed' || task.goal || task.handoff || last.streaming)
-    return
-  const text = last.text.trim()
-  if (!text || text === task.title.trim() || current.reply?.type !== 'note') return
-  const note = current.reply.update
-  if (note.kind === 'blocker' || note.job !== task.job || note.author !== current.author) return
-  if (
-    replies.some(
-      (r) => r.reply?.type === 'note' && r.reply.update.job === task.job && r.body.trim() === text,
-    )
-  )
-    return
-  // Never present a pre-tool plan or a reply before the latest guidance as a result.
-  const tail = task.entries.findLast((e) => e.kind !== 'status' || e.teamUpdate)
-  if (tail !== last) return
-  current.sessionResult = text
 }
 
 export function steerTargets(root: Update | undefined, rows: Update[]): Task[] {
