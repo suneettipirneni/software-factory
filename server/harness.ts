@@ -214,7 +214,10 @@ export function launch(
         ? { type: 'error', message }
         : {
             type: 'turn.completed',
-            ...(coach?.needsVerification() && { verification: 'unconfirmed' }),
+            ...(coach?.needsVerification() && {
+              verification: 'unconfirmed',
+              verificationGap: coach.gap(),
+            }),
           },
     )
   }
@@ -463,7 +466,7 @@ export function launch(
                 () => finish('failed', 'Verification did not start.'),
                 limits.startup,
               )
-              startTurn(5, activeThread, verificationPrompt)
+              startTurn(5, activeThread, verificationPrompt + coach.advice('handoff'))
               return
             }
           }
@@ -477,13 +480,12 @@ export function launch(
         }
         if (method === 'turn/plan/updated') {
           if (!Array.isArray(p.plan)) return invalid()
-          emit({
-            type: 'plan',
-            steps: p.plan.slice(0, 50).map((s: { step: string; status: string }) => ({
-              step: String(s.step).slice(0, 1000),
-              status: s.status,
-            })),
-          })
+          const steps = p.plan.slice(0, 50).map((s: { step: string; status: string }) => ({
+            step: String(s.step).slice(0, 1000),
+            status: s.status,
+          }))
+          coach?.plan(steps)
+          emit({ type: 'plan', steps })
         } else if (
           method === 'item/agentMessage/delta' ||
           method === 'item/commandExecution/outputDelta'

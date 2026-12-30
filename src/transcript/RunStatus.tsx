@@ -1,3 +1,4 @@
+import { pendingVerification } from './delivery'
 import {
   CircleAlert,
   CircleCheck,
@@ -34,6 +35,13 @@ import type { Task } from '../tasks/types'
 export function RunStatus({ task }: { task: Task }) {
   const phase = runPhase(task)
   if (phase !== 'live') {
+    if (phase === 'review' && pendingVerification(task))
+      return (
+        <div className="activity">
+          <CircleAlert className="text-amber-300" />
+          Verification needed
+        </div>
+      )
     const states = {
       completed: ['Completed', CircleCheck],
       queued: ['Queued', Clock3],
@@ -64,6 +72,9 @@ export function RunStatus({ task }: { task: Task }) {
   const demo = task.source === 'Demo' || task.source === 'Local'
   const Stage =
     task.stage === 'Testing' ? FlaskConical : task.stage === 'Building' ? CodeXml : Layers
+  const plan = task.plan ?? []
+  const activeStep = plan.find((step) => step.status === 'inProgress')
+  const completedSteps = plan.filter((step) => step.status === 'completed').length
   const waiting = age != null && age >= 5
   return (
     <Trace className="activity run-info">
@@ -73,9 +84,14 @@ export function RunStatus({ task }: { task: Task }) {
             <TraceIcon>
               <Stage />
             </TraceIcon>
-            <TraceTitle>{task.stage === 'Review' ? 'Watching' : task.stage}</TraceTitle>
+            <TraceTitle>
+              {activeStep?.step || (task.stage === 'Review' ? 'Watching' : task.stage)}
+            </TraceTitle>
             <TraceDescription>
-              {task.profile || task.agent} · {elapsed || clock(task.seconds)}
+              {plan.length
+                ? completedSteps + '/' + plan.length + ' steps'
+                : task.profile || task.agent}{' '}
+              · {elapsed || clock(task.seconds)}
             </TraceDescription>
           </TraceLine>
         </TraceCollapsibleTrigger>

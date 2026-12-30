@@ -1,3 +1,4 @@
+import { verificationGap } from './verificationGap.ts'
 import { visualDecision } from './visualProof.ts'
 import { artifact } from './artifacts.ts'
 import { repairProof } from './repairChanges.ts'
@@ -229,6 +230,7 @@ export const task = z
       z
         .object({
           kind: z.enum(['user', 'assistant', 'tool', 'diff', 'status']),
+          verificationGap: verificationGap.optional(),
           artifact: artifact.optional(),
           teamUpdate: teamUpdate.optional(),
           previousResult: z

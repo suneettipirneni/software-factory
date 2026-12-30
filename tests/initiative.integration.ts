@@ -51,6 +51,8 @@ test('a write gets at most one verification pass on the same job and unresolved 
   for (const [name, turns, unconfirmed] of [
     ['normal', 2, false],
     ['already checked', 1, false],
+    ['already checked plan', 2, false],
+    ['already checked open plan', 2, true],
     ['unresolved', 2, true],
     ['blocked', 1, true],
     ['skip tests', 1, true],
@@ -90,12 +92,18 @@ test('a write gets at most one verification pass on the same job and unresolved 
     assert.equal(records.at(-1).verification, unconfirmed ? 'unconfirmed' : undefined, name)
     assert.equal(records.filter((e) => e.verification === 'checking').length, turns - 1, name)
     const stored = parseTranscript(job.events.join('\n')).entries
+    const gap = unconfirmed ? (name.includes('plan') ? 'plan' : 'unchecked') : undefined
+    assert.equal(records.at(-1).verificationGap, gap, name)
+    assert.equal(stored.at(-1)?.verificationGap, gap, name)
+    let liveGap: string | undefined
     let live: string[] = []
     const stream = codexStream((entries) => {
+      liveGap = entries.at(-1)?.verificationGap
       live = entries.map((e) => e.text)
     })
     for (const line of job.events) stream.write(line)
     await stream.close()
+    assert.equal(liveGap, gap, name)
     for (const texts of [stored.map((e) => e.text), live]) {
       assert.equal(
         texts.filter((text) => text.startsWith('Checking the latest changes')).length,

@@ -72,6 +72,12 @@ createInterface({input:process.stdin}).on('line',line=>{
   if(second)emit({method:'turn/started',params:{threadId:active,turn:{id:'build'}}})
   emit({method:'turn/started',params:{threadId:active,turn:{id:turnId}}})
   if(second)finish('build')
+  if(verificationCase.includes('plan')){
+   if(second&&!prompt.includes('Revisit each unfinished plan step'))process.exit(3)
+   const plan=(id,status)=>emit({method:'turn/plan/updated',params:{threadId:active,turnId:id,plan:[{step:'Exercise refund path',status}]}})
+   plan(turnId,second&&!verificationCase.includes('open')?'completed':'inProgress')
+   if(second)plan('build','pending')
+  }
   if(!second)event('item/completed',{type:'fileChange',id:'patch',changes:[{path:'cart.ts',kind:{type:'update'},diff:'@@ -1 +1 @@\n-a\n+b'}]})
   if(verificationCase.includes('already checked')||(second&&!verificationCase.includes('unresolved'))){
    const item={type:'commandExecution',id:'suite',command:'node --test cart.test.js'}

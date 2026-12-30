@@ -189,3 +189,21 @@ test('stale render and snoozed reviews cannot claim attention', () => {
   assert.equal(attentionQueue(repo, rows, [later], [], 500).length, 1)
   assert.equal(attentionQueue(repo, rows, [{ ...later, decision: 'Approved' }], [], 600).length, 0)
 })
+
+test('verification gaps belong only to the current completed work session', () => {
+  const task: Task = {
+    ...base,
+    entries: [{ kind: 'status', text: 'Incomplete', verificationGap: 'failed' }],
+  }
+  assert.equal(queue([task])[0]?.reason, 'Verification needed')
+  for (const patch of [
+    { base: 1 },
+    { source: 'Demo' },
+    { following: true },
+    { outcome: 'failed' },
+    { decision: 'Approved' },
+    { entries: [...task.entries, { kind: 'assistant', text: 'Done' }] },
+  ] as Partial<Task>[]) {
+    assert.notEqual(queue([{ ...task, ...patch }])[0]?.reason, 'Verification needed')
+  }
+})

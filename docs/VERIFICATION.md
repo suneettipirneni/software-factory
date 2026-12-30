@@ -1,5 +1,13 @@
 # Factory verification · 28 December 2026
 
+## 30 December 2026 · Unfinished work in ordinary sessions
+
+A failed Python assertion after a passing suite used to leave the edit verified. The focused regression also starts an overlapping identical command and runs an unrelated suite. Only a fresh rerun clears that failure. Evidence recognition remains heuristic. Factory cannot determine whether a passing assertion covers the intended behavior.
+
+The subprocess fixture in `tests/initiative.integration.ts` exercises a passing suite with an open plan, a corrected plan and a late update from the previous turn. The existing single follow-up budget still applies. The goal stop tests exercise a synchronous runner without a terminal notification, a delayed notification after replacement and an already completed job awaiting checkout inspection.
+
+Desktop Chromium at 1440 × 900 with an isolated fixture runner and temporary workspace exercised three paths in `tests/verification-pass.spec.ts`. Set `FACTORY_EVIDENCE` to capture `verification-pass.png`, `verification-gap.png` and `verification-plan.png`. The last two show the unresolved reason above the assistant's summary. Record evidence focuses the existing evidence field. The checkout profile was signed out, so these results measure harness behavior and rendering only.
+
 ## 30 December 2026 · Checking edits before handoff
 
 Before the fix, a Builder kept credit for a check completed before an edit or started in parallel with it. A search also cleared the ordinary session's verification reminder. The regression tests now require a fresh behavioral probe after observed edits. Common literal assertions such as `assert 2==2` no longer qualify. Command recognition is heuristic and cannot establish relevance.

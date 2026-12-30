@@ -150,3 +150,19 @@ test('verification stays bounded, ignores stale starts and never revives a cance
     assert.equal(permitsVerification(request), false)
   assert.ok(permitsVerification('Fix the checkout regression.' + workspaceReminder))
 })
+
+test('a failed behavioral assertion survives unrelated passes until a fresh successful rerun', () => {
+  const c = workCoach('workspace-write')
+  const probe = 'python -c "from cart import total; assert total(2,3)==5"'
+  c.observe('completed', edit)
+  check(c, command('suite'))
+  const earlier = command('parallel', probe)
+  c.observe('started', earlier)
+  check(c, { ...command('assert', probe), exit_code: 1, aggregated_output: 'AssertionError' })
+  c.observe('completed', earlier)
+  check(c, command('other'))
+  assert.equal(c.needsVerification(), true)
+  c.observe('completed', edit)
+  check(c, command('retry', probe))
+  assert.equal(c.needsVerification(), false)
+})

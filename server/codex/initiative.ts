@@ -1,3 +1,4 @@
+import type { VerificationGap } from '../../shared/verificationGap.ts'
 import type { Access } from './protocol.ts'
 import { literalOutput, workProof } from './workProof.ts'
 import { cases } from './testCases.ts'
@@ -10,7 +11,7 @@ import type { Role } from '../../shared/loops.ts'
 // Keep this policy separate from the admitted user text and its citation offsets.
 // Only ordinary work sessions get it. Goals carry their own reviewed assignment.
 const deliveryPractice = [
-  'For a multi-part task, map each requested outcome to an observable check. Keep a short plan current as evidence changes. Trace the real entry point through its callers, state, storage and visible result where applicable. Look for other consumers of changed contracts.',
+  'For a multi-part task, map each requested outcome to an observable check. Use the plan tool for substantial, multi-step work. Keep one step active, update it at milestones, and reconcile every open step against actual results before finishing. Never mark blocked work complete. Trace the real entry point through its callers, state, storage and visible result where applicable. Look for other consumers of changed contracts.',
   'During substantial work, give brief progress updates in the transcript at meaningful milestones. Start with what you are investigating. Explain discoveries that change your approach, failures and the next experiment. Reserve the final response for the outcome. Keep private reasoning private.',
   'Before finishing, compare the actual result to each original requirement. Try to break the riskiest assumption with a realistic boundary, negative or recovery case. For UI changes exercise the affected interaction and inspect the rendered result when permitted. For persistence or async changes verify replay, cancellation or restart where relevant. State exactly what could not be exercised.',
 ].join('\n')
@@ -41,7 +42,7 @@ export function workInstructions(access: Access, interactive: boolean, friction:
 export const initiativeByRole: Record<Role, string> = {
   Lead: 'Trace the affected path and run a safe baseline probe where feasible. Resolve routine unknowns before planning. Give Builder a concrete reproducer or the first experiment, expected behavior and a risk to disprove.',
   Builder:
-    'Trace the requested behavior through the actual callers. Reproduce the gap first where feasible. When authorized to implement, complete the fix, add regression coverage and run focused checks before handing off. Diagnose and repair in-scope failures now. Rerun the failing case after the last edit. Review your final diff against each requested outcome, exercise adjacent behavior and fix gaps before handing off. Respect any narrower stage gate, especially Red. In read-only mode, test the hypothesis without editing.',
+    'For a multi-part assignment use the plan tool to track the requested outcomes. Keep one step active. Update the plan as evidence changes. Give concise progress updates when you discover a cause or have to change approach. Trace the requested behavior through the actual callers. Reproduce the gap first where feasible. When authorized to implement, complete the fix, add regression coverage and run focused checks before handing off. Diagnose and repair in-scope failures now. Rerun the failing case after the last edit. Review your final diff against each requested outcome, exercise adjacent behavior and fix gaps before handing off. Respect any narrower stage gate, especially Red. In read-only mode, test the hypothesis without editing.',
   Tester:
     'Seek a counterexample beyond the happy path. Isolate product failures from test setup errors. For a failure, narrow to a minimal input, compare expected and actual behavior, and send that reproducer to Builder. Never weaken a check.',
   Reviewer:
@@ -63,9 +64,21 @@ type Item = {
 export function workCoach(access: Access) {
   let check: Check = 'initial'
   let edited = false
+  let openSteps = false
   const failures = new Map<string, Failure>()
   const inFlight = new Map<string, string>()
+  function gap(): VerificationGap | undefined {
+    if (!edited) return
+    if (failures.size) return 'failed'
+    if (check === 'empty' || check === 'masked') return check
+    if (check !== 'checked') return 'unchecked'
+    if (openSteps) return 'plan'
+  }
   return {
+    gap,
+    plan(steps: { status: string }[]) {
+      openSteps = steps.some((s) => s.status === 'pending' || s.status === 'inProgress')
+    },
     observe(event: 'started' | 'completed', item: Item) {
       if (
         event === 'completed' &&
@@ -109,7 +122,12 @@ export function workCoach(access: Access) {
       }
       const prior = failures.get(item.command)
       if (failedTool(item) || reported) {
-        if (suiteCommand(item.command) || reported || prior) {
+        if (
+          suiteCommand(item.command) ||
+          reported ||
+          prior ||
+          workProof(item.command, false, new Set()) === 'distinct'
+        ) {
           const failure = prior ?? { attempts: 0, names: new Set<string>(), overflow: false }
           failure.attempts++
           for (const name of cases(output, true)) {
@@ -136,14 +154,14 @@ export function workCoach(access: Access) {
       if (check !== 'masked' || suiteCommand(item.command)) check = 'checked'
     },
     needsVerification() {
-      return edited && (check !== 'checked' || failures.size > 0)
+      return !!gap()
     },
     advice(kind: unknown) {
       if (kind === 'blocker' || kind === 'progress') return ''
       if (failures.size) {
         const repeat = [...failures.values()].some((f) => f.attempts > 1)
         return (
-          ' A suite failed or ran no tests. ' +
+          ' A behavioral check failed or ran no tests. ' +
           (repeat ? 'Change the hypothesis before another attempt. ' : '') +
           (access === 'workspace-write'
             ? 'If within scope, isolate and fix the cause, then rerun the same failing cases.'
@@ -160,6 +178,8 @@ export function workCoach(access: Access) {
         return ' Test output reported failure or no tests inside a compound command. Rerun the affected suite as a standalone command if permitted, or explain the gap.'
       if (check === 'edited')
         return ' No completed check observed since the latest edit. Exercise the changed behavior with a relevant test or executable assertion if permitted. Include an edge case. If blocked, explain what prevented verification.'
+      if (gap() === 'plan')
+        return ' Revisit each unfinished plan step. Complete outstanding work within scope, update the plan with actual results and identify any blocked steps.'
       return ''
     },
   }

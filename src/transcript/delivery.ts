@@ -40,12 +40,28 @@ export function deliveryState(task: Task, tasks: Task[], goals: Goal[]) {
   }
   return { task: { ...task, entries: [...task.entries, ...entries] }, blocked }
 }
+export function pendingVerification(t: Task) {
+  if (
+    t.source !== 'Codex' ||
+    t.goal ||
+    t.following ||
+    t.stage !== 'Review' ||
+    t.outcome !== 'completed' ||
+    t.decision === 'Approved' ||
+    t.decision === 'Requeued'
+  )
+    return
+  const last = t.entries.at(-1)
+  if (t.entries.length > (t.base ?? 0) && last?.kind === 'status') return last.verificationGap
+}
+
 export function reviewHint(t: Task) {
   if (t.following) return 'Still running'
   if (t.outcome && t.outcome !== 'completed') return 'Inspect the interrupted run'
   if (t.comments?.some((c) => c.replyDraft?.trim())) return 'Finish draft replies'
   const count = t.comments?.filter((c) => !c.resolved).length || 0
   if (count) return count + ' unresolved ' + (count === 1 ? 'thread' : 'threads')
+  if (pendingVerification(t)) return 'Verification needed'
   if (
     !t.failureNote?.trim() &&
     t.entries.slice(t.base || 0).some((e) => e.toolState === 'output-error')

@@ -98,7 +98,11 @@ test('normalized retry keeps the same job across guidance, stop and later starts
   assert.equal(w.start({ title: ' Ship ', checks: [' Verify '] })[0], goal)
   assert.equal(w.jobs.length, 1)
   w.handle({ action: 'stop', id: goal.id })
+  assert.equal(w.db.goals()[0].steps[0].outcome, 'stopped')
   const [other] = w.start({}, randomUUID())
+  w.jobs[0].updates.emit('update')
+  assert.equal(other.status, 'running')
+  assert.equal(other.steps[0].job, w.jobs[1].id)
   assert.deepEqual(
     w.start().map((g) => g.id),
     [other.id, goal.id],

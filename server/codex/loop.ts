@@ -1548,7 +1548,15 @@ export function createLoops(
       g.status = stopped
       g.proposal = undefined
       g.note = 'Stopped by operator.'
-      if (!current?.done) current?.stop()
+      if (current && !current.done) {
+        current.stop()
+        // Some runners stop synchronously without emitting an update. Jobs
+        // already done before stop still belong to their checkout observer.
+        if (current.done && active.get(g) === current) {
+          active.delete(g)
+          settle(g, current)
+        }
+      }
       // A synchronous stop emits the terminal update and normally saves the
       // complete turn. Retry once only if it failed or no live job existed.
       if (!current || pendingStep(g) || pendingStops.has(g)) saveStop(g)

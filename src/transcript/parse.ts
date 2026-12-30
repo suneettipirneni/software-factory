@@ -1,3 +1,4 @@
+import { gapReason, verificationGap } from '../../shared/verificationGap.ts'
 import { artifact } from '../../shared/artifacts.ts'
 import type { Agent, Entry, Stage } from '../tasks/types.ts'
 import { teamUpdate } from '../../shared/teamUpdate.ts'
@@ -227,11 +228,14 @@ export function parseTranscript(input: string, patches = patchJournal()) {
         }
       }
     } else if (type === 'turn.completed' || payload.type === 'task_complete') {
-      if (event.verification === 'unconfirmed')
-        add(
-          'status',
-          'Behavioral verification incomplete. Check the final report before relying on this change.',
-        )
+      if (event.verification === 'unconfirmed') {
+        const reason = verificationGap.safeParse(event.verificationGap).data ?? 'unchecked'
+        entries.push({
+          kind: 'status',
+          verificationGap: reason,
+          text: 'Behavioral verification incomplete. ' + gapReason[reason],
+        })
+      }
       stage = 'Review'
     } else if (type === 'turn.started' || payload.type === 'task_started') {
       started.clear()

@@ -1,3 +1,5 @@
+import { pendingVerification } from './delivery'
+import { gapReason } from '../../shared/verificationGap'
 import { RecheckDelivery } from './RecheckDelivery'
 import { coverageAction } from './ClipPicker'
 import { DemoApproval } from './DemoApproval'
@@ -111,6 +113,7 @@ function ReviewDesk({
   const complete = checks.filter((c) => c.done).length
   const { latest, tools, files, resumed } = reviewScope(task)
   const outputs = tools.filter((e) => e.detail && e.toolState !== 'input-available')
+  const gap = pendingVerification(task)
   const evidence = reviewEvidence(task, tasks)
   const failed = evidence.filter((e) => e.failed).length
   const [showAll, expand] = useState(false)
@@ -389,6 +392,36 @@ function ReviewDesk({
                 ? 'Review delivery'
                 : 'Work in progress'}
           </h3>
+          {gap && (
+            <div
+              className="flex items-start gap-2 rounded-md border border-amber-400/20 bg-amber-400/5 p-2 text-xs"
+              role="status"
+            >
+              <CircleAlert className="mt-0.5 size-3.5 shrink-0 text-amber-400" />
+              <div className="min-w-0 flex-1 leading-5">
+                <strong>Verification needed</strong>
+                <div>{gapReason[gap]}</div>
+                {gap === 'plan' &&
+                  task.plan
+                    ?.filter((s) => s.status !== 'completed')
+                    .map((s, i) => (
+                      <div className="break-words text-muted-foreground" key={i}>
+                        {s.step}
+                      </div>
+                    ))}
+              </div>
+              <Button
+                variant="ghost"
+                size="xs"
+                onClick={() => {
+                  revealDetails()
+                  proof.current?.focus()
+                }}
+              >
+                Record evidence
+              </Button>
+            </div>
+          )}
           {summary ? (
             <div className="delivery-summary" data-clamped={!more && summary.text.length > 390}>
               <MessageResponse mode="static" components={{ img: () => null }}>
@@ -807,7 +840,7 @@ function ReviewDesk({
                 )}
               </section>
             )}
-            {!evidence.length && ready && !goalBlock && !task.evidence?.trim() && (
+            {!gap && !evidence.length && ready && !goalBlock && !task.evidence?.trim() && (
               <p className="mt-3 text-xs text-muted-foreground">
                 No verification results detected. Add manual evidence below.
               </p>

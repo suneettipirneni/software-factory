@@ -3,6 +3,7 @@ export type Station = (typeof stations)[number]
 export type Stage = Station | 'Queued' | 'Done'
 export type Agent = 'Claude' | 'Codex'
 export type Entry = {
+  verificationGap?: import('../../shared/verificationGap').VerificationGap
   previousResult?: import('../../shared/sessionResult').SessionResult
   artifact?: import('../../shared/artifacts').Artifact
   teamUpdate?: import('../../shared/teamUpdate').TeamUpdate
