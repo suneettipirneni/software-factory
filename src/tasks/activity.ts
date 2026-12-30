@@ -10,6 +10,7 @@ export function commandLabel(text: string) {
 }
 
 export function isTestCommand(text: string) {
+  if (/^["']?cat\s*>/.test(commandLabel(text.slice(0, 2000)))) return false
   return /(?:^|[\s;&|/])(?:--test|test|jest|vitest|pytest|playwright\s+test)(?=$|[\s;&|:])/i.test(
     commandLabel(text.slice(0, 2000)),
   )
@@ -171,6 +172,14 @@ export function currentWork(task: Task) {
   const elapsed = clock(
     Math.max(0, Math.floor((Date.now() - (task.startedAt || Date.now())) / 1000)),
   )
+  if (
+    !items.length &&
+    task.following &&
+    task.job &&
+    task.startedJob !== task.job &&
+    !task.plan?.length
+  )
+    return { phase: 'starting' as const, label: 'Starting session', elapsed, age }
   if (pending)
     return { label: tool || 'Running command', note: output || 'Waiting for output', elapsed, age }
   if (last?.streaming) return { label: 'Writing reply', typing: true, elapsed, age }

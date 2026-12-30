@@ -1,3 +1,4 @@
+import { workPlan, workPlanTool } from './codex/workPlan.ts'
 import { gapReason } from '../shared/verificationGap.ts'
 import {
   passTransition,
@@ -86,11 +87,22 @@ export function launch(
       : undefined
   const coach =
     options.workSession && team ? workCoach(request.access, options.history, cwd) : undefined
+  const plan = coach
+    ? workPlan((steps) => {
+        coach.plan(steps)
+        emit({ type: 'plan', steps })
+      })
+    : undefined
   const inherited = coach?.gap()
   const policy = coach
     ? {
         developerInstructions:
-          workInstructions(request.access, !!options.interactive, !!options.report) +
+          workInstructions(
+            request.access,
+            !!options.interactive,
+            !!options.report,
+            !request.thread,
+          ) +
           (inherited
             ? '\nPrevious verification remains open. ' +
               gapReason[inherited] +
@@ -105,6 +117,7 @@ export function launch(
     ...(options.browser || options.workSession ? [browserTool] : []),
     ...(options.report ? [frictionTool] : []),
     ...(team ? [teamUpdateTool] : []),
+    ...(plan ? [workPlanTool] : []),
     ...(options.artifact ? [artifactTool] : []),
   ]
   let pendingArtifacts = 0
@@ -254,6 +267,7 @@ export function launch(
           id != null &&
           (((options.browser || options.workSession) && p?.tool === 'factory_browser') ||
             (options.artifact && p?.tool === artifactTool.name && !!turnId) ||
+            (plan && p?.tool === workPlanTool.name && !!turnId) ||
             (team && p?.tool === teamUpdateTool.name && !!turnId) ||
             (options.report && p?.tool === frictionTool.name)) &&
           typeof p.callId === 'string' &&
@@ -262,6 +276,13 @@ export function launch(
           p.threadId === activeThread &&
           (!turnId || turnId === p.turnId)
         ) {
+          if (p.tool === workPlanTool.name && plan) {
+            heartbeat()
+            const { success, text } = plan(p.callId, p.arguments)
+            if (!job.done)
+              send({ id, result: { success, contentItems: [{ type: 'inputText', text }] } })
+            return
+          }
           if (p.tool === artifactTool.name && options.artifact) {
             heartbeat()
             const reply = (success: boolean, text: string) => {

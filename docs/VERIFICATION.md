@@ -1,13 +1,27 @@
 # Factory verification · 28 December 2026
 
+## 30 December 2026 · Builder milestones and startup
+
+Three additional medium-effort runs repeated the queue task below with local planning tools allowed. Each used a fresh temporary checkout and a test-only launcher pointing to the signed-in CLI. All three confirmed ephemeral threads, preserved the original test and passed an independent probe including synchronous reentry.
+
+| Planning setup                       | CLI initialize | Thread start | Total | Plan updates |
+| ------------------------------------ | -------------: | -----------: | ----: | -----------: |
+| Existing instructions                |         47.8 s |       163 ms |  98 s |            0 |
+| Explicit native planning instruction |         47.7 s |       259 ms | 103 s |            0 |
+| Dedicated Factory plan tool          |         49.2 s |       168 ms | 102 s |            4 |
+
+In the third run the Builder reproduced the issue, added two regression suites, observed a failing run at 84 s, changed the queue implementation and passed the focused rerun at 93 s. The full run at 95 s and independent host rerun each passed seven tests. The final plan showed three completed milestones. Milestones are self-reported and do not satisfy verification gates.
+
+This sample establishes that direct work sessions can surface progress. It does not measure improvement in correctness across tasks or resolve the initialization delay. The runs used the local CLI account outside the production checkout profile. A signed-out profile initialized in 163 ms without submitting a turn, which does not establish the cause of the delay.
+
 ## 30 December 2026 · Real interactive Builder quality
 
 Two medium-effort Builder sessions used Factory's launch function in disposable directories. A test-only launcher used the signed-in local CLI, with ephemeral threads confirmed before submitting the tasks. Neither used the production checkout profile or a scripted model. The independent probes stayed outside the working directories.
 
-| Run | Time to thread / finish | Observations | Independent result |
-| --- | --- | --- | --- |
-| Inventory reservation, depth-z9y37h | 49 s / 105 s | Reproduced partial mutation, posted a finding, added nine cases, observed failures, fixed the code, reran focused and full suites, posted a handoff | 11 passing, originals unchanged. Passed late failure rollback, non-enumerable balances, inherited keys, unsafe quantities and frozen stock. |
-| Concurrent queue, depth-hmFhbB | 48 s / 108 s | Reproduced duplicate promise and reentry problems. Wrote two regression files together. Five cases failed before the fix. Ran both files and the complete suite after the fix. Posted finding and handoff. | 7 passing, original unchanged. Passed identity during reentry, independent keys, late stale completion, rejection and retry. |
+| Run                                 | Time to thread / finish | Observations                                                                                                                                                                                               | Independent result                                                                                                                          |
+| ----------------------------------- | ----------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------- |
+| Inventory reservation, depth-z9y37h | 49 s / 105 s            | Reproduced partial mutation, posted a finding, added nine cases, observed failures, fixed the code, reran focused and full suites, posted a handoff                                                        | 11 passing, originals unchanged. Passed late failure rollback, non-enumerable balances, inherited keys, unsafe quantities and frozen stock. |
+| Concurrent queue, depth-hmFhbB      | 48 s / 108 s            | Reproduced duplicate promise and reentry problems. Wrote two regression files together. Five cases failed before the fix. Ran both files and the complete suite after the fix. Posted finding and handoff. | 7 passing, original unchanged. Passed identity during reentry, independent keys, late stale completion, rejection and retry.                |
 
 Both sessions provided progress messages but emitted no structured plan. The second run exposed missing attribution of the second shell write. Replaying the journal after the fix found two changed test files and one implementation file. The Changes panel shows recorded shell input separately from patch evidence. This recognizes simple literal cat heredocs only. File selection checks support common direct Node, pytest, Vitest, Jest and Playwright commands. Discovery and custom configuration can differ, so matching a command does not prove every case ran. These two tasks do not measure the quality of larger projects or autonomous teams.
 

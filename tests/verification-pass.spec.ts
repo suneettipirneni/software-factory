@@ -109,19 +109,40 @@ EOF"`
     { type: 'turn.started' },
     { type: 'item.started', item },
     { type: 'item.completed', item: { ...item, status: 'completed', exit_code: 0 } },
+    {
+      type: 'plan',
+      steps: ['Write tests', 'Check retries'].map((step) => ({ step, status: 'completed' })),
+    },
+    {
+      type: 'item.completed',
+      item: {
+        type: 'command_execution',
+        id: 'suite',
+        command: 'node --test',
+        status: 'completed',
+        exit_code: 0,
+        aggregated_output: 'ℹ pass 7\nℹ fail 0',
+      },
+    },
     { type: 'turn.completed' },
   ]
     .map((event, seq) => JSON.stringify({ ...event, seq }))
     .join('\n')
+  let release!: () => void
+  const promise = new Promise<void>((resolve) => {
+    release = resolve
+  })
   await page.route('**/api/events', (r) =>
-    r.fulfill({
-      contentType: 'application/x-ndjson',
-      body:
-        fixture +
-        '\n' +
-        JSON.stringify({ type: 'end', outcome: 'completed', resumable: false }) +
-        '\n',
-    }),
+    promise.then(() =>
+      r.fulfill({
+        contentType: 'application/x-ndjson',
+        body:
+          fixture +
+          '\n' +
+          JSON.stringify({ type: 'end', outcome: 'completed', resumable: false }) +
+          '\n',
+      }),
+    ),
   )
   await page.goto('/')
   await page.getByLabel('New session', { exact: true }).click()
@@ -129,6 +150,14 @@ EOF"`
   await page.getByLabel('Access', { exact: true }).click()
   await page.getByRole('option', { name: 'Workspace write' }).click()
   await page.getByText('Run with Codex', { exact: true }).click()
+  const log = page.locator('.inspector .log')
+  await expect(log).toContainText('Starting session')
+  release()
+  const summary = log.getByRole('button', { name: /Ready for review|Verification needed/ })
+  await expect(summary).toContainText('2 files · 2/2 steps')
+  await summary.click()
+  await expect(log).toContainText('Check retries')
+  await expect(log).toContainText('Last test run · 7 passed')
   await page.getByRole('tab', { name: /Changes.*2/ }).click()
   const writes = page.getByRole('region', { name: 'Shell writes' })
   await expect(writes.getByRole('button')).toHaveCount(2)

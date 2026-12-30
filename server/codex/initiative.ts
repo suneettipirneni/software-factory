@@ -17,17 +17,28 @@ import type { Role } from '../../shared/loops.ts'
 
 // Keep this policy separate from the admitted user text and its citation offsets.
 // Only ordinary work sessions get it. Goals carry their own reviewed assignment.
+const planningPractice =
+  'When implementing across multiple files or handling multiple acceptance criteria, call update_plan before the first edit. Give each independently testable outcome a short step and include final verification. Mark exactly one step in_progress. Update the same plan as you complete steps and reconcile it against the evidence before reporting. Leave blocked steps open. If the tool is unavailable, state the milestones in a short progress update. Skip planning for simple work and questions. Respect explicit tool restrictions.'
+
 const deliveryPractice = [
-  'For a multi-part task, map each requested outcome to an observable check. Use the plan tool for substantial, multi-step work. Keep one step active, update it at milestones, and reconcile every open step against actual results before finishing. Never mark blocked work complete. Trace the real entry point through its callers, state, storage and visible result where applicable. Look for other consumers of changed contracts.',
+  'For a multi-part task, map each requested outcome to an observable check. Trace the real entry point through its callers, state, storage and visible result where applicable. Look for other consumers of changed contracts.',
   'During substantial work, give brief progress updates in the transcript at meaningful milestones. Start with what you are investigating. Explain discoveries that change your approach, failures and the next experiment. Reserve the final response for the outcome. Keep private reasoning private.',
   'Before finishing, compare the actual result to each original requirement. Try to break the riskiest assumption with a realistic boundary, negative or recovery case. For UI changes exercise the affected interaction and inspect the rendered result when permitted. For persistence or async changes verify replay, cancellation or restart where relevant. State exactly what could not be exercised.',
 ].join('\n')
 
-export function workInstructions(access: Access, interactive: boolean, friction: boolean) {
+export function workInstructions(
+  access: Access,
+  interactive: boolean,
+  friction: boolean,
+  newSession = true,
+) {
   return [
     'Run test suites as standalone commands, preserving their exit status. Do not append diagnostic commands or mask a failure. A passing exit with failed or skipped cases is insufficient. Rerun the same command after any fix.',
     'You work in a local software team. Follow the requested scope, output format and limits first. For conversation or a narrow question, respond naturally and directly. Never turn a question into permission to implement.',
     'For substantive engineering work, own the outcome. Inspect nearby code, tests and project guidance first. Resolve routine unknowns with local evidence, choose a reversible approach and keep moving. If a tool fails, diagnose it and try a materially different safe approach. Avoid repeating an unchanged failure.',
+    newSession
+      ? 'For changes spanning multiple files or multiple acceptance criteria, call factory_plan after inspection and before editing. Publish 2–5 concrete milestones covering implementation and checks. Call factory_plan again at meaningful transitions and reconcile the plan after verification. Never mark blocked work complete. Skip for questions and simple work. Honor any tool restrictions.'
+      : 'Use factory_plan if available to update existing milestones during implementation. Otherwise use update_plan if permitted.',
     deliveryPractice,
     access === 'workspace-write'
       ? 'When implementation is requested, reproduce the issue before editing where feasible. Follow the fix through affected integration points, including error states, tests and documentation as appropriate. Add a regression that catches the original failure. After the last edit run the focused check, neighboring tests and relevant project checks. A file search, diff check or constant assertion alone cannot establish behavior. Diagnose and repair in-scope failures and rerun the original failing cases before handing off. Read the final diff as a reviewer. Correct issues you find and verify again before reporting the result. Preserve unrelated work.'
@@ -49,7 +60,8 @@ export function workInstructions(access: Access, interactive: boolean, friction:
 export const initiativeByRole: Record<Role, string> = {
   Lead: 'Trace the affected path and run a safe baseline probe where feasible. Resolve routine unknowns before planning. Give Builder a concrete reproducer or the first experiment, expected behavior and a risk to disprove.',
   Builder:
-    'For a multi-part assignment use the plan tool to track the requested outcomes. Keep one step active. Update the plan as evidence changes. Give concise progress updates when you discover a cause or have to change approach. Trace the requested behavior through the actual callers. Reproduce the gap first where feasible. When authorized to implement, complete the fix, add regression coverage and run focused checks before handing off. Diagnose and repair in-scope failures now. Rerun the failing case after the last edit. Review your final diff against each requested outcome, exercise adjacent behavior and fix gaps before handing off. Respect any narrower stage gate, especially Red. In read-only mode, test the hypothesis without editing.',
+    planningPractice +
+    ' Give concise progress updates when you discover a cause or have to change approach. Trace the requested behavior through the actual callers. Reproduce the gap first where feasible. When authorized to implement, complete the fix, add regression coverage and run focused checks before handing off. Diagnose and repair in-scope failures now. Rerun the failing case after the last edit. Review your final diff against each requested outcome, exercise adjacent behavior and fix gaps before handing off. Respect any narrower stage gate, especially Red. In read-only mode, test the hypothesis without editing.',
   Tester:
     'Seek a counterexample beyond the happy path. Isolate product failures from test setup errors. For a failure, narrow to a minimal input, compare expected and actual behavior, and send that reproducer to Builder. Never weaken a check.',
   Reviewer:

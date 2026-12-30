@@ -1,3 +1,4 @@
+import { runSummary, writtenFiles } from '../tasks/runSummary'
 import { pendingVerification } from './delivery'
 import {
   CircleAlert,
@@ -35,13 +36,7 @@ import type { Task } from '../tasks/types'
 export function RunStatus({ task }: { task: Task }) {
   const phase = runPhase(task)
   if (phase !== 'live') {
-    if (phase === 'review' && pendingVerification(task))
-      return (
-        <div className="activity">
-          <CircleAlert className="text-amber-300" />
-          Verification needed
-        </div>
-      )
+    const gap = phase === 'review' && pendingVerification(task)
     const states = {
       completed: ['Completed', CircleCheck],
       queued: ['Queued', Clock3],
@@ -52,20 +47,83 @@ export function RunStatus({ task }: { task: Task }) {
       stopped: ['Run stopped', CircleAlert],
       interrupted: ['Run interrupted', CircleAlert],
     } as const
-    const [title, Icon] = states[phase]
+    const [title, Icon] = gap ? (['Verification needed', CircleAlert] as const) : states[phase]
+    if (task.source === 'Codex' && (phase === 'review' || phase === 'completed')) {
+      const { plan, completed, checks, files } = runSummary(task)
+      if (plan.length || files.length || checks)
+        return (
+          <Trace className="activity run-info">
+            <TraceCollapsible key="finished">
+              <TraceCollapsibleTrigger>
+                <TraceLine>
+                  <TraceIcon>
+                    <Icon className={gap ? 'text-amber-300' : undefined} />
+                  </TraceIcon>
+                  <TraceTitle>{title}</TraceTitle>
+                  <TraceDescription>
+                    {[
+                      files.length ? files.length + (files.length === 1 ? ' file' : ' files') : '',
+                      plan.length ? completed + '/' + plan.length + ' steps' : '',
+                    ]
+                      .filter(Boolean)
+                      .join(' · ')}
+                  </TraceDescription>
+                </TraceLine>
+              </TraceCollapsibleTrigger>
+              <TraceCollapsibleContent>
+                <Trace>
+                  {plan.map((p, i) => (
+                    <TraceLine key={i}>
+                      <TraceIcon>
+                        {p.status === 'completed' ? (
+                          <CircleCheck />
+                        ) : (
+                          <CircleAlert className="text-amber-300" />
+                        )}
+                      </TraceIcon>
+                      <TraceTitle className="whitespace-normal break-words">{p.step}</TraceTitle>
+                    </TraceLine>
+                  ))}
+                  {!!files.length && (
+                    <TraceLine>
+                      <TraceIcon>
+                        <FileDiff />
+                      </TraceIcon>
+                      <TraceTitle className="whitespace-normal break-all">
+                        {files.join(', ')}
+                      </TraceTitle>
+                    </TraceLine>
+                  )}
+                  {checks && (
+                    <TraceLine>
+                      <TraceIcon>
+                        <FlaskConical />
+                      </TraceIcon>
+                      <TraceTitle>Last test run · {checks}</TraceTitle>
+                    </TraceLine>
+                  )}
+                </Trace>
+              </TraceCollapsibleContent>
+            </TraceCollapsible>
+          </Trace>
+        )
+    }
     return (
       <div className="activity">
-        <Icon className={Icon === CircleAlert ? 'text-red-300' : undefined} />
+        <Icon
+          className={gap ? 'text-amber-300' : Icon === CircleAlert ? 'text-red-300' : undefined}
+        />
         {title}
       </div>
     )
   }
-  const { label, note, elapsed, age } = currentWork(task)
+  const activity = currentWork(task)
+  const { label, note, elapsed, age } = activity
   const entries = task.entries.slice(task.base || 0)
   const commands = entries.filter((e) => e.kind === 'tool')
   const last = commands.at(-1)
   const tests = commands.filter((e) => isTestCommand(e.text))
-  const files = [...new Set(entries.filter((e) => e.kind === 'diff').map((e) => e.text))]
+  const files = writtenFiles(entries)
   const lastPhase = last && commandPhase(last)
   const active = lastPhase === 'running'
   const failed = commands.filter((e) => commandPhase(e) === 'failed')
@@ -76,9 +134,21 @@ export function RunStatus({ task }: { task: Task }) {
   const activeStep = plan.find((step) => step.status === 'inProgress')
   const completedSteps = plan.filter((step) => step.status === 'completed').length
   const waiting = age != null && age >= 5
+  if (activity.phase === 'starting')
+    return (
+      <Trace className="activity run-info">
+        <TraceLine status="running">
+          <TraceIcon>
+            <Hourglass />
+          </TraceIcon>
+          <TraceTitle>{label}</TraceTitle>
+          <TraceDescription>{elapsed}</TraceDescription>
+        </TraceLine>
+      </Trace>
+    )
   return (
     <Trace className="activity run-info">
-      <TraceCollapsible defaultOpen>
+      <TraceCollapsible key="running" defaultOpen>
         <TraceCollapsibleTrigger>
           <TraceLine status="running">
             <TraceIcon>

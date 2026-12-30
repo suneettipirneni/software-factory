@@ -53,6 +53,7 @@ function changed(before: Task, after: Task) {
     return (
       key !== 'seconds' &&
       key !== 'lastEvent' &&
+      key !== 'startedJob' &&
       !(replaying && (key === 'entries' || key === 'stage' || key === 'plan'))
     )
   }

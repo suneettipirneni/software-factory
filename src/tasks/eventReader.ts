@@ -28,7 +28,13 @@ export function transition(state: ConnectionState, event: Event): ConnectionStat
 }
 
 type Receiver = {
-  write: (line: string, plan: Task['plan'], timestamp?: number, steerable?: boolean) => void
+  write: (
+    line: string,
+    plan: Task['plan'],
+    timestamp?: number,
+    steerable?: boolean,
+    started?: boolean,
+  ) => void
   status: (message: string) => void
   finish: (end: End) => void
 }
@@ -117,6 +123,7 @@ function accept(line: string, cursor: Cursor, receiver: Receiver): End | 'duplic
     event.type === 'plan' ? event.steps : undefined,
     timestamp,
     event.type === 'turn.started' && event.steerable === true,
+    event.type === 'turn.started',
   )
   if (event.type === 'item.started' && event.item.type === 'command_execution')
     cursor.commands.add(event.item.id)

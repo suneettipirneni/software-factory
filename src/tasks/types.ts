@@ -84,6 +84,7 @@ export type Task = {
   goal?: string
   goalRole?: import('../../shared/loops').Role
   goalCycle?: number
+  startedJob?: string
   steerableJob?: string
   job?: string
   base?: number

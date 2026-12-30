@@ -37,8 +37,13 @@ export function followJournal(
     render()
   })
   const cancel = readJournal(open, {
-    write(line, plan, timestamp, steerable) {
-      if (steerable) update(task.id, { steerableJob: task.job })
+    write(line, plan, timestamp, steerable, started) {
+      if (started)
+        update(task.id, {
+          startedJob: task.job,
+          steerableJob: steerable ? task.job : undefined,
+          lastEvent: timestamp,
+        })
       stream.write(line)
       if (timestamp !== undefined) lastEvent = timestamp
       if (plan) update(task.id, { plan })
@@ -84,6 +89,7 @@ export function followJournal(
         entries,
         lastEvent,
         outcome,
+        startedJob: undefined,
         steerableJob: undefined,
         following: false,
         resumable: end.resumable,
