@@ -1,3 +1,4 @@
+import { channelReplies, goalMessages } from './goalMessages'
 import { threadProgress } from './threadProgress'
 import { ThreadProgress } from './ThreadProgressPanel'
 import { RevisionRequest } from '../goals/RevisionRequest'
@@ -366,6 +367,8 @@ export function Team({
   const person = 'agent' in dm ? dm.agent : undefined
   const [lead, assign] = useState<string>()
   const scope = posts.filter((p) => p.channel === channel)
+  const handoffs = goalMessages(repo, channel === 'goals' ? posts : [])
+  const repliesByParent = channelReplies(scope, handoffs.receipts, inbox.relays.echoes)
   const interrupted =
     privateChat &&
     scope.some(
@@ -481,6 +484,7 @@ export function Team({
   }
   const visible = timeline.filter(
     (p) =>
+      (search || pinned || !handoffs.receipts.has(p)) &&
       ((search && !relays.echoes.has(p)) ||
         pinned ||
         p.id === inbox.location?.focus ||
@@ -688,11 +692,14 @@ export function Team({
     const fix = finding?.fix
     const automated = !!p.guidance || !!p.work || !!p.issue || !!p.reply
     const thread = inbox.following.get(threadKey(p.channel, p.id))
-    const focused = p.id === inbox.location?.focus
-    const summary = p.reviewSummary
-    const requestKind = !filtered && open && p.channel === channel ? requests.get(p) : undefined
+    const receipt = filtered ? p : (handoffs.sessions.get(p) ?? p)
+    const work = receipt.work
+    const focused = p.id === inbox.location?.focus || receipt.id === inbox.location?.focus
+    const summary = receipt.reviewSummary
+    const requestKind =
+      !filtered && open && p.channel === channel ? requests.get(receipt) : undefined
     const finalReview =
-      requestKind === 'review' && threadGoal && threadGoal.id === p.work?.goal
+      requestKind === 'review' && threadGoal && threadGoal.id === work?.goal
         ? threadGoal
         : undefined
     const mirror = p.channel !== channel || chat.threadNotes.has(p)
@@ -865,12 +872,7 @@ export function Team({
       relays.quotes.get(p) ??
       (visible[index - 1] !== original ? original : undefined)
     const timestamp = new Date(p.created)
-    const replies = scope.filter(
-      (x) =>
-        x.parent === p.id &&
-        !relays.echoes.has(x) &&
-        (x.author !== 'Factory' || x.reply || x.builder || x.delivery),
-    )
+    const replies = repliesByParent.get(p.id) ?? []
     const noteCount = replies.filter((row) => relays.supporting.has(row)).length
     const replyCount = replies.length - noteCount
     const root =
@@ -989,7 +991,9 @@ export function Team({
                   Guidance → {p.guideRecipient}
                 </Badge>
               )}
-              {p.phase && <span data-work={p.phase}>{p.phase}</span>}
+              {receipt.phase && (receipt === p || receipt.phase !== 'Handed off') && (
+                <span data-work={receipt.phase}>{receipt.phase}</span>
+              )}
               {directReply && quote && (
                 <button
                   className="quoted-note"
@@ -1263,12 +1267,12 @@ export function Team({
               </span>
             </Button>
           )}
-          {p.work?.following && (
+          {work?.following && (
             <p className="truncate text-xs text-muted-foreground">
-              {shift.blocked.has(p) || steering.byAgent.has(p.work) ? (
+              {shift.blocked.has(p) || steering.byAgent.has(work) ? (
                 'Needs input'
               ) : (
-                <WorkActivity task={p.work} name={p.author} />
+                <WorkActivity task={work} name={p.author} />
               )}
             </p>
           )}
@@ -1295,9 +1299,9 @@ export function Team({
           ) : (
             <MessageResponse
               components={components}
-              mode={p.work?.following ? 'streaming' : 'static'}
-              isAnimating={!!p.work?.following}
-              animated={!reducedMotion && !!p.work?.following}
+              mode={work?.following ? 'streaming' : 'static'}
+              isAnimating={!!work?.following}
+              animated={!reducedMotion && !!work?.following}
             >
               {p.guidance?.displayText ?? p.guidance?.text ?? p.body}
             </MessageResponse>
@@ -1314,32 +1318,32 @@ export function Team({
               startAt={p.guidance.moment.at}
             />
           )}
-          {p.work &&
-            p.work.repo === repo &&
+          {work &&
+            work.repo === repo &&
             !mirror &&
             (finalReview ? (
               <div className="scroll-fade-y max-h-44 overflow-y-auto empty:hidden">
                 <CycleArtifacts
-                  key={p.work.job}
+                  key={work.job}
                   goal={finalReview}
                   tasks={tasks}
                   actions={checkout ? demoActions : undefined}
                 />
               </div>
             ) : (
-              <ArtifactList compact key={p.work.job} items={turnArtifacts(p.work)} />
+              <ArtifactList compact key={work.job} items={turnArtifacts(work)} />
             ))}
           {requestKind === 'revision' &&
             !mirror &&
             threadGoal &&
-            p.work &&
-            threadGoal.id === p.work.goal && (
+            work &&
+            threadGoal.id === work.goal && (
               <RevisionRequest
                 goal={threadGoal}
-                task={p.work}
+                task={work}
                 control={control}
                 available={!!checkout && connection?.runnerStatus?.phase !== 'unavailable'}
-                edit={() => show(p.work!, 'Review')}
+                edit={() => show(work, 'Review')}
                 team={{ confirmed: (job) => followRevision({ key, job }) }}
               />
             )}
@@ -1347,13 +1351,13 @@ export function Team({
             !mirror &&
             !filtered &&
             threadGoal &&
-            p.work?.job &&
-            p.work.goalRole === 'Reviewer' &&
-            p.work.goal === threadGoal.id &&
-            p.work.repo === repo && (
+            work?.job &&
+            work.goalRole === 'Reviewer' &&
+            work.goal === threadGoal.id &&
+            work.repo === repo && (
               <ThreadRecheck
                 goal={threadGoal}
-                job={p.work.job}
+                job={work.job}
                 tasks={tasks}
                 pending={!!finalReview}
                 control={control}
@@ -1519,9 +1523,9 @@ export function Team({
                 View friction
               </Button>
             )}
-            {requestKind === 'retry' && checkout && threadGoal && threadGoal.id === p.work?.goal ? (
+            {requestKind === 'retry' && checkout && threadGoal && threadGoal.id === work?.goal ? (
               <TurnControl goal={threadGoal} control={control} />
-            ) : requestKind === 'inspect' && threadGoal && threadGoal.id === p.work?.goal ? (
+            ) : requestKind === 'inspect' && threadGoal && threadGoal.id === work?.goal ? (
               <Button size="xs" variant="secondary" onClick={() => openGoal(threadGoal.id)}>
                 Inspect Builder edits
               </Button>
@@ -1537,13 +1541,13 @@ export function Team({
               requestKind !== 'revision' &&
               !p.issue &&
               task &&
-              (p.phase === 'Review' || p.phase === 'Blocked') && (
+              (receipt.phase === 'Review' || receipt.phase === 'Blocked') && (
                 <Button
                   variant="secondary"
                   size="xs"
-                  onClick={() => show(task, p.phase === 'Review' ? 'Review' : 'Commands')}
+                  onClick={() => show(task, receipt.phase === 'Review' ? 'Review' : 'Commands')}
                 >
-                  {p.phase === 'Review' ? 'Review delivery' : 'Investigate'}
+                  {receipt.phase === 'Review' ? 'Review delivery' : 'Investigate'}
                 </Button>
               )
             )}
@@ -1646,7 +1650,13 @@ export function Team({
           <EditorSplit name="thread">
             <div>
               {open && !privateChat && (
-                <ChannelOverview rows={scope} selected={open} visit={replyTo} back={backToChannel}>
+                <ChannelOverview
+                  rows={scope}
+                  replies={repliesByParent}
+                  selected={open}
+                  visit={replyTo}
+                  back={backToChannel}
+                >
                   {progress && progress.goal === threadGoal && (
                     <ThreadProgress
                       key={JSON.stringify([repo, progress.goal.id, progress.goal.cycle])}

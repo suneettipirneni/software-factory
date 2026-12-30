@@ -9,12 +9,14 @@ import './channelOverview.css'
 export function ChannelOverview({
   children,
   rows,
+  replies,
   selected,
   visit,
   back,
 }: {
   children?: React.ReactNode
   rows: Update[]
+  replies: ReadonlyMap<string, Update[]>
   selected: Update
   visit: (row: Update, button: HTMLElement) => void
   back: () => void
@@ -23,18 +25,6 @@ export function ChannelOverview({
   useLayoutEffect(() => {
     active.current?.scrollIntoView({ block: 'nearest' })
   }, [selected.id])
-  const replies = new Map<string, Update[]>()
-  for (const row of rows) {
-    if (
-      !row.parent ||
-      row.assignment ||
-      (row.author === 'Factory' && !row.reply && !row.builder && !row.delivery)
-    )
-      continue
-    const list = replies.get(row.parent) ?? []
-    list.push(row)
-    replies.set(row.parent, list)
-  }
   return (
     <nav aria-label="Channel overview" className="channel-overview">
       <Button

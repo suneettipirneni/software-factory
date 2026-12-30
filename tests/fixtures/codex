@@ -134,6 +134,7 @@ createInterface({input:process.stdin}).on('line',line=>{
   emit({method:'turn/started',params:{threadId:params.threadId,turn:{id:'fixture-live'}}})
   emit({method:'item/completed',params:{item:{type:'commandExecution',id:'demo-check',command:'node --test cart.test.mjs',aggregatedOutput:'2 passed',exitCode:0}}})
   active=params.threadId
+  if(prompt.includes('Objective: Verify cart boundaries with handoff'))emit({method:'item/tool/call',id:87,params:{threadId:active,turnId:'fixture-live',callId:'cart-note',tool:'factory_team_update',arguments:{kind:'handoff',body:'I fixed empty carts and attached the updated example.'}}})
   return emit({method:'item/tool/call',id:89,params:{threadId:active,turnId:'fixture-live',callId:'image',tool:'factory_artifact',arguments:prompt.includes('Objective: Verify cart boundaries on video')?{path:'cart.webm',checks:[2],caption:revisedVideo?'Revised empty cart':'Clear cart'}:{path:'example.png',caption:'Example image'}}})
  }
  const criteria=Array.from({length:Number(prompt.match(/Report exactly ([1-9]|1[0-9]|20) acceptance checks/)?.[1]||0)},(_,i)=>'CHECK '+(i+1)+' PASS Verified fixture output.\n').join('')

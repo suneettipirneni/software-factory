@@ -1,5 +1,11 @@
 # Factory verification · 28 December 2026
 
+## 30 December 2026 · Team handoffs and session records
+
+Reopened a copy of the completed eight-assignment queue journal in Chromium at 1440 × 900. Before the change, the thread counted nine agent messages plus seven completed session records as 16 replies. With the new renderer, both the overview and thread showed nine replies. The root remained visible, the Reviewer kept the link to compare checks, and the progress panel retained all eight assignments. The original SQLite journal was left untouched. The temporary depth-UJHGqj directory contains Team.png and compact-Team.png for comparison. This was a renderer replay of real work, without another model call.
+
+The browser fixture in tests/thread-progress.spec.ts adds an agent handoff before two Builder artifacts. It exercises length and count agreement, expanding the attachments on the message, the transcript link and opening the Builder session from the progress panel. Search still exposes the separate session records. Active work, unmatched handoffs, blockers and interrupted turns keep their own rows.
+
 ## 30 December 2026 · Live queue delivery passed
 
 Chromium at 1440 × 900 submitted the same concurrent queue task on 59b2982. A new disposable project, SQLite journal and ephemeral real Codex assignments used the signed-in CLI launcher described below. The pipeline requested medium reasoning and high for review, with no model override. This run did not use or authenticate the new app profile.
