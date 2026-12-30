@@ -58,3 +58,55 @@ export function verifiedEvidence(goal: Goal) {
     ].join('\n'),
   }
 }
+
+type ReviewTask =
+  import('../src/tasks/types.ts').Task | import('./contracts.ts').LocalState['tasks'][number]
+
+// The same operator edits veto a new decision and retire a pending one.
+export function untouchedReview(task: ReviewTask, checks: { text: string }[]) {
+  return (
+    !task.visualDecision &&
+    !task.reviewAutomation &&
+    !task.feedback &&
+    !task.comments?.length &&
+    !task.evidence &&
+    !task.decision &&
+    !task.failureNote &&
+    !task.requires?.length &&
+    task.acceptance?.length === checks.length &&
+    task.acceptance.every((c, i) => !c.done && !c.post && c.text === checks[i].text)
+  )
+}
+
+export function reviewState<T extends ReviewTask>(goal: Goal, tasks: T[]) {
+  const step = goal.steps.at(-1)
+  if (goal.factoryFlow !== 'automatic-v1' || goal.status !== 'review' || !step)
+    return { phase: 'waiting' } as const
+  const rows = tasks.filter((t) => t.id === step.id || t.job === step.job)
+  const task = rows[0]
+  if (!task || task.following) return { phase: 'waiting' } as const
+  if (task.reviewAutomation === 'approved' && task.decision === 'Approved')
+    return { phase: 'recorded' } as const
+  const receipt = verifiedEvidence(goal)
+  if (
+    rows.length !== 1 ||
+    task.repo !== goal.repo ||
+    task.goal !== goal.id ||
+    task.id !== step.id ||
+    task.job !== step.job ||
+    task.source !== 'Codex' ||
+    task.stage !== 'Review' ||
+    task.outcome !== 'completed' ||
+    task.base !== 1 ||
+    task.goalRole !== 'Reviewer' ||
+    !receipt ||
+    !untouchedReview(task, receipt.acceptance)
+  )
+    return { phase: 'manual' } as const
+  if (goal.visualReview) return { phase: 'visual', task, receipt } as const
+  return {
+    phase: 'ready',
+    task,
+    receipt: { reviewAutomation: 'approved' as const, ...receipt },
+  } as const
+}

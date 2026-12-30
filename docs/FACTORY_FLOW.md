@@ -8,7 +8,7 @@ In **New goal → Team pipeline**, choose **Automatic review**. Workspace edits 
 
 Every check needs executable evidence. Missing proof, a failed criterion even alongside PASS, or an outstanding rerun prevents approval. The harness returns the findings to the Builder within the cycle limit. Repeated failures can pause for guidance. Repairs keep their separate approval requirements.
 
-When Factory is open or reconnects, it records a passing, untouched delivery through the local approval gate. Open **View delivery record** for the evidence or **Reopen for review** to take over. Manual notes, edited checks and review threads leave the decision with you. Nothing merges or publishes. Visual checks depend on browser access and the task. Videos are optional by default.
+The running local service records a passing, untouched delivery alongside the final checkpoint, even when the browser tab is closed. It replays the three Tester journals and the Reviewer journal before approving. Keep the service running until the goal finishes. Quitting the desktop app stops its service. Open **View delivery record** for the evidence or **Reopen for review** to take over. Manual notes, edited checks and review threads leave the decision with you. Nothing merges or publishes. Visual checks depend on browser access and the task. Videos are optional by default.
 
 ### Human decisions
 

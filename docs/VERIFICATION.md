@@ -1,5 +1,11 @@
 # Factory verification · 28 December 2026
 
+## 30 December 2026 · Unattended automatic review
+
+A signed-in Codex run started over localhost with no renderer connected. The Lead reproduced a negative coupon balance. The Builder changed only the calculation in `total.mjs`. Behavior, Boundaries, Regression and Reviewer ran independent checks. The service recorded approval in SQLite before Chromium opened. Six jobs completed in 169 seconds. An independent `node --test total.test.mjs` passed both cases. On first load, Goals showed local approval, three verified Tester stages and two passed criteria. No merge or publication occurred.
+
+The separate fixture in `tests/unattended-review.integration.ts` failed a criterion despite a PASS verdict, retried, then completed in 11 jobs. It exercises interrupted storage, late task saves, edited reviews, missing evidence, unexpected write permissions and reopening across restarts. These checks require the local service to remain running during execution.
+
 ## 30 December 2026 · Live Codex discount regression
 
 In a disposable local Git checkout, a read-only Lead reproduced a negative order total. The Builder added a failing regression and clamped the result at zero. Cycle one exhausted its budget. The rerun matcher had required repeating a test-file edit alongside the test. Replaying the saved events after the fix credited the independent pass of `discount exceeds subtotal` without rewriting the original decision.

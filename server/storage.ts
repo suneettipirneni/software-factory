@@ -1,3 +1,4 @@
+import { automaticDelivery } from './db/automaticDelivery.ts'
 import { artifactStore } from './db/artifacts.ts'
 import { isDeepStrictEqual } from 'node:util'
 import { reviewRevision } from '../shared/reviewRevision.ts'
@@ -105,11 +106,15 @@ export function openStore(
       validateDeliveries(body)
       const previous = collection('tasks') as LocalState['tasks'] | undefined
       guardAssociations(previous ?? [], body, (id) => find(id)?.owner)
-      if (
-        !acknowledged &&
-        reconcileAdmissions(previous ?? [], body, receipts(), savedDigest).phase === 'conflict'
-      )
-        throw Error('Launch evidence changed. Reload the original session.')
+      if (!acknowledged) {
+        const pending = receipts()
+        const result = reconcileAdmissions(previous ?? [], body, pending, savedDigest)
+        if (result.phase === 'conflict')
+          throw Error('Launch evidence changed. Reload the original session.')
+        acknowledged = pending
+          .filter((r) => r.reviewAutomation === 'approved' && result.accepted.includes(r.job!))
+          .map((r) => r.job!)
+      }
     }
     db.transaction((tx) => {
       tx.insert(workspace)
@@ -293,6 +298,24 @@ export function openStore(
           // includes goals created before request IDs were introduced.
           if ((saved.requestId ?? undefined) !== body.requestId)
             throw Error('Cannot change the request ID of a saved goal.')
+          if (
+            body.status === 'review' &&
+            body.factoryFlow === 'automatic-v1' &&
+            !body.visualReview &&
+            !body.repair
+          ) {
+            const prior = tx.select().from(goals).where(eq(goals.id, body.id)).get()!
+            const pending = receipts()
+            const rows = (collection('tasks') as LocalState['tasks'] | undefined) ?? []
+            const decision = automaticDelivery(prior.body, body, rows, {
+              find,
+              events: replay,
+            })
+            if (decision && !pending.some((r) => r.id === decision.id || r.job === decision.job))
+              tx.insert(admissions)
+                .values({ source: decision.id, job: decision.job!, body: decision })
+                .run()
+          }
           tx.update(goals).set({ body }).where(eq(goals.id, body.id)).run()
           return
         }

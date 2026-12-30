@@ -1,3 +1,4 @@
+import { untouchedReview } from '../../shared/automaticReview.ts'
 import { isDeepStrictEqual } from 'node:util'
 import { revisionOf } from '../revisions.ts'
 import { ciInvestigation } from '../../shared/ciInvestigation.ts'
@@ -214,6 +215,14 @@ function validInvestigationTransition(prior: Session | undefined, row: Session) 
   )
 }
 
+// A live follower may save progress after the service finishes. Retain the
+// receipt until the browser acknowledges it or the operator takes over.
+function receiptAction(receipt: Session, current: Session) {
+  if (receipt.reviewAutomation !== 'approved') return 'acknowledge'
+  if (receipt.goal !== current.goal || current.goalRole !== 'Reviewer') return 'conflict'
+  return untouchedReview(current, receipt.acceptance ?? []) ? 'retain' : 'acknowledge'
+}
+
 // Independent in-flight starts share a tasks revision. Only retire a receipt
 // when that exact session/job pair is saved. A parallel save can still carry
 // the unchanged queued row while another admission is in transit.
@@ -224,10 +233,27 @@ export function reconcileAdmissions(
   digest?: (job: string, session: number) => string | undefined,
 ) {
   const accepted: string[] = []
+  const decisions = new Map(
+    pending.filter((r) => r.reviewAutomation === 'approved').map((r) => [r.id, r]),
+  )
   const old = new Map(before.map((r) => [r.id, r]))
   const next = new Map(after.map((r) => [r.id, r]))
   for (const row of after) {
     const prior = old.get(row.id)
+    // The service owns automatic decisions. A client can acknowledge an
+    // existing receipt, never manufacture one or reverse a manual reopen.
+    if (row.reviewAutomation === 'approved') {
+      const saved = decisions.get(row.id) ?? prior
+      if (
+        saved?.reviewAutomation !== 'approved' ||
+        saved.decision !== 'Approved' ||
+        row.decision !== 'Approved' ||
+        saved.goal !== row.goal ||
+        saved.job !== row.job ||
+        saved.repo !== row.repo
+      )
+        return { phase: 'conflict' } as const
+    }
     const replaced =
       row.replaces === undefined ? undefined : (old.get(row.replaces) ?? next.get(row.replaces))
     if (!validDelegationTransition(prior, row, replaced)) return { phase: 'conflict' } as const
@@ -246,7 +272,9 @@ export function reconcileAdmissions(
     const current = next.get(row.id)
     if (current?.job === row.job && current?.repo === row.repo && current.source === 'Codex') {
       if (!sameLaunchEvidence(row, current)) return { phase: 'conflict' } as const
-      accepted.push(row.job!)
+      const action = receiptAction(row, current)
+      if (action === 'conflict') return { phase: 'conflict' } as const
+      if (action === 'acknowledge') accepted.push(row.job!)
     } else if (JSON.stringify(old.get(row.id)) !== JSON.stringify(current)) {
       return { phase: 'conflict' } as const
     }
