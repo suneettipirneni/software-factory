@@ -75,7 +75,8 @@ test('nested delegations survive out-of-order recovery and streaming without red
     sessions(rows),
     [10, 11, 12].map((id) => ['session-' + id, root.id]),
   )
-  assert.equal(sourceState(second.delegation!, repo, rows, posts).phase, 'historical')
+  assert.equal(rows.find((p) => p.id === 'session-10')?.body, first.title)
+  assert.equal(sourceState(second.delegation!, repo, rows, posts).phase, 'linked')
   assert.equal(sourceState(third.delegation!, repo, rows, posts).phase, 'linked')
   const active = task(19)
   const child = next(20, [active], 'session-19', [])

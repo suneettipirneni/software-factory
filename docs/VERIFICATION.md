@@ -1,5 +1,9 @@
 # Factory verification · 28 December 2026
 
+## 30 December 2026 · Duplicate direct replies
+
+Chromium reproduced two copies of a single finding when the direct answer repeated it. After the fix, `tests/direct-chat.spec.ts` checks one answer before and after reload and one inbox item. The local screenshot is `message-navigation/direct-echo.png`. Distinct findings remain visible. Active assignments keep their heading while the transcript receives partial text. All 891 unit tests and 14 Chromium checks across direct chat, channel questions and Team anchors passed using local fixtures.
+
 ## 30 December 2026 · Team reply navigation
 
 Seven Chromium fixture checks passed across `team-anchor`, `direct-chat` and `admission`. Opening a Team finding in a 225-entry session focused the correct occurrence of repeated text and rendered 80 entries. **Latest** returned to the current conversation. The recovery test switched tabs and reopened both answers after a follow-up. The direct chat test opened the selected agent's answer after reload. Local screenshot evidence is in `message-navigation/finding-jump.png`.

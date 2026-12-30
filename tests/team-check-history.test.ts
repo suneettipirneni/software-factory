@@ -138,8 +138,12 @@ test('validated Reviewer summaries keep conversational notes and never strip ord
   assert.doesNotMatch(rendered.body, /CHECK 1|VERDICT:/)
   assert.deepEqual(rendered.reviewSummary, { goal: 'g', label: 'Cycle 3 · 2/2 checks passed' })
   assert.equal(final.entries[0].text, text)
+  // An assistant entry may already be complete while the reviewer job is live.
+  // The raw verdict belongs in the transcript until the turn finishes.
+  const active = session({ ...final, following: true })
+  assert.equal(active.reviewSummary, undefined)
+  assert.equal(active.body, final.title)
   for (const override of [
-    { following: true },
     { goalCycle: 2 },
     { goalRole: 'Builder' as const },
     { entries: [{ kind: 'assistant' as const, text: 'VERDICT: PASS' }] },

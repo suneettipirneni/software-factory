@@ -174,3 +174,26 @@ test('queued direct follow-ups wait for the answer and never cross agents', asyn
   await enter('Builder')
   await expect(page.getByText('Factory ready', { exact: true })).toHaveCount(2)
 })
+
+test('a direct answer repeating a finding appears once across reloads', async ({ page }) => {
+  await page.goto('/')
+  for (const pass of ['send', 'reload']) {
+    if (pass === 'reload') await page.reload()
+    await page.getByTitle('Team', { exact: true }).click()
+    await page.getByTitle('Message Builder', { exact: true }).click()
+    if (pass === 'send') {
+      const field = page.getByLabel('Team message', { exact: true })
+      await field.fill('Report a supporting finding and repeat as answer')
+      await field.press('Enter')
+    }
+    const body = 'The discount exceeds the price.'
+    await expect(page.locator('[data-chat-receipt^="discussion-"]')).toContainText(body)
+    await expect(page.getByText(body, { exact: true })).toHaveCount(1)
+  }
+  if (process.env.FACTORY_EVIDENCE)
+    await page.screenshot({ path: process.env.FACTORY_EVIDENCE + '/direct-echo.png' })
+  await page.getByRole('button', { name: 'Team inbox', exact: true }).click()
+  await expect(
+    page.locator('.inbox-subject').filter({ hasText: 'The discount exceeds the price.' }),
+  ).toHaveCount(1)
+})

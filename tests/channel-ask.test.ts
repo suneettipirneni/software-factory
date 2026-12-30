@@ -205,3 +205,90 @@ test('channel replies quote only the unique prior job with the exact answer, aut
     assert.equal(discussionQuotes('web', rows, [{ ...one, ...patch }, two]).size, 0)
   assert.equal(discussionQuotes('web', rows, [...tasks, { ...one, id: 4 }]).size, 0)
 })
+
+test('only a verified direct answer replaces its exact finding and never creates a public exchange', () => {
+  const root = {
+    repo: 'site',
+    channel: '@build',
+    author: 'You',
+    id: 'question',
+    body: 'What failed?',
+    created: 1,
+  }
+  const answer = {
+    ...root,
+    parent: root.id,
+    id: 'discussion-question-job',
+    task: 42,
+    author: 'Builder',
+    body: 'Checkout timed out.',
+    created: 3,
+  }
+  const task: Task = {
+    repo: root.repo,
+    source: 'Codex',
+    access: 'read-only',
+    agent: 'Codex',
+    id: 42,
+    job: 'job',
+    profileId: 'build',
+    profile: 'Builder',
+    title: 'Check',
+    branch: 'main',
+    seconds: 0,
+    stage: 'Review',
+    outcome: 'completed',
+    handoff: {
+      discussion: root.id,
+      channel: root.channel,
+      attempt: crypto.randomUUID(),
+      topic: root.body,
+      from: 'You',
+      limit: 1,
+      turn: 1,
+    },
+    entries: [{ kind: 'assistant', text: answer.body }],
+  }
+  function finding(body: string) {
+    const update = {
+      id: 'note',
+      repo: root.repo,
+      source: 42,
+      job: 'job',
+      body,
+      author: answer.author,
+      kind: 'finding' as const,
+      created: 2,
+    }
+    return {
+      ...answer,
+      id: 'team-update-note',
+      body,
+      created: 2,
+      reply: { type: 'note' as const, state: 'current' as const, update },
+    }
+  }
+  const note = finding(answer.body)
+  const rows = [root, note, answer]
+  const linked = discussionLinks(root.repo, rows, [task])
+  assert.ok(linked.echoes.has(note))
+  assert.ok(linked.supporting.has(note))
+  assert.equal(linked.parents.size, 0)
+  assert.equal(linked.exchanges.size, 0)
+  for (const other of [
+    finding('A separate observation.'),
+    { ...note, pinned: true },
+    { ...note, parent: 'other' },
+  ]) {
+    assert.equal(discussionLinks(root.repo, [root, other, answer], [task]).supporting.size, 0)
+  }
+  for (const patch of [
+    { profileId: 'other' },
+    { following: true },
+    { outcome: 'failed' as const },
+    { job: 'replacement' },
+  ]) {
+    assert.equal(discussionLinks(root.repo, rows, [{ ...task, ...patch }]).echoes.size, 0)
+  }
+  assert.equal(discussionLinks(root.repo, [...rows, answer], [task]).echoes.size, 0)
+})

@@ -277,7 +277,12 @@ export function buildFeed(
       task.source === 'Codex' && task.job && !task.goal && !task.handoff && task.outcome
     const current = replies.find((r) => r.reply?.type === 'note' && r.reply.state === 'current')
     const showReport =
-      !standalone && (parent || !task.following) && !current && detail && detail !== heading.trim()
+      !standalone &&
+      !task.following &&
+      !last?.streaming &&
+      !current &&
+      detail &&
+      detail !== heading.trim()
     const session: Update = {
       id,
       parent,

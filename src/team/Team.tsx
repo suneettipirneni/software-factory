@@ -31,7 +31,6 @@ import { matchesQuote, quoteReply, threadContext, type ThreadContext } from './t
 import { builtins } from '../../shared/pipelines'
 import { channelAsk } from './channelAsk'
 import { directChat, directChannel } from './directChat'
-import { discussionLinks } from './discussionQuotes'
 import { projectChat, shiftMessages } from './projectChat'
 import { OnShift, QuotedNote, NoteReplies } from './LiveCrew'
 import { MessageActions, useCompactActions } from './MessageActions'
@@ -397,7 +396,7 @@ export function Team({
     !orphan && !privateChat && !pending
       ? channelAsk(repo, channel, draft, agents, !!checkout, !!team.live && (!canQueue || !!parent))
       : undefined
-  const relays = discussionLinks(repo, posts, tasks)
+  const relays = inbox.relays
   const recent =
     !parent && !privateChat ? recentAnswers(repo, channel, relays.parents, relays.recipients) : []
   const context =
@@ -476,7 +475,7 @@ export function Team({
   }
   const visible = timeline.filter(
     (p) =>
-      (search ||
+      ((search && !relays.echoes.has(p)) ||
         pinned ||
         p.id === inbox.location?.focus ||
         !(open ? relays.echoes : relays.supporting).has(p)) &&
@@ -508,6 +507,18 @@ export function Team({
       visible.unshift(open)
     }
   }
+  const stream =
+    current &&
+    team.stream &&
+    !visible.some(
+      (p) =>
+        p.task === current.id &&
+        p.reply?.type === 'note' &&
+        p.reply.update.job === current.job &&
+        p.body.trim() === team.stream,
+    )
+      ? team.stream
+      : undefined
   const active = live?.root.channel === channel
   const inDiscussion = active && (!open || open.id === (live.root.parent ?? live.root.id))
   const previousReply =
@@ -1931,14 +1942,14 @@ export function Team({
                             inspect={() => show(current, 'Transcript')}
                           />
                         )}
-                        {team.stream && (
+                        {stream && (
                           <MessageResponse
                             components={components}
                             mode="streaming"
                             isAnimating
                             animated={!reducedMotion}
                           >
-                            {team.stream}
+                            {stream}
                           </MessageResponse>
                         )}
                       </div>

@@ -21,6 +21,7 @@ import {
   type Update,
 } from './feed'
 import { followedThreads, readOnVisit, threadKey } from './following'
+import { discussionLinks } from './discussionQuotes'
 import { needsReading } from './channelRead'
 import { useFollowing } from './useFollowing'
 import { ThreadList } from './FollowedThreads'
@@ -37,7 +38,8 @@ export function useInbox(
   const [read, setRead] = useState(() => stored<string[]>('teamRead', []))
   const [place, select] = useState<{ repo: string; location: Location } | undefined>(initial)
   const rows = buildFeed(repo, posts, tasks, goals, issues)
-  const updates = notices(rows)
+  const relays = discussionLinks(repo, rows, tasks)
+  const updates = notices(rows).filter((p) => !relays.echoes.has(p))
   const actions = attentionQueue(repo, rows, tasks, goals)
   const seen = new Set(read)
   const unread = updates.filter((p) => !seen.has(noticeKey(p)))
@@ -68,6 +70,7 @@ export function useInbox(
     responseCount: responses.length,
     repo,
     rows,
+    relays,
     updates,
     actions,
     unread,
@@ -247,8 +250,11 @@ function ProjectInbox({ inbox, openTeam, viewFixes }: InboxProps) {
                 <div>
                   {unseen.has(p) && <span className="sr-only">Unread</span>}
                   <strong title={p.author}>{p.author}</strong>
-                  <span className="inbox-channel truncate" title={'#' + p.channel}>
-                    #{p.channel}
+                  <span
+                    className="inbox-channel truncate"
+                    title={p.channel.startsWith('@') ? p.channel : '#' + p.channel}
+                  >
+                    {p.channel.startsWith('@') ? 'Direct message' : '#' + p.channel}
                   </span>
                   {action ? (
                     <span data-priority={action.priority}>

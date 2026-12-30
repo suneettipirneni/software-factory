@@ -53,7 +53,24 @@ export function discussionLinks(repo: string, posts: Update[], tasks: Task[]) {
     const h = task?.handoff
     if (!task?.job || !h?.discussion || h.previous === task.id) continue
     const root = byId.get(h.discussion)
-    if (!root || root.author !== 'You' || root.channel.startsWith('@')) continue
+    if (!root || root.author !== 'You') continue
+    // Direct chats have one speaker and no public relay graph. Keep distinct
+    // findings inline, since there is no separate thread to open for them.
+    if (root.channel.startsWith('@')) {
+      if (
+        !root.parent &&
+        task.profileId &&
+        root.channel === '@' + task.profileId &&
+        h.turn === 1 &&
+        h.limit === 1 &&
+        h.previous === undefined &&
+        h.from === 'You'
+      ) {
+        const answer = reply(task, root)
+        if (answer && answer.created >= root.created) answers.set(task.job, answer)
+      }
+      continue
+    }
     if (root.parent) {
       const original = byId.get(root.parent)
       if (!original || original.parent || original.channel !== root.channel) continue
@@ -130,7 +147,7 @@ export function discussionLinks(repo: string, posts: Update[], tasks: Task[]) {
       p.created <= answer.created &&
       p.id === 'team-update-' + n.id
     ) {
-      supporting.add(p)
+      if (!p.channel.startsWith('@') || answer.body.trim() === p.body.trim()) supporting.add(p)
       if (answer.body.trim() === p.body.trim()) echoes.add(p)
     }
   }
