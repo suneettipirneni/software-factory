@@ -1,3 +1,4 @@
+import { moveProjectKnowledge } from './production/learning.ts'
 import { appPreview } from './production/appPreview.ts'
 import { boardService } from './board.ts'
 import { productionService } from './production/service.ts'
@@ -40,7 +41,9 @@ export function workspaceRuntime(
     const loops = createLoops(storage, runner, {
       cwd,
       check,
-      checkout: key.includes(':git:') ? () => checkoutFingerprint(cwd, check) : undefined,
+      get checkout() {
+        return key.includes(':git:') ? () => checkoutFingerprint(cwd, check) : undefined
+      },
     })
     const production = productionService({
       cwd,
@@ -50,6 +53,7 @@ export function workspaceRuntime(
       catalog,
       boardIssue: board.issue,
     })
+    let backups = workspaceBackups(storage.file, checkoutOwner(cwd, key), check)
     storage.tick()
     return {
       cwd,
@@ -60,7 +64,19 @@ export function workspaceRuntime(
       sandboxApp,
       runner,
       loops,
-      backups: workspaceBackups(storage.file, checkoutOwner(cwd, key), check),
+      get backups() {
+        return backups
+      },
+      adoptRepository(next: string) {
+        if (!next.startsWith(key + ':git:') || identity(cwd) !== next)
+          throw Error('Project changed during Git setup.')
+        const previous = key
+        storage.bindRepository(next)
+        key = next
+        backups = workspaceBackups(storage.file, checkoutOwner(cwd, key), check)
+        catalog.invalidate()
+        moveProjectKnowledge(cwd, previous, key)
+      },
       catalog,
       production,
       board,

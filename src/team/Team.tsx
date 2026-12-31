@@ -299,6 +299,7 @@ export function Team({
           : undefined,
       replyingTo,
       link,
+      proposal?.answer.id,
     )
   }
   const channelsRef = useRef<HTMLElement>(null)
@@ -680,7 +681,7 @@ export function Team({
     offer &&
     (!replyingTo || matchesQuote(offer.answer, replyingTo)) &&
     (!rowDraft ||
-      (replyTarget.current === offer.answer.id && rowDraft.updated >= offer.answer.created)) &&
+      (rowDraft.proposalId === offer.answer.id && rowDraft.updated >= offer.answer.created)) &&
     !links?.some((link) => link.post.id === offer.answer.id)
       ? offer
       : undefined
@@ -944,6 +945,13 @@ export function Team({
   )
   const confirming = useRef<string | undefined>(undefined)
   function respond(choice: 'accept' | 'decline') {
+    // Enter can open a review. Only the dialog can authorize a local commit.
+    if (choice === 'accept' && chatGoal && !chatGoal.starting) {
+      const { state, send } = chatGoal.checkout
+      if (state.phase === 'missing') return void send('preview')
+      if (state.phase === 'blocked' || state.phase === 'failed') return void send('inspect')
+      if (state.phase === 'ready' && chatGoal.setup) return chatGoal.setup.open()
+    }
     if (
       !chatGoal ||
       chatGoal.starting ||

@@ -48,9 +48,10 @@ export function useDrafts() {
     answerTo?: DraftAnswer | null,
     quoted?: TeamDraft['quoted'] | null,
     continuation?: TeamDraft['continuation'] | null,
+    proposalId?: string,
   ) {
     if (sending.current.has(draftId(target))) return false
-    return commit({ type: 'edit', target, body, answerTo, quoted, continuation })
+    return commit({ type: 'edit', target, body, answerTo, quoted, continuation, proposalId })
   }
   function addressDraft(draft: TeamDraft, answerTo?: DraftAnswer) {
     if (sending.current.has(draft.id)) return false

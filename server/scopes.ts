@@ -322,9 +322,16 @@ export async function discoverProjects(
   base = join(homedir(), '.software-factory', 'worktrees'),
 ) {
   const root = await realpath(folder)
-  const original = identity(root)
-  if (!original) throw Error(missing)
-  const idOf = (dir: string, key: string) => (dir === root ? 'root' : checkoutId(dir, key))
+  const initial = identity(root)
+  if (!initial) throw Error(missing)
+  let original = initial
+  // Keep the picker selection alive for the session that created this repo.
+  const adopted = new Map<string, string>()
+  const idOf = (dir: string, key: string) => {
+    if (dir === root) return 'root'
+    const id = checkoutId(dir, key)
+    return adopted.get(id) ?? id
+  }
   let paths = new Map([['root', { path: root, key: original }]])
   let phase: Phase = 'ready'
   let queue = Promise.resolve()
@@ -656,6 +663,25 @@ export async function discoverProjects(
     preview,
     createRepair,
     verifyRepair,
+    // Called synchronously on either side of publishing a reviewed .git directory.
+    prepareRepository(id: string) {
+      const entry = paths.get(id)
+      if (
+        phase !== 'ready' ||
+        !entry ||
+        entry.key.includes(':git:') ||
+        identity(entry.path) !== entry.key
+      )
+        throw Error('Workspace changed. Check the project and try again.')
+      return () => {
+        const key = identity(entry.path)
+        if (!key?.startsWith(entry.key + ':git:')) throw Error(missing)
+        if (id === 'root') original = key
+        else adopted.set(checkoutId(entry.path, key), id)
+        paths.set(id, { path: entry.path, key })
+        return key
+      }
+    },
     rootPin: digest(root + '\0' + original),
   }
 }

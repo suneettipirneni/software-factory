@@ -1,3 +1,4 @@
+import { gitEnvironment } from './gitRuntime.ts'
 import { newFilePatch } from './untracked.ts'
 import { execFile } from 'node:child_process'
 import { createHash } from 'node:crypto'
@@ -80,14 +81,8 @@ export async function git(
         timeout: 8000,
         killSignal: 'SIGKILL',
         env: {
-          PATH: process.env.PATH,
-          SystemRoot: process.env.SystemRoot,
-          LC_ALL: 'C',
-          GIT_CONFIG_NOSYSTEM: '1',
-          GIT_CONFIG_GLOBAL: process.platform === 'win32' ? 'NUL' : '/dev/null',
+          ...gitEnvironment(),
           GIT_CEILING_DIRECTORIES: dirname(cwd),
-          GIT_TERMINAL_PROMPT: '0',
-          GIT_NO_LAZY_FETCH: '1',
           GIT_ALLOW_PROTOCOL: '',
           GIT_INDEX_FILE: temporaryIndex,
         },

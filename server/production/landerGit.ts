@@ -1,3 +1,4 @@
+import { gitPath } from '../gitRuntime.ts'
 import { execFileSync } from 'node:child_process'
 import { existsSync, mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -24,6 +25,7 @@ function git(root: string, args: string[], input?: string, index?: string) {
       maxBuffer: 32 * 1024 * 1024,
       env: {
         ...env,
+        PATH: gitPath(),
         GIT_NO_LAZY_FETCH: '1',
         GIT_ALLOW_PROTOCOL: '',
         GIT_TERMINAL_PROMPT: '0',

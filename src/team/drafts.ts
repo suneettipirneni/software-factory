@@ -49,6 +49,7 @@ type Action =
       answerTo?: DraftAnswer | null
       quoted?: TeamDraft['quoted'] | null
       continuation?: TeamDraft['continuation'] | null
+      proposalId?: string
     }
   | { type: 'address'; draft: TeamDraft; answerTo?: DraftAnswer }
   | { type: 'discard' | 'posted' | 'move'; draft: TeamDraft }
@@ -115,7 +116,15 @@ export function updateDrafts(rows: TeamDraft[], event: Action, now: number): Dra
         reason: 'Clear the channel reply target before quoting a message.',
       }
   }
+  // A restored confirmation can only target the offer visible at first edit.
+  const proposalId =
+    event.type === 'edit' && !answerTo && !locations
+      ? current
+        ? current.proposalId
+        : event.proposalId
+      : undefined
   const row: TeamDraft = {
+    ...(proposalId ? { proposalId } : {}),
     ...(continuation !== undefined ? { continuation } : {}),
     ...(quoted ? { quoted } : {}),
     ...(answerTo ? { answerTo } : {}),
@@ -127,7 +136,7 @@ export function updateDrafts(rows: TeamDraft[], event: Action, now: number): Dra
     locations,
     updated: Math.max(now, (current?.updated ?? -1) + 1),
   }
-  if (continuation !== undefined && !teamDraft.safeParse(row).success)
+  if ((continuation !== undefined || proposalId) && !teamDraft.safeParse(row).success)
     return { phase: 'rejected', reason: 'Reopen the channel to continue this conversation.' }
   return { phase: 'changed', rows: [row, ...rest] }
 }

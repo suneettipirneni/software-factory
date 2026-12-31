@@ -339,6 +339,7 @@ export function openStore(
   }
   return {
     file,
+    bindRepository: (next: string) => bindCheckout(db, cwd, next),
     readWorkspace,
     snapshot: () => readWorkspace().data,
     save,

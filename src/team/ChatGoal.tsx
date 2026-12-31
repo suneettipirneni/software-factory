@@ -1,3 +1,4 @@
+import { GoalCheckout, useGoalCheckout } from './GoalCheckout'
 import { triageBrief } from '../../shared/issueTriage'
 import { useBoard } from '../board/useBoard'
 import { issueSnapshot, availableIssue } from '../../shared/board'
@@ -17,12 +18,15 @@ import { request } from '../workspace/storage'
 import { chatComparison, chatSettings, type confirmedGoal, type GoalOffer } from './goalRequest'
 
 export function useChatGoal(project: string, agents: RecordItem[], offer?: GoalOffer) {
-  const { desk, run } = useProjectWork()
+  const { desk, run, openSkills, openSettings } = useProjectWork()
   const { board, error: boardError, open: openBoard } = useBoard()
   const data = desk.project === project ? desk.data : undefined
   const settings = data && chatSettings(data.skills, data.suggestedCheck)
-  const [catalog, setCatalog] = useState<{ project: string; models: string[] }>()
-  const load = !!offer && !!settings && catalog?.project !== project
+  const [catalog, setCatalog] = useState<{ project: string; models: string[]; error?: string }>()
+  const checkout = useGoalCheckout(offer && data ? project + '\0' + offer.answer.id : undefined)
+  // Setup changes the checkout identity and invalidates in-flight model requests.
+  const load =
+    !!offer && !!settings && checkout.state.phase === 'ready' && catalog?.project !== project
   useEffect(() => {
     if (!load) return
     const controller = new AbortController()
@@ -31,8 +35,8 @@ export function useChatGoal(project: string, agents: RecordItem[], offer?: GoalO
         if (!controller.signal.aborted)
           setCatalog({ project, models: comparisonModels(rows).slice(0, 4) })
       })
-      .catch(() => {
-        if (!controller.signal.aborted) setCatalog({ project, models: [] })
+      .catch((error) => {
+        if (!controller.signal.aborted) setCatalog({ project, models: [], error: error.message })
       })
     return () => controller.abort()
   }, [load, project])
@@ -86,12 +90,28 @@ export function useChatGoal(project: string, agents: RecordItem[], offer?: GoalO
     )
   )
     problem = 'The assigned person is unavailable. Review the issue before starting.'
-  if (issue && !load && !ready)
-    problem =
-      'Set up a verification command and check the available models before starting this issue.'
+  const setup =
+    issue && !problem && !load && !ready
+      ? settings
+        ? {
+            label: 'Check again',
+            open: () => setCatalog(undefined),
+            profile: openSettings,
+            message:
+              catalog?.error ||
+              'This issue needs four available Codex models. Check your Factory profile.',
+          }
+        : {
+            label: 'Project skills',
+            open: openSkills,
+            message: 'Add a verification command on its own line in Empirical research.',
+          }
+      : undefined
+  if (setup) problem = setup.message
   const awaiting = data.tickets.find((t) => t.approval)
   const noBuilder = team.builders.length === 0
   const busy =
+    checkout.state.phase !== 'ready' ||
     !!problem ||
     noBuilder ||
     !!awaiting ||
@@ -103,14 +123,16 @@ export function useChatGoal(project: string, agents: RecordItem[], offer?: GoalO
     issue,
     code,
     problem,
+    setup,
     openBoard,
     team,
     noBuilder,
     awaiting,
-    loading: load,
+    checkout,
+    loading: load || checkout.state.phase === 'checking',
     busy,
     verify: ready ? settings.verify : undefined,
-    starting: desk.phase === 'writing',
+    starting: desk.phase === 'writing' || checkout.state.phase === 'saving',
     async start(brief: ReturnType<typeof confirmedGoal>, configure: (value: typeof brief) => void) {
       if (busy) return
       if (!ready) return configure(brief)
@@ -148,75 +170,100 @@ export function ChatGoal({
       aria-label="Goal proposal"
       className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1.5 px-2 py-1.5 text-xs"
     >
-      <div className="min-w-40 flex-1 wrap-anywhere" role="status">
-        <p className="text-[13px] font-medium">
-          {retry && typed !== 'decline'
-            ? goal.starting
-              ? 'Starting work…'
-              : 'Resume this request'
-            : typed === 'decline'
-              ? 'Leave it here'
-              : typed === 'accept'
-                ? 'Confirm this goal'
-                : goal.team.builders.length
-                  ? goal.team.builders.map((a) => a.name).join(' and ') + ' will build this'
-                  : 'Project team'}
-        </p>
-        {retry && <ProjectError />}
-        <p className="mt-0.5 text-muted-foreground">
-          {retry && goal.starting ? (
-            'Checking the handoff…'
-          ) : goal.problem ? (
-            goal.problem
-          ) : goal.noBuilder ? (
-            'Bring an engineer onto this project in Project team.'
-          ) : goal.awaiting ? (
-            'Finish reviewing the current change first.'
-          ) : goal.busy ? (
-            'Another goal is running. You can keep chatting.'
-          ) : goal.loading ? (
-            'Checking availability…'
-          ) : goal.verify ? (
-            <>
-              We’ll build and test in isolation. You approve the merge. We’ll continue while making
-              progress. You can stop at any time.
-            </>
-          ) : (
-            'Review the project setup before starting.'
-          )}
-        </p>
-        {goal.code && !goal.offer.triage && (
-          <Button size="xs" variant="link" onClick={() => goal.openBoard(goal.code)}>
-            {goal.code} {goal.issue?.title}
-          </Button>
-        )}
-        <AssignedTeam crew={goal.team} />
-      </div>
-      <div className="flex items-center gap-1">
-        {typed !== 'accept' && (
-          <Button
-            type="button"
-            size="sm"
-            variant="ghost"
-            disabled={goal.starting}
-            onClick={() => reply('decline')}
-          >
-            Not now
-          </Button>
-        )}
-        {typed !== 'decline' && (
-          <Button
-            type="button"
-            size="sm"
-            title={goal.verify}
-            disabled={goal.busy || goal.loading}
-            onClick={() => reply('accept')}
-          >
-            <Check />
-            {goal.verify ? (retry ? 'Retry start' : 'Yes, go ahead') : 'Set up goal'}
-          </Button>
-        )}
-      </div>
+      {typed !== 'decline' &&
+      goal.checkout.state.phase !== 'ready' &&
+      goal.checkout.state.phase !== 'checking' ? (
+        <GoalCheckout
+          checkout={goal.checkout}
+          decline={typed === 'accept' ? undefined : () => reply('decline')}
+        />
+      ) : (
+        <>
+          <div className="min-w-40 flex-1 wrap-anywhere" role="status">
+            <p className="text-[13px] font-medium">
+              {retry && typed !== 'decline'
+                ? goal.starting
+                  ? 'Starting work…'
+                  : 'Resume this request'
+                : typed === 'decline'
+                  ? 'Leave it here'
+                  : typed === 'accept'
+                    ? 'Confirm this goal'
+                    : goal.team.builders.length
+                      ? goal.team.builders.map((a) => a.name).join(' and ') + ' will build this'
+                      : 'Project team'}
+            </p>
+            {retry && <ProjectError />}
+            <p className="mt-0.5 text-muted-foreground">
+              {retry && goal.starting ? (
+                'Checking the handoff…'
+              ) : goal.checkout.state.phase === 'checking' ? (
+                'Checking project…'
+              ) : goal.problem ? (
+                goal.problem
+              ) : goal.noBuilder ? (
+                'Bring an engineer onto this project in Project team.'
+              ) : goal.awaiting ? (
+                'Finish reviewing the current change first.'
+              ) : goal.busy ? (
+                'Another goal is running. You can keep chatting.'
+              ) : goal.loading ? (
+                'Checking availability…'
+              ) : goal.verify ? (
+                <>
+                  We’ll build and test in isolation. You approve the merge. We’ll continue while
+                  making progress. You can stop at any time.
+                </>
+              ) : (
+                'Review the project setup before starting.'
+              )}
+            </p>
+            {goal.code && !goal.offer.triage && (
+              <Button size="xs" variant="link" onClick={() => goal.openBoard(goal.code)}>
+                {goal.code} {goal.issue?.title}
+              </Button>
+            )}
+            <AssignedTeam crew={goal.team} />
+          </div>
+          <div className="flex items-center gap-1">
+            {typed !== 'accept' && (
+              <Button
+                type="button"
+                size="sm"
+                variant="ghost"
+                disabled={goal.starting}
+                onClick={() => reply('decline')}
+              >
+                Not now
+              </Button>
+            )}
+            {typed !== 'decline' &&
+              (goal.setup ? (
+                <>
+                  {goal.setup.profile && (
+                    <Button variant="outline" size="sm" onClick={goal.setup.profile}>
+                      Settings
+                    </Button>
+                  )}
+                  <Button size="sm" onClick={goal.setup.open}>
+                    {goal.setup.label}
+                  </Button>
+                </>
+              ) : (
+                <Button
+                  type="button"
+                  size="sm"
+                  title={goal.verify}
+                  disabled={goal.busy || goal.loading}
+                  onClick={() => reply('accept')}
+                >
+                  <Check />
+                  {goal.verify ? (retry ? 'Retry start' : 'Yes, go ahead') : 'Set up goal'}
+                </Button>
+              ))}
+          </div>
+        </>
+      )}
     </div>
   )
 }

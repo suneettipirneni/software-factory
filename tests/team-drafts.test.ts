@@ -52,6 +52,24 @@ test('scope and attachment identity survive transport, whitespace and removed lo
   assert.equal(edit(changed, channel, '  \n ').length, 2)
   assert.deepEqual(loadDrafts([{ ...draft[0], body: 'plain' }])[0].locations, undefined)
 })
+test('a proposal draft survives reload without retargeting a newer offer or another channel', () => {
+  const make = (rows: TeamDraft[], proposalId: string) =>
+    updateDrafts(rows, { type: 'edit', target: thread, body: 'Go ahead', proposalId }, 200)
+  const first = make([], 'first')
+  assert.equal(first.phase, 'changed')
+  const saved = stateChange.parse({ key: 'teamDrafts', value: first.rows })
+  assert.equal(saved.key, 'teamDrafts')
+  const restored = loadDrafts(saved.value)
+  const changed = make(restored, 'second')
+  assert.equal(changed.phase, 'changed')
+  assert.equal(changed.rows[0].proposalId, 'first')
+  const moved = updateDrafts(changed.rows, { type: 'move', draft: changed.rows[0] }, 201)
+  assert.equal(moved.phase, 'changed')
+  assert.equal(moved.rows[0].proposalId, undefined)
+  const unrelated = make(edit([], thread, 'Original topic'), 'second')
+  assert.equal(unrelated.phase, 'changed')
+  assert.equal(unrelated.rows[0].proposalId, undefined)
+})
 test('orphan replies can move explicitly, never across projects or over channel edits', () => {
   const rows = edit([], thread, 'reply')
   const draft = rows[0]

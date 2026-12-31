@@ -329,6 +329,8 @@ export default function App() {
       navigate('Knowledge')
       work.visit(scope === 'personal' ? 'GlobalMemory' : 'ProjectMemory', id)
     },
+    openCheckouts: () => open('worktrees'),
+    openSettings: () => open('Settings'),
     openSkills: () => {
       navigate('Knowledge')
       work.visit('Skills')

@@ -1,4 +1,5 @@
 import { builderRoutingError, canAgentWrite } from '../shared/pipelines.ts'
+import { checkoutSetup } from './production/initialize.ts'
 import { deliveryContext } from '../shared/production/routing.ts'
 import { advice } from './production/experience.ts'
 import { skillContext } from '../shared/production/workflow.ts'
@@ -49,6 +50,7 @@ export async function startFactory(
   let host = ''
   let closed = false
   const scopes = await discoverProjects(cwd, undefined, worktreeBase)
+  const setup = checkoutSetup()
   const steeringReceipts = new WeakMap<object, Map<string, MemoryReceipt>>()
   const contexts = new Map<string, ReturnType<typeof workspaceRuntime>>()
   async function context(id: string) {
@@ -288,6 +290,14 @@ export async function startFactory(
         guard()
         if (body?.action?.type === 'manage') requireRunner()
         const result = await runtime.board.handle(body)
+        guard()
+        res.end(JSON.stringify(result))
+        return
+      }
+      if (url === '/api/production/checkout') {
+        guard()
+        res.setHeader('Cache-Control', 'no-store')
+        const result = await setup(runtime, body, guard, () => scopes.prepareRepository(scope))
         guard()
         res.end(JSON.stringify(result))
         return

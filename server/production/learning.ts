@@ -95,6 +95,26 @@ function store<T>(run: (db: DatabaseSync) => T): T {
   }
 }
 
+// A first commit changes the checkout identity, but belongs to the same project.
+export function moveProjectKnowledge(cwd: string, previous: string, next: string) {
+  if (!next.startsWith(previous + ':git:') || identity(cwd) !== next)
+    throw Error('Project changed during Git setup.')
+  const from = checkoutId(cwd, previous)
+  const to = checkoutId(cwd, next)
+  store((db) => {
+    db.exec('BEGIN IMMEDIATE')
+    try {
+      for (const table of ['memory', 'agent_skills', 'toolkits'])
+        db.prepare('UPDATE ' + table + ' SET owner=? WHERE owner=?').run(to, from)
+      db.prepare('UPDATE toolkit_usage SET project=? WHERE project=?').run(to, from)
+      db.exec('COMMIT')
+    } catch (error) {
+      db.exec('ROLLBACK')
+      throw error
+    }
+  })
+}
+
 // Only public runner categories, never executable strings or test paths.
 const runners = new Map([
   ['node --test', 'Node.js'],

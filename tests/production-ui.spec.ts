@@ -15,7 +15,7 @@ import { startFactory } from '../server/service'
 test.describe('Production on a temporary Git project', () => {
   test.setTimeout(90000)
   test.use({
-    baseURL: async ({ rendererDir }, use) => {
+    baseURL: async ({ rendererDir }, use, info) => {
       const cwd = mkdtempSync(join(tmpdir(), 'production-browser-'))
       const old = process.env.FACTORY_DB
       process.env.FACTORY_DB = ':memory:'
@@ -23,23 +23,26 @@ test.describe('Production on a temporary Git project', () => {
       try {
         const git = (...args: string[]) =>
           execFileSync('git', ['-c', 'core.hooksPath=/dev/null', ...args], { cwd })
-        git('init', '-q', '-b', 'main')
+        const plain = info.tags.includes('@plain-folder')
+        if (!plain) git('init', '-q', '-b', 'main')
         writeFileSync(join(cwd, 'answer.cjs'), 'module.exports = 0')
         writeFileSync(
           join(cwd, 'answer.test.cjs'),
           "require('node:test')('answer',()=>require('node:assert/strict').equal(require('./answer.cjs'),42))",
         )
         copyFileSync(resolve('tests/fixtures/production-timing.cjs'), join(cwd, 'timing.test.cjs'))
-        git('add', '.')
-        git(
-          '-c',
-          'user.name=Fixture',
-          '-c',
-          'user.email=fixture@localhost',
-          'commit',
-          '-qm',
-          'baseline',
-        )
+        if (plain) writeFileSync(join(cwd, '.env'), 'TEST=excluded')
+        else git('add', '.')
+        if (!plain)
+          git(
+            '-c',
+            'user.name=Fixture',
+            '-c',
+            'user.email=fixture@localhost',
+            'commit',
+            '-qm',
+            'baseline',
+          )
         app = await startFactory(
           cwd,
           0,
@@ -55,6 +58,62 @@ test.describe('Production on a temporary Git project', () => {
       }
     },
   })
+  test(
+    'unversioned project keeps its issue through setup, reload and isolated review',
+    { tag: '@plain-folder' },
+    async ({ page }, info) => {
+      const button = (name: string) => page.getByRole('button', { name, exact: true })
+      let starts = 0
+      let modelReads = 0
+      page.on('request', (r) => {
+        if (r.url().endsWith('/api/models')) modelReads++
+        if (r.url().endsWith('/api/production') && r.postDataJSON().action.type === 'intake')
+          starts++
+      })
+      await page.goto('/')
+      await page.getByTitle('Board', { exact: true }).click()
+      await button('New issue').click()
+      await page.getByLabel('Issue title').fill('Fix the backend API default answer')
+      await page
+        .getByRole('dialog')
+        .getByLabel('Description', { exact: true })
+        .fill('Return 42 instead of zero.')
+      await button('Create issue').click()
+      await expect(page.locator('.kb-card')).toContainText('ISS-1')
+      await page.getByTitle('Team', { exact: true }).click()
+      await expect(button('Review Git setup')).toBeEnabled()
+      await expect(button('Retry start')).toHaveCount(0)
+      await page.screenshot({ path: info.outputPath('setup.png') })
+      await button('Review Git setup').click()
+      const list = page.getByLabel('Files in the first commit')
+      await expect(list).toContainText('answer.cjs')
+      await expect(list).not.toContainText('.env')
+      await page.setViewportSize({ width: 320, height: 640 })
+      await expect(button('Create first commit')).toBeInViewport()
+      await page.screenshot({ path: info.outputPath('preview-small.png') })
+      await button('Cancel').click()
+      await page.setViewportSize({ width: 1440, height: 900 })
+      const field = page.getByLabel('Team message', { exact: true })
+      await field.fill('Go ahead')
+      await expect(button('Not now')).toHaveCount(0)
+      await field.press('Enter')
+      await expect(button('Create first commit')).toBeVisible()
+      expect(modelReads).toBe(0)
+      await button('Create first commit').click()
+      await expect(button('Yes, go ahead')).toBeEnabled()
+      expect(modelReads).toBeGreaterThan(0)
+      await expect(field).toContainText('Go ahead')
+      await page.evaluate('window.__factoryFlushWrites()')
+      await page.reload()
+      await page.getByTitle('Team', { exact: true }).click()
+      await expect(page.locator('[data-work-link="ISS-1"]')).toHaveCount(1)
+      expect(starts).toBe(0)
+      await button('Yes, go ahead').click()
+      await expect(button('Approve & merge')).toBeEnabled({ timeout: 35000 })
+      expect(starts).toBe(1)
+      await page.screenshot({ path: info.outputPath('first-review.png') })
+    },
+  )
   test('specialists, personal ideas and project assignment survive a reload', async ({
     page,
   }, info) => {

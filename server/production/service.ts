@@ -18,7 +18,7 @@ import { approve, prepareApproval, eligibleForApproval } from './approval.ts'
 import { assertConfirmation } from '../../shared/production/confirmation.ts'
 import { assertGoalSource } from '../../shared/goalSource.ts'
 import type { RecordItem, TeamPost } from '../../shared/contracts.ts'
-import { execFileSync } from 'node:child_process'
+import { currentCommit } from './checkout.ts'
 import { basename } from 'node:path'
 import type { ModelChoice } from '../../shared/models.ts'
 import {
@@ -43,26 +43,6 @@ function initial(): ProductionState {
     landing: createLanding(),
     history: [],
   }
-}
-
-function currentCommit(cwd: string) {
-  try {
-    const commit = execFileSync(
-      'git',
-      ['--no-replace-objects', 'rev-parse', '--verify', 'HEAD^{commit}'],
-      {
-        cwd,
-        timeout: 5000,
-        encoding: 'utf8',
-        stdio: 'pipe',
-        env: { PATH: process.env.PATH, GIT_NO_LAZY_FETCH: '1', GIT_OPTIONAL_LOCKS: '0' },
-      },
-    ).trim()
-    if (/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/.test(commit)) return commit
-  } catch {
-    /* A plain folder can still collect project decisions. */
-  }
-  throw Error('Comparing builds requires a local Git checkout with a commit.')
 }
 
 type Active = { startRevision: number; id: string; controller: AbortController }

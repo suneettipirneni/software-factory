@@ -364,6 +364,7 @@ const draftContinuation = z.discriminatedUnion('phase', [
 export const teamDraft = z
   .object({
     continuation: draftContinuation.optional(),
+    proposalId: z.string().min(1).max(512).optional(),
     id: z.string().min(1),
     repo: z.string().min(1),
     channel: z.string().min(1),

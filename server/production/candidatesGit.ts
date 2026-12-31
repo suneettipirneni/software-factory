@@ -1,3 +1,4 @@
+import { gitEnvironment } from '../gitRuntime.ts'
 import { execFile } from 'node:child_process'
 import { lstat, readFile, mkdtemp, mkdir, rm, writeFile, unlink } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
@@ -23,11 +24,8 @@ function git(cwd: string, signal: AbortSignal, ...args: string[]) {
     timeout: 60000,
     maxBuffer: 2 * 1024 * 1024,
     env: {
-      PATH: process.env.PATH,
-      GIT_CONFIG_NOSYSTEM: '1',
-      GIT_CONFIG_GLOBAL: '/dev/null',
+      ...gitEnvironment(),
       GIT_ALLOW_PROTOCOL: 'file',
-      GIT_TERMINAL_PROMPT: '0',
     },
   }).then((result) => result.stdout)
 }

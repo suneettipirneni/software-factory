@@ -9,6 +9,8 @@ type Work = ReturnType<typeof useProduction> & {
   decisions: ReviewItem[]
   openTicket: (id: string) => void
   openLanding: () => void
+  openCheckouts: () => void
+  openSettings: () => void
   openSkills: () => void
   linkScope: (repo: string) => string
   openMemory: (scope?: 'personal' | 'project', id?: string) => void
