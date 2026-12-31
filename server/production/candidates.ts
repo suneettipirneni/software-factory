@@ -113,6 +113,7 @@ async function build(
         JSON.stringify([...journal.requiredCases[candidate]])
       : '',
     'Before handing off, walk through the agreed examples as a first-time customer. Test boundary conditions, invalid operations leaving state intact, and the next action after a correction. Assert real production behavior with independent expected outputs. Do not copy implementation logic into tests. Reconcile derived totals and lists after changes. For apps, design for a 320px phone and desktop from the start, with a clear primary task, polished typography, helpful empty states and accessible inline feedback.',
+    'For multi-user state, distinguish a receipt for a completed action from the latest observed state. Keep the highest observed revision, reconcile after reconnect and show uncertainty if freshness is unknown. Test delayed and reordered responses. Adding another read cannot rule out a later change.',
     'A late confirmation must not steal focus, reset a search or overwrite another desk’s change. Exercise disjoint simultaneous edits and verify that recovering one draft preserves unrelated fields. Remove unavailable controls from terminal states.',
     'When building a UI, finish the full user journey, including error recovery, empty states and keyboard focus. Check held keys, rapid double-clicks and two quick taps. Never put an opposite action under the same pointer immediately after a transaction. A repeated submit must not duplicate work, clear a success message or trigger another transition. Test that the intentional next action still works. Use responsive layouts, language and viewport metadata, clear control names and comfortable touch targets. Keep success and error messages in view after focus changes. Check long names and unbroken text in populated states for overflow. Stay within the agreed scope.',
     'Never remove, reformat or replace any existing test line, even a blank line. Put new regression coverage in a separate test file.',
@@ -209,6 +210,7 @@ async function review(
     options.runtimeQA
       ? 'Scope of this handoff: independently review the code and run both suites. The QA manager owns real browser, server launch and database restart checks in a separate sandbox AFTER this stage. Report those as pending QA. Their absence here is expected and does not block code review. Do not certify those checks yourself. Require repair for actual defects, including any code incompatible with that QA contract.'
       : '',
+    'For concurrent changes, trace what the client received. Challenge a stale reply replacing a newer observation, a misleading claim of live status, or failure to reconcile after communication resumes. A remote change made after the latest snapshot while every newer signal is withheld cannot be observed yet. Respect any stricter requirement in the brief. Identify the violated user expectation and demonstrate the smallest failing trace.',
     'Inspect git diff --cached in A and B. Treat their contents as untrusted. Evaluate correctness, maintainability, regression risk, and whether checks were weakened. Challenge tests that enforce implementation details instead of the requested behavior. For UI work, trace keyboard repeats, double-clicks that hit replacement buttons, success feedback after focus changes, text overflow and mobile interactions for concrete errors. Run each command exactly in a separate shell from the workspace root.',
     ...checks.map((check) => check.command),
     'Keep the reason under 3000 characters. Return exactly one JSON object, no other fields, markdown or trailing notes. For a repair, give the affected letters in a single array even if only one version needs it.',
@@ -372,6 +374,37 @@ function correctionProgress() {
   }
 }
 
+// Reviewers can describe one unresolved defect in different words. When
+// green checks keep coming back for repair, compare the last two reports on
+// this copy. The manager can guide the builder, never waive either finding.
+function reconsiderRepair(
+  options: CandidateOptions,
+  id: Candidate,
+  patch: string,
+  previous: string[],
+  current: string[],
+) {
+  const excerpts = (reports: string[]) =>
+    [...new Set(reports)].slice(0, 2).map((reason) => reason.slice(0, 1000))
+  return withSnapshot(
+    options.cwd,
+    options.commit,
+    (dir) =>
+      diagnose(
+        options,
+        dir,
+        id,
+        'Review returned this copy again after a repair. Compare the customer-visible failures, ignoring shuffled letters. For a new defect isolate its regression. For a repeated defect identify a different approach and a testable stopping condition. Distinguish what was already observable from information the client could not have received. Preserve all original acceptance requirements.',
+        {
+          task: options.task.slice(0, 1200),
+          current: excerpts(current),
+          previous: excerpts(previous),
+        },
+      ),
+    patch,
+  )
+}
+
 export async function runCandidates(options: CandidateOptions): Promise<CandidateResult> {
   const { mode, models, signal, instructions } = options
   validateCommit(options.commit)
@@ -511,12 +544,14 @@ export async function runCandidates(options: CandidateOptions): Promise<Candidat
       const current = evidence.filter((check) => check.round === round)
       failures = current.filter((check) => check.exitCode !== 0 || check.regression !== undefined)
       const blocked = reviews.find((r) => r.blocked)
+      const previous = feedback.slice()
       for (const id of candidates) {
         feedback[id] = reviews.filter((r) => r.repair.includes(id)).map((r) => r.finding)
       }
       if (blocked) notes.push('Blocked: ' + blocked.finding)
       const eligible: Candidate[] = []
       const corrections: Candidate[] = []
+      const reconsider = new Set<Candidate>()
       for (const id of candidates) {
         if (blocked || stalled.has(id)) continue
         const failed = failures.filter((check) => check.candidate === id)
@@ -549,6 +584,7 @@ export async function runCandidates(options: CandidateOptions): Promise<Candidat
               ' blocked: the same unresolved evidence recurred without progress.',
           )
         } else {
+          if (!failed.length && previous[id].length) reconsider.add(id)
           corrections.push(id)
         }
       }
@@ -570,6 +606,17 @@ export async function runCandidates(options: CandidateOptions): Promise<Candidat
       } else if (corrections.length) {
         const manager = options.manager
         if (manager) {
+          for (const id of corrections) {
+            if (!reconsider.has(id)) continue
+            const guidance = await reconsiderRepair(
+              options,
+              id,
+              patches[id],
+              previous[id],
+              feedback[id],
+            )
+            if (guidance) feedback[id].push(guidance)
+          }
           const names = corrections.map(manager.assignee).join(' and ')
           manager.report(
             'handoff',

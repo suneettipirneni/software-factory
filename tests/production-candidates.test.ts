@@ -36,7 +36,8 @@ createInterface({input:process.stdin}).on('line',line=>{
  if(text.startsWith('Act as the engineering manager.')){
    if(access!=='read-only')process.exit(2)
    const blocked=text.includes('NO-CREDENTIALS')
-   const reason=blocked?'NO-CREDENTIALS is required for this operation.':'Send a ballot with the exact affected labels.'
+   const reconsider=text.includes('Review returned this copy again')&&text.includes('Stale total')&&text.includes('Old reply changed the invoice')
+   const reason=reconsider?'Keep the highest received revision.':blocked?'NO-CREDENTIALS is required for this operation.':'Send a ballot with the exact affected labels.'
    emit({type:'agentMessage',text:JSON.stringify({action:blocked?'blocked':'delegate',reason})})
    send({method:'turn/completed',params:{turn:{status:'completed'}}})
    return
@@ -136,6 +137,11 @@ createInterface({input:process.stdin}).on('line',line=>{
     writeFileSync('answer.cjs',!before?'module.exports=0':before==='module.exports=0'?'module.exports=21':'module.exports=42')
   }
   if(text.includes('COUNTEREXAMPLE') && text.includes('Investigate this independently'))writeFileSync('answer.cjs','module.exports=42 // fixed')
+  if(text.includes('REPHRASED')&&params.model==='first'&&before){
+    if(!text.includes('distinguish a receipt'))process.exit(3)
+    const guided=text.includes('Keep the highest received revision.')&&text.includes('Old reply changed the invoice')
+    writeFileSync('answer.cjs',guided?'module.exports=42 // reconciled':'module.exports=42 // read again')
+  }
   if(text.includes('CHURN'))writeFileSync('answer.cjs','module.exports=42 // '+before.length)
   run('')
   if(text.includes('RECOVER-LOOP')&&params.model==='first'&&JSON.parse(readFileSync(__filename+'.turns-first','utf8')).length===3)
@@ -163,6 +169,7 @@ createInterface({input:process.stdin}).on('line',line=>{
   const vote=text.includes('TIE')?'A':readFileSync('A/answer.cjs','utf8').includes('42')?'A':'B'
   const repair=['A','B'].filter(label=>{
     const answer=readFileSync(label+'/answer.cjs','utf8')
+    if(text.includes('REPHRASED'))return answer.includes('42')&&!answer.includes('reconciled')
     if(text.includes('OTHER-ONLY'))return answer==='module.exports=6*7'
     if(text.includes('COUNTEREXAMPLE'))return answer==='module.exports=42'
     return text.includes('CHURN')
@@ -170,8 +177,13 @@ createInterface({input:process.stdin}).on('line',line=>{
   if(partial)repair.push('A')
   if(text.includes('LATE-QA') && !text.includes('The QA manager owns real browser'))process.exit(2)
   const late=text.includes('LATE-QA') && !text.includes('Send a ballot with the exact affected labels.')
+  let reason='Prefer the direct answer.'
+  if(text.includes('REPHRASED')&&repair.length){
+    if(!text.includes('trace what the client received'))process.exit(3)
+    reason=readFileSync(repair[0]+'/answer.cjs','utf8').includes('again')?'Old reply changed the invoice.':'Stale total.'
+  }
   const decision=late||text.includes('NO-ACCESS')?'blocked':repair.length||text.includes('BAD-DECISION')?'continue':'pass'
-  emit({type:'agentMessage',text:JSON.stringify({vote,decision:text.includes('NO-DECISION')?undefined:decision,...(repair.length?{repair}:{}),reason:decision==='blocked'?'Missing local tool.':'Prefer the direct answer.'})})
+  emit({type:'agentMessage',text:JSON.stringify({vote,decision:text.includes('NO-DECISION')?undefined:decision,...(repair.length?{repair}:{}),reason:decision==='blocked'?'Missing local tool.':reason})})
  }else process.exit(1)
  send({method:'turn/completed',params:{turn:{status:'completed'}}})
 })
@@ -628,6 +640,20 @@ function management(notes: string[]): NonNullable<CandidateOptions['manager']> {
     report: (kind, text, to) => notes.push([kind, text, to].join(' ')),
   }
 }
+
+test('the manager compares successive reports even when a passing suite and wording change mask a repeated defect', async (t) => {
+  const notes: string[] = []
+  const result = await runCandidates({ ...setup(t), task: 'REPHRASED', manager: management(notes) })
+  assert.equal(result.verdict, 'winner')
+  assert.equal(result.rounds, 3)
+  assert.match(result.patch, /reconciled/)
+  assert.deepEqual(
+    notes.filter((n) => n.includes('highest received revision')),
+    ['handoff Keep the highest received revision. Eli'],
+  )
+  assert.equal(result.evidence.filter((e) => e.role === 'reviewer' && e.round === 3).length, 4)
+  assert.equal(result.evidence.filter((e) => e.role === 'builder' && e.candidate === 1).length, 1)
+})
 
 test('manager redirects a malformed ballot without voting or erasing an earlier defect', async (t) => {
   const notes: string[] = []

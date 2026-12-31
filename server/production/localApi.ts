@@ -6,6 +6,7 @@ import { request } from 'node:http'
 import { join } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
 import { z } from 'zod'
+import { syncHeader } from '../../shared/production/apiPreview.ts'
 
 export type ApiEvidence = { reads: number; writes: number; restarted?: true }
 
@@ -38,6 +39,10 @@ export const apiRequest = z.strictObject({
     .max(4096)
     .regex(/^\/api\/[!-~]*$/),
   body: z.string().max(65536).optional(),
+  sync: z
+    .record(z.string().regex(syncHeader), z.string().regex(/^[ -~]{1,1024}$/))
+    .refine((values) => Object.keys(values).length <= 6)
+    .optional(),
   key: z
     .string()
     .regex(/^[ -~]{1,255}$/)
@@ -53,6 +58,7 @@ export function queryApi(
   path: string,
   body?: Buffer | null,
   key?: string,
+  sync?: Record<string, string>,
 ) {
   return new Promise<{ status: number; body: Buffer }>((resolve, reject) => {
     const req = request(
@@ -63,6 +69,7 @@ export function queryApi(
         agent: false,
         signal: AbortSignal.timeout(3500),
         headers: {
+          ...sync,
           ...(key ? { 'idempotency-key': key } : {}),
           'content-type': 'application/json',
           'content-length': body?.length ?? 0,
@@ -200,6 +207,7 @@ export async function startLocalApi(server: string, html: string, signal: AbortS
           url.pathname + url.search,
           body,
           request.key,
+          request.sync,
         )
         if (
           phase !== 'running' ||
@@ -210,6 +218,7 @@ export async function startLocalApi(server: string, html: string, signal: AbortS
         if (
           request.method === 'GET' &&
           !counts.writes &&
+          !Object.keys(request.sync ?? {}).length &&
           response.status === 200 &&
           before.size < 4
         )

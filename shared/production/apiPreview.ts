@@ -1,6 +1,10 @@
 // The opaque frame has no network access. Only requests to relative
 // JSON endpoints can reach the disposable process. The session key and
 // checkout identity stay in Factory, outside both frames.
+// Only app-defined synchronization metadata crosses the preview boundary.
+// Never forward arbitrary request headers from the document.
+export const syncHeader =
+  /^x-[a-z][a-z0-9-]{0,31}-(revision|pending|watch|cursor|version|sequence)$/
 export const apiPreview = `<script>
 (() => {
   function send(request) {
@@ -23,6 +27,7 @@ export const apiPreview = `<script>
     const data={
       path:url.pathname+url.search,
       method:request.method,
+      sync:Object.fromEntries([...request.headers].filter(([name])=>${syncHeader}.test(name))),
       key:request.headers.get('idempotency-key')||undefined,
       body:request.body?await request.text():undefined
     }

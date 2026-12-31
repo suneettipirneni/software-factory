@@ -1,12 +1,12 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { openQaBrowser, type QaFrame } from '../server/production/browser.ts'
-import { startLocalApi } from '../server/production/localApi.ts'
+import { apiRequest, startLocalApi } from '../server/production/localApi.ts'
 
 const html = `<button onclick="book('POST')">Book</button><output></output>
 <script>
 async function book(method){
- const r=await fetch('/api/book',{method, headers:method==='POST'?{'Idempotency-Key':'one-click'}:{}})
+ const r=await fetch('/api/book?sync=1',{method, headers:method==='POST'?{'Idempotency-Key':'one-click'}:{'X-Desk-Pending':'guest','X-Desk-Revision':'1','X-Private-Token':'ignore'}})
  document.querySelector('output').textContent='Bookings '+(await r.json()).count
 }
 book('GET').catch(e=>document.querySelector('output').textContent=e.message)
@@ -17,9 +17,33 @@ import {readFileSync} from 'node:fs'
 const db=new DatabaseSync(process.env.DB_PATH)
 db.exec('create table t(x)')
 createServer((req,res)=>{
+ if(req.url==='/api/book?sync=1'&&req.method==='GET'&&
+   (req.headers['x-desk-pending']!=='guest'||req.headers['x-desk-revision']!=='1'||req.headers['x-private-token']))return res.end('{}')
  if(req.method==='POST'&&req.headers['idempotency-key']==='one-click')db.exec('insert into t values(1)')
  res.end(req.url==='/'?readFileSync('public/index.html'):JSON.stringify(db.prepare('select count(*) as count from t').get()))
 }).listen(process.env.SOCKET_PATH)`
+
+test('preview accepts only bounded app sync headers', () => {
+  const valid = (sync: Record<string, string>) =>
+    apiRequest.safeParse({ method: 'GET', path: '/api/state', sync }).success
+  assert.equal(valid({ 'x-desk-revision': '12', 'x-desk-pending': 'a,b' }), true)
+  for (const name of [
+    'host',
+    'cookie',
+    'authorization',
+    'x-forwarded-host',
+    'x-desk-token',
+    'connection',
+    'content-length',
+  ])
+    assert.equal(valid({ [name]: 'bad' }), false)
+  assert.equal(valid({ 'x-app-watch': '1\r\nHost: other' }), false)
+  assert.equal(valid({ 'x-app-pending': 'x'.repeat(1025) }), false)
+  assert.equal(
+    valid(Object.fromEntries(Array.from({ length: 7 }, (_, i) => ['x-a' + i + '-cursor', '1']))),
+    false,
+  )
+})
 
 test('reviewing an app cannot enable server execution without operator opt-in', async (t) => {
   const previous = process.env.FACTORY_NODE_SQLITE_QA
