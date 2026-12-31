@@ -1,0 +1,118 @@
+.goal-queue {
+  border-top: 1px solid var(--border);
+  padding-top: 8px;
+  margin-top: 12px;
+}
+.goal-queue [aria-current] {
+  background: var(--muted);
+}
+.goal-layout .goal-work {
+  width: 100%;
+  flex: none;
+  margin-inline: auto;
+}
+.goal-work > fieldset {
+  max-width: 920px;
+  margin-inline: auto;
+  padding: clamp(14px, 3.4cqw, 34px);
+  min-inline-size: 0;
+}
+.goal-start {
+  margin: auto;
+  align-self: center;
+  display: flex;
+  align-items: center;
+  text-align: center;
+  flex-direction: column;
+  max-width: 560px;
+  padding: clamp(22px, 6cqw, 74px) 18px;
+  gap: 12px;
+}
+.factory .view .goals .goal-start h2 {
+  font-size: clamp(22px, 4cqw, 29px);
+  line-height: 1.15;
+  letter-spacing: -0.04em;
+  font-weight: 580;
+}
+.goal-start p {
+  font-size: 14px;
+  line-height: 1.6;
+  color: var(--muted-foreground);
+  max-width: 395px;
+  text-wrap: balance;
+  margin-bottom: 8px;
+}
+.goal-map {
+  width: min(100%, 386px);
+  position: relative;
+  color: color-mix(in srgb, var(--primary) 55%, var(--border));
+  margin-bottom: 16px;
+}
+.goal-map > span {
+  position: absolute;
+  left: 8%;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  display: grid;
+  place-items: center;
+  width: 12%;
+  aspect-ratio: 1;
+  border: 1px solid var(--border);
+  background: var(--card);
+  border-radius: 30%;
+  box-shadow:
+    0 4px 10px #0003,
+    inset 0 1px #ffffff0d;
+}
+.goal-map span:nth-of-type(2),
+.goal-map span:nth-of-type(3) {
+  left: 34%;
+}
+.goal-map span:nth-of-type(4),
+.goal-map span:nth-of-type(5) {
+  left: 66%;
+}
+.goal-map span:nth-of-type(even):not(:last-child) {
+  top: 24%;
+}
+.goal-map span:nth-of-type(3),
+.goal-map span:nth-of-type(5) {
+  top: 76%;
+}
+.goal-map span:last-child {
+  left: 92%;
+  color: var(--success);
+  background: color-mix(in srgb, var(--success) 9%, var(--background));
+  border-color: color-mix(in srgb, var(--success) 23%, transparent);
+}
+.goal-map .agent-face {
+  width: 88%;
+  height: auto;
+}
+.goal-map span svg {
+  width: 50%;
+  height: auto;
+}
+.goal-starters {
+  margin-top: 28px;
+  padding-top: 20px;
+  border-top: 1px solid var(--border);
+}
+.goal-starters h3 {
+  color: var(--muted-foreground);
+  font-size: 12px;
+  margin-bottom: 10px;
+  font-weight: 500;
+}
+.goal-starters .goal-presets {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  justify-content: center;
+}
+.goal-starters .goal-preset {
+  width: fit-content;
+}
+.goal-starters .goal-preset svg:last-child {
+  display: none;
+}

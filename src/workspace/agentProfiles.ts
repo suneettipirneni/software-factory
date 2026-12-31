@@ -1,0 +1,139 @@
+import { specialistProfiles } from './specialistProfiles.ts'
+import type { RecordItem } from '../../shared/contracts.ts'
+import { firstName } from '../../shared/personnel.ts'
+import { agentRole, resolveAgent } from '../../shared/pipelines.ts'
+
+const lead: RecordItem = {
+  kind: 'Agents',
+  name: 'Lead',
+  body: 'Clarify the scope and plan verifiable milestones. Call out assumptions and identify the first independent check.',
+  effort: 'medium',
+  id: 'lead',
+}
+const defaults: RecordItem[] = [
+  {
+    kind: 'Agents',
+    name: 'Builder',
+    body: 'Own the requested behavior end to end. Check existing conventions, trace affected callers and preserve unrelated work. Verify the result and a realistic failure case after the final edit. Report outcomes, evidence and remaining risks.',
+    effort: 'medium',
+    id: 'build',
+  },
+  {
+    kind: 'Agents',
+    name: 'Reviewer',
+    body: 'Review changes for correctness, accessibility, and regressions. Report prioritized findings with file locations and reproduction steps. Do not edit files.',
+    effort: 'high',
+    id: 'review',
+  },
+  {
+    kind: 'Agents',
+    name: 'Tester',
+    body: 'Reproduce the reported behavior, add focused regression coverage when permitted, run the relevant suite and report the evidence.',
+    effort: 'medium',
+    id: 'test',
+  },
+  {
+    kind: 'Playbooks',
+    id: 'release',
+    name: 'Release readiness',
+    profile: 'Reviewer',
+    body: 'Inspect the current branch and working tree. Identify missing verification, breaking changes and user-facing risks. Produce a go or no-go recommendation. Do not publish anything.',
+  },
+  {
+    kind: 'Playbooks',
+    id: 'repro',
+    name: 'Regression check',
+    profile: 'Tester',
+    body: 'Identify affected public behavior. Verify both successful and failing paths, including edge cases. Summarize gaps and exact commands run.',
+  },
+  {
+    kind: 'Playbooks',
+    id: 'fix',
+    name: 'Fix a bug',
+    profile: 'Builder',
+    body: 'Reproduce the issue, isolate the root cause, implement a focused fix, and verify with a regression test.',
+  },
+  {
+    kind: 'Knowledge',
+    id: 'standards',
+    name: 'Review standards',
+    body: 'Include evidence for each behavioral claim. For interface changes check keyboard controls and layouts at 320px and desktop widths.',
+  },
+  {
+    kind: 'Automations',
+    id: 'daily',
+    name: 'Daily release check',
+    body: 'release',
+    cadence: 'Daily',
+    repo: 'acme/web',
+    enabled: false,
+  },
+]
+
+export function legacyLibrary(): RecordItem[] {
+  return structuredClone([...defaults, lead])
+}
+
+export function colleague(rows: RecordItem[], template: Partial<RecordItem> = {}): RecordItem {
+  const role = template.id
+    ? agentRole({ id: template.id, role: template.role })
+    : (template.role ?? 'Builder')
+  return {
+    kind: 'Agents',
+    id: crypto.randomUUID(),
+    name: firstName(rows.filter((row) => row.kind === 'Agents').map((row) => row.name)),
+    role,
+    jobTitle: template.jobTitle,
+    model: template.model,
+    effort: template.effort ?? 'medium',
+    body: template.body ?? '',
+    expertise: template.expertise?.slice(),
+    repo: template.repo,
+  }
+}
+
+export function openLibrary(saved?: RecordItem[]): RecordItem[] {
+  if (saved) {
+    if (
+      saved.some((item) => item.kind === 'Agents' && (item.id === 'lead' || item.name === 'Lead'))
+    )
+      return saved
+    return [...saved, { ...lead }]
+  }
+  const agents = addSpecialists([])
+  const resources = legacyLibrary().filter((item) => item.kind !== 'Agents')
+  for (const book of resources) {
+    if (book.kind === 'Playbooks' && book.profile)
+      book.profile = resolveAgent(agents, book.profile)?.name
+  }
+  return [...agents, ...resources]
+}
+
+export function missingSpecialists(rows: RecordItem[]) {
+  const used = new Set(rows.map((item) => item.id))
+  return specialistProfiles.filter((profile) => !used.has(profile.id))
+}
+
+export function addSpecialists(rows: RecordItem[]): RecordItem[] {
+  const next = [...rows]
+  for (const profile of missingSpecialists(rows)) {
+    const person = colleague(next, profile)
+    next.push({
+      ...person,
+      id: profile.id,
+      effort: profile.role === 'Reviewer' ? 'high' : 'medium',
+    })
+  }
+  return next
+}
+
+export function expertiseList(value: string) {
+  const labels = value
+    .split(',')
+    .map((label) => label.trim())
+    .filter(Boolean)
+  return labels.filter(
+    (label, index) =>
+      labels.findIndex((other) => other.toLowerCase() === label.toLowerCase()) === index,
+  )
+}

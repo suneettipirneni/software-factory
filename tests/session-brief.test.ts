@@ -29,6 +29,7 @@ test('a session proposes only editable fields and plain checks', () => {
   const expected = {
     project: 'web',
     session: 17,
+    job: 'job',
     seed: { title: 'Fix checkout', instructions: 'Round once', checks: ['Exact total'] },
   }
   assert.deepEqual(sessionBrief(task, 'web'), expected)

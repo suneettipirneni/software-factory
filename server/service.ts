@@ -1,3 +1,7 @@
+import { builderRoutingError, canAgentWrite } from '../shared/pipelines.ts'
+import { deliveryContext } from '../shared/production/routing.ts'
+import { advice } from './production/experience.ts'
+import { skillContext } from '../shared/production/workflow.ts'
 import { profileDirectory } from '../shared/codexProfile.ts'
 import { inspectProfile, profileLogin } from './codex/profile.ts'
 import { withHandoff } from '../shared/handoff.ts'
@@ -165,7 +169,9 @@ export async function startFactory(
             ...result,
             choices: result.choices.map((t) => ({
               ...t,
-              active: contexts.get(t.id)?.runner.activeCount() || 0,
+              active:
+                (contexts.get(t.id)?.runner.activeCount() || 0) +
+                Number(!!contexts.get(t.id)?.production.busy()),
             })),
           }),
         )
@@ -276,6 +282,25 @@ export async function startFactory(
         return
       }
       const project = 'local/' + basename(cwd)
+      if (url === '/api/board') {
+        guard()
+        if (body?.action?.type === 'manage') requireRunner()
+        const result = await runtime.board.handle(body)
+        guard()
+        res.end(JSON.stringify(result))
+        return
+      }
+      if (url === '/api/production/browser') {
+        guard()
+        res.setHeader('Cache-Control', 'no-store')
+        res.end(JSON.stringify(runtime.production.browser(body)))
+        return
+      }
+      if (url === '/api/production') {
+        guard()
+        res.end(JSON.stringify(runtime.production.handle(body)))
+        return
+      }
       if (url === '/api/review-clips') {
         guard()
         res.end(JSON.stringify(storage.reviewClips(project, body)))
@@ -478,6 +503,22 @@ export async function startFactory(
             if (draftRevision) storage.assertGoalDraft(project, requestId, draftRevision, input)
             else storage.assertNoGoalDraft(project, requestId)
           }
+          if (input.write && input.pipeline) {
+            const library = storage.profiles()
+            if (library.length) {
+              const problem = builderRoutingError(
+                input.pipeline,
+                library,
+                project,
+                storage.readProduction(project)?.staffing?.excluded,
+              )
+              if (problem) throw Error(problem)
+            } else if (
+              input.pipeline.steps.some((s) => s.role === 'Builder' && s.agent !== 'build')
+            ) {
+              throw Error('Open the saved project team before assigning an engineer.')
+            }
+          }
           if (requestId) requireRunner()
         }
         if (
@@ -578,8 +619,48 @@ export async function startFactory(
           // source and Knowledge are checked atomically by storage.start.
           if (queueId !== undefined) validate(investigation.queueRevision)
         }
+        if (!id && access === 'workspace-write' && (input.session || origin)) {
+          const roster = storage.profiles()
+          const assignment = {
+            profileId: input.session?.profileId,
+            profileRole: input.session?.profileRole,
+            profile: origin?.reporter,
+          }
+          const allowed = roster.length
+            ? canAgentWrite(
+                roster,
+                project,
+                assignment,
+                storage.readProduction(project)?.staffing?.excluded,
+              )
+            : (!assignment.profileRole || assignment.profileRole === 'Builder') &&
+              (assignment.profileId
+                ? assignment.profileId === 'build'
+                : !assignment.profile || assignment.profile === 'Builder')
+          if (!allowed || input.session?.handoff)
+            throw Error(
+              'Only an assigned engineer can edit this project. Hand the change to a Builder.',
+            )
+        }
+        const handoff = input.session?.handoff
+        const status =
+          handoff && access === 'read-only'
+            ? deliveryContext(storage.readProduction(project), handoff.channel)
+            : ''
+        const decisions = [skillContext(storage.decisions(project)), advice(cwd), status]
+          .filter(Boolean)
+          .join('\n\n')
         const next = runner.start(
-          { prompt, access, effort, model, browser, side, origin, thread: job?.thread },
+          {
+            prompt: decisions ? decisions + '\n\n' + prompt : prompt,
+            access,
+            effort,
+            model,
+            browser,
+            side,
+            origin,
+            thread: job?.thread,
+          },
           requestId,
           input,
         )
@@ -667,7 +748,11 @@ export async function startFactory(
     url: 'http://' + host,
     busy: () =>
       [...contexts.values()].some(
-        (c) => c.runner.activeCount() || c.runner.journalStatus().pending,
+        (c) =>
+          c.board.busy() ||
+          c.production.busy() ||
+          c.runner.activeCount() ||
+          c.runner.journalStatus().pending,
       ),
     get version() {
       return version()

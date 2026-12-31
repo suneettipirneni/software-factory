@@ -2,6 +2,7 @@ import type { RecordItem } from '../../shared/contracts.ts'
 import type { GoalInput } from '../../shared/loops.ts'
 import {
   automaticReview,
+  builderRoutingError,
   freezeTeam,
   pipeline,
   pipelineAgents,
@@ -57,7 +58,8 @@ export function draftPipeline(
         : projectPipelines(teams, input.repo).filter((t) => t.id === id)
   if (choices.length !== 1) return { phase: 'missing' }
   const team = pipeline.safeParse(choices[0])
-  if (!team.success) return { phase: 'missing' }
+  if (!team.success || builderRoutingError(team.data, agents, input.repo))
+    return { phase: 'missing' }
 
   // Standard delivery accepts project profiles. Restrict those to the draft's
   // project and resolve every ID before freezeTeam can fall back to a name.

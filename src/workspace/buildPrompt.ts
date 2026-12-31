@@ -1,3 +1,4 @@
+import { agentRole } from '../../shared/pipelines.ts'
 import { referencesIntro, workspaceReminder } from '../../shared/sessionPrompt.ts'
 import { referenceHeader } from '../../shared/reference.ts'
 import type { RecordItem, ReferenceReceipt } from '../../shared/contracts.ts'
@@ -10,7 +11,12 @@ export function composePrompt(
   notes: RecordItem[] = [],
 ) {
   let prompt = [
-    'Work as the ' + profile.name + ' in Software Factory.',
+    'Work as the ' +
+      agentRole(profile) +
+      (profile.name === agentRole(profile) ? '' : ' named ' + profile.name) +
+      ' in Software Factory.',
+    profile.jobTitle && 'Job title · ' + profile.jobTitle,
+    profile.expertise?.length && 'Expertise · ' + profile.expertise.join(', '),
     profile.body,
     'Task\n' + title,
     playbook && 'Playbook · ' + playbook.name + '\n' + playbook.body,

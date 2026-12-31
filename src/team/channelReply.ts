@@ -36,7 +36,11 @@ export function channelReply(
     author && author !== 'You' && author !== 'Factory'
       ? profiles.filter((a) => a.name === author)
       : []
-  const preferred = profiles.filter((a) => a.id === builtins[role])
+  const owner =
+    role === 'Lead'
+      ? profiles.find((a) => a.id === 'lead-delivery' && a.role === 'Lead')
+      : undefined
+  const preferred = owner ? [owner] : profiles.filter((a) => a.id === builtins[role])
   const verified = profileId ? profiles.filter((a) => a.id === profileId) : []
   if (savedAnswer && verified.length !== 1)
     return {

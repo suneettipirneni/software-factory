@@ -97,7 +97,10 @@ export function ResourceActions({ kind, library, tasks, create }: Actions) {
         chevron
       >
         {specialists.map((agent) => (
-          <DropdownMenuItem key={agent.name} onSelect={() => create(agent)}>
+          <DropdownMenuItem
+            key={agent.name}
+            onSelect={() => create({ ...agent, jobTitle: agent.name })}
+          >
             {agent.name}
           </DropdownMenuItem>
         ))}

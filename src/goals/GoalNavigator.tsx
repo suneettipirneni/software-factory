@@ -1,3 +1,5 @@
+import type { Delivery } from './deliveryList'
+import { GitMerge, GitCompare, CheckCircle2 } from 'lucide-react'
 import type { Task } from '../tasks/types'
 import { useRef, useState } from 'react'
 import {
@@ -126,23 +128,93 @@ export function GoalNavigator({
   tasks,
   goals,
   selected,
+  landing,
   pick,
   ...templates
-}: Templates & { tasks: Task[]; goals: Goal[]; selected: Goal; pick: (id: string) => void }) {
+}: Templates & {
+  tasks: Task[]
+  goals: Delivery[]
+  selected?: string
+  landing?: { count: number; selected: boolean; open: () => void }
+  pick: (id: string) => void
+}) {
+  const [expanded, expand] = useState(false)
+  const switcher = useRef<HTMLButtonElement>(null)
   const [filter, setFilter] = useState<Filter>({ phase: 'closed' })
   const toggle = useRef<HTMLButtonElement>(null)
   const term = filter.phase === 'searching' ? filter.text.trim().toLowerCase() : ''
   const rows = goals
-    .map((goal) => ({ goal, state: status(goal, tasks) }))
-    .filter(({ goal, state }) =>
-      [goal.title, goal.repo, state[1]].some((s) => s.toLowerCase().includes(term)),
+    .map((row) => {
+      if (row.kind === 'team') {
+        const { goal } = row
+        const [Icon, label, tone] = status(goal, tasks)
+        return {
+          row,
+          Icon,
+          label,
+          tone,
+          details: 'Cycle ' + goal.cycle + '/' + (goal.budget ?? '∞'),
+          search: goal.repo,
+        }
+      }
+      const { ticket, label, priority } = row
+      const [Icon, tone] =
+        priority === 0
+          ? ([CircleAlert, 'text-amber-300'] as const)
+          : ticket.phase === 'landed'
+            ? ([CheckCircle2, 'text-emerald-300'] as const)
+            : ticket.phase === 'queued'
+              ? ([GitMerge, 'text-primary'] as const)
+              : ticket.phase === 'building' || ticket.phase === 'researching'
+                ? ([LoaderCircle, 'text-sky-300 motion-safe:animate-spin'] as const)
+                : ([GitCompare, 'text-muted-foreground'] as const)
+      return {
+        row,
+        Icon,
+        label,
+        tone,
+        details: '',
+        search: [ticket.claim, ...ticket.sources, ticket.verify].join(' '),
+      }
+    })
+    .filter(({ row, label, search }) =>
+      [row.title, label, search].some((s) => s.toLowerCase().includes(term)),
     )
+  function choose(action: () => void) {
+    if (expanded) {
+      expand(false)
+      setFilter({ phase: 'closed' })
+      switcher.current?.focus()
+    }
+    action()
+  }
   function close() {
     setFilter({ phase: 'closed' })
     toggle.current?.focus()
   }
   return (
-    <aside aria-label="Delivery navigator" className="goal-nav scroll-fade-y">
+    <aside
+      aria-label="Delivery navigator"
+      className="goal-nav scroll-fade-y"
+      data-expanded={expanded}
+    >
+      <button
+        ref={switcher}
+
+        type="button"
+        className="goal-switch"
+        aria-expanded={expanded}
+        onClick={() => expand(!expanded)}
+      >
+        <span className="sr-only">Switch goal</span>
+        <span>
+          {goals.length} {goals.length === 1 ? 'goal' : 'goals'}
+        </span>
+        <strong className="truncate">
+          {landing?.selected ? 'Landing queue' : goals.find((item) => item.id === selected)?.title}
+        </strong>
+        <ChevronDown size={15} />
+      </button>
       <div className="goal-nav-title">
         Goals <span className="font-mono tracking-normal">{goals.length}</span>
         <Button
@@ -173,27 +245,27 @@ export function GoalNavigator({
               close()
             }
             if (e.key === 'Enter' && rows.length === 1) {
-              pick(rows[0].goal.id)
-              close()
+              choose(() => pick(rows[0].row.id))
+              if (!expanded) close()
             }
           }}
         />
       )}
       <nav aria-label="Goals" className="goal-links">
-        {rows.map(({ goal, state: [Icon, label, tone] }) => (
+        {rows.map(({ row, Icon, label, tone, details }) => (
           <Button
-            key={goal.id}
+            key={row.id}
             variant="ghost"
-            aria-current={goal.id === selected.id ? 'page' : undefined}
-            title={goal.title + ' · ' + goal.repo}
-            aria-label={goal.title}
-            onClick={() => pick(goal.id)}
+            aria-current={row.id === selected ? 'page' : undefined}
+            title={row.title + ' · ' + label}
+            onClick={() => choose(() => pick(row.id))}
           >
             <Icon className={'size-4 ' + tone} />
             <span className="grid min-w-0 gap-0.5">
-              <span className="line-clamp-2 wrap-anywhere">{goal.title}</span>
+              <span className="line-clamp-2 wrap-anywhere">{row.title}</span>
               <span className="text-[11px] font-normal text-muted-foreground">
-                {label} · Cycle {goal.cycle}/{goal.budget ?? '∞'}
+                {label}
+                {details && ' · ' + details}
               </span>
             </span>
           </Button>
@@ -204,13 +276,27 @@ export function GoalNavigator({
           </span>
         )}
       </nav>
+      {landing && (
+        <div className="goal-presets goal-queue">
+          <Button
+            variant="ghost"
+            className="goal-preset"
+            aria-current={landing.selected ? 'page' : undefined}
+            onClick={() => choose(landing.open)}
+          >
+            <GitMerge className="text-primary" />
+            Landing queue
+            <span className="ml-auto tabular-nums text-muted-foreground">{landing.count}</span>
+          </Button>
+        </div>
+      )}
       <Collapsible defaultOpen className="goal-templates">
         <CollapsibleTrigger className="goal-nav-title group">
           Templates{' '}
           <ChevronDown className="ml-auto size-3.5 -rotate-90 transition-transform group-data-[state=open]:rotate-0" />
         </CollapsibleTrigger>
         <CollapsibleContent>
-          <GoalTemplates {...templates} />
+          <GoalTemplates {...templates} create={(kit) => choose(() => templates.create(kit))} />
         </CollapsibleContent>
       </Collapsible>
     </aside>

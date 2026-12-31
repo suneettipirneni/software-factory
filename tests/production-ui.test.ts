@@ -1,0 +1,66 @@
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import { deskTransition, ticketActions, type Desk } from '../src/production/desk.ts'
+import { createLanding } from '../server/production/lander.ts'
+const data = {
+  revision: 2,
+  skills: { 'design-principles': '', 'project-goals': '', 'empirical-research': '' },
+  tickets: [],
+  trials: [],
+  landing: createLanding(),
+  history: [],
+}
+test('production request rejects stale updates, concurrent writes and navigation while saving', () => {
+  const idle: Desk = { phase: 'idle', token: 0, screen: 'Work' }
+  const start = deskTransition(idle, { type: 'request', token: 1, read: true })
+  const ready = deskTransition(start, { type: 'success', token: 1, data })
+  const refresh = deskTransition(ready, { type: 'request', token: 2, read: true })
+  const save = deskTransition(refresh, { type: 'request', token: 3, read: false })
+  assert.equal(save.phase, 'writing')
+  assert.equal(deskTransition(save, { type: 'visit', screen: 'Skills' }), save)
+  assert.equal(deskTransition(save, { type: 'request', token: 4, read: false }), save)
+  assert.equal(deskTransition(save, { type: 'success', token: 2, data }), save)
+  const failure = deskTransition(save, { type: 'failure', token: 3, error: 'Changed' })
+  assert.equal(failure.phase, 'error')
+  assert.equal(failure.data, data)
+  const recovering = deskTransition(failure, { type: 'request', token: 4, read: true })
+  assert.equal(
+    deskTransition(recovering, { type: 'success', token: 4, data: { ...data, revision: 1 } }).phase,
+    'error',
+  )
+  assert.equal(deskTransition(recovering, { type: 'success', token: 4, data }).phase, 'ready')
+})
+test('work actions never authorize a build before a research decision or restart terminal work', () => {
+  assert.deepEqual(ticketActions({ phase: 'decision' }), ['retry', 'reject'])
+  assert.deepEqual(
+    ticketActions({
+      phase: 'decision',
+      research: {
+        verdict: 'tie',
+        winner: null,
+        rounds: 1,
+        evidence: [],
+        assessment: 'Done',
+        patch: '',
+      },
+    }),
+    ['build', 'reject'],
+  )
+  assert.deepEqual(ticketActions({ phase: 'building' }), ['cancel'])
+  for (const phase of ['failed', 'cancelled'] as const)
+    assert.deepEqual(ticketActions({ phase }), ['retry', 'reject'])
+  assert.deepEqual(ticketActions({ phase: 'returned' }), ['retry'])
+  for (const phase of ['landed', 'rejected', 'queued'] as const)
+    assert.deepEqual(ticketActions({ phase }), [])
+})
+test('only trial navigation retains the selected edit and changing checkouts invalidates old replies', () => {
+  const ready: Desk = { phase: 'ready', token: 1, screen: 'Work', data, project: 'one' }
+  const trials = deskTransition(ready, { type: 'visit', screen: 'Trials', trialId: 'edit' })
+  assert.equal(trials.trialId, 'edit')
+  const skills = deskTransition(trials, { type: 'visit', screen: 'Skills', trialId: 'other' })
+  assert.equal(skills.trialId, undefined)
+  const writing = deskTransition(trials, { type: 'request', token: 2, read: false })
+  const other = deskTransition(writing, { type: 'checkout', project: 'two' })
+  assert.deepEqual(other, { phase: 'idle', token: 2, screen: 'Work', project: 'two' })
+  assert.equal(deskTransition(other, { type: 'success', token: 2, data }), other)
+})

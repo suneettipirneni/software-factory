@@ -1,9 +1,12 @@
+import { connected } from './storage'
 import { ChangingText } from '@/components/ui/changing-text'
 import { useWorkspaceSignal } from './useWorkspaceHealth'
 import { Fragment, useState, useLayoutEffect, useRef, type ReactNode } from 'react'
 import { usePanelRef } from 'react-resizable-panels'
 import { ResizableHandle, ResizablePanel, ResizablePanelGroup } from '@/components/ui/resizable'
 import {
+  PanelsTopLeft,
+  House,
   Check,
   UsersRound,
   Target,
@@ -40,9 +43,11 @@ import {
   DropdownMenuSeparator,
 } from '@/components/ui/dropdown-menu'
 export const primary = {
+  Welcome: House,
   'Factory floor': Layers,
   Sessions: SquareCheck,
   Goals: Target,
+  Board: PanelsTopLeft,
   'Needs review': ClipboardCheck,
   Team: MessagesSquare,
   Codebase: FolderCode,
@@ -68,7 +73,18 @@ export const pages = { ...primary, ...manage }
 export type View = keyof typeof pages
 type Nav = { view: View; navigate: (page: View) => void; open: (s: string) => void }
 const groups = [
-  ['Workspace', ['Factory floor', 'Sessions', 'Goals', 'Needs review', 'Team']],
+  [
+    'Workspace',
+    [
+      ...(connected ? ['Welcome' as const] : []),
+      'Factory floor',
+      'Sessions',
+      'Goals',
+      ...(connected ? ['Board' as const] : []),
+      'Needs review',
+      'Team',
+    ],
+  ],
   [
     'Operations',
     [

@@ -1,0 +1,348 @@
+.crew-bar.crew-navigator {
+  display: block;
+  padding: 0;
+  min-width: 0;
+  background: linear-gradient(180deg, #13141a, #101116);
+  border-top: 1px solid var(--border);
+  container-name: crew;
+}
+.crew-switch,
+.crew-departments,
+.crew-departments button,
+.crew-search,
+.crew-status,
+.crew-contact,
+.crew-bio,
+.crew-work button,
+.crew-roster button {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+}
+.crew-switch {
+  padding: 9px 13px;
+  gap: 7px;
+}
+.crew-departments {
+  gap: 3px;
+}
+.crew-departments button {
+  gap: 6px;
+  height: 28px;
+  padding: 0 9px;
+  border-radius: 7px;
+  font-size: 12px;
+  font-weight: 500;
+  color: #bcbec9;
+  white-space: nowrap;
+}
+.crew-departments button span {
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  color: #999ba8;
+}
+.crew-departments button[aria-pressed='true'] {
+  color: var(--crew-tone, var(--primary));
+  background: color-mix(in srgb, currentColor 10%, transparent);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, currentColor 10%, transparent);
+}
+.crew-departments button[aria-pressed='true'] span {
+  color: inherit;
+}
+.crew-select[data-slot] {
+  display: none;
+}
+.crew-search {
+  margin-left: auto;
+  width: min(21%, 194px);
+  height: 28px;
+  color: var(--muted-foreground);
+  background: #0e0f14;
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  gap: 7px;
+  padding: 0 9px;
+}
+.crew-search svg,
+.crew-work svg {
+  flex: none;
+}
+.crew-search input {
+  min-width: 0;
+  width: 100%;
+  outline: none;
+  font-size: 12px;
+  color: var(--foreground);
+}
+.crew-search:focus-within {
+  border-color: var(--ring);
+}
+.crew-paging {
+  display: flex;
+  gap: 1px;
+  color: var(--muted-foreground);
+}
+.crew-roster {
+  --people-height: 47px;
+  padding: 0 9px;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 194px), 1fr));
+  grid-auto-rows: var(--people-height);
+  max-height: calc(2 * var(--people-height));
+  margin: 0 3px 9px;
+  overflow: auto;
+  overscroll-behavior: contain;
+  scroll-snap-type: y proximity;
+  scrollbar-width: thin;
+  scrollbar-color: #454651 transparent;
+}
+.crew-roster button {
+  position: relative;
+  overflow: hidden;
+  text-align: left;
+  padding: 4px 8px;
+  gap: 9px;
+  scroll-snap-align: start;
+  border-radius: 8px;
+  transition: background-color 0.12s;
+}
+.crew-roster button:hover,
+.crew-departments button:hover,
+.crew-work button:hover {
+  background: #ffffff0a;
+}
+.crew-navigator button:focus-visible,
+.crew-work button:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: -2px;
+}
+.crew-roster button[aria-pressed='true'] {
+  background: color-mix(in srgb, var(--crew-tone) 10%, transparent);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--crew-tone) 25%, transparent);
+}
+.crew-roster img.agent-face {
+  width: 31px;
+  height: 31px;
+}
+.crew-name {
+  display: grid;
+  min-width: 0;
+  gap: 1px;
+  flex: 1;
+}
+.crew-name strong,
+.crew-name small,
+.crew-contact button span,
+.crew-work button span {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.crew-name strong {
+  font-weight: 550;
+  font-size: 13px;
+  line-height: 17px;
+}
+.crew-name small {
+  font-size: 11.5px;
+  color: #acafbd;
+  line-height: 16px;
+}
+.crew-status {
+  font-size: 12px;
+  gap: 5px;
+  flex: none;
+}
+.crew-status[data-status='available'] {
+  color: #92caba;
+}
+.crew-status[data-status='assigned'] {
+  color: #99bcff;
+}
+.crew-status[data-status='live'] {
+  color: #59ecae;
+}
+.crew-status[data-status='live'] svg {
+  fill: currentColor;
+}
+.crew-status[data-status='review'] {
+  color: #ffca88;
+}
+.crew-roster .crew-status {
+  position: absolute;
+  top: calc(50% + 4px);
+  left: 28px;
+  border: 2px solid #121319;
+  background: #121319;
+  border-radius: 50%;
+}
+.crew-roster .crew-status svg {
+  width: 11px;
+  height: 11px;
+  stroke-width: 2;
+}
+.crew-roster .crew-status span {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  clip-path: inset(50%);
+  overflow: hidden;
+  white-space: nowrap;
+}
+.crew-target {
+  color: var(--crew-tone);
+  flex: none;
+}
+.crew-roster p {
+  grid-column: 1/-1;
+  align-self: center;
+  padding: 0 9px;
+  font-size: 13px;
+  color: var(--muted-foreground);
+}
+.crew-identity {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.crew-identity .crew-status {
+  font-size: 11px;
+  gap: 3px;
+}
+.crew-details {
+  padding: 13px;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 9px;
+  text-align: left;
+  font-size: 12px;
+}
+.crew-bio {
+  gap: 10px;
+  padding-right: 30px;
+  overflow-wrap: anywhere;
+}
+.crew-bio img.agent-face {
+  width: 40px;
+  height: 40px;
+}
+.crew-bio strong {
+  font-size: 15px;
+  font-weight: 590;
+  letter-spacing: -0.01em;
+}
+.crew-details p {
+  color: #b4b6c4;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+.crew-contact {
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.crew-contact button {
+  max-width: 100%;
+  flex: 1;
+  min-width: 0;
+}
+.crew-contact button:first-child {
+  flex: 0 0 auto;
+}
+.crew-work {
+  padding-top: 5px;
+  border-top: 1px solid var(--border);
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+}
+.crew-work button {
+  text-align: left;
+  gap: 9px;
+  border-radius: 7px;
+  padding: 7px;
+  font-size: 12px;
+}
+.crew-work button small {
+  display: block;
+  font-size: 11px;
+  color: var(--muted-foreground);
+}
+.crew-work svg {
+  color: var(--primary);
+}
+@container crew (max-width:760px) {
+  .crew-departments {
+    display: none;
+  }
+  .crew-select[data-slot] {
+    display: block;
+    min-width: 0;
+    width: min(55%, 210px);
+  }
+  .crew-select select {
+    font-size: 12px;
+  }
+  .crew-switch {
+    padding: 7px 10px;
+    gap: 7px;
+  }
+  .crew-search {
+    width: min(45%, 190px);
+    flex: 1;
+    max-width: 210px;
+  }
+  .crew-roster {
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 170px), 1fr));
+    padding: 0 3px;
+  }
+}
+@container crew (max-width:390px) {
+  .crew-select[data-slot] {
+    width: 44%;
+  }
+  .crew-search {
+    gap: 3px;
+    padding: 0 4px;
+  }
+
+  .crew-roster {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .crew-roster button {
+    gap: 5px;
+    padding-inline: 5px;
+  }
+  .crew-roster img.agent-face {
+    width: 26px;
+    height: 26px;
+  }
+  .crew-roster .crew-status {
+    left: 20px;
+  }
+  .crew-target {
+    display: none;
+  }
+}
+@media (max-width: 760px) {
+  .desk:not(.inspecting):has(.floor) .view:has(.crew-navigator) {
+    flex-basis: calc(clamp(320px, 51dvh, 530px) + 99px);
+  }
+}
+@media (max-width: 760px), (max-height: 730px) {
+  .crew-roster {
+    max-height: var(--people-height);
+    margin-bottom: 6px;
+  }
+}
+/* Keep the portraits consistent with department colors on the 3D floor. */
+:is(.crew-details, .crew-roster button)[data-model='lead'] .agent-face {
+  filter: hue-rotate(46deg) drop-shadow(0 3px 4px #05051188);
+}
+:is(.crew-details, .crew-roster button)[data-model='builder'] .agent-face {
+  filter: hue-rotate(-48deg) drop-shadow(0 3px 4px #05051188);
+}
+@media (min-width: 761px) and (min-height: 731px) {
+  .crew-roster[data-large='true'] {
+    min-height: calc(2 * var(--people-height));
+  }
+}

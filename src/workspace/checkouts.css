@@ -100,25 +100,3 @@
   width: 13px;
   height: 13px;
 }
-.topbar button.checkout-selector[data-slot] {
-  font-size: 12px;
-  max-width: min(18vw, 190px);
-  gap: 5px;
-  height: 27px;
-  color: #c8c5da;
-  padding-inline: 6px;
-}
-.topbar .checkout-selector > svg {
-  color: var(--lilac);
-  width: 14px;
-}
-@media (max-width: 1100px) {
-  .topbar .checkout-selector span {
-    display: none;
-  }
-}
-@media (max-width: 760px) {
-  .topbar .checkout-selector[data-slot] {
-    display: none;
-  }
-}

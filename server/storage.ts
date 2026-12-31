@@ -1,3 +1,5 @@
+import { boardStore } from './db/board.ts'
+import { productionStore } from './db/production.ts'
 import { canRecheck } from '../shared/automaticReview.ts'
 import { automaticDelivery } from './db/automaticDelivery.ts'
 import { artifactStore } from './db/artifacts.ts'
@@ -343,6 +345,12 @@ export function openStore(
     compareAndSave,
     revision: (key: StateChange['key']) => revisionOf(collection(key)),
     goalPosts,
+    profiles: () =>
+      (collection('library') as LocalState['library'] | undefined)?.filter(
+        (a) => a.kind === 'Agents',
+      ) ?? [],
+    ...productionStore(db),
+    ...boardStore(db),
     ...draftStore(db, goalPosts),
     ...repairStore(db),
     ...deliveryStore(db),

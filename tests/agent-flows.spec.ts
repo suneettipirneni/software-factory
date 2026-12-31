@@ -17,9 +17,9 @@ test('compose, validate and reuse agent flows in Goals', async ({ page }) => {
   await expect(dialog.getByRole('alert')).toContainText('Start with')
   await dialog.getByLabel('Move step 1 down').press('Enter')
   await dialog.getByLabel('Agent 2').click()
-  await page.getByRole('option', { name: 'Tester', exact: true }).click()
-  await expect(dialog.getByRole('alert')).toContainText('separate profiles')
-  await dialog.getByLabel('Agent 2').click()
+  // Ineligible managers and testers cannot be selected for an editing step.
+  await expect(page.getByRole('option', { name: 'Tester', exact: true })).toHaveCount(0)
+  await expect(page.getByRole('option', { name: 'Lead', exact: true })).toHaveCount(0)
   await page.getByRole('option', { name: 'Builder', exact: true }).click()
   await dialog.getByText('Add independent check').click()
   await dialog.getByLabel('Brief 4').fill('Check keyboard support')

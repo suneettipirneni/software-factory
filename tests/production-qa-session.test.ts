@@ -1,0 +1,170 @@
+import assert from 'node:assert/strict'
+import { test } from 'node:test'
+import { browserFinding, qaSessions, interactionProof } from '../server/production/qaSession.ts'
+import type { Ticket } from '../shared/production/contracts.ts'
+
+const id = crypto.randomUUID(),
+  run = crypto.randomUUID()
+const project = 'local/one'
+const target = { project, id, run }
+const request = {
+  candidate: 0 as const,
+  width: 1280,
+  height: 800,
+  image: 'start',
+  actions: [] as string[],
+  live: true,
+}
+const ticket = {
+  id,
+  phase: 'building',
+  qaBrowser: { run, candidate: 0, actions: 0, live: true },
+} as Ticket
+
+test('a QA viewer can follow or revisit actual steps without receiving the whole image history', () => {
+  const sessions = qaSessions(project)
+  const lookup = () => ticket
+  sessions.publish(id, run, request)
+  sessions.publish(id, run, { ...request, image: 'refresh' })
+  sessions.publish(id, run, { ...request, image: 'after', actions: ['click (41, 92)'] })
+  const latest = sessions.read(target, lookup)
+  assert.equal(latest.step, 1)
+  assert.equal(latest.image, 'after')
+  assert.equal(latest.steps.length, 2)
+  assert.deepEqual(
+    latest.steps.map((s) => s.label),
+    ['Opened preview', 'click (41, 92)'],
+  )
+  assert.ok(latest.steps.every((s) => !('image' in s)))
+  assert.equal(sessions.read({ ...target, step: 0 }, lookup).image, 'refresh')
+  sessions.publish(id, run, { ...request, image: 'end', actions: ['click (41, 92)'], live: false })
+  assert.equal(sessions.read(target, lookup).live, false)
+  assert.equal(sessions.read(target, lookup).image, 'end')
+  assert.throws(() => sessions.read({ ...target, step: 2 }, lookup))
+})
+
+test('a frame cannot be read after cancellation, replacement, eviction or a project change', () => {
+  const sessions = qaSessions(project)
+  sessions.publish(id, run, request)
+  for (const raw of [
+    { ...target, run: crypto.randomUUID() },
+    { ...target, id: crypto.randomUUID() },
+    { ...target, project: 'local/two' },
+    { ...target, step: -1 },
+    { ...target, action: 'click' },
+  ]) {
+    assert.throws(() => sessions.read(raw, () => ticket))
+  }
+  assert.throws(() => sessions.read(target, () => ({ ...ticket, phase: 'cancelled' })))
+  assert.throws(() =>
+    sessions.read(target, () => ({ ...ticket, qaBrowser: { ...ticket.qaBrowser!, candidate: 1 } })),
+  )
+  assert.throws(() => sessions.read(target, () => ({ ...ticket, qaBrowser: undefined })))
+  for (let i = 0; i < 4; i++) sessions.publish(id, crypto.randomUUID(), request)
+  assert.throws(() => sessions.read(target, () => ticket))
+  sessions.publish(id, run, request)
+  sessions.clear()
+  assert.throws(() => sessions.read(target, () => ticket))
+})
+
+test('prose alone, no interaction, shell commands or malformed results cannot pass browser QA', () => {
+  const events = (verdict: string) => [
+    JSON.stringify({
+      type: 'item.completed',
+      item: {
+        type: 'agent_message',
+        text: JSON.stringify({ verdict, summary: 'Reset returned the count to zero.' }),
+      },
+    }),
+  ]
+  assert.equal(browserFinding(events('passed'), true, true).verdict, 'passed')
+  assert.equal(browserFinding(events('failed'), true, false).verdict, 'failed')
+  for (const [read, click] of [
+    [false, false],
+    [true, false],
+    [false, true],
+  ])
+    assert.equal(browserFinding(events('passed'), read, click).verdict, 'inconclusive')
+  for (const type of ['command_execution', 'file_change'])
+    assert.equal(
+      browserFinding(
+        [...events('passed'), JSON.stringify({ type: 'item.completed', item: { type } })],
+        true,
+        true,
+      ).verdict,
+      'inconclusive',
+    )
+  assert.equal(browserFinding(events('yes'), true, true).verdict, 'inconclusive')
+  assert.equal(browserFinding([], true, true).verdict, 'inconclusive')
+})
+
+test('a scroll, hover or no-op control does not count as a verified interaction', () => {
+  const proof = interactionProof()
+  proof.observe('click', 'Not read yet')
+  proof.observe('read', 'Home')
+  proof.observe('hover', 'Tooltip')
+  proof.observe('scroll', 'More')
+  proof.observe('click', 'More')
+  assert.equal(proof.changed, false)
+  proof.observe('press', 'Confirmed')
+  assert.equal(proof.changed, true)
+})
+
+test('a repeated defect requires the same failure and a changed named control', () => {
+  const repeat = '“Reset” did not clear the count after Add.'
+  const result = (repeatOf?: string) => [
+    JSON.stringify({
+      type: 'item.completed',
+      item: {
+        type: 'agent_message',
+        text: JSON.stringify({ verdict: 'passed', summary: 'Reset cleared the count.', repeatOf }),
+      },
+    }),
+  ]
+  const proof = interactionProof(repeat)
+  const finding = (events = result(repeat)) =>
+    browserFinding(events, true, proof.changed, repeat, proof.changedControl).verdict
+  proof.observe('read', '0')
+  proof.observe('click', '1', 'click (20, 10) Add')
+  proof.observe('click', '1', 'click (80, 10) Reset')
+  proof.observe('hover', '2', 'hover (80, 10) Reset')
+  proof.observe('click', '3', 'click (20, 10) Reset all')
+  assert.equal(finding(), 'inconclusive')
+  assert.equal(browserFinding(result(repeat), true, true, repeat).verdict, 'inconclusive')
+  proof.observe('click', '0', 'click (80, 10) Reset')
+  assert.equal(finding(result('Another defect')), 'inconclusive')
+  assert.equal(finding(result()), 'inconclusive')
+  assert.equal(finding(), 'passed')
+  proof.observe('click', '0', 'click (80, 10) Reset')
+  assert.equal(finding(), 'inconclusive')
+})
+
+test('legacy control failures can be repeated by keyboard and ambiguous observations fail closed', () => {
+  for (const [repeat, expected] of [
+    ['Reset did nothing.', true],
+    ['The Reset button failed.', true],
+    ['Many things went wrong after Reset.', false],
+    ['Reset all did nothing.', false],
+  ] as const) {
+    const proof = interactionProof(repeat)
+    proof.observe('read', '1')
+    proof.observe('press', '0', 'press Enter Reset')
+    assert.equal(proof.changed, expected)
+  }
+})
+
+test('ordinary clicks or a held key on the wrong button cannot prove a requested repeat interaction', () => {
+  for (const request of [
+    'When I hold Enter on Check in, the count falls.',
+    'Holding down Enter on “Check in” undoes the action.',
+  ]) {
+    const proof = interactionProof(undefined, request)
+    proof.observe('read', '0')
+    proof.observe('click', '1', 'click (42, 11) Check in')
+    proof.observe('press', '2', 'press Enter Check in')
+    proof.observe('press', '0', 'press HoldEnter Undo')
+    assert.equal(proof.changed, false)
+    proof.observe('press', '3', 'press HoldEnter Check in')
+    assert.equal(proof.changed, true)
+  }
+})

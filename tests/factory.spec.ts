@@ -1,3 +1,4 @@
+import { legacyLibrary } from '../src/workspace/agentProfiles'
 import { expect, test, type Page } from '@playwright/test'
 import { measureFrames } from './workflow-metrics'
 import { initialTasks } from '../src/tasks/data'
@@ -12,6 +13,7 @@ test.beforeEach(async ({ page, baseURL }) => {
   })
   for (const [key, value] of Object.entries({
     tasks: initialTasks,
+    library: legacyLibrary(),
     preferences: ['Factory'],
     projects: [],
   })) {
@@ -21,6 +23,7 @@ test.beforeEach(async ({ page, baseURL }) => {
     })
     expect(saved.ok()).toBeTruthy()
   }
+  await page.addInitScript(() => localStorage.setItem('factory.skipWelcome', '1'))
   await page.goto('/')
   await expect(page.locator('.floor.ready')).toBeVisible({ timeout: 15000 })
   await expect(page).toHaveTitle('Factory floor · Software Factory')

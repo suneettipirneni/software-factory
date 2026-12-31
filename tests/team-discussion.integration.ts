@@ -16,9 +16,13 @@ test(
         contents: `
       import { StrictMode, useState } from 'react'
       import { createRoot } from 'react-dom/client'
+      import { ProjectWork } from './src/production/ProjectWork'
+      import { legacyLibrary } from './src/workspace/agentProfiles'
       import { Teams } from './src/goals/Teams'
       import { hydrate,persist,flushWrites } from './src/workspace/storage'
+      import {comparisonThreads} from './src/team/comparisonThreads'
       import { useInbox } from './src/team/Inbox'
+      import { BoardProvider } from './src/board/useBoard'
       import { Team } from './src/team/Team'
       import { useTeam } from './src/team/useTeam'
       import { useLibrary } from './src/workspace/library'
@@ -51,14 +55,14 @@ test(
         window.resolveFinding=()=>resolve(true)
         const finding={id:'agent-1',repo:'work',body:'Unstable preview',source:99,done:resolved,resolution:resolved?'Pinned the runtime':undefined,
           notice:{reporter:'Quinn',priority:'Normal',repo:'work',source:99,created:1}}
-        const inbox=useInbox(repo,discussion.posts,tasks,[],[finding])
+        const inbox=useInbox(repo,discussion.posts,tasks,[],[finding],comparisonThreads(discussion.posts,repo,undefined,[]))
         if(editing)return <Teams library={library} launch={()=>{}}/>
         return <Team inbox={inbox} control={{goals:[]}} key={repo} repo={repo} tasks={tasks} team={discussion} library={library}
           connection={{project:'work',cwd:'/tmp/work'}} show={task=>window.opened=task.id}/>
       }
       hydrate().then(()=>{
-        if(!localStorage.getItem('test.tasks'))persist('pipelines',pipelines)
-        createRoot(document.getElementById('root')).render(<StrictMode><Fixture/></StrictMode>)
+        if(!localStorage.getItem('test.tasks')){persist('pipelines',pipelines);persist('library',legacyLibrary())}
+        createRoot(document.getElementById('root')).render(<StrictMode><ProjectWork.Provider value={{desk:{phase:'ready'},decisions:[]}}><BoardProvider agents={[]} active={false} chat={true} openBoard={()=>{}} discuss={()=>{}}><Fixture/></BoardProvider></ProjectWork.Provider></StrictMode>)
       })
     `,
       },

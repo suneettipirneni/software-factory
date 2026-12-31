@@ -106,10 +106,12 @@
   border-radius: 50%;
   box-shadow: 0 0 0 3px #0005;
 }
+.marker-label[data-up='true']:before,
 .marker-label[data-zone='Friction']:before {
   top: auto;
   bottom: 100%;
 }
+.marker-label[data-up='true']:after,
 .marker-label[data-zone='Friction']:after {
   top: auto;
   bottom: calc(100% + clamp(14px, 3.9cqw, 54px) - 3px);

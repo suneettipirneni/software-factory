@@ -1,3 +1,4 @@
+import { skillContext } from '../../shared/production/workflow.ts'
 import { acceptanceTrend } from './acceptanceTrend.ts'
 import { canRepeat } from '../../shared/cycleLimit.ts'
 import { deniedInlineProbe, probeRecheck } from './probeRecheck.ts'
@@ -170,6 +171,7 @@ function prepareBrief(g: Goal, targets: string[] = [], mode: 'dispatch' | 'measu
           'Read-only recheck after the checkout changed. Run your checks again on the current files. Never rely on the earlier passing report.',
         ]
       : []),
+    ...(g.projectSkills ? [skillContext(g.projectSkills)] : []),
     'Objective: ' + g.title,
     g.instructions,
     'Acceptance criteria:',
@@ -844,7 +846,7 @@ export function advance(g: Goal, step: Step) {
 
 export function createLoops(
   db: Pick<ReturnType<typeof openStore>, 'goals' | 'saveGoal'> &
-    Partial<Pick<ReturnType<typeof openStore>, 'find' | 'goalPosts' | 'reviseGoal'>>,
+    Partial<Pick<ReturnType<typeof openStore>, 'find' | 'goalPosts' | 'reviseGoal' | 'decisions'>>,
   runner: Pick<Supervisor, 'find' | 'start'>,
   workspace?: TestWorkspace,
 ) {
@@ -1326,6 +1328,7 @@ export function createLoops(
       }
       const g: Goal = {
         ...request.input,
+        projectSkills: db.decisions?.(request.input.repo),
         ...(request.input.factoryFlow === 'automatic-v1' &&
           !request.input.visualReview && { testGuard: { phase: 'watching' as const, files: [] } }),
         ...(request.input.factoryFlow === 'automatic-v1' && {

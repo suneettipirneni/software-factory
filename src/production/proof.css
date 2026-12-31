@@ -1,0 +1,580 @@
+/* The Goals editor can be narrower than the window in a split workspace. */
+.production .goal-proof {
+  container: proof / inline-size;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  gap: 0;
+  overflow-wrap: anywhere;
+  color: var(--foreground);
+  font-size: 13px;
+  line-height: 1.55;
+  --proof-line: 1px solid color-mix(in srgb, var(--border) 80%, transparent);
+  --proof-soft: color-mix(in srgb, var(--foreground) 4%, transparent);
+  --proof-dim: var(--muted-foreground);
+}
+.goal-proof > *,
+.goal-proof :is(form, details, summary, dl, dd) {
+  min-width: 0;
+}
+.goal-proof .proof-heading,
+.goal-proof .proof-decision {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 9px;
+}
+.goal-proof .proof-heading {
+  padding-block: 2px 20px;
+}
+.production .goal-proof .proof-heading h3 {
+  margin: 0;
+  padding: 0;
+  border: 0;
+  letter-spacing: -0.035em;
+  font-size: clamp(20px, 3cqw, 25px);
+  font-weight: 590;
+  line-height: 1.23;
+}
+.goal-proof .proof-line,
+.goal-proof .proof-actions,
+.goal-proof
+  :is(
+    .prod-kicker,
+    .proof-line small,
+    .proof-outcome,
+    .proof-access,
+    .proof-access label,
+    .proof-column,
+    .proof-metric,
+    .proof-metric > span,
+    .proof-winner,
+    .proof-result
+  ) {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.goal-proof :is(.proof-actions, .proof-line, .proof-access, .proof-metric) {
+  flex-wrap: wrap;
+}
+.goal-proof .proof-line {
+  gap: 10px;
+}
+.goal-proof .proof-line small,
+.goal-proof .proof-access,
+.goal-proof .proof-limit,
+.goal-proof .proof-metric {
+  color: var(--proof-dim);
+  font-size: 12px;
+}
+.goal-proof .proof-line svg,
+.goal-proof summary svg,
+.goal-proof .proof-matrix svg,
+.goal-proof .proof-error svg {
+  width: 15px;
+  height: 15px;
+  flex: none;
+  stroke-width: 1.8;
+}
+.goal-proof :is(.prod-kicker, .proof-outcome) {
+  color: var(--primary);
+  font-weight: 530;
+  font-size: 12px;
+}
+.goal-proof .proof-line .prod-kicker::first-letter {
+  text-transform: uppercase;
+}
+.goal-proof .proof-line .prod-kicker[data-phase='landed'],
+.goal-proof .proof-line .prod-kicker[data-phase='adopted'],
+.goal-proof .proof-outcome[data-verdict='winner'] {
+  color: var(--success);
+}
+.goal-proof
+  .proof-line
+  .prod-kicker:is([data-phase='failed'], [data-phase='returned'], [data-phase='cancelled']),
+.goal-proof .proof-outcome[data-verdict='blocked'],
+.goal-proof .proof-error {
+  color: var(--warning);
+}
+.goal-proof .proof-error {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+}
+.goal-proof .proof-error svg {
+  align-self: flex-start;
+  margin-top: 2px;
+}
+.goal-proof .proof-line .prod-kicker + small {
+  margin-left: auto;
+  font: 12px var(--font-mono);
+}
+.goal-proof .proof-heading p {
+  margin: 0;
+  white-space: pre-wrap;
+}
+.production .goal-proof .proof-claim {
+  color: color-mix(in srgb, var(--foreground) 80%, transparent);
+  font-size: 14px;
+}
+.production .goal-proof .proof-decision {
+  margin: 2px 0 0;
+  background: none;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+}
+.goal-proof .proof-decision > p {
+  font-size: 12px;
+}
+.goal-proof .proof-actions {
+  gap: 7px;
+  padding-top: 3px;
+}
+.goal-proof .proof-actions button {
+  font-size: 13px;
+}
+.goal-proof .proof-access {
+  gap: 4px 12px;
+}
+.production .goal-proof .proof-access label {
+  display: flex;
+  color: var(--foreground);
+  cursor: pointer;
+  align-items: flex-start;
+  gap: 7px;
+}
+.goal-proof .proof-access label input {
+  flex: none;
+  width: 14px;
+  height: 14px;
+  accent-color: var(--primary);
+  margin: 2px 0 0;
+}
+.goal-proof .proof-access summary {
+  color: var(--proof-dim);
+  font-size: 12px;
+  cursor: pointer;
+  list-style: none;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  text-decoration-color: var(--border);
+}
+.goal-proof .proof-access summary:hover {
+  color: var(--foreground);
+}
+.goal-proof .proof-access details[open] {
+  width: 100%;
+}
+.goal-proof :is(.proof-comparison, .proof-task, .proof-files, .proof-versions) {
+  border-top: var(--proof-line);
+  padding-block: 12px;
+}
+.goal-proof .proof-comparison {
+  padding-top: 18px;
+}
+.goal-proof .proof-comparison > .proof-line {
+  margin-bottom: 13px;
+}
+.goal-proof .proof-line > strong {
+  font-size: 14px;
+  font-weight: 570;
+  letter-spacing: -0.015em;
+}
+.goal-proof .proof-line > svg {
+  color: var(--proof-dim);
+}
+.goal-proof .proof-outcome {
+  margin-left: auto;
+}
+.goal-proof .proof-comparison .proof-files,
+.goal-proof .proof-task .proof-comparison,
+.goal-proof .proof-details .proof-comparison {
+  border: none;
+  padding-bottom: 0;
+}
+.goal-proof .proof-files {
+  padding-block: 9px;
+}
+.production .goal-proof .proof-details {
+  margin: 0;
+}
+.production .goal-proof .proof-details > summary {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 7px 3px;
+  line-height: 1.4;
+  margin: 0;
+  list-style: none;
+  font-size: 13px;
+  color: color-mix(in srgb, var(--foreground) 86%, transparent);
+  cursor: pointer;
+  border-radius: 5px;
+}
+.goal-proof summary::-webkit-details-marker {
+  display: none;
+}
+.goal-proof .proof-details > summary svg,
+.goal-proof .proof-details > summary small {
+  color: var(--proof-dim);
+}
+.goal-proof .proof-details > summary small {
+  font-size: 12px;
+  text-align: right;
+}
+.goal-proof .proof-details > summary > span {
+  margin-right: auto;
+  min-width: 0;
+}
+.goal-proof .proof-details > summary svg:first-child + svg:last-child {
+  margin-left: auto;
+}
+.goal-proof .proof-details > summary svg:last-child {
+  width: 13px;
+}
+.goal-proof .proof-details[open] > summary svg:last-child {
+  transform: rotate(90deg);
+}
+.production .goal-proof .proof-details > summary:hover {
+  background: var(--proof-soft);
+  color: var(--foreground);
+}
+.goal-proof .proof-details :is(.proof-details, dl, .proof-findings, .proof-markdown) {
+  margin-left: 27px;
+}
+.goal-proof .proof-details > dl {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 6px 16px;
+  padding: 6px 0 14px;
+}
+.goal-proof .proof-details dt {
+  color: var(--proof-dim);
+}
+.goal-proof .proof-details dd {
+  white-space: pre-wrap;
+}
+.goal-proof .proof-findings {
+  white-space: pre-line;
+  padding: 6px 0 10px;
+}
+.production .goal-proof pre {
+  font: 12px/1.6 var(--font-mono);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  border-radius: 7px;
+  padding: 12px;
+  max-height: 320px;
+  overflow: auto;
+  margin-block: 5px;
+  background: var(--background);
+  color: var(--foreground);
+}
+.production .goal-proof code {
+  font: 12px/1.55 var(--font-mono);
+  color: var(--primary);
+}
+.goal-proof .proof-details > .proof-markdown {
+  width: auto;
+  margin-block: 8px 16px;
+}
+.production .goal-proof .proof-markdown :is(h1, h2, h3, h4, h5, h6) {
+  font-size: 13px;
+  font-weight: 590;
+  padding: 0;
+  border: 0;
+  margin: 12px 0 2px;
+  letter-spacing: 0;
+  color: var(--foreground);
+}
+.goal-proof .proof-markdown :is(ul, ol) {
+  margin-block: 4px;
+  display: block;
+  padding-left: 18px;
+}
+.goal-proof .proof-markdown li {
+  display: list-item;
+  list-style: inherit;
+  background: none;
+  padding: 0;
+  margin-block: 3px;
+}
+.goal-proof .proof-markdown table {
+  display: block;
+  overflow: auto;
+  max-width: 100%;
+}
+.goal-proof .proof-markdown :is(td, th) {
+  padding: 4px 8px;
+  border: var(--proof-line);
+}
+.goal-proof .proof-versions {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px;
+}
+.goal-proof .proof-versions p {
+  white-space: pre-wrap;
+  margin-top: 4px;
+}
+.goal-proof .proof-task > p {
+  margin-bottom: 4px;
+}
+
+/* The same scale is used for every measurement in one comparison. */
+.goal-proof .proof-matrix {
+  border: var(--proof-line);
+  border-radius: 9px;
+  overflow: hidden;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+.goal-proof .proof-matrix table {
+  width: 100%;
+  table-layout: fixed;
+  border-collapse: collapse;
+  text-align: left;
+}
+.goal-proof .proof-matrix caption {
+  caption-side: top;
+  text-align: left;
+  border-bottom: var(--proof-line);
+}
+.goal-proof .proof-metric {
+  justify-content: space-between;
+  padding: 8px 12px;
+}
+.goal-proof .proof-matrix :is(td, th) {
+  padding: 9px 12px;
+  vertical-align: middle;
+  line-height: 1.4;
+  font-weight: 450;
+}
+.goal-proof .proof-matrix th:first-child:not([colspan]) {
+  width: 23%;
+  color: var(--proof-dim);
+}
+.goal-proof .proof-matrix thead {
+  background: var(--proof-soft);
+}
+.goal-proof .proof-matrix tbody tr {
+  border-top: var(--proof-line);
+}
+.goal-proof .proof-matrix [scope='rowgroup'] {
+  color: var(--proof-dim);
+  font-weight: 560;
+}
+.goal-proof .proof-matrix tr > :not(:first-child) {
+  border-left: var(--proof-line);
+}
+.goal-proof .proof-column {
+  min-width: 0;
+}
+.goal-proof .proof-letter {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  font: 550 11px var(--font-mono);
+  border-radius: 4px;
+  background: var(--secondary);
+  width: 19px;
+  height: 19px;
+}
+.goal-proof .proof-model {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.goal-proof .proof-winner {
+  color: var(--success);
+  margin-left: auto;
+  gap: 2px;
+}
+.goal-proof .proof-winner svg {
+  width: 13px;
+  height: 13px;
+}
+.goal-proof .proof-measurement {
+  display: grid;
+  grid-template-columns: minmax(12px, 1fr) 13ch;
+  gap: 8px;
+  align-items: center;
+}
+.goal-proof .proof-measurement > .prod-reading {
+  text-align: right;
+}
+.goal-proof .proof-track,
+.goal-proof .proof-track > span {
+  display: block;
+  height: 5px;
+  border-radius: 3px;
+  background: var(--muted);
+}
+.goal-proof .proof-track > span {
+  background: var(--primary);
+}
+.goal-proof td:last-child .proof-track > span {
+  background: #86c3fa;
+}
+.goal-proof .proof-matrix .proof-track > span[data-over='true'] {
+  background: var(--warning);
+}
+.goal-proof .prod-reading {
+  color: var(--foreground);
+}
+.goal-proof .proof-result {
+  color: var(--success);
+}
+.goal-proof .proof-result[data-failed='true'],
+.goal-proof .prod-reading[data-over='true'] {
+  color: var(--warning);
+}
+.goal-proof .proof-result svg {
+  width: 13px;
+  height: 13px;
+}
+@container proof (max-width:640px) {
+  .goal-proof .proof-matrix :is(td, th) {
+    padding: 8px;
+  }
+  .goal-proof .proof-measurement {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 5px;
+  }
+  .goal-proof .proof-measurement > .prod-reading {
+    text-align: left;
+  }
+  .goal-proof .proof-track {
+    order: 1;
+  }
+  .goal-proof .proof-column {
+    flex-wrap: wrap;
+  }
+  .goal-proof .proof-model {
+    max-width: calc(100% - 26px);
+  }
+  .goal-proof .proof-winner {
+    margin-left: 0;
+  }
+}
+@container proof (max-width:440px) {
+  .goal-proof .proof-versions {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .goal-proof .proof-matrix :is(td, th) {
+    padding: 7px 5px;
+  }
+  .goal-proof .proof-matrix th:first-child:not([colspan]) {
+    width: 30%;
+  }
+  .goal-proof .proof-column .proof-model {
+    display: none;
+  }
+  .goal-proof .proof-winner {
+    font-size: 11px;
+  }
+  .goal-proof .proof-actions {
+    gap: 4px;
+  }
+  .goal-proof .proof-line {
+    gap: 5px 8px;
+  }
+  .goal-proof .proof-outcome {
+    margin-left: 0;
+  }
+  .goal-proof .proof-details :is(.proof-details, dl, .proof-findings, .proof-markdown) {
+    margin-left: 8px;
+  }
+}
+.goal-proof .proof-targets {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: baseline;
+  gap: 5px 8px;
+  padding-block: 3px;
+}
+.goal-proof .proof-targets > svg {
+  color: var(--primary);
+  width: 15px;
+  height: 15px;
+  align-self: start;
+  margin-top: 2px;
+}
+.goal-proof .proof-targets > div {
+  display: flex;
+  gap: 4px 14px;
+  flex-wrap: wrap;
+  align-items: baseline;
+}
+.goal-proof .proof-targets strong {
+  font-size: 12px;
+  font-weight: 530;
+  color: var(--foreground);
+}
+.goal-proof .proof-targets ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  min-width: 0;
+}
+.goal-proof .proof-targets li {
+  margin: 0;
+  padding: 0;
+  white-space: pre-wrap;
+  color: var(--proof-dim);
+}
+.goal-proof .proof-targets li:not(:only-child) {
+  list-style: disc inside;
+}
+.goal-proof .proof-targets li::marker {
+  color: var(--proof-dim);
+}
+.production .goal-proof .proof-targets > code {
+  max-width: 28cqw;
+  min-width: 0;
+  padding: 1px 6px;
+  border-radius: 4px;
+  background: var(--proof-soft);
+  color: var(--proof-dim);
+}
+.goal-proof .proof-role {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+}
+.goal-proof .proof-role .agent-face {
+  width: 23px;
+  height: 23px;
+}
+.goal-proof .proof-empty {
+  font-size: 12px;
+}
+@container proof (max-width:540px) {
+  .goal-proof .proof-targets {
+    grid-template-columns: auto minmax(0, 1fr);
+  }
+  .goal-proof .proof-targets > div {
+    gap: 0 8px;
+  }
+  .production .goal-proof .proof-targets > code {
+    grid-column: 2;
+    max-width: 100%;
+    justify-self: start;
+  }
+  .goal-proof .proof-role {
+    gap: 4px;
+  }
+  .goal-proof .proof-role .agent-face {
+    height: 18px;
+    width: 18px;
+  }
+  .goal-proof .proof-matrix th:first-child:not([colspan]) {
+    width: 32%;
+  }
+}
+@container proof (max-width:330px) {
+  .goal-proof .proof-role .agent-face {
+    display: none;
+  }
+}

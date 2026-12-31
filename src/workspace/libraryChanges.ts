@@ -1,12 +1,15 @@
+import { addSpecialists } from './agentProfiles.ts'
 import type { RecordItem } from '../../shared/contracts.ts'
 import { visibleTo, scheduleState } from '../../shared/libraryScope.ts'
 import { duplicateName, restoreReference, saveReference } from './knowledge.ts'
 
-export type LibraryChange = (
-  | { action: 'save'; entry: RecordItem }
-  | { action: 'restore'; id: string; version: number }
-  | { action: 'remove'; id: string }
-) & { shared?: boolean; expected?: RecordItem }
+export type LibraryChange =
+  | { action: 'addSpecialists'; expected: RecordItem[] }
+  | ((
+      | { action: 'save'; entry: RecordItem }
+      | { action: 'restore'; id: string; version: number }
+      | { action: 'remove'; id: string }
+    ) & { shared?: boolean; expected?: RecordItem })
 
 export function changeLibrary(
   rows: RecordItem[],
@@ -14,6 +17,13 @@ export function changeLibrary(
   change: LibraryChange,
   now: number,
 ) {
+  if (change.action === 'addSpecialists') {
+    if (change.expected !== rows)
+      throw Error('The roster changed. Check the available specialists again.')
+    const next = addSpecialists(rows)
+    if (next.length === rows.length) throw Error('All specialist profiles are already present.')
+    return next
+  }
   const id = change.action === 'save' ? change.entry.id : change.id
   const matches = rows.filter((row) => row.id === id)
   const current = matches[0]

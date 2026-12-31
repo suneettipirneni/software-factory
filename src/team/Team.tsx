@@ -1,3 +1,18 @@
+import { useBoard } from '../board/useBoard'
+import { boardIntent } from '../../shared/boardIntent'
+import { direction, steeringTarget } from './steering'
+import { staffProject } from '../../shared/production/staffing'
+import { AgentQuestion } from './AgentQuestion'
+import { parseQuestion } from '../../shared/production/questions'
+import { ProjectPeople } from './ProjectPeople'
+import { leadQuestion, maxRevisionTurns } from '../../shared/production/contracts'
+import { useLeadReply } from '../production/Clarifications'
+import { memoryRequest } from '../../shared/production/learning'
+import { ProjectError, useProjectWork } from '../production/ProjectWork'
+import { ChatGoal, useChatGoal } from './ChatGoal'
+import { confirmation, stopRequest } from '../../shared/production/confirmation'
+import { confirmedGoal, goalOffer } from './goalRequest'
+import { ComparisonLinks } from './ComparisonLinks'
 import { FollowReplies } from './FollowReplies'
 import { channelReplies, goalMessages } from './goalMessages'
 import { threadProgress } from './threadProgress'
@@ -87,7 +102,7 @@ import {
   FileCode2,
   UserRound,
   ClipboardCheck,
-  ShieldCheck,
+  AppWindow,
   Bug,
   Route,
   ArrowUpRight,
@@ -129,23 +144,24 @@ import './builderMessages.css'
 
 const starters = [
   {
-    Icon: ShieldCheck,
-    title: 'Release readiness',
-    body: 'What should we verify before the next release? Prioritize one risk and agree on a test.',
+    Icon: AppWindow,
+    title: 'Build an app',
+    body: 'Can we build an app that ',
   },
   {
     Icon: Bug,
-    title: 'Bug triage',
-    body: 'Identify the most likely cause of this regression and agree on a minimal reproduction. Symptoms: ',
+    title: 'Fix a bug',
+    body: 'I noticed something that looks wrong. ',
   },
   {
     Icon: Route,
-    title: 'Design review',
-    body: 'Compare two approaches, identify the trade-offs and agree on a verification plan for this change: ',
+    title: 'Explore an idea',
+    body: 'Can we talk through a few approaches to ',
   },
 ]
 const components = { img: () => null }
 type Props = {
+  openTicket: (id: string) => void
   sendReviewNote?: ThreadReview['send']
   demoActions?: DemoActions
   viewFixes?: () => void
@@ -166,6 +182,7 @@ type Props = {
   connection?: Connection
 }
 export function Team({
+  openTicket,
   sendReviewNote,
   demoActions,
   viewFixes,
@@ -185,6 +202,8 @@ export function Team({
   show,
   connection,
 }: Props) {
+  const workbench = useProjectWork()
+  const board = useBoard()
   const live = team.live?.root.repo === repo ? team.live : undefined
   const current = live ? team.current : undefined
   const checkout = connection?.project === repo ? connection.cwd : undefined
@@ -198,10 +217,12 @@ export function Team({
   const waiting = waitingRequests(repo, posts, inbox.actions, control.goals)
   const requests = new Map(waiting.map((item) => [item.post, item.kind]))
   const pendingItems = pendingReplies(repo, posts, team.queued)
+  const pendingRequest = inbox.comparisons.requests[0]
   const channel = inbox.location?.channel ?? live?.root.channel ?? 'general'
   const parent = inbox.location?.parent
   const [reference, curate] = useState<ReferenceDraft>()
   const [delivery, propose] = useState<ThreadSelection>()
+  const [confirmed, configure] = useState<ReturnType<typeof confirmedGoal>>()
   const [decision, review] = useState<TeamPost>()
   const eligible = tasks.filter(
     (t) =>
@@ -232,7 +253,12 @@ export function Team({
     if (team.editDraft(destination, draft, undefined, undefined, null)) composer.current?.focus()
   }
   const askButton = useRef<HTMLButtonElement>(null)
+  // Freeze the conversation target on the first keystroke. A question that
+  // arrives while a draft is being written must never consume that draft.
+  const replyTarget = useRef<string | undefined>(undefined)
   function set(message: string) {
+    if (!message.trim()) setOrdinary(undefined)
+    if (!draft.trim() && message.trim()) replyTarget.current = proposal?.answer.id ?? leadTarget
     const link =
       !parent && !privateChat && !draft.trim() && message.trim()
         ? captureContinuation({
@@ -361,9 +387,13 @@ export function Team({
     | { phase: 'compose'; key: string; context?: ThreadContext }
     | NonNullable<ReturnType<typeof existingThread>>
   >({ phase: 'closed' })
-  const agents = library.list('Agents')
+  const pool = library.list('Agents').filter((a) => !a.repo || a.repo === repo)
+  // Staffing controls assignment and channel invitations. A direct message
+  // is an explicit choice and its history stays accessible off project.
+  const excluded = new Set(workbench.desk.data?.staffing?.excluded)
+  const agents = pool.filter((a) => !excluded.has(a.id))
   const canQueue = !!live && team.canGuide && !live.canceled
-  const dm = directChat(channel, repo, agents, !!checkout, !!team.live && (!canQueue || !!parent))
+  const dm = directChat(channel, repo, pool, !!checkout, !!team.live && (!canQueue || !!parent))
   const privateChat = dm.phase !== 'channel'
   const person = 'agent' in dm ? dm.agent : undefined
   const [lead, assign] = useState<string>()
@@ -481,21 +511,155 @@ export function Team({
                 : 'ready',
         )
       : undefined
-  const automatic =
-    quotedGoal ??
-    (checkout &&
-    (!team.live || (canQueue && (!parent || savedRoots.has(parent)))) &&
+  const latestMessage = scope.findLast((p) => !parent || p.parent === parent || p.id === parent)
+  const conversationRoot =
+    open ??
+    (latestMessage?.parent ? scope.find((p) => p.id === latestMessage.parent) : latestMessage)
+  const available =
+    checkout &&
+    !pending &&
+    !interrupted &&
     !orphan &&
-    conversational &&
-    !direct.length &&
+    !search &&
+    !pinned &&
     !threadGoal &&
-    !open?.work &&
-    !scope.some((p) => p.id === replyingTo?.id && p.reply?.type === 'steering') &&
-    !(open && chat.deliveries.length)
-      ? waitingTarget
-        ? pendingFollowUp(waitingTarget, repo, channel, agents, posts, relays.parents)
-        : channelReply(repo, channel, agents, context ?? followContext, relays.recipients)
-      : undefined)
+    !direct.length &&
+    !chat.deliveries.length &&
+    !rowDraft?.answerTo &&
+    !possibleDuplicate &&
+    !draft.trimStart().startsWith('@') &&
+    !waitingForAnswer &&
+    !team.live
+  const links = conversationRoot && inbox.comparisons.byRoot.get(conversationRoot)
+  const questions = links?.filter(
+    ({ ticket }) =>
+      leadQuestion(ticket) ||
+      (ticket.conversational &&
+        (ticket.phase === 'building' || ticket.phase === 'researching' || ticket.approval)),
+  )
+  const leadTicket = questions?.length === 1 ? questions[0].ticket : undefined
+  const leadReply = useLeadReply(leadTicket)
+  const intent = boardIntent(draft) ? undefined : direction(draft, leadTicket)
+  const redirection = intent === 'ask' ? undefined : intent
+  const [ordinary, setOrdinary] = useState<string>()
+  const leadTarget = leadTicket && steeringTarget(leadTicket)
+  const respondingToGoal =
+    latestMessage?.author === 'You' &&
+    leadTicket?.origins?.some(
+      (origin) => origin.kind === 'team' && origin.thread.messages.at(-1)?.id === latestMessage.id,
+    )
+  const replying =
+    available &&
+    !replyingTo &&
+    (leadReply || (redirection && ordinary !== leadTarget)) &&
+    (open || respondingToGoal) &&
+    (!draft.trim() || replyTarget.current === leadTarget)
+  const suggestEdit =
+    available &&
+    intent === 'ask' &&
+    !replyingTo &&
+    (open || respondingToGoal) &&
+    replyTarget.current === leadTarget
+  const manager = redirection ? leadTicket?.crew?.delivery : leadTicket?.crew?.lead
+  const leadName = manager?.name.split(/\s+/)[0]
+  const stopping = replying && stopRequest(draft)
+  const tooLong = draft.trim().length > 2000
+  const canAnswer =
+    replying &&
+    draft.trim() &&
+    !tooLong &&
+    (stopping || redirection ? workbench.desk.phase !== 'writing' : !leadReply?.disabled)
+  async function sendSuggestion() {
+    if (!suggestEdit || !leadTicket || tooLong) return
+    const saved = await workbench.run({
+      type: 'steer',
+      id: leadTicket.id,
+      changes: draft.trim(),
+      commit: leadTicket.approval?.commit,
+    })
+    if (saved) recordGuidance(draft)
+  }
+  async function answerLead() {
+    if (!canAnswer || !leadTicket) return
+    if (leadReply) {
+      if (await leadReply.send(draft)) recordGuidance(draft)
+      return
+    }
+    if (!redirection) return
+    const { desk, run } = workbench
+    const crew = staffProject(
+      agents.filter((a) => !a.repo || a.repo === repo),
+      [leadTicket.claim, ...(leadTicket.clarifications?.map((c) => c.answer) ?? []), draft].join(
+        ' ',
+      ),
+      desk.data?.experience?.stack ?? [],
+      desk.data?.staffing,
+    )
+    const result = await run(
+      stopping
+        ? { type: 'cancel', id: leadTicket.id }
+        : {
+            type: 'steer',
+            changes: draft.trim(),
+            id: leadTicket.id,
+            commit: leadTicket.approval?.commit,
+            crew,
+          },
+    )
+    if (result) recordGuidance(draft)
+  }
+  const offer = available && !leadTicket ? goalOffer(scope, relays.finalReplies, parent) : undefined
+  const proposal =
+    offer &&
+    (!replyingTo || matchesQuote(offer.answer, replyingTo)) &&
+    (!rowDraft ||
+      (replyTarget.current === offer.answer.id && rowDraft.updated >= offer.answer.created)) &&
+    !links?.some((link) => link.post.id === offer.answer.id)
+      ? offer
+      : undefined
+  const chatGoal = useChatGoal(repo, agents, proposal)
+  const typed = chatGoal && confirmation(draft)
+  const showOffer = chatGoal && (!draft.trim() || typed)
+  const adHocQuestion =
+    available &&
+    !draft.trim() &&
+    !replyingTo &&
+    !leadTicket &&
+    latestMessage &&
+    relays.finalReplies.has(latestMessage) &&
+    parseQuestion(latestMessage.body)
+  function pickAnswer(value: string) {
+    set(value)
+    requestAnimationFrame(() => composer.current?.focus())
+  }
+  const memory =
+    checkout &&
+    !replying &&
+    !pending &&
+    !replyingTo &&
+    !rowDraft?.answerTo &&
+    !possibleDuplicate &&
+    !orphan &&
+    !waitingForAnswer
+      ? memoryRequest(draft)
+      : undefined
+  const automatic =
+    replying || typed || memory
+      ? undefined
+      : (quotedGoal ??
+        (checkout &&
+        (!team.live || (canQueue && (!parent || savedRoots.has(parent)))) &&
+        !orphan &&
+        conversational &&
+        !direct.length &&
+        !threadGoal &&
+        !open?.work &&
+        !scope.some((p) => p.id === replyingTo?.id && p.reply?.type === 'steering') &&
+        !(open && chat.deliveries.length)
+          ? waitingTarget
+            ? pendingFollowUp(waitingTarget, repo, channel, agents, posts, relays.parents)
+            : channelReply(repo, channel, agents, context ?? followContext, relays.recipients)
+          : undefined))
   const shift = shiftMessages(chat.live, posts, inbox.actions)
   const timeline =
     channel === 'general' && !parent && !pinned
@@ -516,6 +680,8 @@ export function Team({
     toggle(false)
     inbox.visit({ channel: post.channel, parent: post.parent ?? post.id, focus: post.id })
   }
+  // Confirmed goals belong after the operator's reply in the conversation.
+  const comparisons = open || pinned ? inbox.comparisons.byMessage : inbox.comparisons.timeline
   const visible = timeline.filter(
     (p) =>
       (search || pinned || !handoffs.receipts.has(p)) &&
@@ -529,6 +695,7 @@ export function Team({
       [
         p.body,
         p.sessionResult,
+        ...(comparisons.get(p)?.map((link) => link.ticket.title + ' ' + link.label) ?? []),
         p.author,
         p.ci?.name,
         p.ci?.repo,
@@ -664,8 +831,31 @@ export function Team({
     automatic?.phase === 'unavailable' ||
     (ask?.phase === 'ready' && context?.phase === 'unavailable')
   )
+  const confirming = useRef<string | undefined>(undefined)
+  function respond(choice: 'accept' | 'decline') {
+    if (!chatGoal || (choice === 'accept' && (chatGoal.busy || chatGoal.loading))) return
+    const { answer, root } = chatGoal.offer
+    if (
+      confirming.current === answer.id ||
+      (rowDraft && ((draft.trim() && typed !== choice) || !team.posting(rowDraft)))
+    )
+      return
+    confirming.current = answer.id
+    const post = team.post({
+      author: 'You',
+      channel,
+      repo,
+      parent: root,
+      quoted: quoteReply(answer),
+      body: draft.trim() || (choice === 'accept' ? 'Yes, go ahead.' : 'Not now.'),
+    })
+    sentHere.current = { key, id: post.id }
+    selectReply(undefined)
+    if (rowDraft) void team.acknowledge(rowDraft)
+    if (choice === 'accept') void chatGoal.start(confirmedGoal(chatGoal.offer, post), configure)
+  }
   function send(run?: Plan, channelSend = false) {
-    if (privateChat) {
+    if (privateChat && !memory) {
       if (dm.phase !== 'ready' || interrupted) return
       channelSend = true
       run = dm.plan
@@ -693,6 +883,25 @@ export function Team({
     sentHere.current = { key, id: root.id }
     selectReply(undefined)
     if (rowDraft.answerTo) steering.select({ phase: 'idle' })
+    if (run && channelSend && !memory && !root.quoted && boardIntent(root.body)) {
+      void board.manage(root.id).then((receipt) => {
+        if (!receipt) {
+          toast.error('Board change unconfirmed. Check the board before trying again.')
+          return
+        }
+        team.post({
+          repo,
+          channel,
+          author: receipt.author,
+          body: receipt.body,
+          parent: root.parent ?? root.id,
+          boardReply: receipt.post,
+          boardLinks: receipt.issues,
+        })
+      })
+      void team.acknowledge(rowDraft)
+      return root
+    }
     if (run) {
       if (channelSend) {
         if (!team.channelSend(root, run)) toast.error('Message posted. The agent could not start.')
@@ -705,7 +914,20 @@ export function Team({
         toggle(false)
       }
     }
+    if (memory)
+      void workbench.run({ type: 'remember', post: root.id }).then((saved) => {
+        if (saved)
+          toast.success(
+            memory.type === 'forget'
+              ? 'Memory updated'
+              : memory.scope === 'project'
+                ? 'Remembered in this project'
+                : 'Remembered across projects',
+          )
+        else toast.error('Message posted. Memory update unconfirmed.')
+      })
     void team.acknowledge(rowDraft)
+    return root
   }
   function row(p: Update, index: number) {
     const task = p.issue
@@ -738,6 +960,11 @@ export function Team({
         : undefined
     const mirror = p.channel !== channel || chat.threadNotes.has(p)
     const prior = visible[index - 1]
+    // Keep the quote in storage for provenance and filtered views. The
+    // thread rail already explains a reply to the immediately preceding row.
+    const adjacent =
+      !filtered && !mirror && prior && prior.channel === p.channel && prior.repo === p.repo
+    const showQuote = p.quoted && !(adjacent && matchesQuote(prior, p.quoted))
     const nested = !!p.parent && !privateChat && !mirror
     const linked = nested && !filtered && (prior?.id === p.parent || prior?.parent === p.parent)
     const branch = {
@@ -1281,14 +1508,16 @@ export function Team({
               )}
             </div>
           </header>
-          {p.quoted && <ReplyTarget quote={p.quoted} jump={resolveQuote(p.quoted, p.parent)} />}
-          {quote && !directReply && (
+          {showQuote && p.quoted && (
+            <ReplyTarget quote={p.quoted} jump={resolveQuote(p.quoted, p.parent)} />
+          )}
+          {quote && !directReply && !(adjacent && prior === quote && !preview) && (
             <div className="flex min-w-0 items-center gap-1">
               <QuotedNote note={quote} open={jump} />
               {preview}
             </div>
           )}
-          {!quote && !mirror && root && !attached && (
+          {!quote && !showQuote && !mirror && root && !attached && (
             <Button
               size="xs"
               variant="ghost"
@@ -1339,6 +1568,30 @@ export function Team({
             >
               {p.guidance?.displayText ?? p.guidance?.text ?? p.body}
             </MessageResponse>
+          )}
+          {checkout && !mirror && p.boardReply && (
+            <div className="my-1 flex flex-wrap gap-1">
+              {p.boardLinks?.length ? (
+                p.boardLinks.map((id) => (
+                  <Button key={id} size="xs" variant="outline" onClick={() => board.open(id)}>
+                    {id}
+                    <ArrowUpRight />
+                  </Button>
+                ))
+              ) : (
+                <Button size="xs" variant="outline" onClick={() => board.open()}>
+                  Open board
+                  <ArrowUpRight />
+                </Button>
+              )}
+            </div>
+          )}
+          {checkout && !mirror && comparisons.has(p) && (
+            <ComparisonLinks
+              links={comparisons.get(p)}
+              replying={replying ? leadTicket?.id : undefined}
+              openThread={open ? undefined : jump}
+            />
           )}
           {p.sessionResult && p.reply?.type === 'note' && !mirror && (
             <SessionResult text={p.sessionResult} searching={!!search} />
@@ -1657,20 +1910,37 @@ export function Team({
               ) : null}
             </Button>
           ))}
-          <div className="channel-label">Direct messages</div>
-          {agents.map((a) => (
+          <div className="channel-label">
+            Direct messages{checkout && <ProjectPeople agents={pool} />}
+          </div>
+          {pool.map((a) => (
             <Button
               key={a.id}
               variant={channel === directChannel(a) ? 'secondary' : 'ghost'}
               aria-current={channel === directChannel(a) ? 'page' : undefined}
               title={'Message ' + a.name}
+              data-profile-id={a.id}
+              aria-description={[
+                a.jobTitle ?? agentRole(a),
+                ...(a.expertise ?? []),
+                excluded.has(a.id) ? 'Off project' : null,
+              ]
+                .filter(Boolean)
+                .join(' · ')}
               onClick={() => {
                 navigate(directChannel(a))
                 requestAnimationFrame(() => composer.current?.focus())
               }}
             >
               <Portrait name={agentRole(a)} />
-              <span className="truncate">{a.name}</span>
+              <span className="min-w-0 truncate text-left">
+                {a.name}
+                {(a.role || excluded.has(a.id)) && (
+                  <span className="team-profile-role block truncate">
+                    {excluded.has(a.id) ? 'Off project' : (a.jobTitle ?? a.role)}
+                  </span>
+                )}
+              </span>
               {chat.live.some((p) => p.work && belongsTo(p.work, a)) ||
               (current && belongsTo(current, a)) ? (
                 <i title="Working" />
@@ -1782,7 +2052,7 @@ export function Team({
                     )}
                   </h3>
                   <small title={repo}>
-                    {privateChat ? 'Read only · ' : ''}
+                    {privateChat && person?.jobTitle ? person.jobTitle + ' · ' : ''}
                     {repo}
                   </small>
                 </div>
@@ -1834,6 +2104,12 @@ export function Team({
                   />
                 </label>
               </header>
+              {checkout && <ProjectError />}
+              {board.managing && (
+                <p className="team-banner text-xs" role="status">
+                  Your manager is checking the board…
+                </p>
+              )}
               {!privateChat && !filtered && !parent && (
                 <OnShift rows={shift.rows} messages={shift.messages} open={jump} />
               )}
@@ -1890,9 +2166,9 @@ export function Team({
                           {person && <Portrait name={agentRole(person)} />}
                           <h2>{person ? 'Message ' + person.name : 'Profile unavailable'}</h2>
                           <p>
-                            Ask about the project or talk through an idea. Each send runs one
-                            read-only Codex turn with up to six recent exchanges. Messages are
-                            stored in this workspace.
+                            Ask about the project or describe what you want to build. The team can
+                            clarify the request here, then start work when you confirm. Messages
+                            stay in this workspace.
                           </p>
                         </>
                       ) : (
@@ -1902,28 +2178,51 @@ export function Team({
                               <Portrait key={a.id} name={agentRole(a)} />
                             ))}
                           </div>
-                          <h2>Start a conversation in #{channel}</h2>
-                          <p>
-                            {checkout
-                              ? 'Press Enter to get a reply. Mention two agents to have them compare notes, or use Post to share without a reply.'
-                              : 'Local posts only. Connect this project to chat with agents.'}
-                          </p>
-                          <div className="team-prompts">
-                            {starters.map(({ title, body, Icon }) => (
+                          {pendingRequest && checkout && channel === 'general' ? (
+                            <>
+                              <h2>{pendingRequest.title}</h2>
+                              <p>{pendingRequest.detail}</p>
                               <Button
-                                key={title}
                                 variant="outline"
-                                onClick={() => {
-                                  set([draft, body].filter(Boolean).join('\n').slice(0, 9000))
-                                  composer.current?.focus()
-                                }}
+                                onClick={() =>
+                                  inbox.visit({
+                                    channel: pendingRequest.post.channel,
+                                    focus: pendingRequest.post.id,
+                                    parent: pendingRequest.post.channel.startsWith('@')
+                                      ? undefined
+                                      : pendingRequest.post.parent,
+                                  })
+                                }
                               >
-                                <Icon />
-                                <span>{title}</span>
-                                <ArrowUpRight />
+                                Continue in chat <ArrowUpRight />
                               </Button>
-                            ))}
-                          </div>
+                            </>
+                          ) : (
+                            <>
+                              <h2>Start a conversation in #{channel}</h2>
+                              <p>
+                                {checkout
+                                  ? 'Describe what you need. The team can ask questions, propose a plan and start when you confirm. You can steer the work here.'
+                                  : 'Local posts only. Connect this project to chat with agents.'}
+                              </p>
+                              <div className="team-prompts">
+                                {starters.map(({ title, body, Icon }) => (
+                                  <Button
+                                    key={title}
+                                    variant="outline"
+                                    onClick={() => {
+                                      set([draft, body].filter(Boolean).join('\n').slice(0, 9000))
+                                      composer.current?.focus()
+                                    }}
+                                  >
+                                    <Icon />
+                                    <span>{title}</span>
+                                    <ArrowUpRight />
+                                  </Button>
+                                ))}
+                              </div>
+                            </>
+                          )}
                         </>
                       )}
                     </div>
@@ -2146,17 +2445,24 @@ export function Team({
                 {!privateChat && unavailable && (
                   <p className="px-3 text-xs text-muted-foreground">{unavailable}</p>
                 )}
-                {privateChat && !active && (
-                  <div className="team-direction">
-                    <span role="status">
-                      {'reason' in dm
-                        ? dm.reason
-                        : interrupted
-                          ? 'Resume or dismiss the interrupted chat first.'
-                          : (canQueue ? 'Queue for ' : 'Send to ') + person?.name + ' · Read only'}
-                    </span>
-                  </div>
-                )}
+                {privateChat &&
+                  !active &&
+                  !replying &&
+                  !chatGoal &&
+                  !memory &&
+                  (!person?.jobTitle || interrupted || canQueue || 'reason' in dm) && (
+                    <div className="team-direction">
+                      <span role="status">
+                        {'reason' in dm
+                          ? dm.reason
+                          : interrupted
+                            ? 'Resume or dismiss the interrupted chat first.'
+                            : (canQueue ? 'Queue for ' : 'Send to ') +
+                              person?.name +
+                              ' · Read only in chat. Goals run in isolated copies.'}
+                      </span>
+                    </div>
+                  )}
                 {waitingTarget && automatic && (
                   <ReplyTarget
                     thread={automatic?.phase === 'ready' ? automatic.plan.thread : undefined}
@@ -2223,7 +2529,117 @@ export function Team({
                     {automatic.reason} Post stays local.
                   </p>
                 )}
+                {memory && (
+                  <p role="status" className="px-2 text-xs text-muted-foreground">
+                    {memory.type === 'remember' ? 'Remember' : 'Forget'} {memory.kind} ·{' '}
+                    {memory.scope === 'personal' ? 'Across projects' : 'This project only'} · Manage
+                    in Knowledge
+                  </p>
+                )}
+                {suggestEdit && leadTicket && (
+                  <div className="flex flex-wrap items-center gap-2 px-2 py-1 text-xs">
+                    <span className="min-w-36 flex-1 wrap-anywhere">
+                      {tooLong
+                        ? 'Keep your change within 2,000 characters.'
+                        : 'Enter sends a chat message. Add this to “' +
+                          leadTicket.title +
+                          '” to restart with the change (up to ' +
+                          maxRevisionTurns +
+                          ' Codex turns).'}
+                    </span>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      disabled={tooLong || workbench.desk.phase === 'writing'}
+                      onClick={sendSuggestion}
+                    >
+                      Update this goal
+                    </Button>
+                  </div>
+                )}
+                {adHocQuestion && latestMessage && (
+                  <AgentQuestion question={latestMessage.body} hideTitle onPick={pickAnswer} />
+                )}
+                {replying && redirection && leadTicket && (
+                  <div className="flex min-w-0 flex-wrap items-center gap-2 p-2 text-[13px]">
+                    <div className="min-w-36 flex-1 wrap-anywhere" role="status">
+                      <p>
+                        <strong>{leadName ?? 'Team'}</strong> · {leadTicket.title}
+                      </p>
+                      <p className="text-xs text-muted-foreground">
+                        {tooLong
+                          ? 'Keep changes within 2,000 characters.'
+                          : stopping
+                            ? 'Stop work on this goal.'
+                            : (redirection === 'revise'
+                                ? 'Revise this version and repeat the checks.'
+                                : 'Restart with your updated brief.') +
+                              ' Up to ' +
+                              maxRevisionTurns +
+                              ' Codex turns.'}
+                      </p>
+                    </div>
+                    <Button size="sm" variant="ghost" onClick={() => setOrdinary(leadTarget)}>
+                      Just chat
+                    </Button>
+                    <Button size="sm" onClick={answerLead} disabled={!canAnswer}>
+                      {stopping
+                        ? 'Stop work'
+                        : redirection === 'revise'
+                          ? 'Send changes'
+                          : 'Update brief'}
+                    </Button>
+                  </div>
+                )}
+                {replying && leadReply && (
+                  <div className="flex min-w-0 flex-wrap items-center gap-2 p-2 text-[13px]">
+                    <div className="min-w-36 flex-1 wrap-anywhere" role="status">
+                      <p>
+                        <strong className="font-medium">
+                          {leadName ? leadName + ' · ' + (manager?.jobTitle ?? 'Lead') : 'Lead'}
+                        </strong>{' '}
+                        · {parseQuestion(leadReply.question)?.question ?? leadReply.question}
+                      </p>
+                      {!draft.trim() && (
+                        <AgentQuestion
+                          question={leadReply.question}
+                          hideTitle
+                          onPick={pickAnswer}
+                        />
+                      )}
+                      <p className="text-xs text-muted-foreground">
+                        {tooLong
+                          ? 'Keep your answer within 2,000 characters.'
+                          : stopping
+                            ? 'Cancel this goal without starting another turn.'
+                            : leadReply.hint}
+                      </p>
+                    </div>
+                    <Button size="sm" onClick={answerLead} disabled={!canAnswer}>
+                      {stopping ? 'Stop work' : 'Reply & resume'}
+                    </Button>
+                  </div>
+                )}
+                {showOffer && chatGoal && (
+                  <ChatGoal goal={chatGoal} reply={respond} typed={typed} />
+                )}
                 <MessageBar
+                  goalAction={
+                    replying
+                      ? {
+                          kind: stopping ? 'stop' : redirection ? 'steer' : 'resume',
+                          send: answerLead,
+                        }
+                      : showOffer
+                        ? {
+                            kind: 'proposal',
+                            send: () => {
+                              if (typed) respond(typed)
+                            },
+                          }
+                        : undefined
+                  }
                   holdSend={holdSend}
                   ask={
                     ask?.phase === 'ready' &&
@@ -2248,8 +2664,14 @@ export function Team({
                   postOnly={
                     holdSend || !!quotedGoal || !!waitingForAnswer || ask?.phase === 'ready'
                   }
-                  direct={privateChat ? (canQueue ? 'queue' : 'send') : undefined}
-                  blocked={privateChat && (dm.phase !== 'ready' || interrupted)}
+                  direct={
+                    privateChat && !memory && !replying && !typed
+                      ? canQueue
+                        ? 'queue'
+                        : 'send'
+                      : undefined
+                  }
+                  blocked={!memory && privateChat && (dm.phase !== 'ready' || interrupted)}
                   key={'composer:' + key}
                   composer={composer}
                   catalog={{
@@ -2265,16 +2687,24 @@ export function Team({
                   status={pending?.phase ?? (savedHere ? 'saved' : 'ready')}
                   orphan={orphan}
                   placeholder={
-                    privateChat
-                      ? 'Message ' + (person?.name || 'agent') + '…'
-                      : waitingForAnswer
-                        ? 'Write a decision or post a thread reply…'
-                        : open
-                          ? 'Reply or @mention an agent…'
-                          : 'Message #' + channel + ' or @mention an agent…'
+                    replying
+                      ? 'Reply to ' + (leadName || 'the Lead') + '…'
+                      : privateChat
+                        ? 'Message ' + (person?.name || 'agent') + '…'
+                        : waitingForAnswer
+                          ? 'Write a decision or post a thread reply…'
+                          : open
+                            ? 'Reply or @mention an agent…'
+                            : 'Message #' + channel + ' or @mention an agent…'
                   }
                   discuss={
-                    privateChat || team.live || !checkout || orphan || pending
+                    replying ||
+                    showOffer ||
+                    privateChat ||
+                    team.live ||
+                    !checkout ||
+                    orphan ||
+                    pending
                       ? undefined
                       : () => {
                           const first = agents.find((a) => draft.startsWith('@' + a.name + ' '))
@@ -2312,21 +2742,37 @@ export function Team({
             close={() => curate(undefined)}
           />
         )}
-      {delivery && connection && checkout && (
+      {(delivery || confirmed) && connection && checkout && (
         <GoalComposer
+          onTicket={(id, running) => {
+            if (!running) return openTicket(id)
+            find('')
+            toggle(false)
+            const source = confirmed?.source ?? delivery
+            if (source)
+              inbox.visit({ channel: source.channel, parent: source.root, focus: source.selected })
+          }}
           connection={connection}
           teams={library.pipelines}
           agents={agents}
           control={control}
           thread={delivery}
-          close={() => propose(undefined)}
+          quick={!!confirmed}
+          seed={confirmed}
+          close={() => {
+            propose(undefined)
+            configure(undefined)
+          }}
           started={(goal) => {
             propose(undefined)
+            configure(undefined)
+            const source = confirmed?.source ?? delivery
+            if (!source) return
             find('')
             toggle(false)
             inbox.visit({
-              channel: delivery.channel,
-              parent: delivery.root,
+              channel: source.channel,
+              parent: source.root,
               focus: 'delivery-' + goal.id,
             })
           }}

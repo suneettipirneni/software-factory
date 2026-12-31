@@ -206,6 +206,7 @@ test('dismissing Open during a pending draft save never activates a dormant work
     touches.push('activated')
     await route.fulfill({ json: {} })
   })
+  await page.addInitScript(() => localStorage.setItem('factory.skipWelcome', '1'))
   await page.goto('/')
   // SwiftShader can still be compiling the initial scene during navigation.
   await expect(page.locator('.floor.ready')).toBeVisible({ timeout: 25000 })

@@ -1,3 +1,5 @@
+import { boardService } from './board.ts'
+import { productionService } from './production/service.ts'
 import { checkoutFingerprint } from './codex/checkoutFingerprint.ts'
 import { checkoutOverride } from './db/checkoutOverride.ts'
 import { checkoutOwner, journalIdentity } from './db/ownership.ts'
@@ -36,6 +38,16 @@ export function workspaceRuntime(
       check,
       checkout: key.includes(':git:') ? () => checkoutFingerprint(cwd, check) : undefined,
     })
+    const catalog = modelCatalog(cwd, binary)
+    const board = boardService({ cwd, binary, storage, check, catalog })
+    const production = productionService({
+      cwd,
+      binary,
+      storage,
+      check,
+      catalog,
+      boardIssue: board.issue,
+    })
     storage.tick()
     return {
       cwd,
@@ -46,9 +58,13 @@ export function workspaceRuntime(
       runner,
       loops,
       backups: workspaceBackups(storage.file, checkoutOwner(cwd, key), check),
-      catalog: modelCatalog(cwd, binary),
+      catalog,
+      production,
+      board,
       source: codebase(cwd),
       close() {
+        board.close()
+        production.close()
         loops.close()
         runner.close()
         preview.close()

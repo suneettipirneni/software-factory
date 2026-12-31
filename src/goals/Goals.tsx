@@ -1,3 +1,7 @@
+import { useProjectWork, ProjectError } from '../production/ProjectWork'
+import { deliveries } from './deliveryList'
+import { ComparisonGoal, GoalStart } from './ComparisonGoal'
+import { Landing } from '../production/Landing'
 import { cycleSuffix } from '../../shared/cycleLimit.ts'
 import { TurnControl } from './TurnControl'
 import { StageAssignment } from '../goals/StageAssignment'
@@ -6,7 +10,7 @@ import { parseIntent } from '../../shared/intent'
 import { IntentReview } from './IntentReview'
 import { ChangingText } from '@/components/ui/changing-text'
 import { ContinueCycle } from './ContinueCycle'
-import { GoalNavigator, GoalTemplates } from './GoalNavigator'
+import { GoalNavigator } from './GoalNavigator'
 import { DecisionHistory } from './DecisionHistory'
 import { BlockerAnswer } from './BlockerAnswer'
 import { RevisionRequest } from './RevisionRequest'
@@ -33,7 +37,7 @@ import { toast } from 'sonner'
 import { goalDrafts } from './draftStore'
 import { request } from '../workspace/storage'
 import {
-  Target,
+  BookOpen,
   Plus,
   Pause,
   Play,
@@ -78,6 +82,7 @@ type GoalEditor =
   | { phase: 'editing'; draft?: GoalDraft; kit?: GoalSeed; team?: string }
 
 export function Goals({
+  showPost,
   demoActions,
   agents,
   teams,
@@ -93,6 +98,7 @@ export function Goals({
   show,
   connection,
 }: {
+  showPost: (post: TeamPost) => void
   demoActions?: import('../transcript/CycleArtifacts').DemoActions
   teams: Pipeline[]
   initialTeam?: string
@@ -110,7 +116,19 @@ export function Goals({
 }) {
   const { goals, busy, load, error } = control
   const list = goals.filter((g) => repo === 'All projects' || g.repo === repo)
-  const [id, pick] = useState(initialGoal ?? '')
+  const { desk, run, visit, openSkills } = useProjectWork()
+  const items = deliveries(list, desk.data?.tickets ?? [])
+  const [id, select] = useState(initialGoal ?? items[0]?.id)
+  // Keep the inspected record stable when a different comparison finishes.
+  if (!id && items.length) select(items[0].id)
+  const selected = items.find((item) => item.id === id) ?? items[0]
+  const landing = desk.screen === 'Landing' && desk.data?.landing
+  function pick(id: string) {
+    visit('Work')
+    select(id)
+    guide('')
+  }
+
   const [editor, setEditor] = useState<GoalEditor>(() =>
     initialRepair
       ? { phase: 'locating', requestId: initialRepair }
@@ -144,7 +162,7 @@ export function Goals({
     }
   }, [editor, connection?.project])
   const [guidance, guide] = useState('')
-  const goal = list.find((g) => g.id === id) || list[0]
+  const goal = selected?.kind === 'team' ? selected.goal : undefined
   const final = goal?.steps.at(-1)
   const delivery =
     goal?.status === 'review' && final
@@ -162,7 +180,7 @@ export function Goals({
       : goal?.stall?.kind === 'acceptance'
         ? 'Repeated acceptance gap'
         : 'Repeated check failure'
-  const stall = phase === 'paused' ? goal.stall : undefined
+  const stall = phase === 'paused' ? goal?.stall : undefined
   const decision = delivery?.decision || (delivery?.stage === 'Done' ? 'Archived' : undefined)
   const revising = delivery?.decision === 'Changes requested'
   const active = goal?.status === 'running'
@@ -173,9 +191,17 @@ export function Goals({
     setEditor({ phase: 'editing', kit: seed })
   }
   return (
-    <WorkspacePage flush={!!goal} className="ops goals">
+    <WorkspacePage flush className="ops goals">
       <WorkspaceToolbar>
-        <h2>Delivery goals</h2>
+        <h2>
+          <span className="hidden sm:inline">Delivery </span>Goals
+        </h2>
+        {!!desk.data && (
+          <Button variant="ghost" onClick={openSkills} aria-label="Project skills">
+            <BookOpen />
+            <span className="hidden sm:inline">Project skills</span>
+          </Button>
+        )}
         {connection && (
           <GoalDrafts
             key={connection.project}
@@ -191,369 +217,379 @@ export function Goals({
         </Button>
       </WorkspaceToolbar>
       {error && <p role="alert">{error}</p>}
-      {!goal ? (
-        <section className="loop-empty">
-          <Target />
-          <h2>Run an improvement loop</h2>
-          <p>
-            Define a result and the checks it must pass. Factory assigns each step to a separate
-            Codex session.
-          </p>
-          <ol>
-            {[
-              ['Lead', 'Scope the work'],
-              ['Builder', 'Implement or propose'],
-              ['Tester', 'Run independent checks'],
-              ['Reviewer', 'Accept or return findings'],
-            ].map(([role, action], i) => (
-              <li key={role}>
-                <Portrait name={role} />
-                <small>0{i + 1}</small>
-                <strong>{role}</strong>
-                <p>{action}</p>
-              </li>
-            ))}
-          </ol>
-          <GoalTemplates disabled={!connection} create={form} />
-          <p>
-            <RotateCcw /> Failed checks return to the builder with evidence. Set a cycle limit or
-            choose No maximum.
-          </p>
-        </section>
+      <ProjectError />
+      {!selected && !landing ? (
+        <GoalStart start={() => form()} disabled={!connection} create={form} />
       ) : (
         <div className="goal-layout">
           <EditorSplit name="goals">
             <GoalNavigator
               key={repo}
               tasks={tasks}
-              goals={list}
-              selected={goal}
+              goals={items}
+              selected={landing ? undefined : selected?.id}
+              landing={
+                desk.data && (landing || desk.data.landing.queue.length)
+                  ? {
+                      count: desk.data.landing.queue.length,
+                      selected: !!landing,
+                      open: () => visit('Landing'),
+                    }
+                  : undefined
+              }
               disabled={!connection}
               create={form}
-              pick={(id) => {
-                if (id === goal.id) return
-                pick(id)
-                guide('')
-              }}
+              pick={pick}
             />
-            <article>
-              <header>
-                <Badge variant="outline">
-                  {decision ||
-                    (question && 'Answer needed') ||
-                    (stall
-                      ? 'Stalled'
-                      : phase === 'approval'
-                        ? 'Paused'
-                        : goal.status === 'review'
-                          ? 'Awaiting review'
-                          : phase)}
-                </Badge>
-                <small>
-                  {goal.pipeline && goal.pipeline.name + ' · '}
-                  {goal.repo} · {goal.write ? 'Builder can edit' : 'Read only'}
-                  {goal.reviewBuilders && ' · Review each Builder turn'}
-                  {goal.factoryFlow && ' · Independent verification'}
-                </small>
-              </header>
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <h2>{goal.title}</h2>
-                <Button size="xs" variant="ghost" disabled={!connection} onClick={() => form(goal)}>
-                  <RotateCcw />
-                  Reuse goal
-                </Button>
+            {landing ? (
+              <div className="production goal-work">
+                <fieldset disabled={desk.phase === 'writing'}>
+                  <Landing state={landing} run={run} />
+                </fieldset>
               </div>
-              <FlowProgress goal={goal} />
-              {goal.repair && <RepairDetails repair={goal.repair} />}
-              {goal.repair?.origin && goal.repair.origin.id === goal.requestId && (
-                <RepairReturn key={goal.id} origin={goal.repair.origin} />
-              )}
-              {goal.source && (
-                <>
-                  <ThreadContext source={goal.source} />
-                  {currentSource(goal, posts) ? (
-                    <Button size="sm" variant="outline" onClick={() => openSource(goal)}>
-                      Open source thread
-                    </Button>
-                  ) : (
-                    <small>
-                      The original Team thread changed or is unavailable. Showing the saved
-                      messages.
-                    </small>
-                  )}
-                </>
-              )}
-              {phase === 'approval' && <BuilderReview goal={goal} control={control} />}
-              {(phase !== 'approval' || goal.proposal?.from != null) && <p>{goal.instructions}</p>}
-              <CycleCrew
-                demoActions={connection?.project === goal.repo ? demoActions : undefined}
-                key={'crew-' + goal.id}
-                goal={goal}
+            ) : selected?.kind === 'comparison' ? (
+              <ComparisonGoal
+                key={selected.id}
+                ticket={selected.ticket}
+                posts={posts}
+                showPost={showPost}
                 tasks={tasks}
-                inspect={(t) => show(t, 'Transcript')}
+                show={show}
+                pick={pick}
               />
-              {goal.verificationRetry?.continueWith &&
-                goal.verificationRetry.cycle === goal.cycle &&
-                goal.status !== 'review' &&
-                goal.status !== 'exhausted' &&
-                goal.status !== 'stopped' &&
-                !goal.stall && (
-                  <span className="text-xs text-muted-foreground">
-                    Rechecking · If a test or criterion fails on a stable checkout, return to
-                    Builder · {goal.write ? 'Workspace write' : 'Read only'}
+            ) : goal && progress ? (
+              <article className="team-goal">
+                <header>
+                  <Badge variant="outline">
+                    {decision ||
+                      (question && 'Answer needed') ||
+                      (stall
+                        ? 'Stalled'
+                        : phase === 'approval'
+                          ? 'Paused'
+                          : goal.status === 'review'
+                            ? 'Awaiting review'
+                            : phase)}
+                  </Badge>
+                  <small>
+                    {goal.pipeline && goal.pipeline.name + ' · '}
+                    {goal.repo} · {goal.write ? 'Builder can edit' : 'Read only'}
+                    {goal.reviewBuilders && ' · Review each Builder turn'}
+                    {goal.factoryFlow && ' · Independent verification'}
+                  </small>
+                </header>
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <h2>{goal.title}</h2>
+                  <Button
+                    size="xs"
+                    variant="ghost"
+                    disabled={!connection}
+                    onClick={() => form(goal)}
+                  >
+                    <RotateCcw />
+                    Reuse goal
+                  </Button>
+                </div>
+                <FlowProgress goal={goal} />
+                {goal.repair && <RepairDetails repair={goal.repair} />}
+                {goal.repair?.origin && goal.repair.origin.id === goal.requestId && (
+                  <RepairReturn key={goal.id} origin={goal.repair.origin} />
+                )}
+                {goal.source && (
+                  <>
+                    <ThreadContext source={goal.source} />
+                    {currentSource(goal, posts) ? (
+                      <Button size="sm" variant="outline" onClick={() => openSource(goal)}>
+                        Open source thread
+                      </Button>
+                    ) : (
+                      <small>
+                        The original Team thread changed or is unavailable. Showing the saved
+                        messages.
+                      </small>
+                    )}
+                  </>
+                )}
+                {phase === 'approval' && <BuilderReview goal={goal} control={control} />}
+                {(phase !== 'approval' || goal.proposal?.from != null) && (
+                  <p>{goal.instructions}</p>
+                )}
+                <CycleCrew
+                  demoActions={connection?.project === goal.repo ? demoActions : undefined}
+                  key={'crew-' + goal.id}
+                  goal={goal}
+                  tasks={tasks}
+                  inspect={(t) => show(t, 'Transcript')}
+                />
+                {goal.verificationRetry?.continueWith &&
+                  goal.verificationRetry.cycle === goal.cycle &&
+                  goal.status !== 'review' &&
+                  goal.status !== 'exhausted' &&
+                  goal.status !== 'stopped' &&
+                  !goal.stall && (
+                    <span className="text-xs text-muted-foreground">
+                      Rechecking · If a test or criterion fails on a stable checkout, return to
+                      Builder · {goal.write ? 'Workspace write' : 'Read only'}
+                    </span>
+                  )}
+                <div className="cycle">
+                  <strong>
+                    Cycle {goal.cycle}
+                    {cycleSuffix(goal.budget)}
+                  </strong>
+                  <span>
+                    <ChangingText>{progress.completed}</ChangingText>{' '}
+                    {goal.verificationRetry
+                      ? 'assignments'
+                      : progress.completed === 1
+                        ? 'turn'
+                        : 'turns'}{' '}
+                    complete · <ChangingText>{progress.checked}</ChangingText>/
+                    <ChangingText>{progress.testers}</ChangingText> Tester checks
                   </span>
+                </div>
+                {goal.budget !== null && (
+                  <Progress
+                    value={
+                      goal.status === 'review'
+                        ? 100
+                        : Math.min(
+                            100,
+                            (progress.completed * 100) / turns(goal.budget, goal.pipeline),
+                          )
+                    }
+                  />
                 )}
-              <div className="cycle">
-                <strong>
-                  Cycle {goal.cycle}
-                  {cycleSuffix(goal.budget)}
-                </strong>
-                <span>
-                  <ChangingText>{progress.completed}</ChangingText>{' '}
-                  {goal.verificationRetry
-                    ? 'assignments'
-                    : progress.completed === 1
-                      ? 'turn'
-                      : 'turns'}{' '}
-                  complete · <ChangingText>{progress.checked}</ChangingText>/
-                  <ChangingText>{progress.testers}</ChangingText> Tester checks
-                </span>
-              </div>
-              {goal.budget !== null && (
-                <Progress
-                  value={
-                    goal.status === 'review'
-                      ? 100
-                      : Math.min(
-                          100,
-                          (progress.completed * 100) / turns(goal.budget, goal.pipeline),
-                        )
-                  }
+                {phase !== 'approval' && (
+                  <>
+                    {!question && !revising && (
+                      <p>
+                        {decision
+                          ? delivery?.reviewAutomation === 'approved'
+                            ? 'Automatically approved locally'
+                            : 'Operator decision · ' + decision
+                          : deliverySummary(goal, progress)}
+                      </p>
+                    )}
+                    <BuilderReview goal={goal} control={control} />
+                  </>
+                )}
+                {stall && (
+                  <figure className="goal-stall">
+                    <figcaption>
+                      <CircleAlert aria-hidden className="size-3.5" />
+                      {stallTitle}
+                    </figcaption>
+                    <pre aria-label={stallTitle} tabIndex={0}>
+                      {stall.evidence}
+                    </pre>
+                  </figure>
+                )}
+                {delivery && !revising && (
+                  <Button
+                    className="justify-self-start"
+                    variant={decision ? 'outline' : 'default'}
+                    onClick={() => show(delivery, 'Review')}
+                  >
+                    <ClipboardCheck />
+                    {decision ? 'View delivery record' : 'Review delivery'}
+                  </Button>
+                )}
+                {delivery && revising && (
+                  <RevisionRequest
+                    edit={() => show(delivery, 'Review')}
+                    goal={goal}
+                    task={delivery}
+                    control={control}
+                    available={launchEnabled && goal.repo === connection?.project}
+                  />
+                )}
+                <BlockerAnswer
+                  goal={goal}
+                  control={control}
+                  available={launchEnabled && goal.repo === connection?.project}
                 />
-              )}
-              {phase !== 'approval' && (
-                <>
-                  {!question && !revising && (
-                    <p>
-                      {decision
-                        ? delivery?.reviewAutomation === 'approved'
-                          ? 'Automatically approved locally'
-                          : 'Operator decision · ' + decision
-                        : deliverySummary(goal, progress)}
-                    </p>
+                <DecisionHistory
+                  goal={goal}
+                  tasks={tasks}
+                  inspect={(task) => show(task, 'Transcript')}
+                />
+                <AcceptanceProgress
+                  key={'checks-' + goal.id}
+                  goal={goal}
+                  tasks={tasks}
+                  inspect={(task, tab) => show(task, tab ?? 'Transcript')}
+                />
+                {goalTransition(goal, 'extend-cycle') && final && (
+                  <ContinueCycle
+                    key={final.job}
+                    goal={goal}
+                    job={final.job}
+                    control={control}
+                    available={launchEnabled && goal.repo === connection?.project}
+                  />
+                )}
+                {canResume && (
+                  <Textarea
+                    aria-label="Additional guidance"
+                    value={guidance}
+                    onChange={(e) => guide(e.target.value)}
+                    placeholder={
+                      stall
+                        ? 'Suggest a different fix or a focused check…'
+                        : 'Steer the next attempt…'
+                    }
+                    maxLength={4000}
+                  />
+                )}
+                <div className="flex flex-wrap gap-1.5">
+                  {active && (
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      disabled={busy}
+                      onClick={() => load({ action: 'pause', id: goal.id })}
+                    >
+                      <Pause />
+                      Pause after turn
+                    </Button>
                   )}
-                  <BuilderReview goal={goal} control={control} />
-                </>
-              )}
-              {stall && (
-                <figure className="goal-stall">
-                  <figcaption>
-                    <CircleAlert aria-hidden className="size-3.5" />
-                    {stallTitle}
-                  </figcaption>
-                  <pre aria-label={stallTitle} tabIndex={0}>
-                    {stall.evidence}
-                  </pre>
-                </figure>
-              )}
-              {delivery && !revising && (
-                <Button
-                  className="justify-self-start"
-                  variant={decision ? 'outline' : 'default'}
-                  onClick={() => show(delivery, 'Review')}
-                >
-                  <ClipboardCheck />
-                  {decision ? 'View delivery record' : 'Review delivery'}
-                </Button>
-              )}
-              {delivery && revising && (
-                <RevisionRequest
-                  edit={() => show(delivery, 'Review')}
-                  goal={goal}
-                  task={delivery}
-                  control={control}
-                  available={launchEnabled && goal.repo === connection?.project}
-                />
-              )}
-              <BlockerAnswer
-                goal={goal}
-                control={control}
-                available={launchEnabled && goal.repo === connection?.project}
-              />
-              <DecisionHistory
-                goal={goal}
-                tasks={tasks}
-                inspect={(task) => show(task, 'Transcript')}
-              />
-              <AcceptanceProgress
-                key={'checks-' + goal.id}
-                goal={goal}
-                tasks={tasks}
-                inspect={(task, tab) => show(task, tab ?? 'Transcript')}
-              />
-              {goalTransition(goal, 'extend-cycle') && final && (
-                <ContinueCycle
-                  key={final.job}
-                  goal={goal}
-                  job={final.job}
-                  control={control}
-                  available={launchEnabled && goal.repo === connection?.project}
-                />
-              )}
-              {canResume && (
-                <Textarea
-                  aria-label="Additional guidance"
-                  value={guidance}
-                  onChange={(e) => guide(e.target.value)}
-                  placeholder={
-                    stall
-                      ? 'Suggest a different fix or a focused check…'
-                      : 'Steer the next attempt…'
-                  }
-                  maxLength={4000}
-                />
-              )}
-              <div className="flex flex-wrap gap-1.5">
-                {active && (
-                  <Button
-                    size="sm"
-                    variant="outline"
-                    disabled={busy}
-                    onClick={() => load({ action: 'pause', id: goal.id })}
-                  >
-                    <Pause />
-                    Pause after turn
-                  </Button>
-                )}
-                <TurnControl
-                  goal={goal}
-                  control={control}
-                  editor={{ guidance, clear: () => guide('') }}
-                />
-                {canResume && !cancelled && (
-                  <Button
-                    size="sm"
-                    disabled={busy}
-                    onClick={async () => {
-                      if (await load({ action: 'resume', id: goal.id, job: retryJob, guidance }))
-                        guide('')
-                    }}
-                  >
-                    <Play />
-                    {stall ? 'Resume with cycle ' + (goal.cycle + 1) : 'Resume goal'}
-                  </Button>
-                )}
-                {phase !== 'approval' && goalTransition(goal, 'stop') && (
-                  <Button
-                    size="sm"
-                    variant="outline"
-                    disabled={busy}
-                    onClick={() => load({ action: 'stop', id: goal.id })}
-                  >
-                    <Square />
-                    Stop goal
-                  </Button>
-                )}
-              </div>
-              <h3>Handoffs</h3>
-              <Trace className="goal-handoffs">
-                {goal.steps.toReversed().map((s, i) => {
-                  const task = tasks.find((t) => t.id === s.id && t.job === s.job)
-                  const issue = s.verification && s.verification.state !== 'checked'
-                  const running = !s.outcome && task?.following
-                  const next = goal.steps[goal.steps.length - i]
-                  const { phase: state, label: result } = stageResult(s, next)
-                  const answer = answerFor(goal, s)
-                  const unsuccessful = state === 'revise' || state === 'interrupted'
-                  const plan = s.planning === 'ready' ? parseIntent(s.summary) : undefined
-                  const handoff = s.teamUpdates?.at(-1)
-                  return (
-                    <TraceCollapsible key={s.job} defaultOpen={!i && !decision}>
-                      <TraceCollapsibleTrigger>
-                        <TraceLine
-                          status={unsuccessful ? 'error' : running ? 'running' : undefined}
-                        >
-                          <TraceIcon className="size-6">
-                            <Portrait name={s.role} />
-                          </TraceIcon>
-                          <TraceTitle>
-                            {s.agent && s.agent !== s.role && !s.agent.startsWith(s.role + ' · ')
-                              ? s.agent + ' · ' + s.role
-                              : s.agent || s.role}{' '}
-                            · Cycle {s.cycle}
-                          </TraceTitle>
-                          <TraceDescription>
-                            {questionStatus(goal, s) ||
-                              (running
-                                ? task.stage
-                                : state === 'revise' && issue
-                                  ? s.verification?.state
-                                  : result)}
-                          </TraceDescription>
-                        </TraceLine>
-                      </TraceCollapsibleTrigger>
-                      {handoff && question?.job !== s.job && (
-                        <div className="goal-handoff-note py-1 pr-2 text-[13px] leading-5 text-foreground/85 wrap-anywhere">
-                          {handoff.body}
-                          {answer && (
-                            <p className="mt-1 text-muted-foreground whitespace-pre-wrap">
-                              <strong>You</strong> · {goal.feedback[answer.index]}
+                  <TurnControl
+                    goal={goal}
+                    control={control}
+                    editor={{ guidance, clear: () => guide('') }}
+                  />
+                  {canResume && !cancelled && (
+                    <Button
+                      size="sm"
+                      disabled={busy}
+                      onClick={async () => {
+                        if (await load({ action: 'resume', id: goal.id, job: retryJob, guidance }))
+                          guide('')
+                      }}
+                    >
+                      <Play />
+                      {stall ? 'Resume with cycle ' + (goal.cycle + 1) : 'Resume goal'}
+                    </Button>
+                  )}
+                  {phase !== 'approval' && goalTransition(goal, 'stop') && (
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      disabled={busy}
+                      onClick={() => load({ action: 'stop', id: goal.id })}
+                    >
+                      <Square />
+                      Stop goal
+                    </Button>
+                  )}
+                </div>
+                <h3>Handoffs</h3>
+                <Trace className="goal-handoffs">
+                  {goal.steps.toReversed().map((s, i) => {
+                    const task = tasks.find((t) => t.id === s.id && t.job === s.job)
+                    const issue = s.verification && s.verification.state !== 'checked'
+                    const running = !s.outcome && task?.following
+                    const next = goal.steps[goal.steps.length - i]
+                    const { phase: state, label: result } = stageResult(s, next)
+                    const answer = answerFor(goal, s)
+                    const unsuccessful = state === 'revise' || state === 'interrupted'
+                    const plan = s.planning === 'ready' ? parseIntent(s.summary) : undefined
+                    const handoff = s.teamUpdates?.at(-1)
+                    return (
+                      <TraceCollapsible key={s.job} defaultOpen={!i && !decision}>
+                        <TraceCollapsibleTrigger>
+                          <TraceLine
+                            status={unsuccessful ? 'error' : running ? 'running' : undefined}
+                          >
+                            <TraceIcon className="size-6">
+                              <Portrait name={s.role} />
+                            </TraceIcon>
+                            <TraceTitle>
+                              {s.agent && s.agent !== s.role && !s.agent.startsWith(s.role + ' · ')
+                                ? s.agent + ' · ' + s.role
+                                : s.agent || s.role}{' '}
+                              · Cycle {s.cycle}
+                            </TraceTitle>
+                            <TraceDescription>
+                              {questionStatus(goal, s) ||
+                                (running
+                                  ? task.stage
+                                  : state === 'revise' && issue
+                                    ? s.verification?.state
+                                    : result)}
+                            </TraceDescription>
+                          </TraceLine>
+                        </TraceCollapsibleTrigger>
+                        {handoff && question?.job !== s.job && (
+                          <div className="goal-handoff-note py-1 pr-2 text-[13px] leading-5 text-foreground/85 wrap-anywhere">
+                            {handoff.body}
+                            {answer && (
+                              <p className="mt-1 text-muted-foreground whitespace-pre-wrap">
+                                <strong>You</strong> · {goal.feedback[answer.index]}
+                              </p>
+                            )}
+                          </div>
+                        )}
+                        <TraceCollapsibleContent>
+                          {s.duty && <StageAssignment duty={s.duty} checks={goal.checks} />}
+                          {s.verification && (
+                            <p className={issue ? 'text-amber-300' : 'text-muted-foreground'}>
+                              {s.verification.reason}
                             </p>
                           )}
-                        </div>
-                      )}
-                      <TraceCollapsibleContent>
-                        {s.duty && <StageAssignment duty={s.duty} checks={goal.checks} />}
-                        {s.verification && (
-                          <p className={issue ? 'text-amber-300' : 'text-muted-foreground'}>
-                            {s.verification.reason}
-                          </p>
-                        )}
-                        {plan?.phase === 'ready' ? (
-                          <IntentReview plan={plan} lead={s} />
-                        ) : s.criteria && s.summary ? (
-                          <TraceCollapsible>
-                            <TraceCollapsibleTrigger>Full reviewer report</TraceCollapsibleTrigger>
-                            <TraceCollapsibleContent>
-                              <MessageResponse mode="static" components={{ img: () => null }}>
-                                {s.summary}
-                              </MessageResponse>
-                            </TraceCollapsibleContent>
-                          </TraceCollapsible>
-                        ) : (
-                          <MessageResponse mode="static" components={{ img: () => null }}>
-                            {s.summary ||
-                              task?.entries.findLast((e) => e.kind === 'assistant')?.text ||
-                              'Awaiting a report…'}
-                          </MessageResponse>
-                        )}
-                        {!!s.evidence?.length && (
-                          <TraceCollapsible>
-                            <TraceCollapsibleTrigger>
-                              Command evidence · {s.evidence.length}
-                            </TraceCollapsibleTrigger>
-                            <TraceCollapsibleContent>
-                              <pre>{s.evidence.join('\n\n')}</pre>
-                            </TraceCollapsibleContent>
-                          </TraceCollapsible>
-                        )}
-                        {task && (
-                          <Button size="sm" variant="link" onClick={() => show(task)}>
-                            Inspect {sessionCode(task.id)}
-                            <ArrowUpRight />
-                          </Button>
-                        )}
-                      </TraceCollapsibleContent>
-                    </TraceCollapsible>
-                  )
-                })}
-              </Trace>
-            </article>
+                          {plan?.phase === 'ready' ? (
+                            <IntentReview plan={plan} lead={s} />
+                          ) : s.criteria && s.summary ? (
+                            <TraceCollapsible>
+                              <TraceCollapsibleTrigger>
+                                Full reviewer report
+                              </TraceCollapsibleTrigger>
+                              <TraceCollapsibleContent>
+                                <MessageResponse mode="static" components={{ img: () => null }}>
+                                  {s.summary}
+                                </MessageResponse>
+                              </TraceCollapsibleContent>
+                            </TraceCollapsible>
+                          ) : (
+                            <MessageResponse mode="static" components={{ img: () => null }}>
+                              {s.summary ||
+                                task?.entries.findLast((e) => e.kind === 'assistant')?.text ||
+                                'Awaiting a report…'}
+                            </MessageResponse>
+                          )}
+                          {!!s.evidence?.length && (
+                            <TraceCollapsible>
+                              <TraceCollapsibleTrigger>
+                                Command evidence · {s.evidence.length}
+                              </TraceCollapsibleTrigger>
+                              <TraceCollapsibleContent>
+                                <pre>{s.evidence.join('\n\n')}</pre>
+                              </TraceCollapsibleContent>
+                            </TraceCollapsible>
+                          )}
+                          {task && (
+                            <Button size="sm" variant="link" onClick={() => show(task)}>
+                              Inspect {sessionCode(task.id)}
+                              <ArrowUpRight />
+                            </Button>
+                          )}
+                        </TraceCollapsibleContent>
+                      </TraceCollapsible>
+                    )
+                  })}
+                </Trace>
+              </article>
+            ) : null}
           </EditorSplit>
         </div>
       )}
       {editor.phase === 'editing' && connection && (
         <GoalComposer
+          onTicket={(id) => {
+            pick(id)
+            setEditor({ phase: 'idle' })
+          }}
           draft={editor.draft}
           launchEnabled={launchEnabled}
           initialTeam={editor.team}

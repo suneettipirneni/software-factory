@@ -1,13 +1,30 @@
+import type { Goal } from '../shared/loops'
+import { sessionCode } from '../shared/sessionCode'
 import { expect, test, type Page } from '@playwright/test'
 import { initialTasks } from '../src/tasks/data'
 const button = (p: Page, name: string) => p.getByRole('button', { name, exact: true })
 const go = (p: Page, name: string) => p.getByTitle(name, { exact: true }).click()
+// Names are generated per project. Identify the exact assigned jobs, then
+// require the UI to show the corresponding person, session and cycle.
+async function stepsFor(page: Page, title: string) {
+  const response = await page.request.post('/api/goals', {
+    headers: { Origin: new URL(page.url()).origin, 'X-Factory': '1' },
+    data: { action: 'list' },
+  })
+  expect(response.ok()).toBeTruthy()
+  const goals: Goal[] = await response.json()
+  const goal = goals.find((g) => g.title === title)
+  if (!goal) throw Error('Missing goal ' + title)
+  return goal.steps
+}
+
 test.beforeEach(async ({ page, baseURL }) => {
   const response = await page.request.post('/api/state', {
     headers: { Origin: baseURL!, 'X-Factory': '1' },
     data: { key: 'tasks', value: initialTasks },
   })
   expect(response.ok()).toBeTruthy()
+  await page.addInitScript(() => localStorage.setItem('factory.skipWelcome', '1'))
   await page.goto('/')
   await page.locator('.floor.ready').waitFor({ timeout: 20000 })
 })
@@ -41,7 +58,11 @@ test('an exhausted reviewer cannot be approved from the session inspector', asyn
   await button(page, 'Start goal').click()
   await expect(page.getByText('exhausted', { exact: true })).toBeVisible({ timeout: 16000 })
   await go(page, 'Sessions')
-  await page.locator('.row').filter({ hasText: 'Reviewer · Unverified delivery' }).first().click()
+  const reviewer = (await stepsFor(page, 'Unverified delivery')).at(-1)!
+  expect(reviewer.role).toBe('Reviewer')
+  const row = page.locator('.row').filter({ hasText: sessionCode(reviewer.id) })
+  await expect(row).toContainText((reviewer.agent || reviewer.role) + ' · Unverified delivery')
+  await row.getByRole('button', { name: /Unverified delivery/ }).click()
   await page.getByRole('tab', { name: 'Review' }).click()
   await expect(page.locator('.decision')).toContainText(/did not pass/)
   await page.locator('.delivery').getByText('Check all variants', { exact: true }).click()
@@ -60,8 +81,17 @@ test('final review shows both Builder revisions and requires thread resolution',
   await button(page, 'Start goal').click()
   await button(page, 'Review delivery').click({ timeout: 19000 })
   await page.getByRole('tab', { name: /Changes/ }).click()
-  await expect(page.locator('.change-reader')).toContainText('Builder · Cycle 1')
-  await expect(page.locator('.change-reader')).toContainText('Builder · Cycle 2')
+  const builders = (await stepsFor(page, 'Audit patch lineage')).filter((s) => s.role === 'Builder')
+  expect(builders.map((s) => s.cycle)).toEqual([1, 2])
+  for (const builder of builders) {
+    await expect(page.locator('.change-reader')).toContainText(
+      sessionCode(builder.id) +
+        ' · ' +
+        (builder.agent || builder.role) +
+        ' · Cycle ' +
+        builder.cycle,
+    )
+  }
   await button(page, 'Comment').last().click()
   await page.getByLabel('Review comment', { exact: true }).fill('Check the upper bound')
   await button(page, 'Save comment').click()

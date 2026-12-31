@@ -1,0 +1,150 @@
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import {
+  staffProject,
+  changeStaffing,
+  crew,
+  browserTester,
+  type Specialist,
+} from '../shared/production/staffing.ts'
+import { openLibrary } from '../src/workspace/agentProfiles.ts'
+import { chatSettings, goalOffer } from '../src/team/goalRequest.ts'
+import { memoryRequest } from '../shared/production/learning.ts'
+
+test('project expertise, preferences and removal inform the actual independent seats', () => {
+  const agents = openLibrary().filter((a) => a.kind === 'Agents')
+  const web = staffProject(agents, 'Make a responsive web app', [])
+  const backend = staffProject(agents, 'Build an API for a SQL database', [])
+  assert.equal(web.lead?.id, 'lead')
+  assert.equal(backend.lead?.id, 'lead-api')
+  assert.equal(web.builders[0].id, 'build')
+  assert.equal(backend.builders[0].id, 'build-api')
+  assert.equal(backend.reviewers[0].id, 'review-api')
+  assert.equal(staffProject(agents, 'Fix a bug', ['Python']).builders[0].id, 'build-api')
+  assert.ok(crew.safeParse(web).success)
+  assert.equal(
+    crew.safeParse({ ...web, builders: [web.builders[0], web.builders[0]] }).success,
+    false,
+  )
+  let roster = changeStaffing(undefined, { type: 'staff', id: 'build-api', mode: 'include' })
+  assert.equal(staffProject(agents, 'web', [], roster).builders[0].id, 'build-api')
+  roster = changeStaffing(roster, { type: 'staff', id: 'build-api', mode: 'exclude' })
+  assert.ok(!staffProject(agents, 'API', [], roster).builders.some((a) => a.id === 'build-api'))
+  assert.deepEqual(changeStaffing(roster, { type: 'staff', id: 'build-api', mode: 'auto' }), {
+    included: [],
+    excluded: [],
+  })
+})
+test('no settings needed for a fresh project with a suggested check, existing policy is preserved', () => {
+  const empty = { 'project-goals': '', 'design-principles': '', 'empirical-research': '' }
+  assert.equal(chatSettings(empty, 'node --test')?.verify, 'node --test')
+  assert.equal(chatSettings(empty, 'oops'), undefined)
+  assert.equal(
+    chatSettings({ ...empty, 'empirical-research': 'node --test\ncargo test' }, 'npm test'),
+    undefined,
+  )
+})
+test('clarifications, advice and mixed requests are never silent work or memory shortcuts', () => {
+  const request = {
+    id: 'q',
+    author: 'You',
+    created: 1,
+    channel: 'any',
+    repo: 'project',
+    body: 'I want a database',
+  }
+  for (const body of [
+    'Should I use SQL or files?',
+    'Could I do that?',
+    'Want me to explain that?',
+    'Want me to compare options?',
+  ]) {
+    const answer = { ...request, author: 'Alex', parent: 'q', id: 'a', body, created: 2 }
+    assert.equal(goalOffer([request, answer], new Map([[answer, request]])), undefined)
+  }
+  assert.equal(memoryRequest('I prefer dark mode. Can you build it?'), undefined)
+})
+
+import { checkCrew, conversationDuty, deliveryContext } from '../shared/production/routing.ts'
+import { teamMembers } from '../shared/production/staffing.ts'
+import { direction } from '../src/team/steering.ts'
+import type { Ticket, ProductionState } from '../shared/production/contracts.ts'
+test('management owns delivery, scoping and quality without taking implementation seats', () => {
+  const agents = openLibrary().filter((a) => a.kind === 'Agents')
+  const crew = staffProject(agents, 'Plan the mobile app for iPhone', [])
+  assert.equal(crew.delivery?.jobTitle, 'Delivery manager')
+  assert.equal(crew.quality?.jobTitle, 'QA manager')
+  assert.equal(crew.builders[0].jobTitle, 'Mobile engineer')
+  assert.deepEqual(crew.reviewers.map((r) => r.role).sort(), ['Reviewer', 'Tester'])
+  assert.equal(new Set(teamMembers(crew).map((a) => a.id)).size, 7)
+  const platform = staffProject(agents, 'Make our Docker deployment more reliable', [])
+  assert.equal(platform.lead?.jobTitle, 'Platform engineering manager')
+  assert.equal(platform.builders[0].jobTitle, 'Platform engineer')
+  assert.match(conversationDuty(agents.find((a) => a.id === 'lead')!), /Never write code/)
+  checkCrew(crew, agents, 'project')
+  assert.throws(() =>
+    checkCrew(
+      crew,
+      agents.filter((a) => a.id !== crew.delivery?.id),
+      'project',
+    ),
+  )
+  assert.throws(() =>
+    checkCrew({ ...crew, builders: [{ ...crew.delivery!, role: 'Builder' }] }, agents, 'project'),
+  )
+  assert.throws(() =>
+    checkCrew(
+      crew,
+      agents.map((a) => (a.id === crew.lead?.id ? { ...a, repo: 'private' } : a)),
+      'project',
+    ),
+  )
+})
+test('directions and progress stay with the active conversation', () => {
+  const ticket = {
+    title: 'Current job',
+    phase: 'building',
+    conversational: true,
+    origins: [{ kind: 'team', thread: { channel: '@lead' } }],
+  } as Ticket
+  for (const request of ['Also add an API', 'Actually, use Tuesday', 'Please make this accessible'])
+    assert.equal(direction(request, ticket), 'steer')
+  for (const text of [
+    'Any updates?',
+    'Can you explain this?',
+    'Please deploy this',
+    'Add X and publish now',
+    'Thanks',
+  ])
+    assert.equal(direction(text, ticket), undefined)
+  assert.equal(direction('stop', ticket), 'stop')
+  assert.equal(direction('Could we also add a summary?', ticket), 'ask')
+  assert.equal(direction('Fix the login too', ticket), 'ask')
+  assert.equal(
+    direction('Change the total', {
+      ...ticket,
+      phase: 'queued',
+      approval: { commit: 'a', branch: 'b' },
+    }),
+    'revise',
+  )
+  const state = { tickets: [ticket] } as ProductionState
+  assert.match(deliveryContext(state, '@lead'), /Current job/)
+  assert.equal(deliveryContext(state, 'general'), '')
+})
+
+test('interactive checking prefers a browser specialist, then another tester, then a reviewer', () => {
+  const accessibility: Specialist = {
+    id: 'r',
+    name: 'Ari',
+    role: 'Reviewer',
+    expertise: ['Accessibility'],
+  }
+  const tester: Specialist = { id: 't', name: 'Pat', role: 'Tester', expertise: ['Regression'] }
+  const web: Specialist = { id: 'w', name: 'Sol', role: 'Tester', expertise: ['Playwright'] }
+  assert.equal(browserTester([accessibility, web]), web)
+  assert.equal(browserTester([tester, web]), web)
+  assert.equal(browserTester([accessibility, tester]), tester)
+  assert.equal(browserTester([accessibility]), accessibility)
+  assert.equal(browserTester([]), undefined)
+})

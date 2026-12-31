@@ -1,5 +1,60 @@
 # Factory verification · 28 December 2026
 
+## 30 December 2026 · Integrated goal review
+
+The second pass moved comparison work into Goals, the review inbox, the Factory floor and Knowledge. The earlier platform rehearsal below predates these UI changes. Reproduce the checks from the repository root with Node 24.
+
+```sh
+pnpm test
+node --experimental-strip-types --test tests/production.integration.ts
+pnpm exec playwright test tests/production-ui.spec.ts tests/new-work.spec.ts tests/goal-drafts.spec.ts tests/team-delivery.spec.ts tests/workspace.spec.ts --workers=1
+```
+
+The unit suite passed 996 tests. Three service integrations exercised real temporary Git checkouts and SQLite with a deterministic Codex client. Chromium covered partial project setup, workflow switching by keyboard, source recovery after reload, search, inbox navigation, candidate measurements, retry, batch preparation and trial decisions. The Goals accessibility scan covered the saved Team comparison. Browser checks used desktop and narrow layouts down to 320 CSS pixels. Simulated choices, errors and trial results test the UI and do not measure model performance.
+
+All 38 Chromium scenarios passed across the initial run and a targeted rerun. One existing floor test timed out during the parallel run. Both floor tests, both new-work tests and all five comparison scenarios passed together on one worker, including navigation from the Review station to the matching goal.
+
+## 30 December 2026 · Initial comparison workflow
+
+The [Production workflow](PRODUCTION.md) was exercised on macOS from a working tree based on `5349b60`. The build, 986 unit tests and 297 integration tests passed. Vite reported its existing large-chunk warning. Reproduce from the Factory root with Node 24.
+
+```sh
+pnpm run build
+pnpm test
+node --experimental-strip-types --test --test-concurrency=3 tests/*.integration.ts
+pnpm exec playwright test tests/production-ui.spec.ts --workers=1
+node --experimental-strip-types tests/production-live.ts
+```
+
+### Executed locally
+
+- The production service persisted decisions, evidence and a waiting patch in SQLite. A separate goal retained the original decisions after edits and replay. A late unanimous result arriving during a retry could neither start a build nor replace the new assignment. All three Production browser scenarios passed. The two existing new-work scenarios also passed during the initial rollout.
+- A separate macOS rehearsal applied 59 changed files to a disposable copy of Factory. The proposed tree matched the staged tree in that copy. The exported runner checked temporary commit `93a51f644704639a132099901f854bd91da6de8a` and passed all 26 guard, measurement, mutation, service and UI state tests. Setup linked this machine's installed dependencies into the temporary directory. This tested the snapshot with local dependencies. It did not exercise a clean install. The temporary objects were discarded after the run.
+- A real timing fixture measured three fresh Node processes per invocation on the failing baseline, six checks per comparison and the exported macOS snapshot. The service rejected a different passing suite and a receipt missing samples. A synthetic over-budget case exercised the second round and blocking behavior. The timings test the measurement path and make no claim of improved startup performance.
+- The weekly review caught up once on an overdue project. Two reports of the same failure in one ticket counted once. A second ticket with the same suite and failure appeared in the group, while a different suite stayed separate. Browser tests verified three Markdown downloads, review totals, keyboard navigation to a ticket and declining an edit without changing the original skill.
+- Real Git snapshots excluded local edits. The exported runner tested an exact commit on macOS with `node --test`. Early confirmation failed. After the operator step in a disposable repository, the service verified the fast-forward. Separate checks covered conflicts, failed suites, split batches, stale receipts and tracked-file changes. Factory's own branch and index remained untouched.
+- The ticket test tried 14 events at each of 11 reachable phases. Five deliberate source mutations ran in separate Node processes with a green baseline. Each had to fail its named assertion. The audit parser recognized all five passing mutation cases from the real suite.
+
+| Injected defect | Guard that caught it |
+| --- | --- |
+| Accept an invented goal | Exact decision excerpt |
+| Allow a shell suffix to hide a test failure | Standalone test validation |
+| Reuse a model on the split roster | Four distinct model IDs |
+| Move directly from backlog to queue | Ticket transition table |
+| Adopt a tied skill edit | Strictly positive trial score |
+
+### Simulated inputs
+
+The Codex stand-in supplied plans, edits and votes while running real tests in each copy. The default smoke run on temporary commit `662d71bd54c422b77dacfc747ff47bc10db4a145` recorded six passing checks in each of the two first-round comparisons. The winning patch reached the queue with the source unchanged. Integration cases also exercised weak claims, a missing decision, cancellation, service interruption, automatic handoff, an audit missing its mutation evidence and adoption of a winning edit. Chromium used the service with that stand-in at 1440 × 900 and for the timing table at 390 × 780. Narrow-screen recovery, recurrence and discard scenarios used simulated API responses.
+
+Linux and Windows receipts were simulated to exercise routing. A real three-platform run still needs the same exported commit and command on three trusted hosts. The installed Codex CLI confirmed sandbox settings at thread startup. The Factory profile reported signed out, so live planning, model diversity and review quality remain unverified.
+
+### Live reproduction
+
+Run `node --experimental-strip-types tests/production-live.ts --check` to check the Factory app profile and four model choices without spending a turn. Sign in through **Settings → Factory profile** if needed. A checkout-specific login may differ from the app profile used by a new temporary project.
+
+With approval to spend up to 18 turns, run `node --experimental-strip-types tests/production-live.ts --signed-in`. The script uses a disposable arithmetic regression, prints the base, models, rounds, commands and exit codes, and requires a queued winner or two passing choices. It checks the original checkout remains unchanged and removes the temporary project. It never merges a result. Preserve the output separately from fixture runs.
+
 ## 30 December 2026 · Repeated acceptance gaps
 
 A disposable Chromium workspace ran the standard read-only pipeline with no cycle maximum. The scripted Tester passed while the Reviewer failed the empty-cart requirement on three consecutive passes. The third Builder prompt requested a different approach. After reload, Goals showed the three Reviewer session IDs, failed criterion 2, and a pause after ten turns. Guidance on the zero subtotal led to review in cycle four. Reproduce with the unchanged acceptance case in `tests/stalled-goal.spec.ts`. Setting `FACTORY_EVIDENCE` captures `acceptance-pivot.png`. This confirms orchestration and prompt delivery. A model can still rephrase a finding or ignore the suggested strategy.
@@ -932,3 +987,50 @@ The browser runs here use the fixture runner. The source resolver in
 `src/team/handoffView.ts` treats missing, ambiguous and mismatched sessions
 as unavailable. The evidence counts summarize recorded work and do not
 certify the current checkout.
+
+## Conversational delivery trials
+
+These are individual signed-in Codex runs on local Git fixtures. Times measure the observed wait after confirmation unless otherwise noted. All changes stopped before a real merge or deployment. The counts describe the listed cases only.
+
+| Task | Operator effort and elapsed time | Observed result |
+| --- | --- | --- |
+| Empty cart charge | Report in general, confirmation and one request to preserve the mixed-cart API. Offer in 8 seconds, result in 2m 17s. | Both reviewers passed five checks. A separate quantity matrix improved from 68/100 to 100/100. |
+| Shipping threshold | Answered one question with “5000 cents.” Result in 2m 37s. | Seven tests passed. A preference for Given When Then names carried over from another checkout. |
+| Free local pickup revision | One requested change and one manual retry, 2m 34s on retry. | The first attempt dropped tests and was held. The retry retained seven checks and added six. A separate matrix passed 48/48. This prompted an automatic test-preserving retry. |
+| Counter with Undo | From Welcome, opened a second project, asked the manager, confirmed, stopped and resumed. 2m 41s to sign-off after resume. | Stop took about 2.2 seconds and left the checkout clean. Two reviewers passed and browser QA exercised eight actions, including keyboard use and Undo at zero. |
+| Capacity limit on a linked issue | Asked for a sprint story, sent the prepared discussion, answered “3 guests.” and confirmed. 3m 55s after confirmation. No manual fixes. | Two reviewers passed four tests and QA exercised 12 browser actions. The same issue, owner, sprint and estimate survived reload in Review. An independent simulation against the selected preview matched the expected count and disabled controls for 4,096 length-12 Check in / Undo sequences, 49,152 transitions. |
+
+An earlier historical Factory bug required four manual actions and a 237-character report. That run took 10m 13s. It passed 14 focused tests and 11 browser checks, with 17/18 combined held-out unit checks. The remaining expectation concerned internal object identity. It was a different task and is not a controlled speed comparison.
+
+The board trial created an active sprint and epic in a manager DM, with a three-point frontend story and a two-point browser-testing task. Reopening the board preserved all links. A separate tally trial required a manual browser recheck when the first evidence was inconclusive. The subsequent five browser steps passed on the same tree.
+
+Automated regression tests use simulated agent responses where indicated. In particular, approval tests use real temporary Git repositories with fixture check receipts. They exercise rejected transitions, late blockers, changed briefs and recovery without authorizing publication of a user project.
+
+### Issue handoff and office checks
+
+The independent review flagged a stale candidate after a late issue edit. The service checks the persisted board again at both release entry points. The revision form includes the exact brief displayed to the operator. A newer edit invalidates submission, and unrelated chat steering preserves the old snapshot.
+
+- `tests/production-approval.test.ts` checks that a stale brief or late blocker leaves the temporary checkout unchanged. `tests/production-ui.spec.ts` exercises a changed issue, requested revision, renewed checks, explicit local test merge, reload and one card in Done. The manual batch fixture checks that the merge command and verification button disappear during a hold.
+- `tests/department-seating.test.ts` checks clearance, orientation, paging and live assignment states. `tests/floor-departments.spec.ts` exercises camera panning, recentering, all four departments, person focus, Escape and label hit testing at 320 pixels. `tests/overview.spec.ts` checks that opening or resuming a manager draft starts no job.
+- The final local run passed 1,093 unit tests and 302 integration tests. The focused Chromium group passed 31 cases. After further framing and accessible-label edits the six floor cases and five board cases passed again. axe found no WCAG 2.0 or 2.1 A/AA violations in the sampled office and board views at 320 and 1,580 pixels. Automated scans do not cover all accessibility requirements.
+
+## 31 December 2026 · From a check-in bug to sign-off
+
+### Signed-in trial
+
+In a disposable Git project, one DM asked the delivery manager to fix overbooking in a workshop check-in page. The brief covered a three-guest cap, Undo, a 320px layout, the existing visual style and dependency-free regression tests. The manager offered a scope after 9.6 seconds. “Yes, please!” started the work. No one selected a model, assigned people or ran a command on the team's behalf.
+
+- **First handoff** took 4m 06s after confirmation. Independent reviews and 17 browser actions passed. An outside reviewer held Enter on Check in. At capacity, focus transferred to Undo and the same keystroke removed the guests. Both automated checks and a separate click-only simulation had missed this.
+- **Correction** took 4m 46s after a single change request in Team. The revised handoff reported four tests from each reviewer and 14 browser actions. The replay included a held Enter on Check in. The checkout remained clean at its original commit with the decision pending. No sample merge, push or deployment was approved.
+- **Independent verification** covered nine held-key cases from counts zero, one and two at 320, 390 and 1,024px. The revised app stayed at three through release. A new press deliberately undid one check-in. Touch emulation at both phone widths passed. At 320px the controls measured 111 × 44 and 87 × 44 pixels. An exhaustive 4,096 length-12 sequence simulation matched the expected count and disabled state across 49,152 DOM actions. This is a single-page count that resets on reload and is not synchronized across devices.
+
+The requested work needed one brief, one confirmation and one round of corrective feedback before sign-off. These times describe one trial. It did not demonstrate unattended success on the first attempt.
+
+### Prevention and regression coverage
+
+The automatic narrow-screen keyboard check was added after that trial. Running the two saved outputs back through Chromium rejected the original cross-activation before agent review and found no cross-activation in the revision. The automatic repair path and its limit are tested separately with fixture responses. No additional live model run is counted for those checks.
+
+- `tests/production-browser.integration.ts` drives real Chromium on isolated HTML. `tests/production-qa-session.test.ts` rejects a click or the wrong held-key target as evidence of a requested hold.
+- `tests/mobile-delivery.spec.ts` opens Team directly at 320 and 390px in touch contexts. `tests/floor-life.spec.ts` uses a simulated active delivery with real WebGL rendering to check walking, the meeting, camera tracking, pause and return to the desk. Office animations are never evidence of agent actions.
+
+Local validation passed TypeScript, the renderer build, 1,105 unit tests, 309 integration tests and 50 distinct focused Playwright cases across the final runs. One screenshot retry test timed out during concurrent video encoding. The complete integration rerun passed. Two review tests used literal role names and now check the actual assigned session IDs, names and cycles. The approval assertions passed again with those changes.

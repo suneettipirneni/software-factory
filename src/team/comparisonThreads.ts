@@ -1,0 +1,166 @@
+import { leadQuestion } from '../../shared/production/contracts.ts'
+import { sharedPatch } from '../../shared/production/candidates.ts'
+import type { ProductionState, Ticket } from '../../shared/production/contracts.ts'
+import type { TeamPost } from '../../shared/contracts.ts'
+import { sourcePosts } from '../goals/origins.ts'
+import { ticketLabel } from '../production/desk.ts'
+import type { ReviewItem } from '../production/reviews.ts'
+
+export type ComparisonLink = {
+  ticket: Ticket
+  post: TeamPost
+  label: string
+  detail: string
+  decision?: ReviewItem
+}
+
+export type ComparisonRequest = {
+  kind: 'comparison'
+  decision: ReviewItem
+  id: string
+  title: string
+  label: string
+  detail: string
+  failed: boolean
+  question: boolean
+  post: TeamPost
+}
+
+function detail(ticket: Ticket) {
+  if (ticket.error) return ticket.error
+  if (ticket.progress) {
+    if (!ticket.conversational) return ticket.progress
+    const { crew, turn } = ticket
+    if (crew && turn && (turn.kind === 'building' || turn.kind === 'review')) {
+      const people = turn.kind === 'review' ? crew.reviewers : crew.builders
+      const names = people.filter((p) => turn.agents.includes(p.id)).map((p) => p.name)
+      if (!names.length)
+        return turn.kind === 'review'
+          ? 'Independent review in progress'
+          : 'Engineering work in progress'
+      const activity =
+        turn.kind === 'review'
+          ? 'checking both versions independently'
+          : ticket.phase === 'researching'
+            ? names.length === 1
+              ? 'testing an approach'
+              : 'testing two approaches'
+            : 'building the change'
+      return names.join(' and ') + (names.length === 1 ? ' is ' : ' are ') + activity
+    }
+    const step = ticket.progress.split(' · ')[1]
+    if (step && /^(?:Builder|Blind reviewer) /.test(step)) {
+      const reviewing = step.startsWith('Blind')
+      const people = reviewing ? crew?.reviewers : crew?.builders
+      const names = step
+        .split(' + ')
+        .map((label) => people?.[Number(label.slice(-1)) - 1]?.name ?? label)
+      return (
+        names.join(' and ') +
+        (names.length === 1 ? ' is ' : ' are ') +
+        (reviewing
+          ? 'checking both versions independently'
+          : ticket.phase === 'researching'
+            ? 'testing two approaches'
+            : 'building the change')
+      )
+    }
+    const round = ticket.progress.match(/^Round (\d+) · (Building candidate|Blind review) (\d+)$/)
+    if (round) {
+      const stage = ticket.phase === 'researching' ? 'prototypes' : 'builds'
+      const status =
+        round[2] === 'Blind review'
+          ? 'Reviewer ' + round[3] + ' is checking both ' + stage
+          : 'Builder ' +
+            round[3] +
+            ' is working on the ' +
+            (stage === 'builds' ? 'final change' : 'prototype')
+      return round[1] === '1' ? status : status + ' after a failed check'
+    }
+    if (ticket.progress.startsWith('Checking the claim'))
+      return (ticket.crew?.lead?.name ?? 'Lead') + ' is checking the starting point'
+    if (ticket.progress.startsWith('Checking available')) return 'Assigning builders and reviewers'
+    return ticket.progress
+  }
+  const result = ticket.result ?? ticket.research
+  if (!result) return ticket.verify
+  const checks = result.evidence.filter((e) => e.round === result.rounds)
+  const passing = checks.filter((e) => e.exitCode === 0 && !e.regression).length
+  if (ticket.approval || ticket.handover)
+    return 'Two independent reviews · View changes and test results'
+  const outcome =
+    result.verdict === 'tie'
+      ? sharedPatch(result)
+        ? 'Identical patches'
+        : 'Both candidates passed'
+      : result.winner !== null
+        ? (ticket.result ? 'Build ' : 'Prototype ') +
+          (result.winner === 0 ? 'A' : 'B') +
+          ' selected'
+        : 'No passing candidate'
+  return checks.length
+    ? outcome + ' · ' + passing + '/' + checks.length + ' suite runs passed'
+    : outcome
+}
+
+// Project the source links onto existing chat rows. Never append a synthetic
+// reply or allow review evidence to become input to the next discussion.
+export function comparisonThreads(
+  posts: TeamPost[],
+  project: string | undefined,
+  data: ProductionState | undefined,
+  decisions: ReviewItem[],
+) {
+  const byMessage = new Map<TeamPost, ComparisonLink[]>()
+  const timeline = new Map<TeamPost, ComparisonLink[]>()
+  const byRoot = new Map<TeamPost, ComparisonLink[]>()
+  const requests: ComparisonRequest[] = []
+  const roots = new Map(posts.filter((p) => p.repo === project && !p.parent).map((p) => [p.id, p]))
+  const reviews = new Map(decisions.filter((d) => d.kind === 'ticket').map((d) => [d.id, d]))
+  const landing = decisions.find((d) => d.kind === 'landing')
+  const pending = new Set(
+    data?.landing.active?.candidateIds ?? data?.landing.queue.map((c) => c.id),
+  )
+  const superseded = new Set(data?.tickets.map((t) => t.previous))
+  const shown = new Set<ReviewItem>()
+  function add(index: Map<TeamPost, ComparisonLink[]>, post: TeamPost, link: ComparisonLink) {
+    const rows = index.get(post) ?? []
+    if (!rows.some((r) => r.ticket.id === link.ticket.id)) rows.push(link)
+    index.set(post, rows)
+  }
+  for (const ticket of data?.tickets ?? []) {
+    if (superseded.has(ticket.id)) continue
+    const decision =
+      reviews.get(ticket.id) ??
+      (ticket.phase === 'queued' && pending.has(ticket.id) ? landing : undefined)
+    for (const post of sourcePosts(ticket, posts, project)) {
+      const root = roots.get(post.parent ?? post.id)
+      if (!root) continue
+      const link = {
+        ticket,
+        post,
+        label: decision?.action ?? ticketLabel(ticket),
+        detail: detail(ticket),
+        decision,
+      }
+      add(byMessage, post, link)
+      add(byRoot, root, link)
+      add(timeline, ticket.conversational ? post : root, link)
+      if (decision && !shown.has(decision)) {
+        shown.add(decision)
+        requests.push({
+          kind: 'comparison',
+          decision,
+          id: decision.id,
+          post,
+          title: decision.kind === 'landing' ? decision.title : ticket.title,
+          label: link.label,
+          detail: decision.kind === 'landing' ? decision.detail : link.detail,
+          failed: decision.failed,
+          question: !!leadQuestion(ticket),
+        })
+      }
+    }
+  }
+  return { byMessage, byRoot, timeline, requests }
+}

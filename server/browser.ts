@@ -19,7 +19,7 @@ export function previewURL(input: string, blocked: number[]) {
   return url
 }
 
-async function launch() {
+export async function launch(offline = false) {
   // Desktop bundles the driver outside asar. No browser download or existing profile.
   const from = createRequire(
     join(
@@ -34,7 +34,18 @@ async function launch() {
       ? './playwright-core'
       : 'playwright-core',
   ) as typeof import('playwright-core')
-  const options = { chromiumSandbox: true, headless: true }
+  const options = {
+    chromiumSandbox: true,
+    headless: true,
+    ...(offline && {
+      timeout: 6500,
+      args: [
+        '--host-resolver-rules=MAP * ~NOTFOUND',
+        '--force-webrtc-ip-handling-policy=disable_non_proxied_udp',
+        '--disable-background-networking',
+      ],
+    }),
+  }
   try {
     return await chromium.launch({ ...options, channel: 'chrome' })
   } catch {

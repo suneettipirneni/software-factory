@@ -1,8 +1,14 @@
+import { legacyLibrary } from '../src/workspace/agentProfiles'
 import { expect, test } from '@playwright/test'
 
 for (const width of [1440, 320]) {
-  test('reply keeps focus, drafts and channel position at ' + width, async ({ page }) => {
-    const repo = 'local/messaging'
+  test('reply keeps focus, drafts and channel position at ' + width, async ({ page, baseURL }) => {
+    const info = await page.request.post('/api/info', {
+      headers: { Origin: new URL(baseURL!).origin, 'X-Factory': '1' },
+      data: {},
+    })
+    expect(info.ok()).toBeTruthy()
+    const { project: repo } = await info.json()
     const team = Array.from({ length: 16 }, (_, index) => ({
       repo,
       channel: 'general',
@@ -30,15 +36,11 @@ for (const width of [1440, 320]) {
     page.on('console', (message) => {
       if (message.type() === 'error') errors.push(message.text())
     })
-    await page.route('**/api/info', async (route) => {
-      const response = await route.fetch()
-      await route.fulfill({ response, json: { ...(await response.json()), project: repo } })
-    })
     await page.route('**/api/state', (route) =>
       route.fulfill({
         json: route.request().postDataJSON().key
           ? { revision: '1' }
-          : { team: [...team, assignment], tasks: [session] },
+          : { library: legacyLibrary(), team: [...team, assignment], tasks: [session] },
       }),
     )
     await page.goto('/')
@@ -171,7 +173,7 @@ test.describe('touch composition', () => {
     await page.route('**/api/state', (route) => {
       const { key, value } = route.request().postDataJSON()
       if (key === 'team') writes.push(value.at(-1).body)
-      return route.fulfill({ json: key ? { revision: '1' } : { team: [], tasks: [] } })
+      return route.fulfill({ json: key ? { revision: '1' } : { library: legacyLibrary(), team: [], tasks: [] } })
     })
     await page.goto('/')
     await page.getByTitle('Team', { exact: true }).tap()

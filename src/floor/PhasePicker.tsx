@@ -1,3 +1,10 @@
+import { useProjectWork } from '../production/ProjectWork'
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu'
 import { sessionCode } from '../../shared/sessionCode.ts'
 import { useState, useLayoutEffect, useRef, lazy, Suspense } from 'react'
 import { taskName } from '../tasks/identity'
@@ -63,6 +70,9 @@ export function PhasePicker({
   const point = points.find((p) => p.stage === phase)!
   const index = rows.findIndex((t) => t.id === focus?.id)
   const cycle = (by: number) => pick(rows[(index + by + rows.length) % rows.length].id)
+  const { stations, openItem, desk } = useProjectWork()
+  const work = stations.filter((item) => item.stage === phase)
+  const first = work[0]
   const issue = phase === 'Friction'
   return (
     <>
@@ -84,7 +94,7 @@ export function PhasePicker({
           <strong aria-live="polite">
             <point.icon />
             {point.names[['Factory', 'Kitchen', 'Studio', 'Office'].indexOf(skin)]}
-            <small>{issue ? friction : rows.length}</small>
+            <small>{issue ? friction : rows.length + work.length}</small>
           </strong>
           <Button
             variant="ghost"
@@ -152,8 +162,11 @@ export function PhasePicker({
             {focus ? sessionCode(focus.id) + '  /  ' + (index + 1) + ' of ' + rows.length : phase}
           </small>
           <strong title={focus?.title}>
-            {focus?.title || (issue ? friction + ' open issues' : 'No sessions here')}
+            {focus?.title ||
+              first?.title ||
+              (issue ? friction + ' open issues' : 'No sessions here')}
           </strong>
+          {!focus && first && <span className="phase-agent truncate">{first.action}</span>}
           {focus && (
             <span
               className="phase-agent truncate"
@@ -170,6 +183,32 @@ export function PhasePicker({
             <ChevronRight />
           </Button>
         )}
+        {first &&
+          (focus || work.length > 1 ? (
+            <DropdownMenu>
+              <DropdownMenuTrigger asChild>
+                <Button size="sm" variant="outline">
+                  Goals ({work.length})<ChevronDown />
+                </Button>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent>
+                {work.map((item) => (
+                  <DropdownMenuItem
+                    key={item.id}
+                    disabled={desk.phase === 'writing'}
+                    onSelect={() => openItem(item)}
+                  >
+                    {item.title} · {item.action}
+                  </DropdownMenuItem>
+                ))}
+              </DropdownMenuContent>
+            </DropdownMenu>
+          ) : (
+            <Button size="sm" disabled={desk.phase === 'writing'} onClick={() => openItem(first)}>
+              Open goal
+              <ArrowUpRight />
+            </Button>
+          ))}
         {(focus || issue) && (
           <Button
             size="sm"

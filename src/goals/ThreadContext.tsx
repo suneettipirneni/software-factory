@@ -10,6 +10,7 @@ import { contextLimit, type GoalSource } from '../../shared/goalSource'
 import type { PassageFields, GoalField, PickerEvent, PickerState } from './threadPicker'
 
 type Props = {
+  collapsed?: boolean
   source: GoalSource
   picker?: {
     options: GoalSource['messages']
@@ -20,10 +21,10 @@ type Props = {
     copy: (field: GoalField, id: string) => void
   }
 }
-export function ThreadContext({ source, picker }: Props) {
+export function ThreadContext({ source, picker, collapsed }: Props) {
   const text = useRef<HTMLTextAreaElement>(null)
   const count = source.messages.reduce((n, m) => n + m.body.length, 0)
-  const [expanded, expand] = useState(!!picker)
+  const [expanded, expand] = useState(!!picker && !collapsed)
   const editing = picker?.editor.phase === 'selecting' ? picker.editor : undefined
   useLayoutEffect(() => {
     if (!expanded || !editing) return
@@ -54,6 +55,11 @@ export function ThreadContext({ source, picker }: Props) {
           <Badge variant="secondary">
             {total} {total === 1 ? 'message' : 'messages'}
           </Badge>
+          {collapsed && (
+            <span className="truncate text-xs text-muted-foreground">
+              {source.messages.find((m) => m.id === source.selected)?.author}
+            </span>
+          )}
           {picker && (
             <span className="ml-auto font-mono text-[11px] text-muted-foreground">
               {count.toLocaleString()} / 8,000

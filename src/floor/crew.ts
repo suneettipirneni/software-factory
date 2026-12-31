@@ -19,8 +19,13 @@ export function worker(parent: Parent, color: number, hat: Skin = 'Factory') {
   // Nested shoulder hubs, rubber boots and a ceramic housing. Tilt the
   // visor up so the expression is visible from the default vantage point.
   for (const side of [-1, 1]) {
-    box(suit, white, side * 0.152, 0.107, 0.014, 0.257, 0.202, 0.36, 0.097)
-    box(suit, trim, side * 0.152, 0.056, 0.014, 0.267, 0.101, 0.368, 0.05)
+    const boot = hat === 'Office' ? group(root) : suit
+    box(boot, white, side * 0.152, 0.107, 0.014, 0.257, 0.202, 0.36, 0.097)
+    box(boot, trim, side * 0.152, 0.056, 0.014, 0.267, 0.101, 0.368, 0.05)
+    if (boot !== suit) {
+      boot.name = side < 0 ? 'left-boot' : 'right-boot'
+      batch(boot)
+    }
     const arm = group(root, side * 0.335, 0.477, 0)
     arm.name = side === 1 ? 'wave' : 'rest'
     arm.rotation.z = 0.22 * side

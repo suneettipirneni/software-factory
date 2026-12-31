@@ -1,8 +1,6 @@
 import { steam } from './studio'
-import { chassis, cooling } from './structure'
+import { campus } from './campus'
 import { desk, conference, feedback } from './furniture'
-import { freightBay, manipulator } from './machinery'
-import { pavilion, stacks } from './architecture'
 import { deck, cladding, parcels } from './finishes'
 import { lightingDetails } from './environment'
 import * as T from 'three'
@@ -12,12 +10,13 @@ import { lift, worker } from './crew'
 import { depot, lead, checks, sign, stripes, plant } from './stations'
 export type { Skin } from './palette'
 export function* world(scene: T.Scene, skin: Skin) {
+  if (skin === 'Factory') return yield* campus(scene)
   const body = group(scene)
-  const wall = { Factory: 0x1c1f2c, Kitchen: 0x19695a, Studio: 0x8c2130, Office: 0x665043 }[skin]
+  const wall = { Kitchen: 0x19695a, Studio: 0x8c2130, Office: 0x665043 }[skin]
   box(body, black, 0, -0.39, 0, 14, 0.696, 10.96, 0.33)
   box(body, steel, 0, -0.124, 0, 13.926, 0.15, 10.91, 0.068)
   const wood = skin === 'Office' || skin === 'Studio'
-  deck(body, wood, skin === 'Factory')
+  deck(body, wood)
   yield
   for (const z of [-1.42, 0.42, 2.709]) {
     box(body, yellow, 0, 0.011, z, 12.708, 0.012, 0.051)
@@ -36,66 +35,49 @@ export function* world(scene: T.Scene, skin: Skin) {
   }
   lightingDetails(body)
   yield
-  if (skin === 'Factory') {
-    chassis(body)
-    yield
-    pavilion(body)
-    yield
-    stacks(body)
-    yield
-  } else {
-    depot(body, skin)
-    lead(body, skin, wall)
-    cladding(body, -3.68, 1, -3.46, 2.38, 1.36, 0xffc264)
-  }
+  depot(body, skin)
+  lead(body, skin, wall)
+  cladding(body, -3.68, 1, -3.46, 2.38, 1.36, 0xffc264)
   checks(body, skin)
-  if (skin === 'Factory') cooling(body)
   yield
   const dock = group(body, -5.24, 0, 1.415)
-  if (skin === 'Factory') {
-    freightBay(dock)
-    yield
-    manipulator(body)
-  } else {
-    box(dock, wall, 0, 1, 0, 2.44, 2, 2.52, 0.07)
-    box(dock, steel, 0, 2, 0, 2.535, 0.145, 2.632, 0.061)
-    for (let i = 0; i < 8; i++) box(dock, trim, 0, 2.083, -0.832 + i * 0.225, 2.27, 0.046, 0.123)
-    box(dock, light(0xffcd8d), 0, 1.61, 1.344, 1.63, 0.057, 0.05)
-    box(dock, black, 0, 0.822, 1.275, 1.701, 1.608, 0.053)
-  }
-  parcels(dock, skin === 'Factory')
+  box(dock, wall, 0, 1, 0, 2.44, 2, 2.52, 0.07)
+  box(dock, steel, 0, 2, 0, 2.535, 0.145, 2.632, 0.061)
+  for (let i = 0; i < 8; i++) box(dock, trim, 0, 2.083, -0.832 + i * 0.225, 2.27, 0.046, 0.123)
+  box(dock, light(0xffcd8d), 0, 1.61, 1.344, 1.63, 0.057, 0.05)
+  box(dock, black, 0, 0.822, 1.275, 1.701, 1.608, 0.053)
+  parcels(dock, false)
   yield
   cladding(dock, 1.22, 1, 0, 1.9, 1.48, 0xffc264)
   stripes(dock, 0, 2.08, 2.23)
-  if (skin !== 'Factory')
-    sign(
-      dock,
-      skin === 'Kitchen'
-        ? 'PANTRY'
-        : skin === 'Office'
-          ? 'MAIL'
-          : skin === 'Studio'
-            ? 'STAGE'
-            : 'DOCK',
-      0,
-      1.774,
-      1.28,
-      1.15,
-      0.237,
-    )
-  for (const [i, x] of [-1.45, 1.054, 5.08].entries()) {
-    desk(body, x, 1.62, skin === 'Factory' ? i : undefined)
+  sign(
+    dock,
+    skin === 'Kitchen'
+      ? 'PANTRY'
+      : skin === 'Office'
+        ? 'MAIL'
+        : skin === 'Studio'
+          ? 'STAGE'
+          : 'DOCK',
+    0,
+    1.774,
+    1.28,
+    1.15,
+    0.237,
+  )
+  for (const x of [-1.45, 1.054, 5.08]) {
+    desk(body, x, 1.62, undefined)
     yield
     stripes(body, x, 2.315, 2.214)
   }
-  box(body, skin === 'Factory' ? 0x303544 : oak, 4, -0.021, 4.088, 5.387, 0.089, 2.48, 0.05)
-  conference(body, skin === 'Factory')
+  box(body, oak, 4, -0.021, 4.088, 5.387, 0.089, 2.48, 0.05)
+  conference(body, false)
   yield
   const planters = group(scene)
   planters.name = 'front-planters'
   for (const x of [-6.375, -1.817, 0.402, 6.31]) plant(planters, x, 4.494)
   yield* batchSteps(planters)
-  feedback(body, skin === 'Factory')
+  feedback(body, false)
   if (skin === 'Studio') {
     for (let i = -22; i <= 22; i++)
       cyl(body, i % 2 ? 0x801327 : 0xb42b34, i * 0.295, 2, -5.21, 0.189, 4.7)
@@ -125,7 +107,7 @@ export function* world(scene: T.Scene, skin: Skin) {
   truck.rotation.y = -1.59
   truck.scale.setScalar(0.795)
   const smoke: T.Sprite[] = []
-  if (skin === 'Factory' || skin === 'Kitchen') {
+  if (skin === 'Kitchen') {
     const map = texture(96, 96, (c) => {
       const g = c.createRadialGradient(48, 48, 4, 48, 48, 48)
       g.addColorStop(0, '#ffffff')

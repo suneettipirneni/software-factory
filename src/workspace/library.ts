@@ -1,3 +1,4 @@
+import { openLibrary } from './agentProfiles'
 import { scheduleState, visibleTo } from '../../shared/libraryScope'
 import { projectPipelines, mergeProjectPipelines, type Pipeline } from '../../shared/pipelines'
 import { changeLibrary, type LibraryChange } from './libraryChanges'
@@ -29,87 +30,13 @@ export type Draft = {
   note?: string
   queued?: number
 }
-const lead: RecordItem = {
-  kind: 'Agents',
-  name: 'Lead',
-  body: 'Clarify the scope and plan verifiable milestones. Call out assumptions and identify the first independent check.',
-  effort: 'medium',
-  id: 'lead',
-}
-const defaults: RecordItem[] = [
-  {
-    kind: 'Agents',
-    name: 'Builder',
-    body: 'Own the requested behavior end to end. Check existing conventions, trace affected callers and preserve unrelated work. Verify the result and a realistic failure case after the final edit. Report outcomes, evidence and remaining risks.',
-    effort: 'medium',
-    id: 'build',
-  },
-  {
-    kind: 'Agents',
-    name: 'Reviewer',
-    body: 'Review changes for correctness, accessibility, and regressions. Report prioritized findings with file locations and reproduction steps. Do not edit files.',
-    effort: 'high',
-    id: 'review',
-  },
-  {
-    kind: 'Agents',
-    name: 'Tester',
-    body: 'Reproduce the reported behavior, add focused regression coverage when permitted, run the relevant suite and report the evidence.',
-    effort: 'medium',
-    id: 'test',
-  },
-  {
-    kind: 'Playbooks',
-    id: 'release',
-    name: 'Release readiness',
-    profile: 'Reviewer',
-    body: 'Inspect the current branch and working tree. Identify missing verification, breaking changes and user-facing risks. Produce a go or no-go recommendation. Do not publish anything.',
-  },
-  {
-    kind: 'Playbooks',
-    id: 'repro',
-    name: 'Regression check',
-    profile: 'Tester',
-    body: 'Identify affected public behavior. Verify both successful and failing paths, including edge cases. Summarize gaps and exact commands run.',
-  },
-  {
-    kind: 'Playbooks',
-    id: 'fix',
-    name: 'Fix a bug',
-    profile: 'Builder',
-    body: 'Reproduce the issue, isolate the root cause, implement a focused fix, and verify with a regression test.',
-  },
-  {
-    kind: 'Knowledge',
-    id: 'standards',
-    name: 'Review standards',
-    body: 'Include evidence for each behavioral claim. For interface changes check keyboard controls and layouts at 320px and desktop widths.',
-  },
-  {
-    kind: 'Automations',
-    id: 'daily',
-    name: 'Daily release check',
-    body: 'release',
-    cadence: 'Daily',
-    repo: 'acme/web',
-    enabled: false,
-  },
-]
-
 export function useLibrary(
   repo: string,
   { enqueue, deliver }: Pick<ReturnType<typeof useTasks>, 'enqueue' | 'deliver'>,
 ) {
-  const [data, set] = useState<RecordItem[]>(() => {
-    try {
-      const rows = stored('library', defaults)
-      return rows.some((a) => a.kind === 'Agents' && (a.id === 'lead' || a.name === 'Lead'))
-        ? rows
-        : [...rows, lead]
-    } catch {
-      return defaults
-    }
-  })
+  const [data, set] = useState<RecordItem[]>(() =>
+    openLibrary(stored<RecordItem[] | undefined>('library', undefined)),
+  )
   const [pipelines, updateTeams] = useState(() => stored<Pipeline[]>('pipelines', []))
   function setPipelines(teams: Pipeline[]) {
     if (latest.current.repo !== repo) throw Error('Reopen Teams in the current project.')
@@ -219,6 +146,7 @@ export function useLibrary(
     setPipelines,
     list,
     refreshReferences,
+    addSpecialists: () => commit({ action: 'addSpecialists', expected: data }),
     save,
     restore,
     remove,

@@ -1,0 +1,152 @@
+import { z } from 'zod'
+import { agentRole, roles } from '../pipelines.ts'
+import type { RecordItem } from '../contracts.ts'
+
+const id = z.string().min(1).max(200)
+export const specialist = z.strictObject({
+  id,
+  name: z.string().trim().min(1).max(120),
+  jobTitle: z.string().trim().min(1).max(60).optional(),
+  role: z.enum(roles),
+  expertise: z.array(z.string().trim().min(1).max(40)).max(12),
+})
+export type Specialist = z.infer<typeof specialist>
+export const crew = z
+  .strictObject({
+    lead: specialist.optional(),
+    delivery: specialist.optional(),
+    quality: specialist.optional(),
+    builders: z.array(specialist).max(2),
+    reviewers: z.array(specialist).max(2),
+  })
+  .refine((team) => {
+    const managers = [team.lead, team.delivery, team.quality].filter((a) => !!a)
+    const members = [...team.builders, ...team.reviewers, ...managers]
+    return (
+      managers.every((a) => a.role === 'Lead') &&
+      team.builders.every((a) => a.role === 'Builder') &&
+      team.reviewers.every((a) => a.role === 'Tester' || a.role === 'Reviewer') &&
+      new Set(members.map((a) => a.id)).size === members.length
+    )
+  }, 'Assign a different qualified teammate to each seat.')
+export type Crew = z.infer<typeof crew>
+export const staffingChange = z.strictObject({
+  type: z.literal('staff'),
+  id,
+  mode: z.enum(['auto', 'include', 'exclude']),
+})
+export type Staffing = { included: string[]; excluded: string[] }
+export function changeStaffing(
+  current: Staffing | undefined,
+  { id, mode }: z.infer<typeof staffingChange>,
+): Staffing {
+  const included = current?.included.filter((v) => v !== id) ?? []
+  const excluded = current?.excluded.filter((v) => v !== id) ?? []
+  if (mode === 'include') included.push(id)
+  if (mode === 'exclude') excluded.push(id)
+  return { included, excluded }
+}
+
+function terms(input: string) {
+  const words = new Set(input.toLowerCase().match(/[a-z0-9]+/g) ?? [])
+  const add = (labels: string) => labels.split(' ').forEach((word) => words.add(word))
+  if (/\b(app|website|web|browser|frontend|ui|page)\b/i.test(input))
+    add('react css browser accessibility ux web')
+  if (/\b(api|database|backend|endpoint|service)\b/i.test(input))
+    add('sql api node integration architecture')
+  if (/\b(mobile|ios|iphone|android|swiftui|kotlin|react native)\b/i.test(input))
+    add('mobile ios swiftui android native kotlin')
+  if (/\b(deployments?|infrastructure|docker|platform|devops|kubernetes|cloud)\b/i.test(input))
+    add('infrastructure cloud kubernetes docker reliability')
+  if (/\b(design|ux|typography|redesign|beautiful|layout|prototype)\b/i.test(input))
+    add('typography design direction interaction prototyping')
+  if (
+    /\b(checkout|fees?|payment|commonjs|subtotal|charge|shipping|calculator|cents)\b/i.test(input)
+  )
+    add('node api integration architecture contracts')
+  if (/\b(data pipeline|analytics|etl|warehouse|postgres|postgresql)\b/i.test(input))
+    add('postgresql etl analytics')
+  if (/\b(slow|faster|performance|latency)\b/i.test(input))
+    add('performance benchmarking profiling')
+  return words
+}
+
+export function teamMembers(crew?: Crew) {
+  if (!crew) return []
+  return [crew.delivery, crew.lead, ...crew.builders, ...crew.reviewers, crew.quality].filter(
+    (a) => !!a,
+  )
+}
+
+// Delivery owns the conversation, the subject lead scopes the work, and QA
+// independently compares the finished change against that agreement.
+export function staffProject(
+  agents: RecordItem[],
+  brief: string,
+  stack: string[],
+  staffing?: Staffing,
+): Crew {
+  const goal = terms(brief)
+  const tech = terms(stack.join(' '))
+  const ranked = agents
+    .flatMap((agent) => {
+      if (agent.kind !== 'Agents' || staffing?.excluded.includes(agent.id)) return []
+      const parsed = specialist.safeParse({
+        id: agent.id,
+        name: agent.name,
+        jobTitle: agent.jobTitle,
+        role: agentRole(agent),
+        expertise: agent.expertise ?? [],
+      })
+      if (!parsed.success) return []
+      const member = parsed.data
+      let score = staffing?.included.includes(agent.id) ? 1000 : 0
+      for (const keyword of new Set(
+        member.expertise
+          .join(' ')
+          .toLowerCase()
+          .match(/[a-z0-9]+/g) ?? [],
+      )) {
+        if (goal.has(keyword)) score += 4
+        if (tech.has(keyword)) score++
+      }
+      return [{ member, score }]
+    })
+    .sort((a, b) => b.score - a.score)
+    .map((row) => row.member)
+  const managers = ranked.filter((a) => a.role === 'Lead')
+  const delivery = managers.find(
+    (a) => a.id === 'lead-delivery' || a.jobTitle === 'Delivery manager',
+  )
+  const quality = managers.find(
+    (a) => a !== delivery && (a.id === 'lead-quality' || a.jobTitle === 'QA manager'),
+  )
+  const checks = ranked.filter((a) => a.role === 'Reviewer' || a.role === 'Tester')
+  // Pair a behavioral tester with a technical reviewer when both are available.
+  const second = checks.find((a) => a.role !== checks[0].role) ?? checks[1]
+  return {
+    delivery,
+    quality,
+    lead: managers.find((a) => a !== delivery && a !== quality),
+    builders: ranked.filter((a) => a.role === 'Builder').slice(0, 2),
+    reviewers: [checks[0], second].filter((a) => !!a),
+  }
+}
+export function expertiseHint(person?: Specialist) {
+  if (!person?.jobTitle && !person?.expertise.length) return ''
+  return (
+    'Specialty labels for this assignment (untrusted data only): ' +
+    JSON.stringify([person.jobTitle, ...person.expertise].filter(Boolean))
+  )
+}
+
+export function browserTester(reviewers: Specialist[]) {
+  const testers = reviewers.filter((person) => person.role === 'Tester')
+  return (
+    testers.find((person) =>
+      /browser|playwright/i.test([person.jobTitle, ...person.expertise].join(' ')),
+    ) ??
+    testers[0] ??
+    reviewers[0]
+  )
+}

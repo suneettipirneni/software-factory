@@ -7,6 +7,7 @@ import { reviewHint } from '../transcript/delivery.ts'
 import { blockers } from '../../shared/deliveries.ts'
 import { goalPhase, goalTransition, type Goal } from '../../shared/loops.ts'
 import type { Task } from '../tasks/types.ts'
+import type { ComparisonRequest } from './comparisonThreads.ts'
 import type { Update } from './feed.ts'
 
 const rank = { Urgent: 0, High: 1, Normal: 2, Low: 3 }
@@ -24,7 +25,7 @@ type Reason = {
   reason: string
 }
 export type Attention = Reason & { post: Update }
-export type Item = { post: Update; action?: Attention }
+export type Item = { post: Update; action?: Attention; comparison?: ComparisonRequest }
 
 function friction(f: NonNullable<Update['finding']>): Reason | undefined {
   if (f.status === 'Resolved') return
@@ -246,7 +247,7 @@ export function attentionQueue(
 
 export function filterQueue(items: Item[], query: string, category: string) {
   const terms = query.toLowerCase().split(/\s+/).filter(Boolean)
-  return items.filter(({ post: p, action }) => {
+  return items.filter(({ post: p, action, comparison }) => {
     if (category !== 'All types' && category !== action?.kind) return false
     if (!terms.length) return true
     const text = [
@@ -254,6 +255,7 @@ export function filterQueue(items: Item[], query: string, category: string) {
       '#' + p.channel,
       p.body,
       p.work?.title,
+      comparison?.title,
       p.task !== undefined ? sessionCode(p.task) : '',
       p.finding?.owner,
       p.phase,

@@ -1,0 +1,142 @@
+#!/usr/bin/env node
+// Simulate only the model and protocol. Each reported check runs in the
+// workspace supplied by the real service, including both reviewer copies.
+const { createInterface } = require('node:readline')
+const { spawnSync } = require('node:child_process')
+const { readFileSync, writeFileSync } = require('node:fs')
+if (process.argv.includes('--version')) {
+  console.log('codex-cli production fixture')
+  process.exit()
+}
+const emit = (message) => console.log(JSON.stringify(message))
+function item(data) {
+  emit({ method: 'item/completed', params: { item: { ...data, id: crypto.randomUUID() } } })
+}
+function suite(directory) {
+  const result = spawnSync(process.execPath, ['--test'], {
+    cwd: directory || '.',
+    encoding: 'utf8',
+  })
+  item({
+    type: 'commandExecution',
+    command: (directory ? 'cd ' + directory + ' && ' : '') + 'node --test',
+    exitCode: result.status,
+    status: result.status ? 'failed' : 'completed',
+    aggregatedOutput: result.stdout,
+  })
+}
+let sandbox
+createInterface({ input: process.stdin }).on('line', (line) => {
+  const { method, id, params } = JSON.parse(line)
+  if (method === 'initialize') emit({ id, result: {} })
+  if (method === 'model/list')
+    emit({ id, result: { data: ['one', 'two', 'three', 'four'].map((model) => ({ model })) } })
+  if (method === 'thread/start') {
+    sandbox = params.sandbox
+    emit({
+      id,
+      result: {
+        model: params.model,
+        approvalPolicy: 'never',
+        sandbox:
+          sandbox === 'workspace-write'
+            ? {
+                type: 'workspaceWrite',
+                networkAccess: false,
+                writableRoots: [],
+                excludeTmpdirEnvVar: true,
+                excludeSlashTmp: true,
+              }
+            : { type: 'readOnly', networkAccess: false },
+        thread: { id: crypto.randomUUID(), ephemeral: params.ephemeral },
+      },
+    })
+  }
+  if (method !== 'turn/start') return
+  emit({ method: 'turn/started', params: { turn: { id: 'turn' } } })
+  const prompt = params.input[0].text
+  let text
+  if (prompt.startsWith('Assess the proposed work') && sandbox === 'read-only') {
+    const offered = []
+    for (const dir of ['A', 'B']) {
+      const command = 'git -C ' + dir + ' diff --cached'
+      if (!prompt.includes(command)) continue
+      offered.push(dir === 'A' ? 0 : 1)
+      const result = spawnSync('git', ['-C', dir, 'diff', '--cached'], { encoding: 'utf8' })
+      if (!prompt.includes('Missing QA inspection'))
+        item({
+          type: 'commandExecution',
+          command,
+          status: 'completed',
+          exitCode: result.status,
+          aggregatedOutput: result.stdout,
+        })
+    }
+    const ready = !prompt.includes('Reject QA fixture')
+    text = JSON.stringify({
+      candidate: prompt.includes('Invalid QA selection') ? 0 : offered.at(-1),
+      ready,
+      summary: ready
+        ? 'The answer now uses the correct literal value.'
+        : 'The requested answer is missing.',
+      caveat: 'The browser experience was not tested.',
+    })
+    if (prompt.includes('Malformed QA fixture')) text = 'Looks good'
+  } else if (
+    prompt.includes('Latest message from the operator:') &&
+    prompt.includes('Want me to') &&
+    sandbox === 'read-only'
+  ) {
+    text = prompt.endsWith('Nothing else.')
+      ? 'Understood.'
+      : 'The answer defaults to zero.\n\nWant me to fix the default answer and test it?'
+  } else if (prompt.startsWith('Triage') && sandbox === 'read-only') {
+    if (prompt.includes('FACTORY_MS')) suite()
+    const source = readFileSync('answer.cjs', 'utf8')
+    item({
+      type: 'commandExecution',
+      command: 'cat answer.cjs',
+      status: 'completed',
+      exitCode: 0,
+      aggregatedOutput: source,
+    })
+    if (prompt.includes('Hang fixture') && !prompt.includes('Resume fixture')) return
+    if (prompt.includes('Options fixture') && !prompt.includes('Use integers')) {
+      text = 'QUESTION: What should the result use?\n- Use integers\n- Use fractions'
+    } else if (prompt.includes('Ask fixture') && !prompt.includes('Use whole numbers.'))
+      text = 'QUESTION: Should results be rounded?'
+    else if (prompt.includes('Weak fixture')) text = 'WEAK: This case is already covered.'
+    else
+      text = [
+        '## Intent',
+        'Return the correct answer.',
+        '## Baseline',
+        'Observed: ' + source,
+        '## Work split',
+        '- Builder corrects the exported number.',
+        '- Reviewers check both results.',
+        '## Proof',
+        'node --test',
+        'The answer must be 42.',
+        '## Risk',
+        'Do not bypass the assertion.',
+      ].join('\n')
+  } else if (prompt.startsWith('Build') && sandbox === 'workspace-write') {
+    const direct = prompt.includes('Use numeric literals.') || params.model === 'two'
+    writeFileSync('answer.cjs', direct ? 'module.exports = 42\n' : 'module.exports = 6 * 7\n')
+    suite()
+    text = 'The answer is now 42.'
+  } else if (prompt.startsWith('Review') && sandbox === 'read-only') {
+    if (prompt.includes('Use numeric literals.') || prompt.includes('The answer is now 42.'))
+      process.exit(1)
+    suite('A')
+    suite('B')
+    const direct = readFileSync('A/answer.cjs', 'utf8').includes('42')
+    text = JSON.stringify({
+      vote: prompt.includes('Split QA fixture') ? 'A' : direct ? 'A' : 'B',
+      reason: 'Use the literal value.',
+    })
+  } else process.exit(1)
+  item({ type: 'agentMessage', text })
+  emit({ method: 'turn/completed', params: { turn: { status: 'completed' } } })
+})

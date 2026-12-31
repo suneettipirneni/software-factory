@@ -163,3 +163,19 @@ export const artifacts = sqliteTable(
   },
   (t) => [uniqueIndex('artifact_call').on(t.job, t.call)],
 )
+
+// The renderer submits workflow events only. Never accept a client-supplied
+// candidate, verdict or production journal through the general state endpoint.
+export const production = sqliteTable('production', {
+  project: text().primaryKey(),
+  body: text({ mode: 'json' })
+    .notNull()
+    .$type<import('../../shared/production/contracts.ts').ProductionState>(),
+})
+
+// Board writes are independent from a long-running comparison's progress
+// snapshots, so a second window can triage without losing the next update.
+export const projectBoards = sqliteTable('project_boards', {
+  project: text().primaryKey(),
+  body: text({ mode: 'json' }).notNull().$type<import('../board.ts').BoardJournal>(),
+})

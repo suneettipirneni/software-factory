@@ -28,6 +28,8 @@ import { Portrait } from '../workspace/Crew'
 import type { Library } from '../workspace/library'
 import {
   roles,
+  agentRole,
+  builderRoutingError,
   pipelineAgents,
   agentInstructionLimit,
   standard,
@@ -82,6 +84,7 @@ function ProjectTeams({ library, launch }: Props) {
         (invalidStep + 1) +
         ' needs an available agent with at most 16,000 characters of instructions.'
       : '') ||
+    (draft && builderRoutingError(draft, agents, repo)) ||
     orderError(steps, draft?.flow) ||
     (all.some(
       (t) => t.id !== draft?.id && t.name.toLowerCase() === draft?.name.trim().toLowerCase(),
@@ -292,11 +295,14 @@ function ProjectTeams({ library, launch }: Props) {
                       </SelectTrigger>
                       <SelectContent>
                         <SelectGroup>
-                          {agents.map((a) => (
-                            <SelectItem key={a.id} value={a.id}>
-                              {a.name}
-                            </SelectItem>
-                          ))}
+                          {agents
+                            .filter((a) => s.role !== 'Builder' || agentRole(a) === 'Builder')
+                            .map((a) => (
+                              <SelectItem key={a.id} value={a.id}>
+                                {a.name}
+                                {a.jobTitle ? ' · ' + a.jobTitle : ''}
+                              </SelectItem>
+                            ))}
                         </SelectGroup>
                       </SelectContent>
                     </Select>

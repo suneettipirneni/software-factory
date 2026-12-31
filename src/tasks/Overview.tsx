@@ -1,3 +1,4 @@
+import { useProjectWork } from '../production/ProjectWork'
 import { sessionCode } from '../../shared/sessionCode.ts'
 import { Fragment } from 'react'
 import type { Layout } from '../../shared/contracts'
@@ -44,6 +45,9 @@ import { outcome } from './display'
 import { matches } from './filters'
 import { taskName } from './identity'
 type Props = {
+  manager?: string
+  draftState: 'resume' | 'compose'
+  discuss: (text?: string) => void
   layout: Layout
   start: (draft: Draft) => void
   playbooks: RecordItem[]
@@ -62,8 +66,10 @@ function Focus({ tasks, show, update, all }: Props) {
     (t) => t.stage === 'Review' && !t.following && (!t.snooze || t.snooze <= Date.now()),
   )
   due.sort((a, b) => Number(!!b.pinned) - Number(!!a.pinned))
-  const n = due.length
-  const task = due[index % n]
+  const { desk, decisions, openItem } = useProjectWork()
+  const n = due.length + decisions.length
+  const item = decisions[index % n]
+  const task = due[(index % n) - decisions.length]
   const stats = task && metrics(task)
   function snooze(minutes: number) {
     update(task.id, { snooze: Date.now() + minutes * 60000 })
@@ -102,7 +108,25 @@ function Focus({ tasks, show, update, all }: Props) {
           <ChevronRight />
         </Button>
       </div>
-      {!task ? (
+      {item ? (
+        <div className="focus-content" key={item.id}>
+          <div className="focus-id">
+            {item.kind === 'trial'
+              ? 'Skill trial'
+              : item.kind === 'landing'
+                ? 'Landing queue'
+                : 'Goal'}
+          </div>
+          <h2>{item.title}</h2>
+          <p className="line-clamp-2 wrap-anywhere">{item.detail}</p>
+          <div>
+            <Button disabled={desk.phase === 'writing'} onClick={() => openItem(item)}>
+              <ClipboardCheck />
+              {item.action}
+            </Button>
+          </div>
+        </div>
+      ) : !task ? (
         <div className="clear">
           <Check /> No pending decisions
         </div>
@@ -167,32 +191,73 @@ function Focus({ tasks, show, update, all }: Props) {
     </section>
   )
 }
-function QuickDraft({ start }: Pick<Props, 'start'>) {
+function QuickDraft({
+  start,
+  manager,
+  discuss,
+  draftState,
+}: Pick<Props, 'start' | 'manager' | 'discuss' | 'draftState'>) {
   const [text, edit] = useState('')
+  const body = text.trim()
+  const resume = draftState === 'resume' && !body
+  const tooLong = body.length > 2000
+  function session() {
+    const [first, ...lines] = body.split('\n')
+    start({
+      title: first.slice(0, 120),
+      instructions: first.length > 120 ? body : lines.join('\n').trim(),
+    })
+  }
   return (
     <section className="quick-draft">
-      <label htmlFor="quick-draft">What should Codex work on?</label>
-      <Textarea
-        id="quick-draft"
-        value={text}
-        onChange={(e) => edit(e.target.value)}
-        maxLength={15000}
-        placeholder="Describe a change, bug or question…"
-      />
+      <header>
+        {manager ? <Portrait name="Lead" /> : <MessagesSquare size={18} />}
+        <div>
+          {resume ? (
+            <h2>Continue your Team draft</h2>
+          ) : (
+            <label htmlFor="quick-draft">
+              {manager ? 'What should we work on?' : 'What should Codex work on?'}
+            </label>
+          )}
+          <small>{manager ? manager + ' · Delivery manager' : 'Team · #general'}</small>
+        </div>
+      </header>
+      {!resume && (
+        <>
+          <Textarea
+            id="quick-draft"
+            value={text}
+            onChange={(e) => edit(e.target.value)}
+            maxLength={15000}
+            placeholder="Describe a change, bug or question…"
+            aria-describedby="draft-hint"
+          />
+          <small id="draft-hint" role="status">
+            {draftState === 'resume'
+              ? 'Another draft is open in Team. Clear this text to resume it.'
+              : tooLong
+                ? 'Shorten to 2,000 characters for Team or use a session.'
+                : 'Review in Team before sending.'}
+          </small>
+        </>
+      )}
       <div>
-        <small>Review before running</small>
+        <Button
+          variant="ghost"
+          size="sm"
+          title="Prepare a separate Codex session"
+          disabled={!resume && !body}
+          onClick={resume ? () => start({}) : session}
+        >
+          <Terminal /> {manager || resume ? 'New session' : 'Prepare draft'}
+        </Button>
         <Button
           size="sm"
-          disabled={!text.trim()}
-          onClick={() => {
-            const [first, ...lines] = text.trim().split('\n')
-            start({
-              title: first.slice(0, 120),
-              instructions: first.length > 120 ? text.trim() : lines.join('\n').trim(),
-            })
-          }}
+          disabled={draftState === 'resume' ? !resume : tooLong}
+          onClick={() => discuss(body || undefined)}
         >
-          Prepare draft <ArrowRight />
+          {resume ? 'Resume draft' : 'Open in Team'} <ArrowRight />
         </Button>
       </div>
     </section>
@@ -200,6 +265,32 @@ function QuickDraft({ start }: Pick<Props, 'start'>) {
 }
 export function Overview(props: Props) {
   const { tasks, filter, filterBy, show } = props
+  const { desk, openTicket, decisions } = useProjectWork()
+  const running =
+    desk.data?.tickets.filter(
+      (t) => t.phase === 'researching' || t.phase === 'building' || t.phase === 'backlog',
+    ) ?? []
+  const ongoing = !!running.length && (
+    <section className="shortcuts">
+      <div className="panel-title">
+        <h2>Goals</h2>
+      </div>
+      {running.slice(0, 3).map((t) => (
+        <Button variant="ghost" key={t.id} onClick={() => openTicket(t.id)}>
+          <Target />
+          <span className="truncate">{t.title}</span>
+          <small>
+            {t.phase === 'researching'
+              ? 'Researching'
+              : t.phase === 'building'
+                ? 'Building'
+                : 'Backlog'}
+          </small>
+          <ArrowUpRight />
+        </Button>
+      ))}
+    </section>
+  )
   const [sort, setSort] = useState('Default')
   const rows = tasks.filter((t) => matches(t, filter))
   const exceptions = ['Failed', 'Interrupted', 'Paused', 'Snoozed', 'Open threads']
@@ -266,7 +357,14 @@ export function Overview(props: Props) {
   if (!tasks.length)
     return (
       <aside className="overview">
-        <QuickDraft start={props.start} />
+        {!!decisions.length && !props.layout.hidden.includes('Needs you') && <Focus {...props} />}
+        {ongoing}
+        <QuickDraft
+          start={props.start}
+          manager={props.manager}
+          discuss={props.discuss}
+          draftState={props.draftState}
+        />
         <section className="session-panel">
           <div className="panel-title">Workspace actions</div>
           {(
@@ -300,117 +398,125 @@ export function Overview(props: Props) {
       </aside>
     )
   const sessions = (
-    <section className="session-panel">
-      <div className="panel-title">
-        <h2>Sessions</h2>
-        <Badge variant="secondary">{rows.length}</Badge>
-        <div className="flex-1" />
-        <Menu label="Filter sessions" icon trigger={<Funnel />}>
-          {[
-            'All',
-            'Pinned',
-            'Active',
-            'Missing evidence',
-            'Unchecked',
-            'With changes',
-            'Queued',
-            'Planning',
-            'Building',
-            'Testing',
-            'Review',
-            'Codex',
-            'Transcript',
-            'Demo',
-            'Local',
-          ].map((f) => (
-            <DropdownMenuItem key={f} onSelect={() => filterBy(f)}>
-              {f}
-              {filter === f && <Check />}
-            </DropdownMenuItem>
-          ))}
-        </Menu>
-        <Menu label="Sort sessions" icon trigger={<ArrowDownWideNarrow />}>
-          {['Default', 'Newest', 'Title', 'Duration'].map((s) => (
-            <DropdownMenuItem key={s} onSelect={() => setSort(s)}>
-              {s}
-              {sort === s && <Check />}
-            </DropdownMenuItem>
-          ))}
-        </Menu>
-      </div>
-      {exceptions.length > 0 && (
-        <div className="overview-exceptions" role="group" aria-label="Session filters">
-          {exceptions.map(({ name, count }) => (
-            <Button
-              key={name}
-              size="sm"
-              variant="ghost"
-              aria-pressed={filter === name}
-              onClick={() => filterBy(filter === name ? 'All' : name)}
-            >
-              <b>{count}</b> {name}
-            </Button>
-          ))}
+    <>
+      {ongoing}
+      <section className="session-panel">
+        <div className="panel-title">
+          <h2>Sessions</h2>
+          <Badge variant="secondary">{rows.length}</Badge>
+          <div className="flex-1" />
+          <Menu label="Filter sessions" icon trigger={<Funnel />}>
+            {[
+              'All',
+              'Pinned',
+              'Active',
+              'Missing evidence',
+              'Unchecked',
+              'With changes',
+              'Queued',
+              'Planning',
+              'Building',
+              'Testing',
+              'Review',
+              'Codex',
+              'Transcript',
+              'Demo',
+              'Local',
+            ].map((f) => (
+              <DropdownMenuItem key={f} onSelect={() => filterBy(f)}>
+                {f}
+                {filter === f && <Check />}
+              </DropdownMenuItem>
+            ))}
+          </Menu>
+          <Menu label="Sort sessions" icon trigger={<ArrowDownWideNarrow />}>
+            {['Default', 'Newest', 'Title', 'Duration'].map((s) => (
+              <DropdownMenuItem key={s} onSelect={() => setSort(s)}>
+                {s}
+                {sort === s && <Check />}
+              </DropdownMenuItem>
+            ))}
+          </Menu>
         </div>
-      )}
-      {filter !== 'All' && (
-        <Button size="sm" className="mx-4 mb-1" variant="secondary" onClick={() => filterBy('All')}>
-          {filter} · Clear filter
-        </Button>
-      )}
-      <div className="session-feed">
-        {rows.map((t) => {
-          const Icon = t.pinned
-            ? Pin
-            : {
-                Review: GitPullRequest,
-                Building: CodeXml,
-                Planning: Layers,
-                Queued: RefreshCcw,
-                Testing: FlaskConical,
-                Done: Check,
-              }[t.stage]
-          return (
-            <Button
-              className="session-row"
-              title={[taskName(t), t.repo, t.branch].filter(Boolean).join(' · ')}
-              variant="ghost"
-              key={t.id}
-              onClick={() => show(t)}
-              style={
-                {
-                  '--tone': t.outcome === 'failed' ? '#fa8987' : colors[t.stage],
-                } as React.CSSProperties
-              }
-            >
-              <span className="tile">
-                <Icon />
-              </span>
-              <span className="min-w-0 flex-1">
-                <strong>{t.title}</strong>
-                <small>
-                  <em>{outcome(t)}</em> · {taskName(t)} ·{' '}
-                  {t.following ? currentWork(t).label : t.repo}
-                </small>
-              </span>
-              <span className="row-time">
-                {matches(t, 'Snoozed') ? (
-                  <>
-                    <AlarmClock className="inline size-3" />{' '}
-                    {Math.ceil((t.snooze! - Date.now()) / 60000)}m
-                  </>
-                ) : t.stage === 'Queued' ? (
-                  sessionCode(t.id)
-                ) : (
-                  duration(t.seconds)
-                )}
-              </span>
-            </Button>
-          )
-        })}
-        {!rows.length && <p className="p-5 text-muted-foreground">No matching sessions</p>}
-      </div>
-    </section>
+        {exceptions.length > 0 && (
+          <div className="overview-exceptions" role="group" aria-label="Session filters">
+            {exceptions.map(({ name, count }) => (
+              <Button
+                key={name}
+                size="sm"
+                variant="ghost"
+                aria-pressed={filter === name}
+                onClick={() => filterBy(filter === name ? 'All' : name)}
+              >
+                <b>{count}</b> {name}
+              </Button>
+            ))}
+          </div>
+        )}
+        {filter !== 'All' && (
+          <Button
+            size="sm"
+            className="mx-4 mb-1"
+            variant="secondary"
+            onClick={() => filterBy('All')}
+          >
+            {filter} · Clear filter
+          </Button>
+        )}
+        <div className="session-feed">
+          {rows.map((t) => {
+            const Icon = t.pinned
+              ? Pin
+              : {
+                  Review: GitPullRequest,
+                  Building: CodeXml,
+                  Planning: Layers,
+                  Queued: RefreshCcw,
+                  Testing: FlaskConical,
+                  Done: Check,
+                }[t.stage]
+            return (
+              <Button
+                className="session-row"
+                title={[taskName(t), t.repo, t.branch].filter(Boolean).join(' · ')}
+                variant="ghost"
+                key={t.id}
+                onClick={() => show(t)}
+                style={
+                  {
+                    '--tone': t.outcome === 'failed' ? '#fa8987' : colors[t.stage],
+                  } as React.CSSProperties
+                }
+              >
+                <span className="tile">
+                  <Icon />
+                </span>
+                <span className="min-w-0 flex-1">
+                  <strong>{t.title}</strong>
+                  <small>
+                    <em>{outcome(t)}</em> · {taskName(t)} ·{' '}
+                    {t.following ? currentWork(t).label : t.repo}
+                  </small>
+                </span>
+                <span className="row-time">
+                  {matches(t, 'Snoozed') ? (
+                    <>
+                      <AlarmClock className="inline size-3" />{' '}
+                      {Math.ceil((t.snooze! - Date.now()) / 60000)}m
+                    </>
+                  ) : t.stage === 'Queued' ? (
+                    sessionCode(t.id)
+                  ) : (
+                    duration(t.seconds)
+                  )}
+                </span>
+              </Button>
+            )
+          })}
+          {!rows.length && <p className="p-5 text-muted-foreground">No matching sessions</p>}
+        </div>
+      </section>
+    </>
   )
   const panels = {
     'Needs you': <Focus {...props} />,

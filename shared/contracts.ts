@@ -132,6 +132,16 @@ export const ticket = z.object({
 export type Ticket = z.infer<typeof ticket>
 export type ScheduledTicket = Ticket & { id: number }
 export const schedulePageSize = 100
+export const agentExpertise = z
+  .array(
+    z
+      .string()
+      .trim()
+      .min(1)
+      .max(40)
+      .regex(/^[^,\r\n]+$/),
+  )
+  .max(12)
 export const recordItem = z.object({
   id: z.string(),
   kind: z.enum(['Agents', 'Knowledge', 'Playbooks', 'Automations']),
@@ -139,6 +149,14 @@ export const recordItem = z.object({
   body: z.string(),
   profile: z.string().optional(),
   role: z.enum(roles).optional(),
+  jobTitle: z
+    .string()
+    .trim()
+    .min(1)
+    .max(60)
+    .regex(/^[^\r\n]+$/)
+    .optional(),
+  expertise: agentExpertise.optional(),
   cadence: z.enum(['Once', 'Hourly', 'Daily', 'Weekly']).optional(),
   // Earlier knowledge snapshots, oldest first. Legacy references have no history.
   history: z
@@ -272,6 +290,8 @@ export type QuotedReply = z.infer<typeof quotedReply>
 
 export const teamPost = z
   .object({
+    boardReply: z.uuid().optional(),
+    boardLinks: z.array(z.string().max(80)).max(12).optional(),
     id: z.string(),
     github: githubTopic.optional(),
     branch: branchTopic.optional(),

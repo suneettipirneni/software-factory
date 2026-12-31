@@ -4,6 +4,8 @@ Build a working supervisor for software projects on this computer. The browser c
 
 ## Sources and product choices
 
+- [0xcodez’s factory principles](https://x.com/0xcodez/status/2138366337223414102) inform [comparison goals](docs/PRODUCTION.md). Ask the operator for decisions, test enforceable rules with deliberate defects, evaluate competing patches independently, check the exact proposed commit and measure one change to project guidance at a time. Keep the final merge and publication under human control.
+
 - [Devin advanced capabilities](https://docs.devin.ai/work-with-devin/advanced-capabilities) informs parallel work, follow-ups, stopping, skills, recurring work and outcomes. Adapt to a shared local directory by allowing concurrent reads and serializing writes.
 - [Agently workforce](https://agently.dev/docs/meet-your-workforce) informs specialist roles, project memory, approvals, routines and reusable work. Keep multiple inspectable sessions with one place to find work across projects.
 - [Shewbox](https://x.com/anthonyshew/status/2132559561878118532) primarily informs tangible 3D spaces, moving workers and alternative environments. Adopt its [focus card](https://x.com/anthonyshew/status/2132559565267062992), [friction capture](https://x.com/anthonyshew/status/2132559574649712964) and [report intake](https://x.com/anthonyshew/status/2132559577170473460). Retain full transcripts and use Codex for all roles.

@@ -1,0 +1,120 @@
+import { choiceInstructions } from '../../shared/production/questions.ts'
+import {
+  proposedAction,
+  clarificationsBefore,
+  chatCheck,
+  chatInstructions,
+} from '../../shared/production/confirmation.ts'
+import type { TeamPost } from '../../shared/contracts.ts'
+import { contextLimit, type GoalSource } from '../../shared/goalSource.ts'
+import { taskSkills } from '../../shared/production/workflow.ts'
+import { verification, type Skills } from '../../shared/production/contracts.ts'
+import {
+  comparisonClaim,
+  comparisonSource,
+  firstExcerpt,
+  projectCheck,
+} from '../goals/comparison.ts'
+
+// A proposal belongs to the final verified speaker in an exchange. Never
+// scan arbitrary messages, tool output or unverified profiles for requests.
+export const offerInstructions =
+  'If the operator mentions a concrete problem, new app or improvement you could implement, use the conversation and repository to understand what they need. If a consequential choice is missing, ask one brief clarification first. For new apps propose a first working slice. Do not ask the operator for technical choices that can be inferred. Otherwise briefly say what you found and offer to do the work. End with a separate plain line "Want me to <specific, self-contained change>?" in under 100 characters. Describe the outcome in plain language without technical details, filenames, test commands or formatting. Include constraints from earlier replies in the offer. A yes starts a separate isolated goal. Do not make an offer for casual conversation, advice-only questions, a declined suggestion, or requests to merge, publish, contact people or change permissions. Never claim work already started.\n' +
+  choiceInstructions
+
+export function goalOffer(
+  posts: TeamPost[],
+  verified: ReadonlyMap<TeamPost, TeamPost>,
+  parent?: string,
+) {
+  const relevant = posts.filter((p) => !parent || p.id === parent || p.parent === parent)
+  const last = relevant.at(-1)
+  const prior = relevant.at(-2)
+  const receipt =
+    last?.author === 'Factory' &&
+    prior &&
+    last.parent === prior.parent &&
+    /^Discussion finished after \d+ turns\.$/.test(last.body)
+  const answer = receipt ? prior : last
+  if (!answer) return
+  const request = verified.get(answer)
+  if (
+    !request ||
+    !answer.parent ||
+    request.author !== 'You' ||
+    answer.repo !== request.repo ||
+    answer.channel !== request.channel ||
+    answer.parent !== (request.parent ?? request.id) ||
+    request.created > answer.created
+  )
+    return
+  const action = proposedAction(answer.body)
+  if (!action || answer.body.length + request.body.length > 7800) return
+  return {
+    answer,
+    request,
+    action,
+    root: answer.parent,
+    history: clarificationsBefore(posts, request, answer, verified),
+  }
+}
+
+export type GoalOffer = NonNullable<ReturnType<typeof goalOffer>>
+
+export function chatSettings(current: Skills, suggested?: string) {
+  const verify =
+    projectCheck(current) ??
+    (!current['empirical-research'] && verification.safeParse(suggested).data)
+  if (!verify) return
+  const skills = taskSkills(current, { conversational: true, verify })
+  const goal = firstExcerpt(skills['project-goals'])
+  const principle = firstExcerpt(skills['design-principles'])
+  if (goal.length < 6 || principle.length < 6) return
+  return { verify, goal, principle }
+}
+
+export function confirmedGoal(offer: GoalOffer, confirmation: TeamPost) {
+  const { answer, request, root, action, history } = offer
+  const direct = request.channel.startsWith('@')
+  const messages = [request, answer, confirmation]
+  let remaining = contextLimit - messages.reduce((sum, p) => sum + p.body.length, 0)
+  if (!direct)
+    for (let i = history.length - 2; i >= 0; i -= 2) {
+      remaining -= history[i].body.length + history[i + 1].body.length
+      if (remaining < 0) break
+      messages.unshift(history[i], history[i + 1])
+    }
+  const source: GoalSource = {
+    channel: request.channel,
+    root,
+    selected: confirmation.id,
+    messages: messages.map(({ id, author, created, body }) => ({ id, author, created, body })),
+  }
+  return {
+    title: action
+      .replace(/^have the team /i, '')
+      .replace(/^./, (s) => s.toUpperCase())
+      .slice(0, 120),
+    instructions: direct ? chatInstructions(action, history) : action,
+    checks: [chatCheck],
+    source,
+  }
+}
+
+export function chatComparison(
+  brief: ReturnType<typeof confirmedGoal>,
+  settings: NonNullable<ReturnType<typeof chatSettings>>,
+  models: string[],
+) {
+  return {
+    type: 'intake' as const,
+    start: 'compare' as const,
+    conversational: true as const,
+    title: brief.title,
+    claim: comparisonClaim(brief.instructions, brief.checks.join('\n'), brief.source),
+    origin: { kind: 'team' as const, thread: brief.source },
+    source: comparisonSource(brief.source)!,
+    ...settings,
+    models,
+  }
+}

@@ -1,5 +1,6 @@
 import { loadStudio, release } from './studio'
 import { waitForFirstFrame } from './firstFrame'
+import { Personnel } from './Personnel'
 import { staffed } from './staffing'
 import { taskRole } from '../tasks/identity'
 import { useCameraMove, distance } from './useCameraMove'
@@ -12,10 +13,11 @@ import { useState, useRef, useMemo, useLayoutEffect, useEffect } from 'react'
 import * as T from 'three'
 import { grid, setupLighting } from './environment'
 import { worker } from './crew'
-import { world, type Skin } from './world'
+import type { Skin } from './palette'
+import { campus } from './campus'
 import { colors, type Task } from '../tasks/types'
 import type { FloorProps, CameraAction } from './Floor'
-import { points } from './markers'
+import { points, markerPosition } from './markers'
 
 function SetPieces({
   skin,
@@ -58,30 +60,42 @@ function SetPieces({
   useEffect(() => {
     let disposed = false
     const model = new T.Scene()
-    grid(model)
-    setupLighting(model, software)
+    grid(model, skin === 'Factory')
+    setupLighting(model, software, skin === 'Factory')
     const assets = skin === 'Factory' ? loadStudio() : undefined
-    const pending = prepareScene(
-      world(model, skin),
-      async () => {
-        await assets?.attach(model)
-        if (!disposed) await gl.compileAsync(model, camera)
-      },
-      (animate) => {
-        animate(0)
-        setModel({ model, animate })
-      },
-      (error) => setFailure(error instanceof Error ? error : Error(String(error))),
-    )
-    preparation.current = pending
-    // Give first-paint navigation (including the inbox menu) a chance to
-    // finish before submitting the expensive software shader work.
-    if (software) pending.setPaused(true)
-    pending.setPaused(hidden.current, software ? 500 : 0)
+    let pending: ReturnType<typeof prepareScene> | undefined
+    function begin(parts: Generator<void, (time: number) => void>) {
+      if (disposed) return
+      pending = prepareScene(
+        parts,
+        async () => {
+          await assets?.attach(model)
+          if (!disposed) await gl.compileAsync(model, camera)
+        },
+        (animate) => {
+          animate(0)
+          setModel({ model, animate })
+        },
+        (error) => setFailure(error instanceof Error ? error : Error(String(error))),
+      )
+      preparation.current = pending
+      // Give first-paint navigation (including the inbox menu) a chance to
+      // finish before submitting the expensive software shader work.
+      if (software) pending.setPaused(true)
+      pending.setPaused(hidden.current, software ? 500 : 0)
+    }
+    if (skin === 'Factory') begin(campus(model))
+    else
+      void import('./world')
+        .then(({ world }) => begin(world(model, skin)))
+        .catch((error) => {
+          if (!disposed) setFailure(error)
+        })
+
     return () => {
       preparation.current = null
       disposed = true
-      pending.cancel()
+      pending?.cancel()
       assets?.dispose()
       release(model)
       model.environment?.dispose()
@@ -118,7 +132,11 @@ function SetPieces({
     const alreadyStaffed = set?.model.getObjectByName('standby-lead')
     if (alreadyStaffed) alreadyStaffed.visible = vacant
   }, [set, vacant])
+  const back = useMemo(() => set?.model.getObjectByName('window-wall'), [set])
   useFrame((_, dt) => {
+    // Cut the window wall away as the camera moves behind it, including
+    // while motion is paused. The seated team remains selectable.
+    if (back) back.visible = camera.position.z > -4.52
     if (moving && set) {
       elapsed.current += Math.min(dt, 0.09)
       set.animate(elapsed.current)
@@ -243,11 +261,20 @@ function Viewport({
     gl.shadowMap.needsUpdate = true
   }, [software, gl, setDpr, props.skin, props.motion])
 
-  const { control, cancel, changed } = useCameraMove(action, props.motion, onZoom)
+  const { control, cancel, changed } = useCameraMove(
+    action,
+    props.motion,
+    onZoom,
+    props.skin === 'Factory',
+  )
   // A modest telephoto perspective maintains readable stations without
   // flattening the highlights across surfaces that point the same way.
   const aspect = Math.max(1, size.width) / Math.max(1, size.height)
-  const fov = T.MathUtils.radToDeg(2 * Math.atan(Math.max(15.76, 18.85 / aspect) / (distance * 2)))
+  // The front corners project past the rear wall. Reserve the room they
+  // need at home, keeping the selected floor plan inside the cutaway.
+  const span =
+    props.skin === 'Factory' ? Math.max(17.96, 25.97 / aspect) : Math.max(15.76, 18.85 / aspect)
+  const fov = T.MathUtils.radToDeg(2 * Math.atan(span / (distance * 2)))
   useLayoutEffect(() => {
     if (camera instanceof T.PerspectiveCamera) {
       camera.aspect = aspect
@@ -258,17 +285,42 @@ function Viewport({
   }, [aspect, fov, camera, invalidate])
 
   // Keep labels in the main React tree. Only move the overlay when the
-  // camera changes so orbiting never needs to update React state.
+  // camera or a teammate moves. Orbiting needs no React state updates.
   const projected = useMemo(() => new T.Vector3(), [])
-  useFrame(() => {
+  useFrame(({ scene }) => {
     const overlay = props.overlay?.current
     if (!overlay || !props.labels || !size.width || !size.height) return
     camera.updateMatrixWorld()
-    points.forEach(({ at }, index) => {
-      const el = overlay.children[index] as HTMLElement
-      projected.set(...at).project(camera)
+    Array.from(overlay.children).forEach((child, index) => {
+      const el = child as HTMLElement
+      const coords = el.dataset.position
+      if (coords) {
+        projected.fromArray(coords.split(',').map(Number))
+        const actor = scene.children.find((c) => c.name === 'person-' + el.dataset.agent)
+        if (actor) {
+          projected.x = actor.position.x
+          projected.z = actor.position.z
+          const activity = actor.userData.activity
+          if (el.dataset.activity !== activity) {
+            el.dataset.activity = activity
+            const place =
+              activity === 'meeting'
+                ? 'at the window table'
+                : activity === 'rally'
+                  ? 'playing ping pong'
+                  : activity === 'coffee'
+                    ? 'at the coffee bar'
+                    : ''
+            const name = el.textContent ?? ''
+            el.setAttribute('aria-label', 'Inspect ' + name + (place ? ', ' + place : ''))
+          }
+          if (activity === 'meeting') projected.y += 0.19
+        }
+      } else if (points[index]) projected.set(...markerPosition(points[index], props.skin))
+      else return
+      projected.project(camera)
       const x = Math.round(((projected.x + 1) * size.width) / 2)
-      const y = Math.round(((1 - projected.y) * size.height) / 2)
+      const y = Math.round(((1 - projected.y) * size.height) / 2) - (coords ? 16 : 0)
       const transform = 'translate3d(' + x + 'px,' + y + 'px,0) translate(-50%, -50%)'
       if (el.style.transform !== transform) el.style.transform = transform
     })
@@ -279,7 +331,8 @@ function Viewport({
       <OrbitControls
         ref={control}
         makeDefault
-        enablePan={false}
+        enablePan={props.skin === 'Factory'}
+        screenSpacePanning={false}
         enableDamping={false}
         rotateSpeed={0.57}
         minPolarAngle={0.32}
@@ -299,18 +352,28 @@ function Viewport({
         covered={props.covered}
         vacant={!props.tasks.some((t) => t.stage === 'Planning')}
       >
-        {staffed(props.tasks, props.selected).map(({ task: t, index }) => (
-          <Agent
-            key={t.id}
-            task={t}
-            index={index}
-            skin={props.skin}
+        {props.skin === 'Factory' && props.people?.length ? (
+          <Personnel
+            people={props.people}
+            selected={props.person}
+            task={props.selected}
             moving={props.motion}
-            portrait={(props.portrait && t.id === props.selected?.id) || false}
-            focus={t.id === props.selected?.id}
-            onClick={() => props.show(t)}
+            focus={props.focus}
           />
-        ))}
+        ) : (
+          staffed(props.tasks, props.selected).map(({ task: t, index }) => (
+            <Agent
+              key={t.id}
+              task={t}
+              index={index}
+              skin={props.skin}
+              moving={props.motion}
+              portrait={(props.portrait && t.id === props.selected?.id) || false}
+              focus={t.id === props.selected?.id}
+              onClick={() => props.show(t)}
+            />
+          ))
+        )}
       </SetPieces>
     </>
   )

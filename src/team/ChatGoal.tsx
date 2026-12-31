@@ -1,0 +1,193 @@
+import { useBoard } from '../board/useBoard'
+import { issueSnapshot, availableIssue } from '../../shared/board'
+import { requestedIssues } from '../../shared/boardIntent'
+import { maxTeamTurns } from '../../shared/production/contracts'
+import { useEffect, useState } from 'react'
+import { AssignedTeam } from './AssignedTeam'
+import { Check } from 'lucide-react'
+import { toast } from 'sonner'
+import { Button } from '@/components/ui/button'
+import { staffProject } from '../../shared/production/staffing'
+import type { RecordItem } from '../../shared/contracts'
+import type { ModelChoice } from '../../shared/models'
+import { comparisonModels, comparisonReceipt } from '../goals/comparison'
+import { useProjectWork } from '../production/ProjectWork'
+import { request } from '../workspace/storage'
+import { chatComparison, chatSettings, type confirmedGoal, type GoalOffer } from './goalRequest'
+
+export function useChatGoal(project: string, agents: RecordItem[], offer?: GoalOffer) {
+  const { desk, run } = useProjectWork()
+  const { board, error: boardError, open: openBoard } = useBoard()
+  const data = desk.project === project ? desk.data : undefined
+  const settings = data && chatSettings(data.skills, data.suggestedCheck)
+  const [catalog, setCatalog] = useState<{ project: string; models: string[] }>()
+  const load = !!offer && !!settings && catalog?.project !== project
+  useEffect(() => {
+    if (!load) return
+    const controller = new AbortController()
+    request<ModelChoice[]>('models', {}, controller.signal)
+      .then((rows) => {
+        if (!controller.signal.aborted)
+          setCatalog({ project, models: comparisonModels(rows).slice(0, 4) })
+      })
+      .catch(() => {
+        if (!controller.signal.aborted) setCatalog({ project, models: [] })
+      })
+    return () => controller.abort()
+  }, [load, project])
+  if (!offer || !data) return
+  const codes = requestedIssues([...offer.history, offer.request])
+  const code = codes[0]
+  let issue: ReturnType<typeof availableIssue> | undefined
+  let problem
+  if (codes.length > 1) problem = 'Choose one issue to take on first.'
+  else if (code) {
+    if (!board || boardError) problem = boardError || 'Looking up ' + code + '…'
+    else
+      try {
+        issue = availableIssue(board, code)
+      } catch (e) {
+        problem = (e as Error).message
+      }
+  }
+  const owner = issue?.assignee
+  const team = staffProject(
+    agents.filter((a) => !a.repo || a.repo === project),
+    [
+      ...offer.history.map((p) => p.body),
+      offer.request.body,
+      offer.action,
+      issue?.title,
+      issue?.description,
+    ].join(' '),
+    data.experience?.stack ?? [],
+    owner ? { included: [owner], excluded: data.staffing?.excluded ?? [] } : data.staffing,
+  )
+  const models = catalog?.project === project ? catalog.models : undefined
+  const ready = settings && models?.length === 4
+  if (
+    owner &&
+    ![team.lead, team.delivery, team.quality, ...team.reviewers, ...team.builders].some(
+      (p) => p?.id === owner,
+    )
+  )
+    problem = 'The assigned person is unavailable. Review the issue before starting.'
+  if (issue && !load && !ready)
+    problem =
+      'Set up a verification command and check the available models before starting this issue.'
+  const awaiting = data.tickets.find((t) => t.approval)
+  const noBuilder = team.builders.length === 0
+  const busy =
+    !!problem ||
+    noBuilder ||
+    !!awaiting ||
+    desk.phase === 'writing' ||
+    data.tickets.some((t) => t.phase === 'researching' || t.phase === 'building') ||
+    data.trials.some((t) => t.phase === 'running')
+  return {
+    offer,
+    issue,
+    code,
+    problem,
+    openBoard,
+    team,
+    noBuilder,
+    awaiting,
+    loading: load,
+    busy,
+    verify: ready ? settings.verify : undefined,
+    async start(brief: ReturnType<typeof confirmedGoal>, configure: (value: typeof brief) => void) {
+      if (busy) return
+      if (!ready) return configure(brief)
+      const action = {
+        ...chatComparison(brief, settings, models),
+        boardIssue: issue?.id,
+        boardSnapshot: issue && issueSnapshot(issue),
+        crew: team,
+      }
+      const saved = await run(action)
+      const id = saved && comparisonReceipt(saved.tickets, action.claim, action)
+      if (!id) {
+        toast.error('Goal start unconfirmed. Check the thread before retrying.')
+        return
+      }
+      if (data.tickets.some((t) => t.id === id))
+        toast.info('Linked to the open goal. No extra run started.')
+    },
+  }
+}
+
+export function ChatGoal({
+  goal,
+  reply,
+  typed,
+}: {
+  goal: NonNullable<ReturnType<typeof useChatGoal>>
+  reply: (choice: 'accept' | 'decline') => void
+  typed?: 'accept' | 'decline'
+}) {
+  return (
+    <div
+      role="group"
+      aria-label="Goal proposal"
+      className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1.5 px-2 py-1.5 text-xs"
+    >
+      <div className="min-w-40 flex-1 wrap-anywhere" role="status">
+        <p className="text-[13px] font-medium">
+          {typed === 'decline'
+            ? 'Leave it here'
+            : typed === 'accept'
+              ? 'Confirm this goal'
+              : goal.team.builders.length
+                ? goal.team.builders.map((a) => a.name).join(' and ') + ' will build this'
+                : 'Project team'}
+        </p>
+        <p className="mt-0.5 text-muted-foreground">
+          {goal.problem ? (
+            goal.problem
+          ) : goal.noBuilder ? (
+            'Bring an engineer onto this project in Project team.'
+          ) : goal.awaiting ? (
+            'Finish reviewing the current change first.'
+          ) : goal.busy ? (
+            'Another goal is running. You can keep chatting.'
+          ) : goal.loading ? (
+            'Checking availability…'
+          ) : goal.verify ? (
+            <>
+              We’ll build and test in isolation. You approve the merge. Up to {maxTeamTurns} Codex
+              turns.
+            </>
+          ) : (
+            'Review the project setup before starting.'
+          )}
+        </p>
+        {goal.code && (
+          <Button size="xs" variant="link" onClick={() => goal.openBoard(goal.code)}>
+            {goal.code} {goal.issue?.title}
+          </Button>
+        )}
+        <AssignedTeam crew={goal.team} />
+      </div>
+      <div className="flex items-center gap-1">
+        {typed !== 'accept' && (
+          <Button type="button" size="sm" variant="ghost" onClick={() => reply('decline')}>
+            Not now
+          </Button>
+        )}
+        {typed !== 'decline' && (
+          <Button
+            type="button"
+            size="sm"
+            title={goal.verify}
+            disabled={goal.busy || goal.loading}
+            onClick={() => reply('accept')}
+          >
+            <Check />
+            {goal.verify ? 'Yes, go ahead' : 'Set up goal'}
+          </Button>
+        )}
+      </div>
+    </div>
+  )
+}

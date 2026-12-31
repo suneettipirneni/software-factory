@@ -48,6 +48,7 @@ export function ResourceMenu({
       <DropdownMenuItem
         onSelect={() => {
           setDeleting(false)
+          if (kind === 'Agents') return create(item)
           setEdit({
             ...item,
             id: crypto.randomUUID(),
@@ -57,7 +58,7 @@ export function ResourceMenu({
           })
         }}
       >
-        <Copy /> Duplicate
+        <Copy /> {kind === 'Agents' ? 'Add colleague with same role' : 'Duplicate'}
       </DropdownMenuItem>
       {kind === 'Agents' && (
         <DropdownMenuItem onSelect={() => create({ kind: 'Playbooks', profile: item.name })}>

@@ -867,3 +867,26 @@
 .team-message:has([data-reply]) .team-row-actions[data-compact] .team-quick-actions {
   right: calc(var(--inset) + 68px);
 }
+
+@container (width > 780px) {
+  .team-page .team-channels > button[data-profile-id] {
+    height: 46px;
+    line-height: 1.25;
+  }
+}
+.team-channels .team-profile-role {
+  font-size: 11px;
+  color: var(--muted-foreground);
+  margin-left: auto;
+}
+@container (max-width:780px) {
+  @container (width > 780px) {
+    .team-page .team-channels > button[data-profile-id] {
+      height: 46px;
+      line-height: 1.25;
+    }
+  }
+  .team-channels .team-profile-role {
+    display: none;
+  }
+}

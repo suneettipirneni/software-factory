@@ -1,3 +1,4 @@
+import { legacyLibrary } from '../src/workspace/agentProfiles'
 import { test, expect, type Page } from '@playwright/test'
 import { mkdtemp, realpath, rm, writeFile } from 'node:fs/promises'
 import { join, resolve } from 'node:path'
@@ -23,12 +24,19 @@ test('queued replies survive server restart without spending a turn or moving th
       db.close()
     }
   }
-  async function boot() {
+  async function boot(seed = false) {
     service = await startFactory(folder, 0, resolve('dist'), resolve('tests/fixtures/codex'))
     const page = await browser.newPage({ viewport: { width: 1440, height: 920 } })
     page.on('request', (r) => {
       if (r.url().endsWith('/api/start')) launches.push(r.postDataJSON().prompt)
     })
+    if (seed) {
+      const saved = await page.request.post(new URL('/api/state', service.url).href, {
+        headers: { Origin: new URL(service.url).origin, 'X-Factory': '1' },
+        data: { key: 'library', value: legacyLibrary() },
+      })
+      expect(saved.ok()).toBeTruthy()
+    }
     await page.goto(service.url)
     await page.getByTitle('Team', { exact: true }).click()
     return page
@@ -49,7 +57,7 @@ test('queued replies survive server restart without spending a turn or moving th
   }
   try {
     await writeFile(join(folder, 'README.md'), '# Test project')
-    const first = await boot()
+    const first = await boot(true)
     // Interrupt just before admission. The saved launch intent is uncertain,
     // while later sends are known to have never reached the runner.
     await first.route('**/api/start', () => {})

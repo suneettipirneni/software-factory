@@ -29,6 +29,7 @@ export function sessionBrief(task: Task, project: string) {
   return {
     project,
     session: task.id,
+    job: task.job,
     seed: { title: task.title, instructions: task.instructions ?? '', checks },
   }
 }

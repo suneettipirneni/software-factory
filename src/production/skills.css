@@ -1,0 +1,101 @@
+.knowledge-tabs {
+  display: flex;
+  border-bottom: 1px solid var(--border);
+  gap: clamp(12px, 3cqw, 26px);
+  font-size: 13px;
+}
+.knowledge-tabs button {
+  padding: 6px 0 12px;
+  color: var(--muted-foreground);
+  border-bottom: 2px solid transparent;
+  margin-bottom: -1px;
+}
+.knowledge-tabs button:hover,
+.knowledge-tabs [aria-current] {
+  color: var(--foreground);
+}
+.knowledge-tabs button[aria-current] {
+  border-color: var(--primary);
+}
+.project-rules {
+  width: min(100%, 750px);
+  margin: clamp(6px, 2cqw, 22px) auto 40px;
+}
+.skill-editor {
+  font-size: 13px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+.skill-editor h3 {
+  font-size: 18px;
+  font-weight: 570;
+  letter-spacing: -0.025em;
+}
+.skill-editor p {
+  color: var(--muted-foreground);
+  margin: 3px 0 10px;
+}
+.skill-editor > p {
+  margin-bottom: 22px;
+}
+.skill-row {
+  display: grid;
+  grid-template-columns: 22px minmax(0, 1fr);
+  gap: 8px;
+  border-top: 1px solid var(--border);
+  padding: 17px 0 21px;
+}
+.skill-row > svg {
+  margin-top: 2px;
+  color: var(--primary);
+}
+.skill-row:nth-child(4) > svg {
+  color: #8ec3f7;
+}
+.skill-row:nth-child(5) > svg {
+  color: #84d0b3;
+}
+.skill-row label {
+  font-size: 14px;
+  font-weight: 550;
+}
+.skill-row button,
+.skill-row a {
+  color: var(--muted-foreground);
+}
+.skill-row button:hover,
+.skill-row a:hover {
+  color: var(--primary);
+}
+.skill-row button {
+  margin: 6px 0 0 -7px;
+}
+.skill-row a {
+  padding: 4px;
+}
+.skill-row textarea {
+  resize: vertical;
+  min-height: 62px;
+  max-height: 180px;
+  padding: 9px 11px;
+  font-size: 13px;
+  background: color-mix(in srgb, var(--input) 22%, transparent);
+}
+.skill-progress {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 12px;
+}
+.skill-progress svg {
+  color: var(--success);
+}
+.skill-text {
+  white-space: pre-wrap;
+  margin-top: 5px;
+  color: color-mix(in srgb, var(--foreground) 80%, var(--muted-foreground));
+}
+.project-rules fieldset > article {
+  padding-block: 20px;
+  border-top: 1px solid var(--border);
+}

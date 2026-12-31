@@ -1,6 +1,7 @@
 import { ChangingText } from '@/components/ui/changing-text'
 import {
   Archive,
+  GitCompareArrows,
   CheckCheck,
   ClipboardCheck,
   FileQuestion,
@@ -18,6 +19,7 @@ import { matches } from './filters'
 
 const buckets = {
   All: Layers,
+  Decisions: GitCompareArrows,
   Active: Play,
   Queued: Archive,
   Review: ClipboardCheck,
@@ -30,7 +32,7 @@ const buckets = {
 }
 const groups = {
   Sessions: ['All', 'Active', 'Queued', 'Review', 'Failed'],
-  'Needs review': ['All', 'Open threads', 'Unchecked', 'Missing evidence'],
+  'Needs review': ['All', 'Decisions', 'Open threads', 'Unchecked', 'Missing evidence'],
   History: ['All', 'Approved', 'With changes', 'Failed'],
 } as const
 
@@ -39,18 +41,24 @@ export function SessionPulse({
   rows,
   filter,
   change,
+  decisions = 0,
 }: {
+  decisions?: number
   page: string
   rows: Task[]
   filter: string
   change: (value: string) => void
 }) {
   const options = groups[page as keyof typeof groups]
+  const total = rows.length + decisions
   return (
     <div role="group" aria-label="Quick filters" className="session-pulse">
       {options.map((name) => {
+        if (name === 'Decisions' && !decisions && filter !== 'Decisions') return null
         const Icon = buckets[name]
-        const count = rows.filter((t) => matches(t, name)).length
+        const count =
+          rows.filter((t) => matches(t, name)).length +
+          (name === 'All' || name === 'Decisions' ? decisions : 0)
         return (
           <Button
             key={name}
@@ -64,7 +72,12 @@ export function SessionPulse({
             <strong>
               <ChangingText>{count}</ChangingText>
             </strong>
-            <i style={{ width: (rows.length ? (count / rows.length) * 100 : 0) + '%' }} />
+            <i
+              style={{
+                opacity: page === 'Needs review' && filter !== name ? 0.16 : undefined,
+                width: (total ? (count / total) * 100 : 0) + '%',
+              }}
+            />
           </Button>
         )
       })}

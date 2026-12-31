@@ -1,3 +1,5 @@
+import { agentExpertise } from '../../shared/contracts'
+import { expertiseList } from './agentProfiles'
 import { AgentRuntime } from './AgentRuntime'
 import { modelId } from '../../shared/models'
 import { agentInstructionLimit, builtins, roles } from '../../shared/pipelines'
@@ -35,6 +37,8 @@ export function LibraryEditor({ initial, library, noun, deleting, onSaved, onClo
   const [edit, setEdit] = useState(() =>
     scoped && !existing && !initial.repo ? { ...initial, repo: library.repo } : initial,
   )
+  const [areas, setAreas] = useState(initial.expertise?.join(', ') || '')
+  const expertise = expertiseList(areas)
   const [invalidRuntime, setInvalidRuntime] = useState(false)
   const kind = initial.kind
   const tooLong = kind === 'Agents' && edit.body.length > agentInstructionLimit
@@ -64,7 +68,9 @@ export function LibraryEditor({ initial, library, noun, deleting, onSaved, onClo
       </FieldLabel>
     </Field>
   )
-  const blocked = opened !== existing || (needsConfirmation && !confirmed)
+  const invalidExpertise = kind === 'Agents' && !agentExpertise.safeParse(expertise).success
+  const blocked =
+    (!deleting && invalidExpertise) || opened !== existing || (needsConfirmation && !confirmed)
   const auto = kind === 'Automations'
   const match = matchingReference(library.list('Knowledge'), edit)
   const books = library.list('Playbooks')
@@ -139,6 +145,9 @@ export function LibraryEditor({ initial, library, noun, deleting, onSaved, onClo
               library.save(
                 {
                   ...edit,
+                  ...(kind === 'Agents'
+                    ? { expertise, jobTitle: edit.jobTitle?.trim() || undefined }
+                    : {}),
                   name: edit.name.trim(),
                   next: auto ? edit.next : undefined,
                 },
@@ -159,6 +168,18 @@ export function LibraryEditor({ initial, library, noun, deleting, onSaved, onClo
                 onChange={(e) => patch({ name: e.target.value })}
               />
             </Field>
+            {kind === 'Agents' && (
+              <Field>
+                <FieldLabel htmlFor="jobTitle">Job title</FieldLabel>
+                <Input
+                  id="jobTitle"
+                  placeholder="e.g. Product designer"
+                  maxLength={60}
+                  value={edit.jobTitle ?? ''}
+                  onChange={(e) => patch({ jobTitle: e.target.value })}
+                />
+              </Field>
+            )}
             {auto ? (
               <>
                 {books.length ? (
@@ -270,6 +291,28 @@ export function LibraryEditor({ initial, library, noun, deleting, onSaved, onClo
                     />
                   </Field>
                 )}
+                <Field>
+                  <FieldLabel htmlFor="expertise">Expertise</FieldLabel>
+                  <Input
+                    id="expertise"
+                    value={areas}
+                    onChange={(event) => setAreas(event.target.value)}
+                    placeholder="React, API design, accessibility"
+                    aria-invalid={invalidExpertise}
+                    aria-describedby="expertise-help"
+                  />
+                  <p
+                    id="expertise-help"
+                    className={
+                      invalidExpertise
+                        ? 'text-xs text-destructive'
+                        : 'text-xs text-muted-foreground'
+                    }
+                    role={invalidExpertise ? 'alert' : undefined}
+                  >
+                    Separate up to 12 areas with commas. Each can have up to 40 characters.
+                  </p>
+                </Field>
                 <AgentRuntime onInvalidChange={setInvalidRuntime} value={edit} onChange={patch} />
               </>
             )}

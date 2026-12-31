@@ -1,10 +1,12 @@
 # Reviewed delivery
 
+In **New goal**, choose **Team workflow** for automatic or standard delivery, or [Compare builds](PRODUCTION.md) for independent implementations, blind comparisons and a shared landing queue. Goals lists both kinds of work. New team goals retain a snapshot of the decisions in **Knowledge → Project skills**.
+
 Start in Team, select **Plan goal**, choose the messages or excerpts that matter, then enter one observable requirement per check. For manual checkpoints, choose **Use standard delivery** and enable **Review Builder handoffs**. Allow workspace edits only if you want the Builder to change files. Saving the draft starts no jobs.
 
 ## Automatic review
 
-Fresh goals from Goals and Team start with **Automatic review**. Saved drafts, repair worktrees and explicit pipeline choices keep their own settings. Switching between pipelines resets edit access. Workspace edits start off. Enabling them authorizes the Builder for the whole run, including retries. A read-only Lead plans once, then each cycle runs a Builder, three fresh Tester jobs for behavior, boundaries and regression, and a fresh Reviewer. The four checks run serially. Two cycles allow up to eleven scheduled turns, plus plan and evidence retries.
+Fresh team workflows start with **Automatic review**. After all three project skills are saved, a blank New goal opens on Compare builds. Saved drafts, repair worktrees and explicit pipeline choices keep their own settings. Switching between pipelines resets edit access. Workspace edits start off. Enabling them authorizes the Builder for the whole run, including retries. A read-only Lead plans once, then each cycle runs a Builder, three fresh Tester jobs for behavior, boundaries and regression, and a fresh Reviewer. The four checks run serially. Two cycles allow up to eleven scheduled turns, plus plan and evidence retries.
 
 On new automatic goals each Tester has to contribute a distinct executable check. Required reruns still count toward closing failures. A shared suite alone cannot satisfy all three assignments. Search, syntax checks and inspecting the diff are supporting work. The harness compares command invocations and runner output. The Reviewer judges whether the probes cover different risks.
 
@@ -136,3 +138,9 @@ Use the [0xcodez workflow](https://x.com/0xcodez/status/2137946611636490336) as 
 | Critical invariants | After the guard, cleanup and proof layers are dependable, model high-impact state changes such as permission grants and sync conflicts. Generate adversarial event sequences and retain replayable counterexamples. | Add systematic exploration and explicit invariant checks. Distinguish sampled tests from exhaustive verification.                                                                                     |
 
 For each evaluation, record the checkout, role, cycle, commands, expected outcome, observed outcome and any remaining uncertainty. Include an interrupted or failing run alongside the happy path. Reopen the project and check that retry history and evidence still resolve to the correct work. A simulated failure establishes routing behavior only.
+
+### Comparison goals
+
+Goals applies the same review principles to independent candidates. The Lead must match its observation to command output and include the required test. Builders work in parallel on separate disposable copies of the pinned commit. Reviewers receive anonymous patches in opposite orders. Goals prioritizes open decisions and combines reports with the same normalized claim and acceptance target. Rule audits require five distinct passing mutation cases. The ticket tests visit every reachable phase and try every event.
+
+Weekly review groups the same named failure on distinct tickets and links to their evidence. For a timed workload, the baseline, both implementations, each independent review and every landing host must report comparable samples. Semantic grouping, autonomous intake, proof that a cleanup preserved every caller and automatic recording remain open. The event tests cover the ticket graph, with separate examples for concurrency and repository state. See [verification notes](VERIFICATION.md) for the boundary between exercised behavior and simulation.

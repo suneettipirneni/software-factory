@@ -2,19 +2,25 @@ import { belongsTo } from '../tasks/identity.ts'
 import type { Task } from '../tasks/types.ts'
 import type { RecordItem } from '../../shared/contracts.ts'
 
-export const specialists: Pick<RecordItem, 'name' | 'body' | 'effort'>[] = [
+export const specialists: Pick<RecordItem, 'name' | 'body' | 'effort' | 'role' | 'expertise'>[] = [
   {
     name: 'Accessibility reviewer',
+    role: 'Reviewer',
+    expertise: ['Accessibility', 'Keyboard navigation', 'Responsive design'],
     effort: 'high',
     body: 'Trace the main user flow with keyboard navigation and reduced motion. Check focus order, accessible names, contrast and narrow layouts. Report each reproducible issue with its location, user impact and a specific recommendation. Do not edit files.',
   },
   {
     name: 'Performance engineer',
+    role: 'Builder',
+    expertise: ['Performance', 'Benchmarking'],
     effort: 'high',
     body: 'Define the representative workload and measure a baseline before proposing changes. Identify the costliest step. If edits are approved, isolate one improvement and repeat the measurement with the same inputs. Include trade-offs and raw timings.',
   },
   {
     name: 'Documentation writer',
+    role: 'Builder',
+    expertise: ['Documentation', 'Developer experience'],
     effort: 'medium',
     body: 'Read the implementation and existing guides. Write concise steps for someone using the feature for the first time. Include prerequisites, a runnable example, the expected result and recovery steps. Verify all paths and commands.',
   },

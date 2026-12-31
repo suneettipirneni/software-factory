@@ -53,6 +53,8 @@ const defaults: Limits = { startup: 90000, idle: 600000, total: 3600000, bytes: 
 type Options = {
   artifact?: (call: string, input: unknown) => Promise<import('../shared/artifacts.ts').Artifact>
   ephemeral?: boolean
+  // Candidate copies authenticate with the source checkout, always in a fresh thread.
+  profileCwd?: string
   history?: import('./codex/verificationHistory.ts').VerificationHistory
   workSession?: boolean
   interactive?: boolean
@@ -124,7 +126,20 @@ export function launch(
   ]
   let pendingArtifacts = 0
   const limits = { ...defaults, ...options.limits }
-  const profile = codexProfile(cwd)
+  if (options.profileCwd) {
+    if (!ephemeral) throw Error('A temporary checkout requires an ephemeral thread.')
+    Object.assign(params.config, {
+      'features.memories': false,
+      'features.external_agent_memory_import': false,
+      'features.apps': false,
+      'features.hooks': false,
+      web_search: 'disabled',
+      'sandbox_workspace_write.network_access': false,
+      'sandbox_workspace_write.exclude_tmpdir_env_var': true,
+      'sandbox_workspace_write.exclude_slash_tmp': true,
+    })
+  }
+  const profile = codexProfile(options.profileCwd ?? cwd)
   const shared = profile.id.startsWith('app-')
   const child = spawn(binary, ['app-server', '--listen', 'stdio://'], {
     env: profile.env,
@@ -439,6 +454,22 @@ export function launch(
           return
         }
         if (id === 2 && phase === 'thread') {
+          if (options.profileCwd) {
+            const sandbox = result.sandbox
+            const write = request.access === 'workspace-write'
+            if (
+              result.model !== request.model ||
+              result.approvalPolicy !== 'never' ||
+              sandbox?.type !== (write ? 'workspaceWrite' : 'readOnly') ||
+              sandbox.networkAccess !== false ||
+              (write &&
+                (sandbox.excludeTmpdirEnvVar !== true ||
+                  sandbox.excludeSlashTmp !== true ||
+                  !Array.isArray(sandbox.writableRoots) ||
+                  sandbox.writableRoots.length !== 0))
+            )
+              return finish('failed', 'Codex did not confirm the requested trial model and sandbox.')
+          }
           const thread = result.thread.id
           if (
             typeof thread !== 'string' ||

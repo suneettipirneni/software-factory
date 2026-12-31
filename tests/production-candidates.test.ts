@@ -1,0 +1,397 @@
+import assert from 'node:assert/strict'
+import { test, type TestContext } from 'node:test'
+import { execFileSync } from 'node:child_process'
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { setTimeout as delay } from 'node:timers/promises'
+import { join } from 'node:path'
+import { candidateTransition } from '../shared/production/candidates.ts'
+import {
+  CandidateError,
+  runCandidates,
+  withSnapshot,
+  type CandidateOptions,
+} from '../server/production/candidates.ts'
+
+// Stand-in app-server. The suite itself executes in each real trial directory.
+const fixture = String.raw`#!/usr/bin/env node
+const {createInterface}=require('node:readline')
+const {readFileSync,writeFileSync,existsSync}=require('node:fs')
+const {spawnSync}=require('node:child_process')
+const send=object=>console.log(JSON.stringify(object))
+const emit=item=>send({method:'item/completed',params:{item:{id:crypto.randomUUID(),...item}}})
+let access
+createInterface({input:process.stdin}).on('line',line=>{
+ const {method,id,params}=JSON.parse(line)
+ if(method==='initialize')send({id,result:{}})
+ if(method==='thread/start'){
+  if(!params.ephemeral||params.config['features.memories']!==false||params.approvalPolicy!=='never')process.exit(1)
+  access=params.sandbox
+  const sandbox=access==='workspace-write'?{type:'workspaceWrite',networkAccess:params.model==='network',writableRoots:[],excludeTmpdirEnvVar:true,excludeSlashTmp:true}:{type:'readOnly',networkAccess:false}
+  send({id,result:{model:params.model==='silent-fallback'?'first':params.model,approvalPolicy:'never',sandbox,thread:{ephemeral:true,id:crypto.randomUUID()}}})
+ }
+ if(method!=='turn/start')return
+ send({method:'turn/started',params:{turn:{id:'fixture'}}})
+ const text=params.input[0].text
+ if(text.includes('BARRIER')){
+   const marker=model=>__filename+'.'+model
+   const peer={first:'second',second:'first','judge-a':'judge-b','judge-b':'judge-a'}[params.model]
+   writeFileSync(marker(params.model),process.cwd())
+   const deadline=Date.now()+5000
+   while(!existsSync(marker(peer))){
+     if(Date.now()>deadline)process.exit(2)
+     Atomics.wait(new Int32Array(new SharedArrayBuffer(4)),0,0,10)
+   }
+   if((text.includes('CANCEL')&&access==='read-only')||(text.includes('STALL')&&params.model==='second')){
+     setTimeout(()=>{writeFileSync(marker('timeout'),'');process.exit(3)},10000)
+     return
+   }
+   if(text.includes('STALL')) {
+     send({method:'turn/completed',params:{turn:{status:'completed'}}})
+     return
+   }
+ }
+ if(text.includes('FOCUS')){
+   const expected={first:'interfaces',second:'behavior','judge-a':'compatibility','judge-b':'coverage'}[params.model]
+   const focus=text.split('\n').filter(line=>line.startsWith('Technical review focus:'))
+   if(focus.length!==1||focus[0]!=='Technical review focus: '+expected||text.indexOf(focus[0])>text.indexOf('FOCUS'))process.exit(1)
+ }
+ const run=dir=>{
+  const result=spawnSync(process.execPath,['--test','example.test.cjs'],{cwd:dir||'.',encoding:'utf8'})
+  const command=(dir?'cd '+dir+' && ':'')+'node --test example.test.cjs'
+  let output=text.includes('EMPTY')?'# pass 0':result.stdout
+  const code=readFileSync((dir?dir+'/':'')+'answer.cjs','utf8')
+  if(text.includes('TIMED')){
+    // Simulate the timing reporter separately from the real test run.
+    const slow=text.includes('ALWAYS')||(params.model==='judge-b'&&code==='module.exports=42')
+    const samples=[1,slow?155:100,200].map(ms=>'FACTORY_MS cold-start '+ms+'\n').join('')
+    output=samples+(text.includes('TRUNCATE')&&dir?'x'.repeat(6100)+'\n':'')+output
+  }
+  if(text.includes('VERBOSE')){
+    const omitted=text.includes('OMIT')&&params.model==='judge-b'&&!result.status
+    const record=omitted?'':(result.status?'not ':'')+'ok 1 - earlier regression\n'
+    output=record+'x'.repeat(6100)+'\n'+output
+  }
+  emit({type:'commandExecution',command:'/bin/zsh -lc "'+command+'"',status:result.status?'failed':'completed',exitCode:result.status,aggregatedOutput:output})
+ }
+ if(access==='workspace-write'&&text.startsWith('Build')){
+  const bad=text.includes('BROKEN')||(text.includes('REPAIR')&&params.model==='first'&&!text.includes('Correct this'))
+  const preferred=params.model==='first'&&!text.includes('SECOND-VARIANT')
+  writeFileSync('answer.cjs',bad?'module.exports=0':preferred?'module.exports=42':'module.exports=6*7')
+  if(text.includes('FIX-TIME')&&text.includes('cold-start median 155 ms exceeded'))writeFileSync('answer.cjs','module.exports=42 // corrected')
+  run('')
+  if(text.includes('REDIRECT'))writeFileSync('.git','gitdir: .')
+  if(text.includes('REMOVE')&&(!text.includes('ONCE')||!text.includes('Your previous attempt removed test lines')))writeFileSync('example.test.cjs','')
+  emit({type:'agentMessage',text:'Private builder notes'})
+ }else if(access==='read-only'&&text.startsWith('Review')){
+  if(/Private builder|SECOND-VARIANT/.test(text))process.exit(1)
+  run('A')
+  run('B')
+  const vote=text.includes('TIE')?'A':readFileSync('A/answer.cjs','utf8').includes('42')?'A':'B'
+  emit({type:'agentMessage',text:JSON.stringify({vote,reason:'Prefer the direct answer.'})})
+ }else process.exit(1)
+ send({method:'turn/completed',params:{turn:{status:'completed'}}})
+})
+`
+
+function setup(t: TestContext): CandidateOptions {
+  const original = process.env.HOME
+  const cwd = mkdtempSync(join(tmpdir(), 'comparison-'))
+  process.env.HOME = cwd
+  t.after(() => {
+    process.env.HOME = original
+    rmSync(cwd, { recursive: true, force: true })
+  })
+  const git = (...args: string[]) =>
+    execFileSync('git', ['-c', 'core.hooksPath=/dev/null', ...args], {
+      cwd,
+      encoding: 'utf8',
+    }).trim()
+  git('init', '-q')
+  writeFileSync(
+    join(cwd, 'example.test.cjs'),
+    "require('node:test')('answer',()=>require('node:assert/strict').equal(require('./answer.cjs'),42))",
+  )
+  git('add', '.')
+  git('-c', 'user.name=Test', '-c', 'user.email=test@example.com', 'commit', '-qm', 'base')
+  const commit = git('rev-parse', 'HEAD')
+  const binary = join(cwd, 'fixture.cjs')
+  writeFileSync(binary, fixture, { mode: 0o700 })
+  writeFileSync(join(cwd, 'answer.cjs'), 'unrelated')
+  return {
+    cwd,
+    commit,
+    binary,
+    task: 'Return 42',
+    mode: 'split',
+    models: ['first', 'second', 'judge-a', 'judge-b'],
+    verify: 'node --test example.test.cjs',
+    signal: new AbortController().signal,
+  }
+}
+
+test('pinned shallow copy has no upstream, local edits or other refs and is discarded', async (t) => {
+  const { cwd, commit } = setup(t)
+  const copy = await withSnapshot(cwd, commit, async (dir) => {
+    const git = (...args: string[]) =>
+      execFileSync('git', args, { cwd: dir, encoding: 'utf8' }).trim()
+    assert.equal(git('rev-parse', 'HEAD'), commit)
+    assert.equal(git('for-each-ref'), '')
+    assert.equal(git('remote'), '')
+    assert.equal(existsSync(join(dir, 'answer.cjs')), false)
+    return dir
+  })
+  assert.equal(existsSync(copy), false)
+})
+
+test('both stages overlap in distinct copies and publish in roster order', async (t) => {
+  const options = setup(t)
+  const progress: string[] = []
+  const stages: [string, number[]][] = []
+  const result = await runCandidates({
+    ...options,
+    onStage: (kind, slots) => stages.push([kind, slots]),
+    task: 'BARRIER FOCUS',
+    specialties: ['interfaces', 'behavior', 'compatibility', 'coverage'],
+    onProgress: (message) => progress.push(message),
+  })
+  assert.deepEqual(
+    stages.map(([kind, slots]) => [kind, slots.length]),
+    [
+      ['building', 2],
+      ['building', 1],
+      ['review', 2],
+      ['review', 1],
+    ],
+  )
+  assert.deepEqual(progress, [
+    'Round 1 · Builder 1 + Builder 2',
+    'Round 1 · Blind reviewer 1 + Blind reviewer 2',
+  ])
+  assert.deepEqual(
+    result.reports?.map((r) => r.candidate),
+    [0, 1],
+  )
+  assert.deepEqual(
+    result.evidence.map((e) => e.model),
+    ['first', 'second', 'judge-a', 'judge-a', 'judge-b', 'judge-b'],
+  )
+  assert.match(result.assessment, /Reviewer 1.*\nReviewer 2/)
+  const copies = options.models.map((model) => readFileSync(options.binary + '.' + model, 'utf8'))
+  assert.equal(new Set(copies).size, 4)
+  assert.ok(copies.every((dir) => !existsSync(dir)))
+})
+
+test('failure interrupts the other builder and releases both copies before rejecting', async (t) => {
+  const options = setup(t)
+  await assert.rejects(
+    runCandidates({ ...options, task: 'BARRIER STALL' }),
+    /Missing executable trial evidence/,
+  )
+  for (const model of options.models.slice(0, 2)) {
+    assert.ok(!existsSync(readFileSync(options.binary + '.' + model, 'utf8')))
+  }
+  assert.ok(!existsSync(options.binary + '.judge-a'))
+  assert.ok(!existsSync(options.binary + '.timeout'))
+})
+
+test('operator cancellation stops both active reviewers and preserves the cancellation reason', async (t) => {
+  const options = setup(t)
+  const stop = new AbortController()
+  const reason = new Error('Cancelled by operator')
+  const cancelled = assert.rejects(
+    runCandidates({ ...options, task: 'BARRIER CANCEL', signal: stop.signal }),
+    (error) => error === reason,
+  )
+  const markers = options.models.slice(2).map((model) => options.binary + '.' + model)
+  const deadline = Date.now() + 8000
+  while (!markers.every((path) => existsSync(path)) && Date.now() < deadline) await delay(20)
+  stop.abort(reason)
+  await cancelled
+  for (const marker of markers) assert.ok(!existsSync(readFileSync(marker, 'utf8')))
+  assert.ok(!existsSync(options.binary + '.timeout'))
+})
+
+test('independent blind reviewers agree across reversed presentation orders', async (t) => {
+  const options = setup(t)
+  const result = await runCandidates({ ...options, mode: 'research' })
+  assert.equal(result.winner, 0)
+  assert.equal(result.evidence.length, 6)
+  assert.match(result.reports![0].text, /Private builder notes/)
+  assert.match(result.assessment, /Patch bytes/)
+  assert.match(result.assessment, /Prefer the direct answer/)
+  assert.match(result.patch, /\+module.exports=42/)
+  assert.equal(readFileSync(join(options.cwd, 'answer.cjs'), 'utf8'), 'unrelated')
+})
+
+test('instruction variants share a builder model, position-only votes tie', async (t) => {
+  const result = await runCandidates({
+    ...setup(t),
+    mode: 'instructions',
+    models: ['first', 'first', 'judge-a', 'judge-b'],
+    task: 'TIE',
+    instructions: ['FIRST-VARIANT', 'SECOND-VARIANT'],
+  })
+  assert.equal(result.verdict, 'tie')
+  assert.equal(result.patch, '')
+  assert.match(result.alternatives![1], /6\*7/)
+})
+
+test('reproduced failure requires repair and fresh independent reruns', async (t) => {
+  const progress: string[] = []
+  const result = await runCandidates({
+    ...setup(t),
+    task: 'REPAIR VERBOSE',
+    onProgress: (message) => progress.push(message),
+  })
+  assert.equal(progress[2], 'Round 2 · Builder 1')
+  assert.equal(result.rounds, 2)
+  assert.equal(result.winner, 0)
+  assert.equal(result.evidence.filter((e) => e.exitCode !== 0).length, 3)
+  assert.equal(result.evidence.filter((e) => e.role === 'reviewer' && e.round === 2).length, 4)
+})
+
+test('two failing rounds block both candidates without a third turn', async (t) => {
+  const result = await runCandidates({ ...setup(t), task: 'BROKEN' })
+  assert.equal(result.verdict, 'blocked')
+  assert.equal(result.rounds, 2)
+  assert.equal(result.patch, '')
+  assert.equal(result.evidence.length, 12)
+})
+
+test('reject empty suites, cancelled or duplicate roles, stale transitions and third rounds', async (t) => {
+  const options = setup(t)
+  await assert.rejects(runCandidates({ ...options, task: 'EMPTY' }), /executable trial evidence/)
+  await assert.rejects(runCandidates({ ...options, models: ['a', 'b', 'b', 'd'] }), /roster/)
+  const controller = new AbortController()
+  await assert.rejects(
+    runCandidates({ ...options, signal: controller.signal, onProgress: () => controller.abort() }),
+    { name: 'AbortError' },
+  )
+  assert.equal(candidateTransition('reviewing', 'correct'), 'correcting')
+  assert.equal(candidateTransition('correcting', 'cancel'), 'cancelled')
+  assert.throws(() => candidateTransition('cancelled', 'built'))
+  assert.throws(() => candidateTransition('rechecking', 'correct'))
+  assert.throws(() => candidateTransition('building', 'decide'))
+})
+
+test('Git redirection and removed tests invalidate the trial and retain earlier evidence', async (t) => {
+  const options = setup(t)
+  for (const task of ['REDIRECT', 'REMOVE']) {
+    await assert.rejects(runCandidates({ ...options, task }), (error) => {
+      assert.ok(error instanceof CandidateError)
+      assert.match(error.message, task === 'REDIRECT' ? /metadata moved/ : /removed existing test/)
+      assert.equal(error.partial.patch, '')
+      assert.ok([1, 2].includes(error.partial.evidence.length))
+      assert.ok(error.partial.evidence.every((e) => e.role === 'builder'))
+      assert.equal(error.partial.verdict, 'blocked')
+      return true
+    })
+  }
+})
+
+test('an invalid sandbox or model blocks that turn and prevents review', async (t) => {
+  const options = setup(t)
+  for (const bad of ['network', 'silent-fallback']) {
+    await assert.rejects(
+      runCandidates({ ...options, models: [bad, ...options.models.slice(1)] }),
+      (error) => {
+        assert.ok(error instanceof CandidateError)
+        assert.ok(error.partial.evidence.every((e) => e.model === 'second'))
+        assert.match(error.message, /model and sandbox/)
+        return true
+      },
+    )
+  }
+})
+
+const budget = { name: 'cold-start', maxMs: 100 }
+
+test('passing suites above the median budget still block both candidates after correction', async (t) => {
+  const result = await runCandidates({ ...setup(t), task: 'TIMED ALWAYS', budget })
+  assert.equal(result.rounds, 2)
+  assert.equal(result.verdict, 'blocked')
+  assert.equal(result.patch, '')
+  assert.equal(result.evidence.length, 12)
+  for (const check of result.evidence) {
+    assert.equal(check.exitCode, 0)
+    assert.equal(check.elapsedMs, 155)
+    assert.match(check.regression!, /cold-start median 155 ms exceeded the 100 ms budget/)
+  }
+})
+
+test('one blind reviewer can reproduce a budget regression and require a correction', async (t) => {
+  const result = await runCandidates({ ...setup(t), task: 'TIMED FIX-TIME', budget })
+  assert.equal(result.winner, 0)
+  assert.match(result.patch, /corrected/)
+  assert.deepEqual(
+    result.evidence.filter((e) => e.regression).map((e) => [e.round, e.model, e.candidate]),
+    [[1, 'judge-b', 0]],
+  )
+  const reruns = result.evidence.filter((e) => e.round === 2)
+  assert.equal(reruns.length, 5)
+  assert.ok(reruns.every((e) => e.elapsedMs === 100 && !e.regression))
+})
+
+test('absent measurements in reviewer excerpts stop the run and preserve partial evidence', async (t) => {
+  await assert.rejects(runCandidates({ ...setup(t), task: 'TIMED TRUNCATE', budget }), (error) => {
+    assert.ok(error instanceof CandidateError)
+    assert.match(error.message, /Missing comparable measurements for cold-start/)
+    assert.equal(error.partial.rounds, 1)
+    const evidence = error.partial.evidence
+    assert.deepEqual(
+      evidence.slice(0, 2).map((e) => e.elapsedMs),
+      [100, 100],
+    )
+    assert.ok([4, 6].includes(evidence.length))
+    assert.ok(evidence.slice(2).every((e) => e.role === 'reviewer' && e.elapsedMs === undefined))
+    return true
+  })
+})
+
+test('late reviewer cannot omit a previously failing case outside the persisted excerpt', async (t) => {
+  await assert.rejects(runCandidates({ ...setup(t), task: 'REPAIR VERBOSE OMIT' }), (error) => {
+    assert.ok(error instanceof CandidateError)
+    assert.match(error.message, /Missing named rerun/)
+    assert.equal(error.partial.rounds, 2)
+    assert.equal(error.partial.evidence.at(-1)?.model, 'judge-b')
+    assert.ok(error.partial.evidence.every((e) => !e.output.includes('earlier regression')))
+    return true
+  })
+})
+
+test('persistent reviewer timing evidence excludes the preferred candidate from selection', async (t) => {
+  const result = await runCandidates({ ...setup(t), task: 'TIMED', budget })
+  assert.equal(result.rounds, 2)
+  assert.equal(result.winner, 1)
+  assert.equal(result.unanimous, false)
+  assert.match(result.patch, /6\*7/)
+  assert.deepEqual(
+    result.evidence.filter((e) => e.regression).map((e) => [e.round, e.model, e.candidate]),
+    [
+      [1, 'judge-b', 0],
+      [2, 'judge-b', 0],
+    ],
+  )
+})
+
+test('a revision uses the proposed copy as its baseline and retries deleted tests just once', async (t) => {
+  const options = setup(t)
+  const seed = (await runCandidates(options)).patch!
+  assert.ok(seed)
+  await withSnapshot(
+    options.cwd,
+    options.commit,
+    async (dir) => {
+      assert.match(readFileSync(join(dir, 'answer.cjs'), 'utf8'), /^module.exports=/)
+    },
+    seed,
+  )
+  const progress: string[] = []
+  const retry = { ...options, seed, onProgress: (line: string) => progress.push(line) }
+  const repaired = await runCandidates({ ...retry, task: 'REMOVE ONCE' })
+  assert.equal(repaired.evidence.length, 6)
+  assert.equal(progress.filter((p) => p.includes('Retrying')).length, 2)
+  await assert.rejects(runCandidates({ ...retry, task: 'REMOVE' }), /removed existing test lines/)
+  assert.equal(readFileSync(join(options.cwd, 'answer.cjs'), 'utf8'), 'unrelated')
+})

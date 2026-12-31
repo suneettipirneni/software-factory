@@ -1,0 +1,279 @@
+import { test, type TestContext } from 'node:test'
+import assert from 'node:assert/strict'
+import { execFileSync } from 'node:child_process'
+import { mkdtempSync, writeFileSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join, resolve } from 'node:path'
+import type { ProductionState, Ticket } from '../shared/production/contracts.ts'
+import type { CandidateResult } from '../shared/production/candidates.ts'
+import { execute, type Execution } from '../server/production/run.ts'
+import { runCandidates } from '../server/production/candidates.ts'
+import { createLanding } from '../server/production/lander.ts'
+import { prepareApproval, eligibleForApproval, approve } from '../server/production/approval.ts'
+import { reviewItems } from '../src/production/reviews.ts'
+import { dispatch } from '../server/production/operations.ts'
+import { acceptanceReport } from '../server/production/acceptance.ts'
+
+function fixture(t: TestContext, html?: string) {
+  const cwd = mkdtempSync(join(tmpdir(), 'factory-qa-'))
+  t.after(() => rmSync(cwd, { recursive: true, force: true }))
+  function git(...args: string[]) {
+    return execFileSync(
+      'git',
+      [
+        '-c',
+        'core.hooksPath=/dev/null',
+        '-c',
+        'user.name=Test',
+        '-c',
+        'user.email=test@localhost',
+        ...args,
+      ],
+      { cwd, encoding: 'utf8' },
+    ).trim()
+  }
+  git('init', '-q')
+  writeFileSync(join(cwd, 'answer.cjs'), 'module.exports = 0\n')
+  writeFileSync(
+    join(cwd, 'answer.test.cjs'),
+    "require('node:test')('answer',()=>require('node:assert/strict').equal(require('./answer.cjs'),42))",
+  )
+  if (html) writeFileSync(join(cwd, 'index.html'), '<main>Prior version</main>')
+  git('add', '.')
+  git('commit', '-qm', 'base')
+  const ticket: Ticket = {
+    id: crypto.randomUUID(),
+    base: git('rev-parse', 'HEAD'),
+    phase: 'building',
+    conversational: true,
+    title: 'Fix the answer',
+    claim: 'Return the correct number.',
+    source: 'Team',
+    sources: ['Team'],
+    goal: 'Calculate correctly',
+    principle: 'Keep it simple',
+    verify: 'node --test',
+    models: ['one', 'two', 'three', 'four'],
+    crew: {
+      quality: {
+        role: 'Lead',
+        id: 'qa',
+        name: 'Pat',
+        jobTitle: 'QA Manager',
+        expertise: ['Testing'],
+      },
+      builders: [],
+      reviewers: [],
+    },
+  }
+  const state: ProductionState = {
+    tickets: [ticket],
+    revision: 0,
+    skills: { 'design-principles': '', 'project-goals': '', 'empirical-research': '' },
+    landing: createLanding(),
+    history: [],
+    trials: [],
+  }
+  const run: Execution = {
+    cwd,
+    binary: resolve('tests/fixtures/production-codex.cjs'),
+    signal: new AbortController().signal,
+    check() {},
+    progress() {},
+    inspect: async () => {
+      throw Error('unexpected research')
+    },
+    compare: runCandidates,
+  }
+  if (html) {
+    writeFileSync(join(cwd, 'index.html'), html)
+    git('add', 'index.html')
+    const seed = git('diff', '--cached', '--full-index', '--binary') + '\n'
+    run.compare = (options) => runCandidates({ ...options, seed: options.seed ?? seed })
+  }
+  const build = () => execute(state, { kind: 'split', item: ticket }, run)
+  return { ticket, state, build, run, cwd, git }
+}
+
+test('quality manager inspects only the winner after independent comparisons', async (t) => {
+  const { ticket, state, build, cwd, git } = fixture(t)
+  await build()
+  assert.equal(ticket.phase, 'queued')
+  assert.equal(ticket.acceptance?.candidate, ticket.result?.winner)
+  assert.equal(ticket.acceptance?.ready, true)
+  assert.equal(eligibleForApproval(state, ticket), true)
+  prepareApproval(cwd, state, ticket)
+  ticket.acceptance!.summary = 'Different explanation.'
+  assert.throws(() => approve(cwd, state, ticket, ticket.approval!.commit), /does not match/)
+  assert.equal(git('rev-parse', 'HEAD'), ticket.base)
+  delete ticket.acceptance
+  assert.equal(eligibleForApproval(state, ticket), false)
+})
+
+test('distinct tie keeps the blind verdict and requires two verified alternatives for manager selection', async (t) => {
+  const { state, ticket, build } = fixture(t)
+  // Both fixture reviewers choose A, with the anonymous order reversed.
+  ticket.claim = 'Split QA fixture'
+  await build()
+  assert.equal(ticket.result?.verdict, 'tie')
+  assert.notEqual(ticket.result!.alternatives![0], ticket.result!.alternatives![1])
+  assert.equal(ticket.acceptance?.candidate, 1)
+  assert.equal(state.landing.queue[0].patch, ticket.result?.alternatives?.[1])
+  assert.equal(eligibleForApproval(state, ticket), true)
+  ticket.acceptance!.candidate = 0
+  assert.equal(eligibleForApproval(state, ticket), false)
+  ticket.acceptance!.candidate = 1
+  ticket.result!.evidence[0].exitCode = 1
+  assert.equal(eligibleForApproval(state, ticket), false)
+  ticket.result!.evidence[0].exitCode = 0
+  ticket.result!.evidence = ticket.result!.evidence.filter((c) => c.candidate === 1)
+  assert.equal(eligibleForApproval(state, ticket), false)
+})
+
+test('negative QA gets one correction and remains retryable, malformed reports never queue', async (t) => {
+  const { run, build, ticket, state } = fixture(t)
+  let comparison: CandidateResult | undefined
+  run.compare = async (options) => (comparison ??= await runCandidates(options))
+  for (const [scenario, error] of [
+    ['Missing QA inspection', /did not inspect/],
+    ['Malformed QA fixture', /structured QA decision/],
+    ['Invalid QA selection', /unavailable change/],
+  ] as const) {
+    ticket.claim = scenario
+    await assert.rejects(build, error)
+    assert.equal(state.landing.queue.length, 0)
+  }
+  ticket.claim = 'Reject QA fixture'
+  await build()
+  assert.equal(ticket.phase, 'failed')
+  assert.equal(ticket.attempts?.length, 1)
+  assert.equal(ticket.attempts?.[0].stage, 'Acceptance review')
+  assert.equal(ticket.turn, undefined)
+  assert.equal(ticket.error, 'The requested answer is missing.')
+  assert.equal(state.landing.queue.length, 0)
+})
+
+test('a QA decision must be plain, bounded, and cannot imply browser testing', () => {
+  const valid = { ready: true, candidate: 1, summary: 'The correct answer is displayed.' }
+  for (const invalid of [
+    { summary: '**Looks good**' },
+    { summary: 'Verified in the browser.' },
+    { summary: 'First. Second. Third.' },
+    { note: 'extra' },
+    { candidate: 2 },
+    { ready: 'yes' },
+  ])
+    assert.equal(acceptanceReport.safeParse({ ...valid, ...invalid }).success, false)
+})
+
+for (const repair of [true, false])
+  test(
+    'a failed browser check gets one repair, then ' +
+      (repair ? 'fresh QA and approval' : 'a retryable failure'),
+    async (t) => {
+      const html = '<button>Answer</button>'
+      const { ticket, run, build, state } = fixture(t, html)
+      let rounds = 0
+      run.journey = async (item, candidate, document) => {
+        assert.equal(document, html)
+        item.qaBrowser = { run: crypto.randomUUID(), candidate, actions: 2, live: false }
+        rounds++
+        return rounds === 2 && repair
+          ? { verdict: 'passed', summary: 'Clicking the button shows the answer.' }
+          : { verdict: 'failed', summary: 'Clicking answer did nothing.' }
+      }
+      const compare = run.compare
+      const comparisons: string[] = []
+      run.compare = async (options) => {
+        if (comparisons.length) {
+          assert.ok(options.seed)
+          assert.ok(options.task.includes('Clicking answer did nothing.'))
+        }
+        comparisons.push(options.task)
+        return compare(options)
+      }
+      await build()
+      assert.equal(rounds, 2)
+      assert.equal(comparisons.length, 2)
+      assert.equal(ticket.phase, repair ? 'queued' : 'failed')
+      assert.equal(ticket.attempts?.length, 1)
+      assert.equal(state.landing.queue.length, repair ? 1 : 0)
+      assert.equal(eligibleForApproval(state, ticket), repair)
+      if (repair) {
+        ticket.qaBrowser!.verdict = 'failed'
+        assert.equal(eligibleForApproval(state, ticket), false)
+      }
+    },
+  )
+
+test('an inconclusive browser run leaves interactive work retryable, including after a repair', async (t) => {
+  for (const repair of [true, false]) {
+    const { ticket, run, build, state } = fixture(t, '<button>Answer</button>')
+    let calls = 0
+    run.journey = async (item, candidate) => {
+      calls++
+      if (calls === 1 && repair) {
+        item.qaBrowser = { run: crypto.randomUUID(), candidate, live: false, actions: 2 }
+        return { verdict: 'failed', summary: 'Click did nothing.' }
+      }
+      return { verdict: 'inconclusive', summary: 'QA could not open Chromium.' }
+    }
+    await build()
+    assert.equal(ticket.phase, 'failed')
+    assert.equal(calls, repair ? 2 : 1)
+    assert.equal(state.landing.queue.length, 0)
+    assert.equal(eligibleForApproval(state, ticket), false)
+  }
+})
+
+test('excluding the QA manager still invokes acceptance and qualified browser testing', async (t) => {
+  const { run, ticket, build, state } = fixture(t, '<button>Answer</button>')
+  delete ticket.crew!.quality
+  ticket.crew!.reviewers = [
+    { role: 'Tester', id: 'browser', name: 'Dan', expertise: ['Playwright'] },
+  ]
+  run.journey = async (item, candidate) => {
+    item.qaBrowser = { run: crypto.randomUUID(), candidate, live: false, actions: 3 }
+    return { verdict: 'passed', summary: 'The result appeared after a click.' }
+  }
+  await build()
+  assert.equal(ticket.acceptance?.ready, true)
+  assert.equal(ticket.qaBrowser?.verdict, 'passed')
+  assert.equal(eligibleForApproval(state, ticket), true)
+})
+
+test('a blocked comparison on a small team keeps the same issue retryable without phantom actors', async (t) => {
+  const { ticket, build, state, run, cwd } = fixture(t)
+  ticket.crew!.builders = [{ id: 'first', name: 'Alex', role: 'Builder', expertise: [] }]
+  ticket.boardIssue = 'ISS-1'
+  state.skills = ticket.skills = {
+    'design-principles': ticket.principle,
+    'project-goals': ticket.goal,
+    'empirical-research': 'Verify behavior on a clean copy.',
+  }
+  run.compare = async (options) => {
+    options.onStage!('building', [0, 1])
+    assert.deepEqual(ticket.turn?.agents, ['first'])
+    options.onStage!('building', [1])
+    assert.deepEqual(ticket.turn?.agents, [])
+    options.onStage!('review', [0, 1])
+    assert.deepEqual(ticket.turn?.agents, [])
+    return {
+      verdict: 'blocked',
+      rounds: 2,
+      patch: '',
+      assessment: 'Failing suite',
+      evidence: [],
+      winner: null,
+    }
+  }
+  await build()
+  assert.equal(ticket.turn, undefined)
+  assert.equal(ticket.phase, 'failed')
+  assert.equal(reviewItems(state)[0]?.id, ticket.id)
+  assert.equal(state.landing.queue.length, 0)
+  const retry = dispatch(state, { type: 'retry', id: ticket.id }, cwd, () => ticket.base)
+  assert.equal(retry?.kind, 'research')
+  assert.equal(ticket.boardIssue, 'ISS-1')
+  assert.equal(state.tickets.length, 1)
+})

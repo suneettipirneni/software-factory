@@ -1,3 +1,4 @@
+import { agentRole, resolveAgent } from '../../shared/pipelines'
 import { useState } from 'react'
 import { BookOpen, Bot, CalendarClock, Copy, Play } from 'lucide-react'
 import { Button } from '@/components/ui/button'
@@ -49,11 +50,13 @@ export function LibraryPreview({
   const books = library.list('Playbooks')
   const notes = library.list('Knowledge')
   const [role, setRole] = useState(
-    item.kind === 'Agents' ? item.name : linked?.profile || 'Builder',
+    item.kind === 'Agents'
+      ? item.name
+      : linked?.profile || resolveAgent(agents, 'Builder')?.name || 'Builder',
   )
   const [bookId, setBookId] = useState(linked?.id)
   const [selected, setSelected] = useState<string[]>(item.kind === 'Knowledge' ? [item.id] : [])
-  const agent = agents.find((a) => a.name === role)
+  const agent = resolveAgent(agents, role)
   const book = books.find((b) => b.id === bookId)
   const prompt = agent
     ? buildPrompt(
@@ -84,6 +87,13 @@ export function LibraryPreview({
           <TabsTrigger value="activity">Activity</TabsTrigger>
         </TabsList>
         <TabsContent value="instructions" className="flex flex-col gap-4">
+          {item.kind === 'Agents' && (
+            <p>
+              {[item.jobTitle, agentRole(item), ...(item.expertise ?? [])]
+                .filter(Boolean)
+                .join(' · ')}
+            </p>
+          )}
           <p className="max-h-56 overflow-y-auto whitespace-pre-wrap leading-relaxed">
             {linked?.body || (item.kind === 'Automations' ? 'Missing playbook' : item.body)}
           </p>
@@ -218,6 +228,7 @@ export function LibraryPreview({
               repo: library.repo,
               title: title.trim(),
               profile: role,
+              profileId: agent?.id,
               playbook: book?.id,
               references: notes.filter((n) => selected.includes(n.id)).map((n) => n.id),
             })

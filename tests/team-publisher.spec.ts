@@ -1,4 +1,5 @@
-import { test, expect } from '@playwright/test'
+import { expect } from '@playwright/test'
+import { test } from './fixtures/workspace'
 import { join } from 'node:path'
 
 test('an agent finding opens the right thread, local chat stays local and guidance reaches the running job once', async ({
@@ -23,6 +24,7 @@ test('an agent finding opens the right thread, local chat stays local and guidan
     await new Promise((resolve) => setTimeout(resolve, 600))
     await route.fulfill({ response })
   })
+  await page.addInitScript(() => localStorage.setItem('factory.skipWelcome', '1'))
   await page.goto('/')
   await page.getByLabel('New session', { exact: true }).click()
   await page.getByLabel('Session title').fill(title)
@@ -105,8 +107,10 @@ test('an agent finding opens the right thread, local chat stays local and guidan
   await page.getByLabel('Send to Codex').click()
   await expect(log).toContainText('Clamp the final total at zero.')
   await page.reload()
-  await page.getByTitle('Sessions', { exact: true }).click()
-  await page.getByText(title, { exact: true }).first().click()
+  // The clean read-only follow-up is filed automatically. Reopen the same
+  // session from History and verify both results remain attached to their notes.
+  await page.getByTitle('History', { exact: true }).click()
+  await page.getByRole('region', { name: 'Sessions' }).getByText(title, { exact: true }).click()
   await note.last().getByRole('button', { name: 'Open team thread' }).click()
   await checkResult()
   const next = page.locator('.team-message').filter({ hasText: 'The discount exceeds the price.' })

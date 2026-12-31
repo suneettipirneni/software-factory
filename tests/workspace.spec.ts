@@ -15,6 +15,7 @@ test.beforeEach(async ({ page, baseURL }) => {
     data: { key: 'tasks', value: initialTasks },
   })
   expect(response.ok()).toBeTruthy()
+  await page.addInitScript(() => localStorage.setItem('factory.skipWelcome', '1'))
   await page.goto('/')
   await expect(page.locator('.floor.ready')).toBeVisible({ timeout: 18000 })
 })

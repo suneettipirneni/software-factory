@@ -1,4 +1,4 @@
-import { points } from './markers'
+import { points, markerPosition } from './markers'
 import { bubblePosition, type Obstacle } from './bubblePosition'
 import { useFrame, useThree } from '@react-three/fiber'
 import { useEffect, useMemo, type RefObject } from 'react'
@@ -27,7 +27,9 @@ export function SignalProjection({ plane }: { plane: RefObject<HTMLDivElement | 
     const bubble = root.lastElementChild as HTMLElement
     const project = (id?: string) => {
       if (!id) return
-      const mesh = scene.children.find((c) => c.name === 'bot-' + id)
+      const mesh = scene.children.find(
+        (c) => c.name === 'bot-' + id || c.userData.sessions?.includes(id),
+      )
       if (!mesh) return
       pos.copy(mesh.position)
       pos.y += 1.55
@@ -57,7 +59,9 @@ export function SignalProjection({ plane }: { plane: RefObject<HTMLDivElement | 
         h: 136,
       })
       for (const point of points) {
-        pos.set(...point.at).project(camera)
+        pos
+          .set(...markerPosition(point, parent?.getAttribute('data-skin') === 'Factory' ? 'Factory' : 'Office'))
+          .project(camera)
         const half = narrow ? 41 : 61
         avoid.push({
           x: ((pos.x + 1) * size.width) / 2 - half,

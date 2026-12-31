@@ -13,7 +13,9 @@ import type { Preview } from '../../shared/browser'
 import { RunnerNotice } from '../workspace/RunnerNotice'
 import type { ConnectionCheck } from './codex'
 import { assignedAgent, identity } from './identity'
-import { resolveAgent } from '../../shared/pipelines'
+import { agentRole, canAgentWrite, resolveAgent } from '../../shared/pipelines'
+import { staffProject } from '../../shared/production/staffing'
+import { useProjectWork } from '../production/ProjectWork'
 import { withHandoff } from '../workspace/handoff'
 import { blockers } from '../../shared/deliveries'
 import { useState, useRef, useEffect } from 'react'
@@ -27,7 +29,7 @@ import { Tabs, TabsContent, TabsTrigger, TabsList } from '@/components/ui/tabs'
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { Collapsible, CollapsibleTrigger, CollapsibleContent } from '@/components/ui/collapsible'
 import { Dialog, Choice } from '../ui'
-import type { Draft, Library } from '../workspace/library'
+import type { Draft, Library, RecordItem } from '../workspace/library'
 import { composePrompt } from '../workspace/buildPrompt'
 import {
   referenceSelection,
@@ -93,12 +95,22 @@ export function NewTask({
   useEffect(() => () => active.current?.abort(), [])
   const busy = operation.phase !== 'editing' && operation.phase !== 'failed'
   const picker = (window as Window & { showOpenFilePicker?: FilePicker }).showOpenFilePicker
-  const agents = library.list('Agents'),
-    books = library.list('Playbooks'),
-    notes = library.list('Knowledge')
+  const { desk } = useProjectWork()
+  const staffing = desk.data?.staffing
+  const agents = library
+    .list('Agents')
+    .filter((a) => !staffing?.excluded.includes(a.id) && (a.repo === undefined || a.repo === repo))
+  const books = library.list('Playbooks')
+  const notes = library.list('Knowledge')
   const [selectedId, selectAgent] = useState(() => assignedAgent(agents, queued || draft)?.id)
+  // A replacement or changed profile must receive a fresh grant, even with the same ID.
+  const [writeFor, allowWrite] = useState<RecordItem>()
+  function assign(id?: string) {
+    allowWrite(undefined)
+    selectAgent(id)
+  }
   function profile(name: string) {
-    selectAgent(resolveAgent(agents, name)?.id)
+    assign(resolveAgent(agents, name)?.id)
   }
   const [playbook, book] = useState(draft.playbook)
   const [title, setTitle] = useState(draft.title || '')
@@ -151,7 +163,6 @@ export function NewTask({
     if (!draft.browser && linkInPrompt(text) !== browserUrl) setReattached(undefined)
     setInstructions(text)
   }
-  const [access, mode] = useState('Read only')
   const [context, setContext] = useState(draft.references ?? (draft.note ? [draft.note] : []))
   const [accepted, accept] = useState<string>()
   const [preview, rememberPreview] = useState<ReferenceSource>()
@@ -162,6 +173,17 @@ export function NewTask({
   const original = preview ?? queued ?? store.tasks.find((t) => t.id === draft.referenceSource)
   const selection = referenceSelection(notes, repo, context, original)
   const specialist = agents.find((a) => a.id === selectedId)
+  const writable = !!specialist && canAgentWrite(agents, repo, identity(specialist),staffing?.excluded)
+  const access = writable && writeFor === specialist ? 'Workspace write' : 'Read only'
+  const builder =
+    specialist && !writable
+      ? staffProject(
+          agents.filter((agent) => canAgentWrite(agents, repo, identity(agent))),
+          [title, brief].join('\n'),
+          desk.data?.experience?.stack ?? [],
+          staffing,
+        ).builders[0]
+      : undefined
   const automation = library
     .list('Automations')
     .find((item) => item.repo === repo && item.id === draft.automationId && item.body === playbook)
@@ -329,7 +351,10 @@ export function NewTask({
                             parent: draft.parent,
                             title: title.trim(),
                             repo,
-                            access: access === 'Read only' ? 'read-only' : 'workspace-write',
+                            access:
+                              tab === 'live' && access === 'Workspace write'
+                                ? 'workspace-write'
+                                : 'read-only',
                             model: specialist.model,
                             effort: specialist.effort || 'medium',
                             ...identity(specialist),
@@ -611,9 +636,33 @@ export function NewTask({
                           <Choice
                             label="Access"
                             value={access}
-                            onChange={mode}
-                            options={['Read only', 'Workspace write']}
+                            onChange={(value) =>
+                              allowWrite(
+                                writable && value === 'Workspace write' ? specialist : undefined,
+                              )
+                            }
+                            options={writable ? ['Read only', 'Workspace write'] : ['Read only']}
                           />
+                          {specialist && !writable && (
+                            <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
+                              <span>
+                                {specialist.jobTitle || agentRole(specialist)} · Only Builders can
+                                edit files.
+                              </span>
+                              {builder && (
+                                <Button
+                                  type="button"
+                                  variant="outline"
+                                  className="h-auto max-w-full whitespace-normal wrap-anywhere"
+                                  size="sm"
+                                  disabled={busy}
+                                  onClick={() => assign(builder.id)}
+                                >
+                                  Switch to {builder.name} · {builder.jobTitle || 'Builder'}
+                                </Button>
+                              )}
+                            </div>
+                          )}
                           <FieldDescription>
                             {unavailable ? (
                               'Drafts stay in this checkout until you start them.'

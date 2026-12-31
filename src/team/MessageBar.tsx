@@ -47,6 +47,7 @@ const preview = { img: () => null }
 type Props = {
   recipients?: { repo: string; agents: RecordItem[] }
   holdSend: boolean
+  goalAction?: { kind: 'resume' | 'stop' | 'proposal' | 'steer'; send: () => void }
   ask?: () => void
   postOnly?: boolean
   automatic?: { queued: boolean; name: string; send: () => void }
@@ -83,6 +84,7 @@ export function MessageBar({
   direct,
   recipients,
   holdSend,
+  goalAction,
   ask,
   postOnly,
   automatic,
@@ -113,6 +115,8 @@ export function MessageBar({
     draft,
     edit,
     send: () => {
+      // The goal banner owns the sole primary action while it is visible.
+      if (goalAction) return goalAction.send()
       if (!blocked && !holdSend) (ask ?? automatic?.send ?? send)()
     },
     back,
@@ -193,13 +197,21 @@ export function MessageBar({
           ))}
           <DropdownMenuSeparator />
           <p className="px-2 py-1 text-xs text-muted-foreground">
-            {holdSend
-              ? 'Post only skips an agent reply'
-              : ask
-                ? 'Enter asks'
-                : automatic || direct
-                  ? 'Enter sends'
-                  : 'Enter posts'}{' '}
+            {goalAction?.kind === 'stop'
+              ? 'Enter stops work'
+              : goalAction?.kind === 'resume'
+                ? 'Enter replies and resumes'
+                : goalAction?.kind === 'steer'
+                  ? 'Enter updates the brief'
+                  : goalAction
+                    ? 'Enter replies to the proposal'
+                    : holdSend
+                      ? 'Post only skips an agent reply'
+                      : ask
+                        ? 'Enter asks'
+                        : automatic || direct
+                          ? 'Enter sends'
+                          : 'Enter posts'}{' '}
             · ⇧ Enter adds a line
           </p>
         </DropdownMenuContent>
@@ -253,7 +265,7 @@ export function MessageBar({
         </Popover>
       )}
       <span className="team-write-space" />
-      {!direct && (
+      {!direct && !goalAction && (
         <Button
           className="team-discuss"
           size="sm"
@@ -270,43 +282,45 @@ export function MessageBar({
       <span role="status" className="sr-only">
         {saving ? 'Saving message' : saved ? 'Message saved' : ''}
       </span>
-      <Button
-        size="sm"
-        variant={postOnly || automatic ? 'ghost' : 'default'}
-        className="team-post"
-        data-saved={saved || undefined}
-        title={
-          automatic || ask || holdSend
-            ? 'Post without an agent reply'
-            : direct
-              ? direct === 'queue'
-                ? 'Queue for agent (Enter)'
-                : 'Send to agent (Enter)'
-              : 'Post a message locally (Enter)'
-        }
-        disabled={!draft.trim() || orphan || locked || blocked}
-        onClick={send}
-      >
-        {saving ? (
-          <Spinner aria-hidden className="motion-reduce:animate-none" />
-        ) : saved ? (
-          <Check />
-        ) : !automatic && !postOnly ? (
-          <Send />
-        ) : null}
-        {saving
-          ? 'Saving'
-          : saved
-            ? 'Saved'
-            : direct === 'queue'
-              ? 'Queue'
+      {!goalAction && (
+        <Button
+          size="sm"
+          variant={postOnly || automatic ? 'ghost' : 'default'}
+          className="team-post"
+          data-saved={saved || undefined}
+          title={
+            automatic || ask || holdSend
+              ? 'Post without an agent reply'
               : direct
-                ? 'Send'
-                : postOnly
-                  ? 'Post only'
-                  : 'Post'}
-      </Button>
-      {automatic && (
+                ? direct === 'queue'
+                  ? 'Queue for agent (Enter)'
+                  : 'Send to agent (Enter)'
+                : 'Post a message locally (Enter)'
+          }
+          disabled={!draft.trim() || orphan || locked || blocked}
+          onClick={send}
+        >
+          {saving ? (
+            <Spinner aria-hidden className="motion-reduce:animate-none" />
+          ) : saved ? (
+            <Check />
+          ) : !automatic && !postOnly ? (
+            <Send />
+          ) : null}
+          {saving
+            ? 'Saving'
+            : saved
+              ? 'Saved'
+              : direct === 'queue'
+                ? 'Queue'
+                : direct
+                  ? 'Send'
+                  : postOnly
+                    ? 'Post only'
+                    : 'Post'}
+        </Button>
+      )}
+      {!goalAction && automatic && (
         <Button
           size={compact ? 'icon-sm' : 'sm'}
           aria-label={(automatic.queued ? 'Queue for ' : 'Send to ') + automatic.name}

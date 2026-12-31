@@ -1,8 +1,10 @@
+import { useProjectWork } from '../production/ProjectWork'
 import { sessionCode } from '../../shared/sessionCode.ts'
 import type { FrictionItem } from '../workspace/useNotices'
 import { useState } from 'react'
 import { MessagesSquare, CheckCheck, ArrowUpRight, Search, GitBranch } from 'lucide-react'
-import { attentionQueue, filterQueue, categories } from './attention'
+import type { comparisonThreads } from './comparisonThreads'
+import { attentionQueue, filterQueue, categories, type Item } from './attention'
 import { Input } from '@/components/ui/input'
 import { Choice } from '../ui'
 import { Button } from '@/components/ui/button'
@@ -33,6 +35,7 @@ export function useInbox(
   tasks: Task[],
   goals: Goal[],
   issues: FrictionItem[],
+  comparisons: ReturnType<typeof comparisonThreads>,
   initial?: { repo: string; location: Location },
 ) {
   const [read, setRead] = useState(() => stored<string[]>('teamRead', []))
@@ -65,6 +68,7 @@ export function useInbox(
     }
   }
   return {
+    comparisons,
     following,
     follow,
     responseCount: responses.length,
@@ -88,6 +92,7 @@ export function TeamInbox(props: InboxProps) {
 const modes = ['Needs you', 'Unread', 'Following', 'All'] as const
 type Mode = (typeof modes)[number]
 function ProjectInbox({ inbox, openTeam, viewFixes }: InboxProps) {
+  const { openItem } = useProjectWork()
   const { unread, updates, visit, actions } = inbox
   const [open, toggle] = useState(false)
   const [mode, select] = useState<Mode>('All')
@@ -97,6 +102,19 @@ function ProjectInbox({ inbox, openTeam, viewFixes }: InboxProps) {
   const unseen = new Set(unread)
   const byPost = new Map(actions.map((a) => [a.post, a]))
   const activity = new Set(updates)
+  // A review is independent of the source message's read state. Multiple
+  // comparisons can share that message and still require separate decisions.
+  const reviews: Item[] = inbox.comparisons.requests.map((request) => ({
+    post: request.post,
+    comparison: request,
+    action: {
+      post: request.post,
+      kind: request.failed ? 'Failure' : 'Decision',
+      priority: request.failed ? 'High' : 'Normal',
+      reason: request.label + ' · ' + request.detail,
+    },
+  }))
+  const count = actions.length + reviews.length
   const sources = {
     'Needs you': actions.map((a) => a.post),
     Unread: unread,
@@ -107,8 +125,14 @@ function ProjectInbox({ inbox, openTeam, viewFixes }: InboxProps) {
       ...updates.filter((p) => !unseen.has(p)),
     ],
   }
+  const includeReviews = (name: Mode) => name === 'Needs you' || name === 'All'
   const items = filterQueue(
-    (open ? sources[mode] : []).map((post) => ({ post, action: byPost.get(post) })),
+    open
+      ? [
+          ...(includeReviews(mode) ? reviews : []),
+          ...sources[mode].map((post) => ({ post, action: byPost.get(post) })),
+        ]
+      : [],
     query,
     mode === 'Needs you' ? category : 'All types',
   )
@@ -119,7 +143,7 @@ function ProjectInbox({ inbox, openTeam, viewFixes }: InboxProps) {
   }
   function changeOpen(value: boolean) {
     if (value) {
-      show(actions.length ? 'Needs you' : 'All')
+      show(count ? 'Needs you' : 'All')
       search('')
     }
     toggle(value)
@@ -143,8 +167,8 @@ function ProjectInbox({ inbox, openTeam, viewFixes }: InboxProps) {
           aria-label="Team inbox"
           size="icon"
           variant="ghost"
-          className={unread.length || actions.length ? 'attention' : ''}
-          aria-description={actions.length + ' need attention, ' + unread.length + ' unread'}
+          className={unread.length || count ? 'attention' : ''}
+          aria-description={count + ' need attention, ' + unread.length + ' unread'}
         >
           <MessagesSquare />
         </Button>
@@ -190,7 +214,9 @@ function ProjectInbox({ inbox, openTeam, viewFixes }: InboxProps) {
               >
                 {name}
                 <span className="font-mono text-xs text-muted-foreground">
-                  {name === 'Following' ? inbox.responseCount : sources[name].length}
+                  {name === 'Following'
+                    ? inbox.responseCount
+                    : sources[name].length + (includeReviews(name) ? reviews.length : 0)}
                 </span>
               </Button>
             ))}
@@ -245,11 +271,19 @@ function ProjectInbox({ inbox, openTeam, viewFixes }: InboxProps) {
                       : 'No team activity in this project.'}
               </p>
             )}
-            {items.slice(0, limit).map(({ post: p, action }) => (
-              <button key={p.id} data-unread={unseen.has(p)} onClick={() => jump(p)}>
+            {items.slice(0, limit).map(({ post: p, action, comparison }) => (
+              <button
+                key={comparison ? 'comparison-' + comparison.id : p.id}
+                data-unread={!comparison && unseen.has(p)}
+                onClick={() => {
+                  if (!comparison || comparison.question) return jump(p)
+                  toggle(false)
+                  openItem(comparison.decision)
+                }}
+              >
                 <div>
-                  {unseen.has(p) && <span className="sr-only">Unread</span>}
-                  <strong title={p.author}>{p.author}</strong>
+                  {!comparison && unseen.has(p) && <span className="sr-only">Unread</span>}
+                  <strong>{comparison ? 'Compare builds' : p.author}</strong>
                   <span
                     className="inbox-channel truncate"
                     title={p.channel.startsWith('@') ? p.channel : '#' + p.channel}
@@ -266,13 +300,13 @@ function ProjectInbox({ inbox, openTeam, viewFixes }: InboxProps) {
                     p.phase && <span data-work={p.phase}>{p.phase}</span>
                   )}
                 </div>
-                <span className="inbox-subject" title={p.work?.title}>
-                  {p.task !== undefined && (
+                <span className="inbox-subject" title={comparison?.title ?? p.work?.title}>
+                  {!comparison && p.task !== undefined && (
                     <span className="font-mono text-xs text-muted-foreground">
                       {sessionCode(p.task)}{' '}
                     </span>
                   )}
-                  {p.work?.title || p.body}
+                  {comparison?.title || p.work?.title || p.body}
                 </span>
                 {action && <span className="inbox-reason">{action.reason}</span>}
               </button>

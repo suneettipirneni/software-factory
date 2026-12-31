@@ -1,3 +1,9 @@
+import { BoardProvider } from './board/useBoard'
+import { ProjectWork } from './production/ProjectWork'
+import { useProduction } from './production/useProduction'
+import { reviewItems } from './production/reviews'
+import type { Signal } from './production/Forms'
+import { goalStations } from './floor/goalStations'
 import { NewWork } from './workspace/NewWork'
 import { sessionBrief } from './goals/sessionBrief'
 import type { TranscriptJump } from './team/transcriptJump'
@@ -8,28 +14,28 @@ import type { BranchTopic } from '../shared/branchTopic'
 import { StorageWarning } from './workspace/WorkspaceStorage'
 import { useHealthChecks } from './workspace/useWorkspaceHealth'
 import { sessionCode } from '../shared/sessionCode.ts'
-import { Settings as WorkspaceSettings } from './workspace/Settings'
 import { SaveRecoveryDialog } from './workspace/SaveRecoveryDialog'
+import { comparisonThreads } from './team/comparisonThreads'
 import { TeamInbox, useInbox } from './team/Inbox'
 import { buildFeed, threadOf } from './team/feed'
 import { sourceState } from './team/delegate'
-import { CheckoutPicker } from './workspace/CheckoutPicker'
+import { rememberCheckout, showWelcome } from './workspace/recentCheckouts'
 import {
   workspaceId,
+  restoringWorkspace,
   headers,
   connected,
   treeLanding,
+  teamLanding,
   repairLanding,
   discussionLanding,
 } from './workspace/storage'
 import { GitBranch } from 'lucide-react'
-import { WorkspaceInfo } from './workspace/WorkspaceInfo'
 import { useLayout, DeskControls } from './workspace/DeskControls'
 import './workspace/control.css'
 import './workspace/density.css'
-import { Crew } from './workspace/Crew'
 import type { SessionView } from '../shared/contracts'
-import { lazy, Suspense, useEffect, useState } from 'react'
+import { lazy, Suspense, useEffect, useMemo, useState } from 'react'
 import { Plus, Search, Bell, ChevronRight, Target } from 'lucide-react'
 import { MotionConfig } from 'motion/react'
 import { toast } from 'sonner'
@@ -48,20 +54,32 @@ import { useChatBrowser } from './workspace/useChatBrowser'
 import { useTeam } from './team/useTeam'
 import { SplitView } from './workspace/SplitView'
 import { Overview } from './tasks/Overview'
+import { agentRole } from './tasks/identity'
 import { useFriction } from './workspace/useFriction'
 import type { Skin } from './floor/world'
 import type { Zone } from './floor/Floor'
 import { stored, persist } from './workspace/storage'
 import { Projects } from './tasks/Projects'
 import { Floor } from './floor/Floor'
-import { NewTask } from './tasks/NewTask'
 import { useTasks } from './tasks/useTasks'
 import { useConnection } from './tasks/codex'
 import { Navigation, MobileMenu, pages, primary, manage, type View } from './workspace/Navigation'
 import { useLibrary, type Draft } from './workspace/library'
 import type { Task } from './tasks/types'
+const CheckoutPicker = lazy(() =>
+  import('./workspace/CheckoutPicker').then((m) => ({ default: m.CheckoutPicker })),
+)
+const WorkspaceInfo = lazy(() =>
+  import('./workspace/WorkspaceInfo').then((m) => ({ default: m.WorkspaceInfo })),
+)
+const Welcome = lazy(() => import('./workspace/Welcome').then((m) => ({ default: m.Welcome })))
+const WorkspaceSettings = lazy(() =>
+  import('./workspace/Settings').then((m) => ({ default: m.Settings })),
+)
+const NewTask = lazy(() => import('./tasks/NewTask').then((m) => ({ default: m.NewTask })))
 const ProjectFixes = lazy(() => import('./team/ProjectFixes'))
 const TaskList = lazy(() => import('./tasks/TaskList').then((m) => ({ default: m.TaskList })))
+const BoardView = lazy(() => import('./board/BoardView').then((m) => ({ default: m.BoardView })))
 const Team = lazy(() => import('./team/Team').then((m) => ({ default: m.Team })))
 const GoalComposer = lazy(() =>
   import('./goals/GoalComposer').then((m) => ({ default: m.GoalComposer })),
@@ -127,9 +145,20 @@ export default function App() {
       toast.error('The original Team discussion is no longer available.')
   }, [discussion])
   const [repair, setRepair] = useState(repairLanding)
-  const [view, setView] = useState<View>(
-    discussion ? 'Team' : repair ? 'Goals' : treeLanding ? 'Working tree' : 'Factory floor',
+  const [view, setView] = useState<View>(() =>
+    discussion || teamLanding
+      ? 'Team'
+      : repair
+        ? 'Goals'
+        : treeLanding
+          ? 'Working tree'
+          : connected && !restoringWorkspace && showWelcome()
+            ? 'Welcome'
+            : 'Factory floor',
   )
+  useEffect(() => {
+    if (connected) rememberCheckout()
+  }, [])
   useEffect(() => {
     document.title = view + ' · Software Factory'
   }, [view])
@@ -147,7 +176,7 @@ export default function App() {
   const [repo, setRepo] = useState(() => {
     try {
       if (discussion) return discussion.repo
-      if (repair) return 'All projects'
+      if (repair || teamLanding) return 'All projects'
       return sessionStorage.getItem(projectStorageKey) || 'All projects'
     } catch {
       return 'All projects'
@@ -180,7 +209,23 @@ export default function App() {
   const library = useLibrary(modal === 'New session' && draft.repo ? draft.repo : target, store)
   const project = store.tasks.filter((t) => repo === 'All projects' || t.repo === repo)
   const scopedConnection = available && connection?.project === target ? connection : undefined
-  const inbox = useInbox(target, team.posts, project, store.control.goals, issues.items, discussion)
+  const goalConnection = connection?.project === target ? connection : undefined
+  const work = useProduction(goalConnection?.project)
+  const comparisons = work.desk.data?.tickets ?? []
+  const decisions = useMemo(() => reviewItems(work.desk.data), [work.desk.data])
+  const linkedComparisons = useMemo(
+    () => comparisonThreads(team.posts, work.desk.project, work.desk.data, decisions),
+    [team.posts, work.desk.project, work.desk.data, decisions],
+  )
+  const inbox = useInbox(
+    target,
+    team.posts,
+    project,
+    store.control.goals,
+    issues.items,
+    linkedComparisons,
+    discussion,
+  )
   const viewFixes = connection?.project === target ? () => open('Project fixes') : undefined
   function discussTask(task: Task) {
     const rows =
@@ -233,13 +278,59 @@ export default function App() {
   function close() {
     open('')
   }
-  const [brief, setBrief] = useState<ReturnType<typeof sessionBrief>>()
-  const goalConnection = connection?.project === target ? connection : undefined
+  const [requestGoal, setRequestGoal] = useState<
+    | { kind: 'session'; brief: NonNullable<ReturnType<typeof sessionBrief>> }
+    | { kind: 'audit'; project: string; signal: Signal }
+    | { kind: 'new'; project: string }
+  >()
+  const brief = requestGoal?.kind === 'session' ? requestGoal.brief : undefined
+  const goalProject =
+    requestGoal?.kind === 'session' ? requestGoal.brief.project : requestGoal?.project
   function planGoal(source?: ReturnType<typeof sessionBrief>) {
     if (!goalConnection || (source && source.project !== target)) return
-    setBrief(source)
+    setRequestGoal(source ? { kind: 'session', brief: source } : { kind: 'new', project: target })
     open('Plan goal')
   }
+  const decisionCount = due.length + decisions.length
+  function openTicket(id: string) {
+    navigate('Goals')
+    chooseGoal(id)
+  }
+  function audit() {
+    if (!goalConnection) return
+    setRequestGoal({
+      kind: 'audit',
+      project: target,
+      signal: {
+        audit: true,
+        title: 'Audit agent rules',
+        source: 'AGENTS.md',
+        claim:
+          'Replace enforceable agent instructions with types, lint or regression tests. Verify five isolated mutations and list which tests catch them. Keep judgment calls and operator constraints.',
+      },
+    })
+    open('Plan goal')
+  }
+  const projectWork = {
+    ...work,
+    openTicket,
+    audit,
+    decisions,
+    stations: goalStations(work.desk.data, decisions),
+    openLanding: () => {
+      navigate('Goals')
+      work.visit('Landing')
+    },
+    openSkills: () => {
+      navigate('Knowledge')
+      work.visit('Skills')
+    },
+    openTrials: (id?: string) => {
+      navigate('Knowledge')
+      work.visit('Trials', id)
+    },
+  }
+
   const [goalId, chooseGoal] = useState<string>()
   const [teamId, chooseTeam] = useState<string>()
   const [runVisit, visitRun] = useState(0)
@@ -247,6 +338,8 @@ export default function App() {
   const [branchItem, inspectBranch] = useState<BranchTopic>()
   const [sourceRef, focusSource] = useState<string>()
   function navigate(page: View) {
+    setRequestGoal(undefined)
+    work.visit('Work')
     setRepair(undefined)
     inspectBranch(undefined)
     inspectGitHub(undefined)
@@ -349,7 +442,31 @@ export default function App() {
       store.setWarning('')
     }
   }, [store.warning])
-  return (
+  const floorManager = library
+    .list('Agents')
+    .find(
+      (agent) =>
+        agent.jobTitle === 'Delivery manager' &&
+        agentRole(agent) === 'Lead' &&
+        !work.desk.data?.staffing?.excluded.includes(agent.id),
+    )
+  const floorChannel = floorManager ? '@' + floorManager.id : 'general'
+  const floorDraft = team.drafts.find(
+    (draft) => draft.repo === target && draft.channel === floorChannel && !draft.parent,
+  )
+  function openFloorDraft(text?: string) {
+    // Resume the original destination as-is, including reply targets and attachments.
+    if (text !== undefined) {
+      if (floorDraft || !text.trim() || text.trim().length > 2000) return
+      if (!team.editDraft({ repo: target, channel: floorChannel }, text.trim())) {
+        toast.error('Could not open the Team draft. Your text is still here.')
+        return
+      }
+    }
+    inbox.visit({ channel: floorChannel }, target)
+    navigate('Team')
+  }
+  const workspace = (
     <MotionConfig
       reducedMotion={moving ? 'user' : 'always'}
       transition={{ duration: 0.19, ease: 'easeOut' }}
@@ -368,12 +485,15 @@ export default function App() {
           counts={{
             Team: inbox.unread.length,
             Sessions: project.filter((t) => t.stage !== 'Done').length,
-            'Needs review': due.length,
-            Goals: store.control.goals.filter(
-              (g) =>
-                (g.status === 'running' || !!g.proposal) &&
-                (repo === 'All projects' || g.repo === repo),
-            ).length,
+            'Needs review': decisionCount,
+            Goals:
+              comparisons.filter((t) => t.phase === 'researching' || t.phase === 'building')
+                .length +
+              store.control.goals.filter(
+                (g) =>
+                  (g.status === 'running' || !!g.proposal) &&
+                  (repo === 'All projects' || g.repo === repo),
+              ).length,
             Friction: issues.items.filter((i) => !i.done).length,
           }}
         >
@@ -446,7 +566,7 @@ export default function App() {
               variant="ghost"
               title="Review inbox"
               size="icon"
-              className={due.length ? 'attention' : ''}
+              className={decisionCount ? 'attention' : ''}
               onClick={() => navigate('Needs review')}
             >
               <Bell />
@@ -471,6 +591,10 @@ export default function App() {
                 <>
                   {view === 'Factory floor' && !selected && (
                     <Overview
+                      key={target}
+                      manager={floorManager?.name}
+                      draftState={floorDraft ? 'resume' : 'compose'}
+                      discuss={openFloorDraft}
                       layout={desk.layout}
                       launch={(name) => navigate(name as View)}
                       start={start}
@@ -611,9 +735,28 @@ export default function App() {
                   name={view}
                   close={() => navigate(view === 'Factory floor' ? 'Sessions' : 'Factory floor')}
                 >
-                  {view === 'Factory floor' ? (
+                  {view === 'Welcome' ? (
+                    <Welcome
+                      project={connection?.project}
+                      pending={decisionCount}
+                      review={() => navigate('Needs review')}
+                      team={() => {
+                        setRepo('All projects')
+                        navigate('Team')
+                      }}
+                      floor={() => navigate('Factory floor')}
+                      browse={() => open('worktrees')}
+                    />
+                  ) : view === 'Factory floor' ? (
                     <>
                       <Floor
+                        key={target}
+                        crew={desk.layout.crew}
+                        start={start}
+                        message={(id) => {
+                          inbox.visit({ channel: '@' + id }, target)
+                          navigate('Team')
+                        }}
                         skin={skin}
                         changeSkin={changeSkin}
                         tasks={tasks}
@@ -627,15 +770,9 @@ export default function App() {
                         toggleMotion={() => setMoving(!moving)}
                         friction={issues.items.filter((i) => !i.done).length}
                       />
-                      {desk.layout.crew && !selected && !expanded && (
-                        <Crew
-                          agents={library.list('Agents')}
-                          tasks={tasks}
-                          start={start}
-                          show={show}
-                        />
-                      )}
                     </>
+                  ) : view === 'Board' ? (
+                    <BoardView key={target} />
                   ) : view === 'Teams' ? (
                     <Teams
                       library={library}
@@ -646,6 +783,10 @@ export default function App() {
                     />
                   ) : view === 'Goals' ? (
                     <Goals
+                      showPost={(post) => {
+                        inbox.visit({ ...threadOf(post), focus: post.id }, target)
+                        navigate('Team')
+                      }}
                       demoActions={demoActions}
                       key={JSON.stringify([target, goalId])}
                       launchEnabled={available}
@@ -784,6 +925,7 @@ export default function App() {
                     />
                   ) : view === 'Team' ? (
                     <Team
+                      openTicket={openTicket}
                       sendReviewNote={sendReviewNote}
                       demoActions={demoActions}
                       viewFixes={viewFixes}
@@ -849,7 +991,7 @@ export default function App() {
                     <Operations
                       update={store.update}
                       start={start}
-                      key={view + repo}
+                      key={view + repo + target}
                       view={view}
                       tasks={project}
                       show={show}
@@ -903,9 +1045,11 @@ export default function App() {
             />
           </Suspense>
         )}
-        {modal === 'Plan goal' && goalConnection && (!brief || brief.project === target) && (
+        {modal === 'Plan goal' && goalConnection && goalProject === target && (
           <Suspense fallback={null}>
             <GoalComposer
+              signal={requestGoal?.kind === 'audit' ? requestGoal.signal : undefined}
+              onTicket={openTicket}
               connection={goalConnection}
               teams={library.pipelines}
               agents={library.list('Agents')}
@@ -913,6 +1057,7 @@ export default function App() {
               launchEnabled={available}
               seed={brief?.seed}
               fromSession={brief?.session}
+              fromJob={brief?.job}
               close={close}
               started={(goal) => {
                 navigate('Goals')
@@ -922,63 +1067,69 @@ export default function App() {
           </Suspense>
         )}
         {modal === 'New session' && (
-          <NewTask
-            runner={runner}
-            draft={draft}
-            close={close}
-            repo={draft.repo || target}
-            add={(t) => {
-              if (
-                draft.delegation &&
-                !draft.queued &&
-                t.repo === draft.repo &&
-                t.source !== 'Transcript'
-              ) {
-                const location = {
-                  channel: draft.delegation.channel,
-                  parent: draft.delegation.root,
-                }
-                // The session owns its thread link. A separate assignment write
-                // could survive a queue conflict and attach another window's job.
-                inbox.visit(location, t.repo)
-                navigate('Team')
-              } else if (t.browser) navigate('Browser')
-              else if (!draft.browser) navigate('Factory floor')
-              show(t)
-            }}
-            store={store}
-            library={library}
-            connection={connection}
-          />
+          <Suspense fallback={null}>
+            <NewTask
+              runner={runner}
+              draft={draft}
+              close={close}
+              repo={draft.repo || target}
+              add={(t) => {
+                if (
+                  draft.delegation &&
+                  !draft.queued &&
+                  t.repo === draft.repo &&
+                  t.source !== 'Transcript'
+                ) {
+                  const location = {
+                    channel: draft.delegation.channel,
+                    parent: draft.delegation.root,
+                  }
+                  // The session owns its thread link. A separate assignment write
+                  // could survive a queue conflict and attach another window's job.
+                  inbox.visit(location, t.repo)
+                  navigate('Team')
+                } else if (t.browser) navigate('Browser')
+                else if (!draft.browser) navigate('Factory floor')
+                show(t)
+              }}
+              store={store}
+              library={library}
+              connection={connection}
+            />
+          </Suspense>
         )}
-        {modal === 'worktrees' && <CheckoutPicker close={close} />}
-        {modal === 'Workspace' && (
-          <WorkspaceInfo
-            runner={runner}
-            connection={connection}
-            tasks={store.tasks}
-            close={close}
-            navigate={navigate}
-            show={show}
-          />
-        )}
+        <Suspense fallback={null}>
+          {modal === 'worktrees' && <CheckoutPicker close={close} />}
+          {modal === 'Workspace' && (
+            <WorkspaceInfo
+              runner={runner}
+              connection={connection}
+              tasks={store.tasks}
+              close={close}
+              navigate={navigate}
+              show={show}
+            />
+          )}
+        </Suspense>
         {modal === 'Settings' && (
-          <WorkspaceSettings
-            close={close}
-            desk={desk}
-            tasks={store.tasks}
-            runner={runner}
-            available={available}
-            skin={skin}
-            changeSkin={changeSkin}
-            moving={moving}
-            setMoving={setMoving}
-            samples={(on) => {
-              store.samples(on)
-              setRepo('All projects')
-              setId(undefined)
-            }}
-          />
+          <Suspense fallback={null}>
+            <WorkspaceSettings
+              close={close}
+              desk={desk}
+              tasks={store.tasks}
+              runner={runner}
+              available={available}
+              skin={skin}
+              changeSkin={changeSkin}
+              moving={moving}
+              setMoving={setMoving}
+              samples={(on) => {
+                store.samples(on)
+                setRepo('All projects')
+                setId(undefined)
+              }}
+            />
+          </Suspense>
         )}
         <CommandDialog
           open={modal === 'Search'}
@@ -1040,12 +1191,29 @@ export default function App() {
                   ))}
                 </CommandGroup>
               )}
+              {!!comparisons.length && (
+                <CommandGroup heading="Goals">
+                  {comparisons.map((t) => (
+                    <CommandItem
+                      key={t.id}
+                      value={'Goal ' + t.title + ' ' + t.id}
+                      keywords={[t.claim, t.source]}
+                      onSelect={() => openTicket(t.id)}
+                    >
+                      <Target />
+                      {t.title}
+                    </CommandItem>
+                  ))}
+                </CommandGroup>
+              )}
               <CommandGroup heading="Pages">
-                {Object.keys({ ...primary, ...manage }).map((p) => (
-                  <CommandItem key={p} onSelect={() => navigate(p as View)}>
-                    {p}
-                  </CommandItem>
-                ))}
+                {Object.keys({ ...primary, ...manage })
+                  .filter((p) => connected || p !== 'Welcome')
+                  .map((p) => (
+                    <CommandItem key={p} onSelect={() => navigate(p as View)}>
+                      {p}
+                    </CommandItem>
+                  ))}
               </CommandGroup>
               <CommandGroup heading="Sessions">
                 {project.map((t) => (
@@ -1064,5 +1232,61 @@ export default function App() {
         </CommandDialog>
       </div>
     </MotionConfig>
+  )
+  return (
+    <ProjectWork.Provider value={projectWork}>
+      <BoardProvider
+        project={goalConnection?.project}
+        agents={library.list('Agents')}
+        active={
+          view === 'Board' ||
+          view === 'Factory floor' ||
+          view === 'Goals' ||
+          view === 'Needs review'
+        }
+        chat={view === 'Team'}
+        openBoard={() => navigate('Board')}
+        discuss={(issue) => {
+          const ticket = comparisons.find((t) => t.id === issue.ticket)
+          const source = ticket?.origins?.find((o) => o.kind === 'team')
+          if (
+            source?.kind === 'team' &&
+            team.posts.some((p) => p.repo === target && p.id === source.thread.selected)
+          ) {
+            const { channel, selected, root } = source.thread
+            inbox.visit(
+              { channel, parent: channel.startsWith('@') ? undefined : root, focus: selected },
+              target,
+            )
+          } else {
+            const manager = library
+              .list('Agents')
+              .find(
+                (a) =>
+                  a.jobTitle === 'Delivery manager' &&
+                  !work.desk.data?.staffing?.excluded.includes(a.id),
+              )
+            const channel = manager ? '@' + manager.id : 'general'
+            if (team.drafts.some((d) => d.repo === target && d.channel === channel && !d.parent)) {
+              toast.info(
+                'Your earlier draft is still here. Send or clear it before discussing ' +
+                  issue.id +
+                  '.',
+              )
+            } else {
+              const title = 'Can we take on ' + issue.id + '? ' + issue.title
+              team.editDraft(
+                { repo: target, channel },
+                [title, issue.description].filter(Boolean).join('\n'),
+              )
+            }
+            inbox.visit({ channel }, target)
+          }
+          navigate('Team')
+        }}
+      >
+        {workspace}
+      </BoardProvider>
+    </ProjectWork.Provider>
   )
 }

@@ -6,6 +6,7 @@ test('floor loads without transcript tooling and caches only fingerprinted app a
   page,
   baseURL,
 }) => {
+  await page.addInitScript(() => localStorage.setItem('factory.skipWelcome', '1'))
   const shell = await page.goto('/')
   await expect(page.locator('.floor.ready')).toBeVisible({ timeout: 25000 })
   expect(shell?.headers()['cache-control']).toBe('no-store')

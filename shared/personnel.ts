@@ -1,0 +1,73 @@
+// A name is editable display text. Dispatch and history must keep using the profile id.
+const names = [
+  'Ada',
+  'Aisha',
+  'Alex',
+  'Alma',
+  'Amir',
+  'Ana',
+  'Arjun',
+  'Avery',
+  'Ben',
+  'Camila',
+  'Chen',
+  'Clara',
+  'Daniel',
+  'Dev',
+  'Eli',
+  'Elena',
+  'Emi',
+  'Ezra',
+  'Farah',
+  'Finn',
+  'Grace',
+  'Hana',
+  'Hugo',
+  'Iris',
+  'Isaac',
+  'Jae',
+  'Jamie',
+  'Jordan',
+  'Kai',
+  'Keira',
+  'Lena',
+  'Leo',
+  'Luca',
+  'Malik',
+  'Maya',
+  'Mei',
+  'Milo',
+  'Mina',
+  'Nadia',
+  'Nico',
+  'Noah',
+  'Nora',
+  'Omar',
+  'Oscar',
+  'Priya',
+  'Ravi',
+  'Remy',
+  'Riya',
+  'Rosa',
+  'Sam',
+  'Sara',
+  'Sofia',
+  'Theo',
+  'Uma',
+  'Vera',
+  'Will',
+  'Yara',
+  'Yuki',
+  'Zara',
+  'Zoe',
+]
+
+export function firstName(taken: readonly string[] = []): string {
+  const used = new Set(taken.map((name) => name.trim().toLowerCase()))
+  const available = names.filter((name) => !used.has(name.toLowerCase()))
+  if (available.length) return available[Math.floor(Math.random() * available.length)]
+  const base = names[Math.floor(Math.random() * names.length)]
+  let suffix = 2
+  while (used.has(base.toLowerCase() + ' ' + suffix)) suffix++
+  return base + ' ' + suffix
+}

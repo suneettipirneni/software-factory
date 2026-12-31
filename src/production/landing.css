@@ -1,0 +1,209 @@
+.production .land {
+  container-type: inline-size;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  min-width: 0;
+  width: 100%;
+  overflow-wrap: anywhere;
+  border: 0;
+  background: none;
+  padding: 0;
+  line-height: 1.5;
+  font-size: 13px;
+  --land-line: 1px solid var(--border);
+  --land-inset: 12px;
+}
+.land svg {
+  width: 15px;
+  height: 15px;
+  flex: none;
+}
+.land .land-pass {
+  color: var(--success);
+}
+.land .land-fail {
+  color: var(--destructive);
+}
+.land-heading,
+.land-heading h3,
+.land-heading strong,
+.land-target,
+.land-commit,
+.land-history > strong,
+.production .land summary {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  min-width: 0;
+}
+.land-heading {
+  justify-content: space-between;
+  flex-wrap: wrap;
+}
+.land-heading h3 svg {
+  width: 18px;
+  height: 18px;
+  color: var(--primary);
+}
+.land-target {
+  font-size: 12px;
+  margin-top: 4px;
+}
+.land-panel {
+  border: var(--land-line);
+  border-radius: 8px;
+  min-width: 0;
+  overflow: clip;
+}
+.land-panel > .land-heading,
+.land-guide,
+.land-output,
+.land-receipt {
+  padding: 10px var(--land-inset);
+}
+.land-panel > .land-heading {
+  background: var(--muted);
+}
+.land-panel > details + details,
+.land-panel > .land-guide,
+.land-panel > .land-receipt,
+.land-checks > * {
+  border-top: var(--land-line);
+}
+.production .land details details {
+  margin: 0;
+}
+.production .land details > summary {
+  list-style: none;
+  margin: 0;
+  min-height: 28px;
+  cursor: pointer;
+  font-size: 12px;
+  color: var(--muted-foreground);
+}
+.land summary::-webkit-details-marker {
+  display: none;
+}
+.production .land summary:hover {
+  color: var(--foreground);
+}
+.land summary:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: -2px;
+}
+.land details[open] > summary > .lucide-chevron-right {
+  transform: rotate(90deg);
+}
+.land details[open] > summary > .lucide-plus {
+  transform: rotate(45deg);
+}
+.land-commit,
+.land-checks > [role='alert'] {
+  padding: 8px var(--land-inset);
+  color: var(--muted-foreground);
+}
+.land .land-commit code {
+  color: inherit;
+}
+.production .land :is(.land-change, .land-result) {
+  display: grid;
+  align-items: center;
+  grid-template-columns: 15px minmax(0, 1fr) auto 15px;
+  padding: 9px var(--land-inset);
+  font-size: 12px;
+  color: var(--muted-foreground);
+  gap: 8px;
+}
+.production .land .land-result {
+  grid-template-columns: 15px minmax(0, 1fr) 89px 94px 15px;
+  font-variant-numeric: tabular-nums;
+}
+.land-result span + span {
+  text-align: right;
+}
+.land :is(.land-change, .land-result) strong {
+  font-size: 13px;
+  color: var(--foreground);
+}
+.land summary:is(.land-change, .land-result):hover {
+  background: var(--muted);
+}
+.production .land .land-receipt > summary {
+  color: var(--primary);
+  font-weight: 550;
+}
+.production .land .land-receipt form {
+  display: grid;
+  gap: 10px;
+  padding: 8px 0 4px;
+  border: 0;
+  background: none;
+}
+.land .land-guide p,
+.land-history {
+  font-size: 12px;
+}
+.land-guide > strong {
+  display: block;
+  margin-bottom: 4px;
+}
+.land .land-guide pre {
+  margin: 8px 0;
+}
+.land-history > strong {
+  margin-bottom: 6px;
+}
+.land-history > details > summary {
+  padding: 6px 0;
+  text-transform: capitalize;
+}
+.land-history > details > summary code {
+  margin-left: auto;
+  text-transform: none;
+}
+@container (max-width:430px) {
+  .land-panel {
+    --land-inset: 9px;
+  }
+  .production .land .land-result {
+    grid-template-columns: 15px minmax(0, 1fr) auto 15px;
+    row-gap: 0;
+  }
+  .land-result span + span {
+    grid-area: 2 / 3;
+  }
+  .land-result .lucide-chevron-right {
+    grid-area: 1 / 4 / 3;
+  }
+}
+
+.production .land h3 {
+  margin: 0;
+  font-size: clamp(20px, 3cqw, 25px);
+  font-weight: 590;
+  line-height: 1.23;
+  letter-spacing: -0.035em;
+}
+.production .land pre {
+  font: 12px/1.6 var(--font-mono);
+  padding: 10px;
+  background: var(--background);
+  border-radius: 6px;
+  max-height: 330px;
+  overflow: auto;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.land-guide pre {
+  user-select: all;
+}
+.land p {
+  color: var(--muted-foreground);
+}
+.land .land-checks [role='alert'] {
+  color: var(--warning);
+}
+.land-panel :is(strong, code, details, form, label) {
+  min-width: 0;
+}

@@ -9,6 +9,7 @@
 }
 .shell-group .workspace-pane {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   grid-template-rows: var(--bar-height) minmax(0, 1fr);
   height: 100%;
   min-width: 0;
@@ -249,6 +250,29 @@ h3 {
 .topbar .path-arrow {
   width: 13px;
   color: #666976;
+}
+/* The shell renders this switch before the checkout picker loads. */
+.topbar button.checkout-selector[data-slot] {
+  font-size: 12px;
+  max-width: min(18vw, 190px);
+  gap: 5px;
+  height: 27px;
+  color: #c8c5da;
+  padding-inline: 6px;
+}
+.topbar .checkout-selector > svg {
+  color: var(--lilac);
+  width: 14px;
+}
+@media (max-width: 1100px) {
+  .topbar .checkout-selector span {
+    display: none;
+  }
+}
+@media (max-width: 760px) {
+  .topbar .checkout-selector[data-slot] {
+    display: none;
+  }
 }
 .topbar button[title='Repository'] {
   background: none;

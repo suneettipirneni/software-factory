@@ -1,3 +1,6 @@
+import { colleague, missingSpecialists } from './agentProfiles'
+import { useProjectWork } from '../production/ProjectWork'
+import { ProjectKnowledge, KnowledgeTabs } from '../production/Knowledge'
 import { AutomationHistory } from './AutomationHistory'
 import { scheduleState } from '../../shared/libraryScope'
 import { agentRole } from '../tasks/identity'
@@ -39,12 +42,19 @@ const names = {
   Automations: 'automation',
 }
 const descriptions = {
-  Agents: 'Specialize Codex with role instructions, model and reasoning effort.',
+  Agents: 'Add colleagues for parallel work. Search by name, job title, role or expertise.',
   Playbooks: 'Reusable workflows for new sessions and automations.',
   Automations: 'Queue one-time or recurring playbooks for approval while the local service runs.',
   Knowledge: 'Import Markdown or text, compare revisions and attach references to sessions.',
 }
 export function LibraryView(props: Parameters<typeof Resources>[0]) {
+  const { desk } = useProjectWork()
+  if (
+    props.kind === 'Knowledge' &&
+    desk.data &&
+    ['Skills', 'Experiment', 'Trials'].includes(desk.screen)
+  )
+    return <ProjectKnowledge />
   return <Resources key={props.kind + ':' + props.library.repo} {...props} />
 }
 
@@ -83,11 +93,15 @@ function Resources({
   const scopedTasks = tasks.filter((task) => task.repo === library.repo)
   const books = library.list('Playbooks')
   const agents = library.list('Agents')
+  const missing = kind === 'Agents' ? missingSpecialists(library.data) : []
   const items = library
     .list(kind)
     .filter((r) =>
       [
         r.name,
+        r.kind === 'Agents' ? agentRole(r) : '',
+        r.jobTitle,
+        r.expertise?.join(' '),
         r.body,
         r.profile,
         r.repo,
@@ -109,6 +123,7 @@ function Resources({
   const auto = kind === 'Automations'
   function create(values: Partial<RecordItem> = {}) {
     const target = values.kind || kind
+    if (target === 'Agents') return setEdit(colleague(library.data, values))
     const automation = target === 'Automations'
     setEdit({
       id: crypto.randomUUID(),
@@ -116,14 +131,13 @@ function Resources({
       name: '',
       body: automation ? books[0]?.id || '' : '',
       profile: target === 'Playbooks' ? agents[0]?.name : undefined,
-      effort: target === 'Agents' ? 'medium' : undefined,
       cadence: automation ? 'Daily' : undefined,
-      repo: target === 'Agents' ? undefined : library.repo,
+      repo: library.repo,
       ...values,
     })
   }
   function run(item: RecordItem, title?: string) {
-    if (item.kind === 'Agents') start({ profile: item.name, title })
+    if (item.kind === 'Agents') start({ profile: item.name, profileId: item.id, title })
     if (item.kind === 'Knowledge') start({ note: item.id, title })
     if (item.kind === 'Playbooks')
       start({ playbook: item.id, profile: item.profile, title: title || item.name })
@@ -137,6 +151,7 @@ function Resources({
   }
   return (
     <WorkspacePage className="resource-page" data-collection={kind}>
+      {kind === 'Knowledge' && <KnowledgeTabs />}
       <WorkspaceToolbar>
         <div className="library-context">
           <h2 className="flex items-center gap-2">
@@ -167,6 +182,26 @@ function Resources({
         {kind === 'Knowledge' && (
           <Button variant="outline" onClick={() => open({ kind: 'health' })}>
             <BookOpen data-icon="inline-start" /> Health check
+          </Button>
+        )}
+        {missing.length > 0 && (
+          <Button
+            variant="outline"
+            title={'Add ' + missing.map((profile) => profile.jobTitle).join(', ')}
+            onClick={() => {
+              if (library.addSpecialists()) {
+                setQuery('')
+                toast.success(
+                  'Added ' +
+                    missing.length +
+                    ' specialist' +
+                    (missing.length === 1 ? '' : 's') +
+                    '.',
+                )
+              }
+            }}
+          >
+            Add missing specialists ({missing.length})
           </Button>
         )}
         <ResourceActions kind={kind} library={library} tasks={tasks} create={create} />
@@ -202,7 +237,11 @@ function Resources({
                   >
                     {item.name}
                   </button>
+                  {kind === 'Agents' && <Badge variant="secondary">{agentRole(item)}</Badge>}
                 </CardTitle>
+                {kind === 'Agents' && item.jobTitle && (
+                  <p className="text-sm font-medium [overflow-wrap:anywhere]">{item.jobTitle}</p>
+                )}
                 <CardDescription>
                   {auto
                     ? item.cadence
@@ -219,7 +258,12 @@ function Resources({
                       className="ml-1"
                       variant="ghost"
                       size="xs"
-                      aria-label={'v'+((item.history?.length||0)+1)+' · Version history for ' + item.name}
+                      aria-label={
+                        'v' +
+                        ((item.history?.length || 0) + 1) +
+                        ' · Version history for ' +
+                        item.name
+                      }
                       title="Version history"
                       onClick={() => showHistory(item.id)}
                     >
@@ -229,6 +273,18 @@ function Resources({
                 </CardDescription>
               </CardHeader>
               <CardContent className="flex-1">
+                {kind === 'Agents' && !!item.expertise?.length && (
+                  <ul className="mb-3 flex flex-wrap gap-1" aria-label="Expertise">
+                    {item.expertise.map((area, index) => (
+                      <li
+                        key={index}
+                        className="max-w-full rounded-md bg-muted px-2 py-1 text-xs [overflow-wrap:anywhere]"
+                      >
+                        {area}
+                      </li>
+                    ))}
+                  </ul>
+                )}
                 {auto ? (
                   <>
                     <strong>
@@ -354,7 +410,9 @@ function Resources({
                   })
                 }
               >
-                <Portrait name={book.profile || 'Builder'} />
+                <Portrait
+                  name={agentRole(agents.find((agent) => agent.name === book.profile) ?? book)}
+                />
                 <span>
                   <strong>{book.name}</strong>
                   <small>{book.profile || 'Builder'} · Daily</small>

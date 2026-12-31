@@ -1,18 +1,59 @@
 import { test as base } from '@playwright/test'
 import { copyFile, mkdtemp, realpath, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
-import { join, resolve } from 'node:path'
+import { basename, join, resolve } from 'node:path'
 import type { GitHubReader } from '../../server/ciLaunch'
+import { legacyLibrary } from '../../src/workspace/agentProfiles'
 import { startFactory } from '../../server/service'
+
+// These established workflows address profiles by their original saved names.
+// Keep new suites on the real first-run defaults. An individual describe can
+// opt either way with test.use({ legacyAgents: true | false }).
+const savedRosterSuites = new Set([
+  'agent-flows.spec.ts',
+  'automatic-review.spec.ts',
+  'browser-team.spec.ts',
+  'channel-ask.spec.ts',
+  'channel-replies.spec.ts',
+  'direct-chat.spec.ts',
+  'discussion-setup.spec.ts',
+  'github-discussion.spec.ts',
+  'goal-blocker.spec.ts',
+  'recent-answers.spec.ts',
+  'team-delivery.spec.ts',
+  'team-draft-reload.spec.ts',
+  'team-rerun.spec.ts',
+  'thread-ask.spec.ts',
+  'thread-progress.spec.ts',
+  'workspace.spec.ts',
+])
 
 // Clearing tasks alone does not reset a workspace. On reconnect the renderer
 // restores turns from the goal ledger and any unacknowledged admissions.
 export const test = base.extend<{
+  legacyAgents: boolean | undefined
+  seedRoster: void
   withRecording: boolean
   withArtifact: boolean
   githubRead: GitHubReader | undefined
   rendererDir: string
 }>({
+  legacyAgents: [undefined, { option: true }],
+  seedRoster: [
+    async ({ legacyAgents, request, baseURL }, use, info) => {
+      if (legacyAgents ?? savedRosterSuites.has(basename(info.file))) {
+        if (!baseURL || new URL(baseURL).hostname !== '127.0.0.1')
+          throw Error('A local test workspace is required.')
+        const saved = await request.post('/api/state', {
+          headers: { Origin: new URL(baseURL).origin, 'X-Factory': '1' },
+          data: { key: 'library', value: legacyLibrary() },
+        })
+        if (!saved.ok()) throw Error('Unable to seed saved profiles: ' + (await saved.text()))
+      }
+      await use()
+    },
+    { auto: true },
+  ],
   withRecording: false,
   withArtifact: false,
   rendererDir: resolve('dist'),

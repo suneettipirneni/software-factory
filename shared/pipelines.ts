@@ -206,7 +206,7 @@ export function resolveAgent(agents: RecordItem[], name: string) {
     agents.find((a) => a.id === builtins[name as keyof typeof builtins])
   )
 }
-export function agentRole(agent: RecordItem) {
+export function agentRole(agent: Pick<RecordItem, 'id' | 'role'>) {
   return roles.find((role) => builtins[role] === agent.id) ?? agent.role ?? 'Builder'
 }
 export function identity(agent: RecordItem) {
@@ -222,6 +222,47 @@ export function assignedAgent(
     ? agents.find((a) => a.id === assignment.profileId)
     : resolveAgent(agents, assignment.profile || 'Builder')
 }
+type AgentAssignment = { profileId?: string; profile?: string; profileRole?: string }
+
+// Resolve permissions from saved profiles, never from a requested title or role.
+// A legacy name can identify an agent only when no stable ID was supplied.
+export function canAgentWrite(
+  profiles: RecordItem[],
+  repo: string,
+  assignment: AgentAssignment,
+  excluded: readonly string[] = [],
+): boolean {
+  if (assignment.profileRole !== undefined && assignment.profileRole !== 'Builder') return false
+  const visible = profiles.filter(
+    (a) => a.kind === 'Agents' && (a.repo === undefined || a.repo === repo),
+  )
+  const { profileId, profile } = assignment
+  if (profileId !== undefined ? !profileId.trim() : !profile?.trim()) return false
+  const agent = assignedAgent(visible, assignment)
+  if (!agent || excluded.includes(agent.id) || !agent.id.trim()) return false
+  if (visible.filter((a) => a.id === agent.id).length !== 1) return false
+  if (profileId === undefined && visible.filter((a) => a.name === agent.name).length !== 1)
+    return false
+  if (agent.role && agent.role !== 'Builder') return false
+  if (!agent.role && roles.some((role) => role !== 'Builder' && role === agent.name)) return false
+  return agentRole(agent) === 'Builder'
+}
+
+export function builderRoutingError(
+  team: Pipeline,
+  profiles: RecordItem[],
+  repo: string,
+  excluded: readonly string[] = [],
+): string | undefined {
+  if (team.repo !== undefined && team.repo !== repo) return 'Choose a pipeline for this project.'
+  const available = pipelineAgents(team, profiles)
+  for (const step of team.steps) {
+    if (step.role !== 'Builder') continue
+    if (!canAgentWrite(available, repo, { profileId: step.agent }, excluded))
+      return 'Choose an available Builder for each build step in Teams.'
+  }
+}
+
 export function freezeTeam(team: Pipeline, profiles: RecordItem[]): Snapshot {
   const agents = pipelineAgents(team, profiles)
   return {

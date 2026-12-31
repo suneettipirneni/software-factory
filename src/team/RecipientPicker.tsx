@@ -28,7 +28,10 @@ export function RecipientPicker({
   const choice = prepareRecipients(state, snapshot)
   const selected = open ? state.selected : []
   const visible = profiles.filter((a) =>
-    (a.name + ' ' + agentRole(a)).toLowerCase().includes(filter.trim().toLowerCase()),
+    [a.name, a.jobTitle, agentRole(a), ...(a.expertise ?? [])]
+      .join(' ')
+      .toLowerCase()
+      .includes(filter.trim().toLowerCase()),
   )
   return (
     <Popover
@@ -59,7 +62,7 @@ export function RecipientPicker({
         <PopoverTitle className="px-1 text-sm">Who should reply?</PopoverTitle>
         <Input
           aria-label="Find agents"
-          placeholder="Find by name or role"
+          placeholder="Search by name, job or expertise"
           value={filter}
           onChange={(e) => search(e.target.value)}
         />
@@ -82,7 +85,7 @@ export function RecipientPicker({
                 </span>
                 <span className="truncate">{agent.name}</span>
                 {role !== agent.name && (
-                  <span className="text-xs text-muted-foreground">{role}</span>
+                  <span className="text-xs text-muted-foreground">{agent.jobTitle ?? role}</span>
                 )}
                 {index >= 0 && (
                   <span className="ml-auto grid size-5 place-items-center rounded-full bg-primary text-xs text-primary-foreground">

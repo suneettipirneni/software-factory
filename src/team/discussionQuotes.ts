@@ -46,6 +46,7 @@ export function discussionLinks(repo: string, posts: Update[], tasks: Task[]) {
     )
       return post
   }
+  const finalReplies = new Map<Update, Update>()
   const parents = new Map<Update, Update>()
   const answers = new Map<string, Update>()
   const quotes = new Map<Update, Update>()
@@ -67,7 +68,10 @@ export function discussionLinks(repo: string, posts: Update[], tasks: Task[]) {
         h.from === 'You'
       ) {
         const answer = reply(task, root)
-        if (answer && answer.created >= root.created) answers.set(task.job, answer)
+        if (answer && answer.created >= root.created) {
+          answers.set(task.job, answer)
+          finalReplies.set(answer, root)
+        }
       }
       continue
     }
@@ -80,6 +84,7 @@ export function discussionLinks(repo: string, posts: Update[], tasks: Task[]) {
       if (current && current.created >= root.created) {
         parents.set(current, root)
         answers.set(task.job, current)
+        if (h.turn === h.limit) finalReplies.set(current, root)
         if (root.parent) quotes.set(current, root)
       }
     }
@@ -102,6 +107,7 @@ export function discussionLinks(repo: string, posts: Update[], tasks: Task[]) {
     ) {
       parents.set(current, previous)
       answers.set(task.job, current)
+      if (h.turn === h.limit) finalReplies.set(current, root)
       quotes.set(current, previous)
     }
   }
@@ -158,7 +164,15 @@ export function discussionLinks(repo: string, posts: Update[], tasks: Task[]) {
     const profile = sessions.get(answer.task)?.profileId
     if (profile) recipients.set(answer.id, profile)
   }
-  return { quotes, parents, exchanges: exchanges(parents), supporting, echoes, recipients }
+  return {
+    finalReplies,
+    quotes,
+    parents,
+    exchanges: exchanges(parents),
+    supporting,
+    echoes,
+    recipients,
+  }
 }
 
 export function discussionQuotes(repo: string, posts: Update[], tasks: Task[]) {

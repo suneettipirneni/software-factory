@@ -197,6 +197,20 @@ test('a pipeline scoped to another project cannot dispatch even its read-only Le
 test('restart preserves the proposed Builder and dispatches its exact prompt once for the approved slot', async (t) => {
   const w = await workspace(t, true)
   const roles = ['Lead', 'Builder', 'Builder', 'Tester', 'Reviewer'] as const
+  const roster = await w.post(
+    {
+      key: 'library',
+      value: roles.map((role, i) => ({
+        id: 'a' + i,
+        kind: 'Agents',
+        name: 'Engineer ' + i,
+        role,
+        body: 'Handle ' + role,
+      })),
+    },
+    'state',
+  )
+  assert.equal(roster.status, 200)
   const { id } = await w.start({
     reviewBuilders: true,
     write: true,

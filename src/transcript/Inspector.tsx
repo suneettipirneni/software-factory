@@ -1,3 +1,5 @@
+import { useProjectWork } from '../production/ProjectWork'
+import { fromTask } from '../goals/origins'
 import { sessionBrief } from '../goals/sessionBrief'
 import { standaloneSession } from '../tasks/taskCollection'
 import { recordedWrites, ShellWrites } from './ShellWrites'
@@ -251,6 +253,7 @@ export function Inspector({
   const waiting = blockers(task, tasks)
   const blocked = waiting.length > 0
   const action = scheduleAction(task)
+  const { desk: work, openTicket } = useProjectWork()
   const brief = planGoal && checkoutProject ? sessionBrief(task, checkoutProject) : undefined
   const done = task.stage === 'Done',
     codex = task.source === 'Codex',
@@ -383,6 +386,14 @@ export function Inspector({
             {wide ? <Minimize2 /> : <Maximize2 />}
           </Button>
           <Menu label="Session actions" icon trigger={<Ellipsis />}>
+            {work.data?.tickets
+              .filter((t) => fromTask(t, task, work.project))
+              .map((t) => (
+                <DropdownMenuItem key={t.id} onSelect={() => openTicket(t.id)}>
+                  <Target />
+                  Open goal · {t.title}
+                </DropdownMenuItem>
+              ))}
             {brief && planGoal && (
               <DropdownMenuItem onSelect={() => planGoal(brief)}>
                 <Target />

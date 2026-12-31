@@ -22,6 +22,7 @@ test('CLI setup can be retried with an unsubmitted session intact', async ({ pag
   page.on('request', (r) => {
     if (r.url().endsWith('/api/start')) launches++
   })
+  await page.addInitScript(() => localStorage.setItem('factory.skipWelcome', '1'))
   await page.goto('/')
   await expect(page.getByTitle('Check local Codex setup')).toBeVisible()
   await page.getByLabel('New session', { exact: true }).click()

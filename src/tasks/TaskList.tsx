@@ -1,3 +1,6 @@
+import { useProjectWork } from '../production/ProjectWork'
+import { searchReviews, matchesReview, type ReviewItem } from '../production/reviews'
+import { ProjectReviews } from './ProjectReviews'
 import { useWorkSearch } from './useWorkSearch'
 import { current, type WorkHit } from './workSearch'
 import { sessionCode } from '../../shared/sessionCode.ts'
@@ -65,11 +68,13 @@ function metadataText(task: Task, agent: string) {
 
 // Mount counts only while the menu is open. Some filters scan the full transcript.
 function QueueFilters({
+  decisions,
   rows,
   match,
   filter,
   setFilter,
 }: {
+  decisions: ReviewItem[]
   rows: Task[]
   match: (t: Task, f: string) => boolean
   filter: string
@@ -80,6 +85,7 @@ function QueueFilters({
       {' '}
       {[
         'All',
+        ...(decisions.length || filter === 'Decisions' ? ['Decisions'] : []),
         'Pinned',
         'Active',
         'Live',
@@ -112,7 +118,8 @@ function QueueFilters({
         >
           {f === 'Unknown' ? 'Check prerequisites' : f}
           <span aria-hidden="true" className="ml-auto font-mono text-xs text-muted-foreground">
-            {rows.filter((t) => match(t, f)).length}
+            {rows.filter((t) => match(t, f)).length +
+              decisions.filter((item) => matchesReview(item, f)).length}
           </span>
           {f === filter && <Check />}
         </DropdownMenuItem>
@@ -208,6 +215,16 @@ export function TaskList({
     clear()
   }
   const needle = query.trim().toLowerCase()
+  const { desk, run, decisions: projectDecisions } = useProjectWork()
+  const reviewing = title === 'Needs review'
+  const inbox = reviewing ? projectDecisions : []
+  const decisions =
+    !folder && agent === 'All agents' && (source === 'All sources' || source === 'Local')
+      ? searchReviews(inbox, needle)
+      : []
+  const shownDecisions = decisions.filter((item) => matchesReview(item, filter))
+  if (sort === 'Title') shownDecisions.sort((a, b) => a.title.localeCompare(b.title))
+  const pendingReviews = reviewing && (desk.phase === 'error' || (!desk.data && !!desk.project))
   const candidates = pageRows.filter(
     (t) =>
       (!folder || t.folder === folder) &&
@@ -241,6 +258,7 @@ export function TaskList({
         return true
       })
     : candidates
+  const allMatches = decisions.length + scoped.length
   function matchLine(t: Task) {
     const hit = hits.get(t.id)
     if (!hit) return null
@@ -312,7 +330,7 @@ export function TaskList({
     <section className="tasks" aria-label="Sessions">
       <div className="sessionbar">
         <h2>
-          {title} <Badge variant="secondary">{list.length}</Badge>
+          {title} <Badge variant="secondary">{list.length + shownDecisions.length}</Badge>
         </h2>
         <Input
           className="task-query"
@@ -336,7 +354,13 @@ export function TaskList({
             </>
           }
         >
-          <QueueFilters rows={scoped} match={match} filter={filter} setFilter={setFilter} />
+          <QueueFilters
+            decisions={decisions}
+            rows={scoped}
+            match={match}
+            filter={filter}
+            setFilter={setFilter}
+          />
         </Menu>
         <Menu
           label="Sort sessions"
@@ -375,8 +399,14 @@ export function TaskList({
           </ToggleGroupItem>
         </ToggleGroup>
       </div>
-      {!!pageRows.length && (
-        <SessionPulse page={title} rows={scoped} filter={filter} change={setFilter} />
+      {(!!pageRows.length || !!inbox.length) && (
+        <SessionPulse
+          decisions={decisions.length}
+          page={title}
+          rows={scoped}
+          filter={filter}
+          change={setFilter}
+        />
       )}
       {edit === 'stale' ? (
         <div className="work-search-state" role="alert">
@@ -497,29 +527,51 @@ export function TaskList({
           </>
         )}
       </div>
+      {reviewing && desk.phase === 'error' && (
+        <div role="alert" className="work-search-state">
+          {desk.data ? 'Project decisions may be out of date.' : 'Project decisions unavailable.'}
+          <Button variant="ghost" size="sm" onClick={() => run({ type: 'read' })}>
+            Refresh decisions
+          </Button>
+        </div>
+      )}
+      {pendingReviews && desk.phase === 'loading' && (
+        <div role="status" className="work-search-state">
+          Checking project decisions…
+        </div>
+      )}
+      {!!shownDecisions.length && (
+        <ProjectReviews items={shownDecisions} withSessions={!!list.length} />
+      )}
       {searching && (
         <div role="status" className="work-search-state">
           Searching session history…
         </div>
       )}
-      {!list.length && searching ? null : !list.length ? (
+      {!list.length &&
+      (searching || shownDecisions.length || pendingReviews) ? null : !list.length ? (
         <Empty>
           <EmptyTitle>
             {agent !== 'All agents' && !agents.includes(agent)
               ? 'No sessions for ' + agent + ' in this view'
-              : pageRows.length
-                ? 'No matching sessions'
-                : title === 'History'
-                  ? 'No completed sessions'
-                  : title === 'Needs review'
-                    ? 'No pending reviews'
-                    : 'No sessions yet'}
+              : inbox.length || (reviewing && (needle || filter !== 'All'))
+                ? 'No matching reviews'
+                : pageRows.length
+                  ? 'No matching sessions'
+                  : title === 'History'
+                    ? 'No completed sessions'
+                    : title === 'Needs review'
+                      ? 'No pending reviews'
+                      : 'No sessions yet'}
           </EmptyTitle>
-          {needle && scoped.length ? (
+          {needle && allMatches ? (
             <Button variant="outline" onClick={() => setFilter('All')}>
-              Show {scoped.length} {scoped.length === 1 ? 'match' : 'matches'} in All
+              Show {allMatches} {allMatches === 1 ? 'match' : 'matches'} in All
             </Button>
-          ) : pageRows.length || agent !== 'All agents' ? (
+          ) : pageRows.length ||
+            inbox.length ||
+            (reviewing && (needle || filter !== 'All')) ||
+            agent !== 'All agents' ? (
             <Button variant="outline" onClick={reset}>
               Clear filters
             </Button>

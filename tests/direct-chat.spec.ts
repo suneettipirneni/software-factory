@@ -1,3 +1,4 @@
+import { legacyLibrary } from '../src/workspace/agentProfiles'
 import { test } from './fixtures/workspace'
 import { expect } from '@playwright/test'
 test('direct messages launch once, use prior answers after reload and stay separate from other agents', async ({
@@ -105,7 +106,11 @@ test('a handoff opens a quoted direct draft without auto-sending or overwriting 
   }
   await page.route('**/api/goals', (r) => r.fulfill({ json: [goal] }))
   await page.route('**/api/state', (r) =>
-    r.fulfill({ json: r.request().postDataJSON().key ? { revision: '1' } : { tasks: [t] } }),
+    r.fulfill({
+      json: r.request().postDataJSON().key
+        ? { revision: '1' }
+        : { tasks: [t], library: legacyLibrary() },
+    }),
   )
   let launches = 0
   page.on('request', (r) => {

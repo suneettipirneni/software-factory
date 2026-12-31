@@ -1,0 +1,64 @@
+export type Candidate = 0 | 1
+export type CandidateEvidence = {
+  role: 'builder' | 'reviewer'
+  model: string
+  round: number
+  candidate: Candidate
+  command: string
+  exitCode: number
+  output: string
+  elapsedMs?: number
+  regression?: string
+}
+
+export type CandidateReport = { round: number; candidate: Candidate; text: string }
+export type CandidateResult = {
+  verdict: 'winner' | 'tie' | 'blocked'
+  winner: Candidate | null
+  unanimous?: boolean
+  patch: string
+  alternatives?: [string, string]
+  reports?: CandidateReport[]
+  assessment: string
+  rounds: number
+  evidence: CandidateEvidence[]
+}
+
+// An identical pair has no meaningful A/B choice. Keep both independent
+// journals and the raw tie verdict, including for older saved comparisons.
+export function sharedPatch(result?: CandidateResult) {
+  if (result?.verdict !== 'tie' || !result.alternatives) return
+  const [a, b] = result.alternatives
+  return a && a === b ? a : undefined
+}
+
+type Phase =
+  | 'ready'
+  | 'building'
+  | 'reviewing'
+  | 'correcting'
+  | 'rechecking'
+  | 'finished'
+  | 'failed'
+  | 'cancelled'
+type Event = 'start' | 'built' | 'correct' | 'decide' | 'fail' | 'cancel'
+const transitions: Record<Phase, Partial<Record<Event, Phase>>> = {
+  ready: { start: 'building' },
+  building: { built: 'reviewing' },
+  reviewing: { correct: 'correcting', decide: 'finished' },
+  correcting: { built: 'rechecking' },
+  rechecking: { decide: 'finished' },
+  finished: {},
+  failed: {},
+  cancelled: {},
+}
+
+export function candidateTransition(phase: Phase, event: Event): Phase {
+  if (phase !== 'finished' && phase !== 'failed' && phase !== 'cancelled') {
+    if (event === 'fail') return 'failed'
+    if (event === 'cancel') return 'cancelled'
+  }
+  const next = transitions[phase][event]
+  if (!next) throw Error(`Cannot ${event} while candidate comparison is ${phase}.`)
+  return next
+}

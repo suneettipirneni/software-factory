@@ -6,12 +6,14 @@ import { recordItem, type LocalState, type RecordItem } from '../../shared/contr
 import { toast } from 'sonner'
 export const connected = !!document.querySelector('meta[name=factory-server]')
 const fragment = new URLSearchParams(connected ? location.hash.slice(1) : '')
+export const restoringWorkspace = fragment.has('root') || fragment.has('workspace')
 export const workspaceId = fragment.get('workspace') || 'root'
 const landing = workspaceAddress(fragment)
+export const teamLanding = landing?.phase === 'team'
 export const treeLanding = landing?.phase === 'tree'
 export const repairLanding = landing?.phase === 'repair' ? landing.repair : undefined
 export const discussionLanding = landing?.phase === 'discussion' ? landing.discussion : undefined
-for (const field of ['repair', 'discussion', 'fix', 'tree']) fragment.delete(field)
+for (const field of ['repair', 'discussion', 'fix', 'tree', 'team']) fragment.delete(field)
 const binding = rootBinding(fragment.get('root'))
 const baseHeaders = {
   'Content-Type': 'application/json',
@@ -29,6 +31,7 @@ function remember(id: string, landing?: Landing) {
   if (id === 'root') next.delete('workspace')
   else next.set('workspace', id)
   if (typeof landing === 'string') next.set('repair', landing)
+  else if (landing && 'team' in landing) next.set('team', '1')
   else if (landing && 'tree' in landing) next.set('tree', landing.tree)
   else if (landing) {
     next.set('discussion', landing.root)
@@ -95,7 +98,7 @@ export async function hydrate() {
   const { data, revisions } = await readWorkspace()
   recovery.hydrate(data, revisions)
   Object.assign(state, data)
-  if (treeLanding || landing?.phase === 'discussion' || landing?.phase === 'repair')
+  if (treeLanding || teamLanding || landing?.phase === 'discussion' || landing?.phase === 'repair')
     remember(workspaceId)
 }
 async function readWorkspace(signal?: AbortSignal) {

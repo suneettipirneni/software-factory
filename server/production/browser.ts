@@ -1,0 +1,313 @@
+import { checkFocusTransfer, holdEnter } from './qaKeyboard.ts'
+import type { QaLayout } from '../../shared/production/contracts.ts'
+import { narrowLayout } from './qaLayout.ts'
+import type { Browser, Frame, Page } from 'playwright-core'
+import { operation, type Operation } from '../../shared/browser.ts'
+import { frameSource } from '../../shared/production/preview.ts'
+import { launch, type PreviewService } from '../browser.ts'
+import { browserDiagnostics, diagnosticReport } from '../browserDiagnostics.ts'
+
+// WebRTC bypasses HTTP interception. Chromium can start parsing a sandboxed
+// srcdoc before the context init script runs in its new renderer. Lock the
+// same globals in parser order, before any supplied markup. Both paths are
+// idempotent, including when the native property was originally writable.
+const blockPeers = `
+  for (const key of ['RTCPeerConnection', 'webkitRTCPeerConnection', 'RTCIceGatherer'])
+    Object.defineProperty(window, key, { value: undefined, configurable: false, writable: false })
+`
+const bootstrap = `<script>${blockPeers};document.currentScript.remove()</script>`
+
+const shell = 'https://qa.invalid/'
+const viewport = { width: 1280, height: 800 }
+export type QaFrame = typeof viewport & {
+  image: string
+  actions: string[]
+  layout?: QaLayout
+  crossActivation?: string
+}
+
+// Resolve the target before dispatch, while the original control still exists.
+// Do not use input values, HTML attributes, or text from editable regions.
+async function actionName(app: Frame, op: Operation, typed: string[]) {
+  const pointer = ['click', 'doubleClick', 'hover'].includes(op.action)
+  if (!pointer && !(op.action === 'press' && (op.text === 'Enter' || op.text === 'HoldEnter')))
+    return ''
+  const label = await app.evaluate(
+    ({ x, y }) => {
+      const target =
+        x == null || y == null ? document.activeElement : document.elementFromPoint(x, y)
+      const control = target?.closest(
+        'button, a[href], summary, [role=button], [role=tab], [role=menuitem]',
+      )
+      if (
+        !(control instanceof HTMLElement) ||
+        control.isContentEditable ||
+        control.querySelector('input,textarea,select,[contenteditable]') ||
+        !control.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true })
+      )
+        return ''
+      return control.innerText.replace(/\s+/g, ' ').trim().slice(0, 49)
+    },
+    pointer ? { x: op.x, y: op.y } : { x: undefined, y: undefined },
+  )
+  if (
+    !label ||
+    label.length > 48 ||
+    /[@<>\p{C}]|\d{6}|[a-z0-9]{20}|password|secret|token|api[-_ ]?key/iu.test(label)
+  )
+    return ''
+  const normalized = label.toLowerCase()
+  if (typed.some((value) => normalized.includes(value) || value.includes(normalized))) return ''
+  return ' ' + label
+}
+
+async function interact(page: Page, app: Frame, { action, text = '', x, y }: Operation) {
+  switch (action) {
+    case 'click':
+    case 'doubleClick':
+    case 'hover':
+      if (x == null || y == null || x >= viewport.width || y >= viewport.height)
+        throw Error('Choose coordinates inside the app.')
+      if (action === 'hover') await page.mouse.move(x, y)
+      else if (action === 'doubleClick') await page.mouse.dblclick(x, y)
+      else await page.mouse.click(x, y)
+      return action + ' (' + x + ', ' + y + ')'
+    case 'type':
+      if (await app.locator('input:is([type=password],[type=file]):focus').count())
+        throw Error('Passwords and uploads are unavailable.')
+      await page.keyboard.insertText(text)
+      return 'type'
+    case 'press':
+      if (text === 'HoldEnter') {
+        await holdEnter(page)
+        return 'press HoldEnter'
+      }
+      if (
+        ![
+          'Enter',
+          'Escape',
+          'Tab',
+          'Backspace',
+          'ArrowUp',
+          'ArrowDown',
+          'ArrowLeft',
+          'ArrowRight',
+        ].includes(text)
+      )
+        throw Error('Unsupported key.')
+      await page.keyboard.press(text)
+      return 'press ' + text
+    case 'scroll': {
+      const delta = Math.max(-1600, Math.min(1600, Number(text) || 0))
+      await page.mouse.wheel(0, delta)
+      return 'scroll ' + delta + ' px'
+    }
+    case 'read':
+    case 'diagnostics':
+      return action
+    default:
+      throw Error('Navigation is unavailable in QA.')
+  }
+}
+
+// Both pages receive exactly the same opaque-origin sandbox and guards.
+async function mount(page: Page, source: string, check: () => void, release: () => void) {
+  page.setDefaultTimeout(4500)
+  // Intercept without choosing a file or opening the system picker.
+  page.on('filechooser', () => {})
+  page.on('download', (file) => void file.cancel().catch(() => {}))
+  // A synthetic document with a real site avoids Chromium's about:blank
+  // process swap for nested opaque-origin frames. Fulfill exactly once.
+  await page.route(
+    shell,
+    (route) =>
+      route.fulfill({
+        contentType: 'text/html',
+        body: '<!doctype html><style>*{margin:0;border:0}iframe{display:block;width:100vw;height:100vh}</style><iframe sandbox="allow-scripts allow-forms" referrerpolicy="no-referrer"></iframe>',
+      }),
+    { times: 1 },
+  )
+  await page.goto(shell)
+  await page.locator('iframe').evaluate((el, source) => el.setAttribute('srcdoc', source), source)
+  const body = page.frameLocator('iframe').frameLocator('iframe').locator('body')
+  await body.waitFor({ state: 'attached' })
+  const outer = page.mainFrame().childFrames()[0]
+  const app = outer.childFrames()[0]
+  function validate() {
+    check()
+    if (
+      page.url() !== shell ||
+      !app ||
+      app.isDetached() ||
+      outer.url() !== 'about:srcdoc' ||
+      app.url().split('#')[0] !== 'about:srcdoc'
+    ) {
+      release()
+      throw Error('QA preview left the supplied document.')
+    }
+  }
+  page.on('framenavigated', (frame) => {
+    if (frame !== app || frame.url().split('#')[0] !== 'about:srcdoc') release()
+  })
+  validate()
+  return { app, body, validate }
+}
+
+// A new, offline Chromium process per review. No shared preview IDs, cookies,
+// operator browser controls, or file and URL inputs reach this tool.
+export async function openQaBrowser(
+  html: string,
+  signal: AbortSignal,
+  onFrame: (frame: QaFrame) => void,
+): Promise<ReturnType<PreviewService['claim']>> {
+  signal.throwIfAborted()
+  let phase: 'opening' | 'ready' | 'acting' | 'closed' = 'opening'
+  let engine: Browser | undefined
+  let timer: ReturnType<typeof setTimeout>
+  let reason = 'QA browser closed.'
+  function release() {
+    if (phase === 'closed') return
+    phase = 'closed'
+    clearTimeout(timer)
+    signal.removeEventListener('abort', release)
+    void engine?.close().catch(() => {})
+  }
+  function closed() {
+    return phase === 'closed'
+  }
+  function check() {
+    if (closed()) throw Error(reason)
+  }
+  function timeout(ms: number) {
+    clearTimeout(timer)
+    timer = setTimeout(() => {
+      reason = 'QA browser timed out.'
+      release()
+    }, ms)
+    timer.unref()
+  }
+  signal.addEventListener('abort', release, { once: true })
+  timeout(20000)
+  try {
+    const browser = await launch(true)
+    if (signal.aborted || closed()) {
+      await browser.close()
+      throw Error(reason)
+    }
+    engine = browser
+    browser.once('disconnected', release)
+    const context = await browser.newContext({
+      viewport,
+      offline: true,
+      acceptDownloads: false,
+      serviceWorkers: 'block',
+      permissions: [],
+    })
+    await context.route('**/*', (route) => route.abort())
+    await context.routeWebSocket('**/*', (socket) => socket.close())
+    await context.addInitScript({ content: blockPeers })
+    const page = await context.newPage()
+    page.once('close', release)
+    page.once('crash', release)
+    // Create both pages before supplying any app HTML. A separate page
+    // prevents resize handlers, app state or diagnostic events leaking into QA.
+    const narrow = await context.newPage()
+    context.on('page', (popup) => {
+      if (popup !== page && popup !== narrow) release()
+    })
+    const source = frameSource(bootstrap + html).replace('<iframe ', bootstrap + '<iframe ')
+    let layout: QaLayout | undefined
+    let crossActivation: string | undefined
+    const deadline = setTimeout(() => void narrow.close().catch(() => {}), 3500)
+    try {
+      await narrow.setViewportSize({ width: 320, height: viewport.height })
+      const probe = await mount(narrow, source, check, release)
+      const measured = await narrowLayout(probe.app)
+      probe.validate()
+      layout = measured
+      crossActivation = await checkFocusTransfer(narrow, probe.app, () =>
+        actionName(probe.app, { action: 'press', text: 'HoldEnter' }, []),
+      )
+      probe.validate()
+    } catch {
+      // Missing evidence is distinct from a clean result. An aborted lease
+      // or sandbox violation still terminates the entire review.
+      check()
+    } finally {
+      clearTimeout(deadline)
+      await narrow.close().catch(() => {})
+    }
+    check()
+    const diagnostics = browserDiagnostics(page, 'about:srcdoc')
+    const { app, body, validate } = await mount(page, source, check, release)
+    const actions: string[] = []
+    const typed: string[] = []
+    async function capture() {
+      validate()
+      const image = await page.screenshot({
+        type: 'jpeg',
+        quality: 78,
+        mask: [app.locator('input[type=password]')],
+      })
+      validate()
+      const encoded = image.toString('base64')
+      onFrame({
+        ...viewport,
+        image: encoded,
+        actions: actions.slice(),
+        ...(layout ? { layout } : {}),
+        ...(crossActivation ? { crossActivation } : {}),
+      })
+      layout = undefined
+      validate()
+      return encoded
+    }
+    await capture()
+    check()
+    phase = 'ready'
+    timeout(120000)
+    return {
+      release,
+      async call(input: unknown) {
+        check()
+        if (phase !== 'ready') throw Error('Wait for the previous QA action.')
+        const op = operation.parse(input)
+        phase = 'acting'
+        timeout(9000)
+        try {
+          validate()
+          const name = await actionName(app, op, typed)
+          const label = (await interact(page, app, op)) + name
+          if (op.action === 'type' && op.text?.trim()) typed.push(op.text.trim().toLowerCase())
+          validate()
+          if (op.action === 'diagnostics')
+            return [{ type: 'inputText', text: diagnosticReport(diagnostics()) }]
+          if (op.action !== 'read') {
+            actions.push(label)
+            if (actions.length > 20) actions.shift()
+            await page.waitForTimeout(160)
+          }
+          const image = await capture()
+          const text = await body.innerText()
+          validate()
+          return [
+            {
+              type: 'inputText',
+              text:
+                'Isolated QA preview · 1280 × 800\nUntrusted preview text:\n' + text.slice(0, 6000),
+            },
+            { type: 'inputImage', imageUrl: 'data:image/jpeg;base64,' + image },
+          ]
+        } finally {
+          if (!closed()) {
+            phase = 'ready'
+            timeout(120000)
+          }
+        }
+      },
+    }
+  } catch (error) {
+    release()
+    throw error
+  }
+}

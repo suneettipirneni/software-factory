@@ -1,6 +1,6 @@
 import * as T from 'three'
 import { texture } from './parts'
-export function grid(scene: T.Scene) {
+export function grid(scene: T.Scene, loft = false) {
   const ground = new T.Mesh(
     new T.PlaneGeometry(200, 200),
     new T.ShaderMaterial({
@@ -14,7 +14,7 @@ export function grid(scene: T.Scene) {
  float sparkle=1.-smoothstep(.05,1.6,length(s));
  float glow=1.-smoothstep(.0,6.8,length(v*vec2(.8,1.1)));
  vec3 wash=mix(vec3(.07,.05,.155),vec3(.008,.11,.122),smoothstep(-4.,7.,v.x));
- gl_FragColor=vec4(c+wash*glow+(.011+.028*f)*line+sparkle*.095*f,1.);
+ gl_FragColor=vec4(${loft ? 'c + f * vec3(.086,.018,.008) + wash*glow' : 'c+wash*glow+(.011+.028*f)*line+sparkle*.095*f'},1.);
   }`,
     }),
   )
@@ -27,7 +27,7 @@ export function grid(scene: T.Scene) {
   shadow.rotation.x = -Math.PI / 2
   scene.add(shadow)
 }
-export function setupLighting(scene: T.Scene, software = false) {
+export function setupLighting(scene: T.Scene, software = false, loft = false) {
   // Long rectangular strip lights produce readable gloss on curved black edges.
   // PMREM prefiltering is synchronous on a CPU renderer. Keep the same studio
   // rig at a smaller resolution there so input and transcript paint can proceed.
@@ -65,7 +65,7 @@ export function setupLighting(scene: T.Scene, software = false) {
   scene.environmentIntensity = 1.14
 
   scene.add(new T.HemisphereLight(0xd9e6ff, 0x4d3945, 0.48))
-  const key = new T.DirectionalLight(0xffdeb1, 4.5)
+  const key = new T.DirectionalLight(loft ? 0xffcca3 : 0xffdeb1, loft ? 3.12 : 4.5)
   key.position.set(-6, 9, 5)
   key.castShadow = true
   const resolution = software ? 512 : 1024
@@ -75,10 +75,10 @@ export function setupLighting(scene: T.Scene, software = false) {
   key.shadow.bias = -0.00015
   key.shadow.radius = 4
   scene.add(key)
-  const rim = new T.DirectionalLight(0xa5d6ff, 3.2)
+  const rim = new T.DirectionalLight(loft ? 0xffcbba : 0xa5d6ff, loft ? 2.65 : 3.2)
   rim.position.set(4, 3, -6)
   scene.add(rim)
-  const fill = new T.DirectionalLight(0xcfdfff, 0.82)
+  const fill = new T.DirectionalLight(0xcfdfff, loft ? 1.3 : 0.82)
   fill.position.set(2, 1, 4)
   scene.add(fill)
 }

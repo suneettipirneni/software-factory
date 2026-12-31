@@ -1,3 +1,4 @@
+import { useProjectWork } from '../production/ProjectWork'
 import { ChangingText } from '@/components/ui/changing-text'
 import { useState } from 'react'
 import { ChevronDown, Crosshair } from 'lucide-react'
@@ -26,7 +27,9 @@ export function Workload({
 }) {
   const [onlyPending, setOnlyPending] = useState(false)
   const now = Date.now()
+  const { desk, decisions, stations, openItem } = useProjectWork()
   const { active, queued, pending } = workload(tasks, now)
+  const attentionCount = pending.length + decisions.length
   return (
     <DropdownMenu
       onOpenChange={(open) => {
@@ -42,7 +45,7 @@ export function Workload({
         >
           <span>
             <b>
-              <ChangingText>{active}</ChangingText>
+              <ChangingText>{active + stations.length - decisions.length}</ChangingText>
             </b>{' '}
             active
           </span>
@@ -52,11 +55,11 @@ export function Workload({
             </b>{' '}
             queued
           </span>
-          <span data-alert={pending.length > 0}>
+          <span data-alert={attentionCount > 0}>
             <b>
-              <ChangingText>{pending.length}</ChangingText>
+              <ChangingText>{attentionCount}</ChangingText>
             </b>{' '}
-            {pending.length === 1 ? 'needs' : 'need'} attention
+            {attentionCount === 1 ? 'needs' : 'need'} attention
           </span>
           <ChevronDown />
         </Button>
@@ -69,7 +72,7 @@ export function Workload({
         >
           Needs attention only
         </DropdownMenuCheckboxItem>
-        {onlyPending && !pending.length && (
+        {onlyPending && !attentionCount && (
           <p role="status" className="px-2 py-4 text-xs text-muted-foreground">
             No sessions need attention
           </p>
@@ -77,19 +80,32 @@ export function Workload({
         {sequence.map((zone) => {
           const point = points.find((p) => p.stage === zone)!
           const rows = (onlyPending ? pending : tasks).filter((t) => t.stage === zone)
-          if (onlyPending && !rows.length) return null
-          const count = zone === 'Friction' ? friction : rows.length
+          const work = stations.filter(
+            (s) => s.stage === zone && (!onlyPending || zone === 'Review'),
+          )
+          if (onlyPending && !rows.length && !work.length) return null
+          const count = zone === 'Friction' ? friction : rows.length + work.length
           return (
             <div key={zone}>
               <DropdownMenuItem
                 className="workload-zone"
-                onSelect={() => select(zone, onlyPending ? rows[0].id : undefined)}
+                onSelect={() => select(zone, onlyPending ? rows[0]?.id : undefined)}
               >
                 <point.icon />
                 {zone}
                 <span className="ml-auto">{count}</span>
                 <Crosshair />
               </DropdownMenuItem>
+              {work.map((item) => (
+                <DropdownMenuItem
+                  key={item.id}
+                  disabled={desk.phase === 'writing'}
+                  onSelect={() => openItem(item)}
+                >
+                  <strong className="min-w-0 flex-1 truncate">{item.title}</strong>
+                  <small data-alert={zone === 'Review'}>{item.action}</small>
+                </DropdownMenuItem>
+              ))}
               {rows.map((t) => {
                 const reason = attention(t, now)
                 return (
