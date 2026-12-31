@@ -103,6 +103,7 @@ test('simulated QA browser follows only its open session and distinguishes stale
     const steps = ['Opened preview', ...actions].map((label, index) => ({
       index,
       label,
+      desk: index === 4 ? 2 : 1,
       at: 1700000000000 + index * 2000,
     }))
     reads++
@@ -118,6 +119,7 @@ test('simulated QA browser follows only its open session and distinguishes stale
         candidate: mode === 'other' ? 0 : 1,
         actions,
         steps,
+        desk: steps[step ?? actions.length].desk,
         step: step ?? actions.length,
       },
     })
@@ -134,6 +136,7 @@ test('simulated QA browser follows only its open session and distinguishes stale
   await expect(dialog.getByText('Live', { exact: true })).toBeVisible()
   const screenshot = dialog.getByRole('img', { name: /build B/ })
   await expect.poll(() => screenshot.evaluate((el: HTMLImageElement) => el.naturalWidth)).toBe(960)
+  await expect(dialog.locator('.qa-caption')).toContainText('Desk 2')
   await expect(dialog.getByRole('listitem')).toHaveCount(5)
   await expect(dialog.locator('.qa-pointer')).toBeVisible()
   await expect(dialog.getByRole('button', { name: 'Next step' })).toBeDisabled()
@@ -141,6 +144,7 @@ test('simulated QA browser follows only its open session and distinguishes stale
   await dialog.getByRole('button', { name: 'Previous step' }).click()
   await expect(dialog.getByText('Playback')).toBeVisible()
   await expect(dialog.getByText('Step 4 of 5')).toBeVisible()
+  await expect(dialog.locator('.qa-caption')).toContainText('Desk 1')
   await expect(dialog.locator('.qa-pointer')).toHaveCount(0)
   await expectStopped()
   await page.keyboard.press('ArrowLeft')

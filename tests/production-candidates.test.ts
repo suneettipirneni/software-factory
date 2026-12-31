@@ -95,7 +95,12 @@ createInterface({input:process.stdin}).on('line',line=>{
   run('A')
   run('B')
   const vote=text.includes('TIE')?'A':readFileSync('A/answer.cjs','utf8').includes('42')?'A':'B'
-  const repair=text.includes('CHURN')?['A','B']:text.includes('COUNTEREXAMPLE')?['A','B'].filter(label=>readFileSync(label+'/answer.cjs','utf8')==='module.exports=42'):[]
+  const repair=['A','B'].filter(label=>{
+    const answer=readFileSync(label+'/answer.cjs','utf8')
+    if(text.includes('OTHER-ONLY'))return answer==='module.exports=6*7'
+    if(text.includes('COUNTEREXAMPLE'))return answer==='module.exports=42'
+    return text.includes('CHURN')
+  })
   const decision=text.includes('NO-ACCESS')?'blocked':repair.length||text.includes('BAD-DECISION')?'continue':'pass'
   emit({type:'agentMessage',text:JSON.stringify({vote,decision:text.includes('NO-DECISION')?undefined:decision,...(repair.length?{repair}:{}),reason:decision==='blocked'?'Missing local tool.':'Prefer the direct answer.'})})
  }else process.exit(1)
@@ -258,6 +263,23 @@ test('reproduced failure requires repair and fresh independent reruns', async (t
   assert.equal(result.winner, 0)
   assert.equal(result.evidence.filter((e) => e.exitCode !== 0).length, 3)
   assert.equal(result.evidence.filter((e) => e.role === 'reviewer' && e.round === 2).length, 4)
+})
+
+test('a revision can retire only the unanimously rejected alternative', async (t) => {
+  const options = setup(t)
+  const seed = (await runCandidates(options)).patch
+  const revision = { ...options, seed, task: 'OTHER-ONLY' }
+  const accepted = await runCandidates(revision)
+  assert.equal(accepted.rounds, 1)
+  assert.equal(accepted.winner, 0)
+  assert.equal(accepted.unanimous, true)
+  assert.equal(accepted.evidence.length, 6)
+  assert.match(accepted.assessment, /discarded alternative/)
+  assert.equal(accepted.alternatives, undefined)
+  for (const task of ['OTHER-ONLY TIE', 'COUNTEREXAMPLE', 'OTHER-ONLY REPAIR']) {
+    const disputed = await runCandidates({ ...revision, task })
+    assert.ok(disputed.rounds > 1, task)
+  }
 })
 
 test('repeated identical unresolved evidence stops both candidates', async (t) => {

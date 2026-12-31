@@ -218,3 +218,24 @@ test('long QA runs keep real step numbers after older previews roll out of memor
   assert.equal(sessions.read({ ...target, step: 49 }, () => ticket).image, '49')
   assert.throws(() => sessions.read({ ...target, step: 0 }, () => ticket), /unavailable/)
 })
+
+test('switching desks keeps the previous image and does not fabricate input', () => {
+  const sessions = qaSessions(project)
+  const lookup = () => ticket
+  for (const desk of [1, 2, 2, 1] as const)
+    sessions.publish(id, run, { ...request, desk, image: 'desk' + desk })
+  const latest = sessions.read(target, lookup)
+  assert.equal(latest.actions.length, 0)
+  assert.deepEqual(
+    latest.steps.map((step) => [step.label, step.desk]),
+    [
+      ['Opened preview', 1],
+      ['read', 2],
+      ['read', 1],
+    ],
+  )
+  const peer = sessions.read({ ...target, step: 1 }, lookup)
+  assert.equal(peer.desk, 2)
+  assert.equal(peer.image, 'desk2')
+  assert.equal(latest.image, 'desk1')
+})

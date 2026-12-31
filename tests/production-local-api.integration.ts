@@ -77,6 +77,16 @@ test(
         await browser.call({ action: 'click', x: 20, y: 17 })
         await expectCount(/Bookings 1/)
         assert.deepEqual(frames.at(-1)?.api, { reads: 1, writes: 1 })
+        await assert.rejects(browser.call({ action: 'read', text: 'desk 3' }), /unavailable/)
+        await browser.call({ action: 'read', text: 'desk 2' })
+        await expectCount(/Desk 2[\s\S]*Bookings 1/)
+        await browser.call({ action: 'click', x: 20, y: 17 })
+        await expectCount(/Bookings 2/)
+        await browser.call({ action: 'read', text: 'desk 1' })
+        // This fixture deliberately doesn't poll. A remount would read 2.
+        await expectCount(/Desk 1[\s\S]*Bookings 1/)
+        assert.equal(frames.at(-1)?.actionCount, 2)
+        assert.deepEqual(frames.at(-1)?.api, { reads: 2, writes: 2 })
         controller.abort()
         await assert.rejects(read(), /closed/)
       } finally {

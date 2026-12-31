@@ -19,6 +19,10 @@ The independent server probe made 222 HTTP requests. Twelve concurrent bookings 
 
 A second signed-in evaluation replayed the handoff comparison through revised acceptance, separately from the first-pass measurement. An initial invalid candidate ID stopped acceptance. After the prompt explicitly identified the offered candidate number, a fresh reviewer flagged the contradictory status in ten seconds without receiving a reproduction from the evaluator. The team handled subsequent repairs independently.
 
+The fifth-round repair snapshot `6bf4c23a249b0093998f88ce1586ea914bb72827` received a provisional independent **98/100**. The same 222-request probe, restart and three-client exercise passed. After another desk canceled Maya’s registration the original desk showed her as canceled, and the promoted guest could check in. The mobile roster remained below the fold and the delivered suite still lacked a process-restart test. This intermediate snapshot was not the team's final selection. The replay continued through at least seven rounds, more than 31 minutes of additional autonomous work.
+
+Two changes made after the replay began have separate test evidence. An isolated Node and SQLite integration exercised independent live browser desks on one database. The viewer retains desk changes in playback without treating a read as an interaction. A simulated revision tested retiring a discarded alternative after unanimous review of a clean fix, plus the cases that still need work (split votes, a counterexample against the preferred fix, and failing tests). Neither change is credited toward the initial score or measured time.
+
 A separate signed-in QA session on a disposable local board created a high-priority bug, labeled it, assigned an engineer and recorded reproduction steps. Another QA session chose and installed Playwright from the local skill catalog for that project. The engineer’s personal skill list stayed empty. The roster and training browser tests use fixture Codex and local storage.
 
 ## 31 December 2026 · Independent product review

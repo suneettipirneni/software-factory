@@ -2,8 +2,9 @@ import { useEffect, useState } from 'react'
 import type { Ticket } from '../../shared/production/contracts'
 import { request } from '../workspace/storage'
 
-type Step = { index: number; label: string; at: number }
+type Step = { desk?: 1 | 2; index: number; label: string; at: number }
 type Frame = {
+  desk?: 1 | 2
   step: number
   steps: Step[]
   candidate: 0 | 1

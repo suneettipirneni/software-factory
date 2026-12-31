@@ -421,7 +421,23 @@ export async function runCandidates(options: CandidateOptions): Promise<Candidat
           corrections.push(id)
         }
       }
-      if (corrections.length) {
+      // During a revision, a rejected alternative need not keep a clean,
+      // unanimously preferred fix from reaching independent acceptance.
+      const agreedRepair =
+        mode === 'split' &&
+        options.seed &&
+        patches[0] !== patches[1] &&
+        !failures.length &&
+        eligible.length === 1 &&
+        votes.length === 2 &&
+        votes.every((vote) => vote === eligible[0])
+      if (corrections.length && agreedRepair) {
+        notes.push(
+          'Both reviewers chose candidate ' +
+            (eligible[0] + 1) +
+            '. Only the discarded alternative needs further work.',
+        )
+      } else if (corrections.length) {
         builders = corrections
         phase = candidateTransition(phase, 'correct')
         continue

@@ -234,10 +234,11 @@ function Inspector({
           {frame && (
             <div className="qa-caption">
               <span>
+                {frame.desk && 'Desk ' + frame.desk + ' · '}
                 {frame.width} × {frame.height}
               </span>
               <span aria-live="polite">
-                Step {frame.step + 1} of {steps.length}
+                Step {frame.step + 1} of {(steps.at(-1)?.index ?? 0) + 1}
               </span>
             </div>
           )}
@@ -252,17 +253,18 @@ function Inspector({
             )}
           </div>
           <ol ref={timeline} aria-label="Browser actions">
-            {steps.map((row, i) => {
+            {steps.map((row) => {
               const { kind, title, time, detail } = describeStep(row, steps[0].at)
-              const Icon = !i
-                ? Globe
-                : kind === 'scroll'
-                  ? ArrowDownUp
-                  : kind === 'type' || kind === 'press' || kind === 'hold'
-                    ? Keyboard
-                    : kind === 'read' || kind === 'diagnostics'
-                      ? ScanEye
-                      : MousePointer2
+              const Icon =
+                row.index === 0
+                  ? Globe
+                  : kind === 'scroll'
+                    ? ArrowDownUp
+                    : kind === 'type' || kind === 'press' || kind === 'hold'
+                      ? Keyboard
+                      : kind === 'read' || kind === 'diagnostics'
+                        ? ScanEye
+                        : MousePointer2
               return (
                 <li key={row.index}>
                   <button
@@ -274,6 +276,7 @@ function Inspector({
                       <Icon size={14} />
                     </span>
                     <span>
+                      {row.desk && 'Desk ' + row.desk + ' · '}
                       {title}
                       {detail && <small>{detail}</small>}
                     </span>

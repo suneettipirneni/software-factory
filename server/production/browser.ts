@@ -25,6 +25,7 @@ export type QaFrame = typeof viewport & {
   image: string
   actions: string[]
   actionCount?: number
+  desk?: 1 | 2
   layout?: QaLayout
   crossActivation?: string
   pointerTransfer?: string
@@ -263,16 +264,20 @@ export async function openQaBrowser(
     engine = browser
     browser.once('disconnected', release)
     const size = narrowReview ? { width: 390, height: 844 } : viewport
-    const context = await browser.newContext({
-      viewport: size,
-      offline: true,
-      acceptDownloads: false,
-      serviceWorkers: 'block',
-      permissions: [],
-    })
-    await context.route('**/*', (route) => route.abort())
-    await context.routeWebSocket('**/*', (socket) => socket.close())
-    await context.addInitScript({ content: blockPeers })
+    async function offlineContext() {
+      const context = await browser.newContext({
+        viewport: size,
+        offline: true,
+        acceptDownloads: false,
+        serviceWorkers: 'block',
+        permissions: [],
+      })
+      await context.route('**/*', (route) => route.abort())
+      await context.routeWebSocket('**/*', (socket) => socket.close())
+      await context.addInitScript({ content: blockPeers })
+      return context
+    }
+    const context = await offlineContext()
     const page = await context.newPage()
     page.once('close', release)
     page.once('crash', release)
@@ -321,13 +326,46 @@ export async function openQaBrowser(
       await narrow.close().catch(() => {})
     }
     check()
-    const diagnostics = browserDiagnostics(page, 'about:srcdoc')
-    const { app, body, validate } = await mount(page, source, check, release, api)
+    async function client(tab: Page, desk: 1 | 2) {
+      const diagnostics = browserDiagnostics(tab, 'about:srcdoc')
+      const mounted = await mount(tab, source, check, release, api)
+      return { desk, page: tab, diagnostics, ...mounted }
+    }
+    const primary = await client(page, 1)
+    let peer: typeof primary | undefined
+    let active = primary
+    // Only the backend is shared. A second read can never submit data,
+    // reload the first desk or count as an interaction in the QA proof.
+    async function switchDesk(target: string) {
+      if (!api || (target !== 'desk 1' && target !== 'desk 2'))
+        throw Error('That desk is unavailable.')
+      if (target === 'desk 2' && !peer) {
+        const other = await offlineContext()
+        try {
+          const tab = await other.newPage()
+          tab.once('close', release)
+          tab.once('crash', release)
+          other.on('page', (popup) => {
+            if (popup !== tab) release()
+          })
+          await tab.exposeFunction('__factoryRequest', api.invoke)
+          peer = await client(tab, 2)
+        } catch (error) {
+          release()
+          throw error
+        }
+      }
+      check()
+      active = target === 'desk 1' ? primary : peer!
+      await active.page.bringToFront()
+      active.validate()
+    }
     const actions: string[] = []
     let actionCount = 0
     const typed: string[] = []
     let pointerTransfer: string | undefined
     async function capture() {
+      const { validate, page, app } = active
       validate()
       const image = await page.screenshot({
         type: 'jpeg',
@@ -341,7 +379,7 @@ export async function openQaBrowser(
         image: encoded,
         actions: actions.slice(),
         actionCount,
-        ...(api ? { api: { ...api.counts } } : {}),
+        ...(api ? { api: { ...api.counts }, desk: active.desk } : {}),
         ...(layout ? { layout } : {}),
         ...(crossActivation ? { crossActivation } : {}),
         ...(pointerTransfer ? { pointerTransfer } : {}),
@@ -363,6 +401,8 @@ export async function openQaBrowser(
         phase = 'acting'
         timeout(9000)
         try {
+          if (op.action === 'read' && op.text?.startsWith('desk ')) await switchDesk(op.text)
+          const { app, page, body, validate, diagnostics } = active
           validate()
           const name = await actionName(app, op, typed)
           const label =
@@ -390,6 +430,7 @@ export async function openQaBrowser(
                 size.width +
                 ' × ' +
                 size.height +
+                (api ? ' · Desk ' + active.desk : '') +
                 '\nUntrusted preview text:\n' +
                 text.slice(0, 6000),
             },

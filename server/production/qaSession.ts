@@ -14,7 +14,7 @@ const viewer = z.strictObject({
   step: z.int().nonnegative().optional(),
 })
 type Frame = QaFrame & { candidate: Candidate; live: boolean }
-type Step = { index: number; label: string; at: number; image: string }
+type Step = { count: number; desk?: 1 | 2; index: number; label: string; at: number; image: string }
 type Session = { id: string; frame: Frame; steps: Step[] }
 
 // Frames stay in this project's runtime. Polling the ordinary Team feed
@@ -25,15 +25,17 @@ export function qaSessions(project: string) {
     publish(id: string, run: string, frame: Frame) {
       if (!sessions.has(run) && sessions.size >= 4) sessions.delete(sessions.keys().next().value!)
       const steps = sessions.get(run)?.steps ?? []
-      const index = frame.actionCount ?? frame.actions.length
+      const count = frame.actionCount ?? frame.actions.length
       const previous = steps.at(-1)
       // Reads and final refreshes update the current frame without
       // inventing user interactions. Keep images out of the step list sent to the client.
-      if (previous?.index === index) previous.image = frame.image
+      if (previous?.count === count && previous.desk === frame.desk) previous.image = frame.image
       else
         steps.push({
-          index,
-          label: frame.actions.at(-1) ?? 'Opened preview',
+          index: previous ? previous.index + 1 : count,
+          count,
+          desk: frame.desk,
+          label: previous?.count === count ? 'read' : (frame.actions.at(-1) ?? 'Opened preview'),
           at: Date.now(),
           image: frame.image,
         })
@@ -62,9 +64,15 @@ export function qaSessions(project: string) {
       return {
         ...session.frame,
         step: step.index,
+        ...(step.desk ? { desk: step.desk } : {}),
         image: step.image,
         live: state.live && session.frame.live,
-        steps: session.steps.map(({ index, label, at }) => ({ index, label, at })),
+        steps: session.steps.map(({ index, label, at, desk }) => ({
+          index,
+          label,
+          at,
+          ...(desk ? { desk } : {}),
+        })),
       }
     },
     clear() {
@@ -365,7 +373,7 @@ export async function checkJourney(
           JSON.stringify(repeat)
         : '',
       run.server
-        ? 'The app connects to a real isolated HTTP backend with disposable SQLite state. Confirm a server mutation and its effect, challenge a boundary, and exercise recovery. After a record switch or a competing update, check that old status messages do not contradict the current record, stock or totals. Local-only operation is expected. Use synthetic data only. Prefer an existing sample record if available. If needed, type a local date and time into a focused datetime-local field as YYYY-MM-DDTHH:mm. No external connections are allowed.'
+        ? 'The app connects to a real isolated HTTP backend with disposable SQLite state. For shared-state workflows, use factory_browser action read with text "desk 2" to open another independent client on that database. Read with text "desk 1" to return without resetting the first client. Subsequent actions target the visible desk. Change a shared record at desk 2 and compare the original desk after synchronization, including prior success messages, totals and unsaved fields. Confirm a server mutation and its effect, challenge a boundary, and exercise recovery. After a record switch or a competing update, check that old status messages do not contradict the current record, stock or totals. Local-only operation is expected. Use synthetic data only. Prefer an existing sample record if available. If needed, type a local date and time into a focused datetime-local field as YYYY-MM-DDTHH:mm. No external connections are allowed.'
         : 'Only one self-contained index.html is shown. External resources, navigation and persistent storage are disabled.',
       'Report inconclusive for missing resources or tooling limits. Report failed for a concrete reproducible product defect. For a control failure, begin the summary with the exact short visible name of the failed control in double quotes, then describe the failure. Never include entered values or private data. Report passed only for behavior you exercised. When you have made observable progress and a fresh session can complete the review, return inconclusive with continue:true and the exact remaining step. Omit continue for a blocker or an unavailable tool. Never use it to retry a defect into a pass.',
       'Return only JSON with verdict ("passed", "failed" or "inconclusive") and summary (one plain sentence under 280 characters describing the actual action and observed result, no Markdown).',
