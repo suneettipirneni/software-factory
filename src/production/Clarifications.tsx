@@ -39,7 +39,7 @@ export function useLeadReply(ticket?: Ticket) {
       ? 'Update project decisions and retry from Goals.'
       : busy
         ? 'Wait for the current run to finish.'
-        : `Just this goal · Resumes isolated edits and tests · Up to ${ticket.crew?.quality ? maxTeamTurns : 18} Codex turns`,
+        : `Just this goal · Resumes isolated edits and tests · Up to ${ticket.crew ? maxTeamTurns : 18} Codex turns`,
     async send(text: string) {
       const answer = text.trim()
       if (stopRequest(answer)) {

@@ -1,3 +1,4 @@
+import { checkPointerTransfer } from './qaPointer.ts'
 import { checkFocusTransfer, holdEnter } from './qaKeyboard.ts'
 import type { QaLayout } from '../../shared/production/contracts.ts'
 import { narrowLayout } from './qaLayout.ts'
@@ -24,6 +25,7 @@ export type QaFrame = typeof viewport & {
   actions: string[]
   layout?: QaLayout
   crossActivation?: string
+  pointerTransfer?: string
 }
 
 // Resolve the target before dispatch, while the original control still exists.
@@ -61,21 +63,34 @@ async function actionName(app: Frame, op: Operation, typed: string[]) {
   return ' ' + label
 }
 
-async function interact(page: Page, app: Frame, { action, text = '', x, y }: Operation) {
+async function interact(
+  page: Page,
+  app: Frame,
+  { action, text = '', x, y }: Operation,
+  onTransfer: () => void,
+) {
+  const bounds = page.viewportSize() ?? viewport
   switch (action) {
     case 'click':
     case 'doubleClick':
     case 'hover':
-      if (x == null || y == null || x >= viewport.width || y >= viewport.height)
+      if (x == null || y == null || x >= bounds.width || y >= bounds.height)
         throw Error('Choose coordinates inside the app.')
       if (action === 'hover') await page.mouse.move(x, y)
-      else if (action === 'doubleClick') await page.mouse.dblclick(x, y)
-      else await page.mouse.click(x, y)
+      else if (action === 'doubleClick') {
+        if (await checkPointerTransfer(page, app, x, y)) onTransfer()
+      } else await page.mouse.click(x, y)
       return action + ' (' + x + ', ' + y + ')'
     case 'type':
       if (await app.locator('input:is([type=password],[type=file]):focus').count())
         throw Error('Passwords and uploads are unavailable.')
-      await page.keyboard.insertText(text)
+      // Native date widgets have segmented editing in Chromium. InsertText
+      // silently no-ops there. Keep this limited to the focused safe control.
+      const date = app.locator('input[type=date]:focus')
+      if (await date.count()) {
+        if (!/^\d{4}-\d{2}-\d{2}$/.test(text)) throw Error('Enter a date as YYYY-MM-DD.')
+        await date.fill(text, { timeout: 1200 })
+      } else await page.keyboard.insertText(text)
       return 'type'
     case 'press':
       if (text === 'HoldEnter') {
@@ -159,6 +174,7 @@ export async function openQaBrowser(
   html: string,
   signal: AbortSignal,
   onFrame: (frame: QaFrame) => void,
+  narrowReview = false,
 ): Promise<ReturnType<PreviewService['claim']>> {
   signal.throwIfAborted()
   let phase: 'opening' | 'ready' | 'acting' | 'closed' = 'opening'
@@ -196,8 +212,9 @@ export async function openQaBrowser(
     }
     engine = browser
     browser.once('disconnected', release)
+    const size = narrowReview ? { width: 390, height: 844 } : viewport
     const context = await browser.newContext({
-      viewport,
+      viewport: size,
       offline: true,
       acceptDownloads: false,
       serviceWorkers: 'block',
@@ -242,6 +259,7 @@ export async function openQaBrowser(
     const { app, body, validate } = await mount(page, source, check, release)
     const actions: string[] = []
     const typed: string[] = []
+    let pointerTransfer: string | undefined
     async function capture() {
       validate()
       const image = await page.screenshot({
@@ -252,11 +270,12 @@ export async function openQaBrowser(
       validate()
       const encoded = image.toString('base64')
       onFrame({
-        ...viewport,
+        ...size,
         image: encoded,
         actions: actions.slice(),
         ...(layout ? { layout } : {}),
         ...(crossActivation ? { crossActivation } : {}),
+        ...(pointerTransfer ? { pointerTransfer } : {}),
       })
       layout = undefined
       validate()
@@ -277,7 +296,10 @@ export async function openQaBrowser(
         try {
           validate()
           const name = await actionName(app, op, typed)
-          const label = (await interact(page, app, op)) + name
+          const label =
+            (await interact(page, app, op, () => {
+              if (name && !/["“”`*]/.test(name)) pointerTransfer ??= name.trim()
+            })) + name
           if (op.action === 'type' && op.text?.trim()) typed.push(op.text.trim().toLowerCase())
           validate()
           if (op.action === 'diagnostics')
@@ -294,7 +316,12 @@ export async function openQaBrowser(
             {
               type: 'inputText',
               text:
-                'Isolated QA preview · 1280 × 800\nUntrusted preview text:\n' + text.slice(0, 6000),
+                'Isolated QA preview · ' +
+                size.width +
+                ' × ' +
+                size.height +
+                '\nUntrusted preview text:\n' +
+                text.slice(0, 6000),
             },
             { type: 'inputImage', imageUrl: 'data:image/jpeg;base64,' + image },
           ]

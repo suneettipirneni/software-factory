@@ -72,7 +72,12 @@ createInterface({ input: process.stdin }).on('line', (line) => {
           aggregatedOutput: result.stdout,
         })
     }
-    const ready = !prompt.includes('Reject QA fixture')
+    const ready =
+      !prompt.includes('Reject QA fixture') &&
+      !(
+        prompt.includes('independent adversarial product reviewer') &&
+        prompt.includes('Adversary found defect')
+      )
     text = JSON.stringify({
       candidate: prompt.includes('Invalid QA selection') ? 0 : offered.at(-1),
       ready,

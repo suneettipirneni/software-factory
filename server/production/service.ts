@@ -396,7 +396,10 @@ export function productionService({
     for (const ticket of state.tickets)
       if (ticket.approval && !eligibleForApproval(state, ticket)) delete ticket.approval
     if (assignment) {
-      if ('claim' in assignment.item) delete assignment.item.qaBrowser
+      if ('claim' in assignment.item) {
+        delete assignment.item.qaBrowser
+        delete assignment.item.productReview
+      }
       assignment.item.progress = 'Checking available Codex models'
       note(state, 'Started ' + assignment.kind + ' on ' + assignment.item.base, assignment.item.id)
     }

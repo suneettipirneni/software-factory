@@ -7,7 +7,7 @@
 3. A manager coordinates engineering, independent review and QA. The team can resolve a tie between passing alternatives, send a failed check back for correction and rerun checks. Guide or stop ongoing work in the thread. The conversation links to the goal and the corresponding issue.
 4. Review the result in Team. **Request changes** starts another checked revision. **Approve & merge** fast-forwards the local branch to the reviewed commit. This never pushes or deploys. If the worktree, commit or evidence has changed, resolve the mismatch first. A late blocker holds the merge until cleared. Changing the brief on an issue used to start a goal requires rechecking the revised scope.
 
-A normal reply and a manager planning request can spend Codex turns. The staffed path can use up to 32 turns after confirmation, including up to two planning attempts, two stages with eight turns each, a QA review, an optional browser check and up to twelve turns for correction and fresh QA. A revision can use up to 36 turns. These are upper bounds per run. Additional replies, retries and rechecks can spend more.
+A normal reply and a manager planning request can spend Codex turns. After confirmation the staffed path can use up to 36 turns. The budget includes two planning attempts, two stages of up to eight turns each, up to four turns for acceptance and independent review, and up to fourteen for a correction and fresh review. A revision can use up to 40 turns. These are upper bounds per run. Additional replies, retries and rechecks can spend more.
 
 ## People, issues and memory
 
@@ -21,11 +21,15 @@ In Team, say “I prefer short demos” to reuse a preference across checkouts, 
 
 ## Watch QA
 
-When the selected change includes an interactive, self-contained root `index.html` up to 512 KiB, the browser specialist can exercise it in an isolated 1280 × 800 preview. Open its updating thumbnail in Team to watch or step through the evidence. Each run allows up to 18 actions. The preview blocks network access, external resources, persistent storage and outside navigation. Projects needing a running backend or a dev server require other checks. A code review alone never counts as a browser pass.
+For new staffed requests the team needs an independent product review before it can offer a change for approval. The lead identifies concrete outcomes and failure cases up front. Builders get the selected prototype’s review findings. QA compares the tested build against the brief.
 
-A separate 320px preview checks the opening viewport, language, horizontal overflow and size of primary controls. Where the first Tab reaches a named button outside a form, QA holds Enter and checks whether another button fires when the first disables itself. This catches unintended actions after a focus change. The desktop tester can also hold Enter during the main journey. A narrow preview only samples the opening state and this specific keyboard case. It cannot certify a phone or multi-device workflow.
+When the selected change includes an interactive, self-contained root `index.html` up to 512 KiB, a tester exercises the app at 1280 × 800. A second reviewer tries to break a workflow in a fresh 390 × 844 Chromium window without seeing the first tester’s conclusions. Each has up to 18 actions. These checks use browser viewports, not physical phones. Open the updating thumbnail in Team to watch or step through the current session. When the narrow check starts, the desktop summary stays available and the replay switches to the new reviewer.
 
-A concrete QA failure goes back to engineering for one automatic correction. A failed browser action must be exercised again before sign-off. An inconclusive result can be rechecked. The current project runtime keeps frames for the last four sessions in memory. After a service restart, the recorded result remains and the replay is unavailable.
+The isolated preview blocks network access, external resources, persistent storage and outside navigation. For changes without a supported interactive preview, an independent reviewer inspects the selected change and its test evidence. This does not demonstrate a live backend or a running app.
+
+A separate 320px preview checks the opening viewport, language, horizontal overflow and size of primary controls. Where the first Tab reaches a named button outside a form, QA holds Enter and checks whether another button fires when the first disables itself. This catches unintended actions after a focus change. The narrow reviewer also looks for unsafe repeated actions. When a double-click activates a replacement button and changes visible text a second time, the browser flags the unexpected transition. A repeat of a named double-click defect requires that gesture on the affected control.
+
+A concrete failure goes back to engineering for one automatic correction. A failed browser interaction must be repeated at the original width. An incomplete phone review with at least two interactions gets one fresh attempt on the same version. A second inconclusive outcome holds the change for rechecking. A confirmed failure always goes back to engineering or holds delivery. Approval is tied to the reviewed candidate and its evidence. The current project runtime keeps frames for the last four sessions in memory. After a service restart, the recorded result remains and the replay is unavailable.
 
 ## Configure a comparison manually
 

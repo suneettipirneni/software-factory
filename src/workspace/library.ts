@@ -4,7 +4,7 @@ import { projectPipelines, mergeProjectPipelines, type Pipeline } from '../../sh
 import { changeLibrary, type LibraryChange } from './libraryChanges'
 import { useScheduleFeed } from './useScheduleFeed'
 import { afterDelivery, occurrence, applyDeliveries } from '../../shared/schedule'
-import { stored, persist, connected, refreshKnowledge } from './storage'
+import { stored, persist, connected, refreshKnowledge, workspaceId, headers } from './storage'
 import { useState, useEffect, useRef, useLayoutEffect } from 'react'
 import { toast } from 'sonner'
 import type { useTasks } from '../tasks/useTasks'
@@ -35,7 +35,10 @@ export function useLibrary(
   { enqueue, deliver }: Pick<ReturnType<typeof useTasks>, 'enqueue' | 'deliver'>,
 ) {
   const [data, set] = useState<RecordItem[]>(() =>
-    openLibrary(stored<RecordItem[] | undefined>('library', undefined)),
+    openLibrary(
+      stored<RecordItem[] | undefined>('library', undefined),
+      connected ? headers['X-Factory-Root'] + '/' + workspaceId : undefined,
+    ),
   )
   const [pipelines, updateTeams] = useState(() => stored<Pipeline[]>('pipelines', []))
   function setPipelines(teams: Pipeline[]) {

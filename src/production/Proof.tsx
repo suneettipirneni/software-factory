@@ -1,6 +1,6 @@
 import { TicketMarkdown } from '../board/TicketMarkdown'
 import { QaBrowser } from './QaBrowser'
-import { SignOff } from './SignOff'
+import { ReviewEvidence, SignOff } from './SignOff'
 import { leadQuestion } from '../../shared/production/contracts'
 import { Clarifications, LeadReply } from './Clarifications'
 import { sharedPatch } from '../../shared/production/candidates.ts'
@@ -554,13 +554,19 @@ export function TicketView(props: TicketProps) {
           </p>
         )}
         {ticket.progress && <p role="status">{ticket.progress}</p>}
-        {ticket.acceptance && (
-          <details className="text-sm">
-            <summary className="cursor-pointer">QA review · {ticket.crew?.quality?.name}</summary>
-            <p>{ticket.acceptance.summary}</p>
-            {ticket.acceptance.caveat && <p>{ticket.acceptance.caveat}</p>}
-          </details>
-        )}
+        {ticket.acceptance &&
+          !ticket.handover &&
+          !ticket.approval &&
+          ticket.acceptance.summary !== ticket.productReview?.summary && (
+            <details className="text-sm">
+              <summary className="cursor-pointer">
+                QA review{ticket.crew?.quality && ' · ' + ticket.crew.quality.name}
+              </summary>
+              <p>{ticket.acceptance.summary}</p>
+              {ticket.acceptance.caveat && <p>{ticket.acceptance.caveat}</p>}
+            </details>
+          )}
+        {!ticket.handover && !ticket.approval && <ReviewEvidence ticket={ticket} />}
         {ticket.qaBrowser && <QaBrowser ticket={ticket} />}
         <Decision {...props} />
       </div>

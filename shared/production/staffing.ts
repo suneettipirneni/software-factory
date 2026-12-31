@@ -50,8 +50,8 @@ export function changeStaffing(
 function terms(input: string) {
   const words = new Set(input.toLowerCase().match(/[a-z0-9]+/g) ?? [])
   const add = (labels: string) => labels.split(' ').forEach((word) => words.add(word))
-  if (/\b(app|website|web|browser|frontend|ui|page)\b/i.test(input))
-    add('react css browser accessibility ux web')
+  if (/\b(app|website|web|browser|frontend|ui|page|html)\b/i.test(input))
+    add('react css browser accessibility playwright ux web')
   if (/\b(api|database|backend|endpoint|service)\b/i.test(input))
     add('sql api node integration architecture')
   if (/\b(mobile|ios|iphone|android|swiftui|kotlin|react native)\b/i.test(input))

@@ -10,6 +10,7 @@ import { execute, type Execution } from '../server/production/run.ts'
 import { runCandidates } from '../server/production/candidates.ts'
 import { createLanding } from '../server/production/lander.ts'
 import { prepareApproval, eligibleForApproval, approve } from '../server/production/approval.ts'
+import { reviewPhase } from '../shared/production/productReview.ts'
 import { reviewItems } from '../src/production/reviews.ts'
 import { dispatch } from '../server/production/operations.ts'
 import { acceptanceReport } from '../server/production/acceptance.ts'
@@ -174,8 +175,14 @@ for (const repair of [true, false])
       const html = '<button>Answer</button>'
       const { ticket, run, build, state } = fixture(t, html)
       let rounds = 0
-      run.journey = async (item, candidate, document) => {
+      run.journey = async (item, candidate, document, _run, repeat, narrow) => {
         assert.equal(document, html)
+        if (narrow) {
+          assert.equal(repeat, undefined)
+          assert.equal(rounds, 2)
+          item.qaBrowser = { run: crypto.randomUUID(), candidate, narrow, actions: 3, live: false }
+          return { verdict: 'passed', summary: 'The action also works on a narrow screen.' }
+        }
         item.qaBrowser = { run: crypto.randomUUID(), candidate, actions: 2, live: false }
         rounds++
         return rounds === 2 && repair
@@ -232,8 +239,8 @@ test('excluding the QA manager still invokes acceptance and qualified browser te
   ticket.crew!.reviewers = [
     { role: 'Tester', id: 'browser', name: 'Dan', expertise: ['Playwright'] },
   ]
-  run.journey = async (item, candidate) => {
-    item.qaBrowser = { run: crypto.randomUUID(), candidate, live: false, actions: 3 }
+  run.journey = async (item, candidate, _html, _run, _repeat, narrow) => {
+    item.qaBrowser = { run: crypto.randomUUID(), candidate, narrow, live: false, actions: 3 }
     return { verdict: 'passed', summary: 'The result appeared after a click.' }
   }
   await build()
@@ -276,4 +283,88 @@ test('a blocked comparison on a small team keeps the same issue retryable withou
   assert.equal(retry?.kind, 'research')
   assert.equal(ticket.boardIssue, 'ISS-1')
   assert.equal(state.tickets.length, 1)
+})
+
+test('a product counterexample blocks even a positive manager assessment and both reviewers', async (t) => {
+  const { ticket, state, build, run } = fixture(t)
+  ticket.claim = 'Adversary found defect'
+  let n = 0
+  const compare = run.compare
+  run.compare = async (options) => {
+    if (n++) assert.match(options.task, /requested answer is missing/)
+    return compare(options)
+  }
+  await build()
+  assert.equal(ticket.phase, 'failed')
+  assert.equal(ticket.productReview?.verdict, 'failed')
+  assert.equal(ticket.attempts?.[0].stage, 'Product review')
+  assert.equal(n, 2)
+  assert.equal(state.landing.queue.length, 0)
+})
+
+test('narrow reviewer returns a failed journey to engineering, then must repeat it independently', async (t) => {
+  const { ticket, state, build, run, cwd } = fixture(t, '<button>Reserve</button>')
+  const reason = '"Reserve" double booked the last bike.'
+  const calls: unknown[] = []
+  run.journey = async (item, candidate, _html, _run, repeat, narrow = false) => {
+    calls.push([narrow, repeat])
+    item.qaBrowser = { run: crypto.randomUUID(), candidate, live: false, actions: 4, narrow }
+    return calls.length === 2
+      ? { verdict: 'failed', summary: reason }
+      : { verdict: 'passed', summary: 'The second booking was refused.' }
+  }
+  await build()
+  assert.deepEqual(calls, [
+    [false, undefined],
+    [true, undefined],
+    [false, undefined],
+    [true, reason],
+  ])
+  assert.equal(ticket.attempts?.[0].stage, 'Product review')
+  assert.equal(ticket.phase, 'queued')
+  const review = ticket.productReview!
+  assert.equal(eligibleForApproval(state, ticket), true)
+  delete ticket.productReview
+  assert.equal(eligibleForApproval(state, ticket), false)
+  assert.equal(
+    reviewPhase({
+      ...ticket,
+      phase: 'building',
+      qaBrowser: { ...ticket.qaBrowser!, narrow: false },
+    }),
+    'stale',
+  )
+  ticket.productReview = { ...review, run: review.desktop!.run }
+  assert.equal(eligibleForApproval(state, ticket), false)
+  ticket.productReview = review
+  prepareApproval(cwd, state, ticket)
+  review.desktop!.summary = 'Different evidence'
+  assert.throws(() => approve(cwd, state, ticket, ticket.approval!.commit), /does not match/)
+})
+
+test('only an incomplete phone journey gets one fresh check of the same candidate', async (t) => {
+  for (const completes of [false, true]) {
+    const { run, ticket, build, state } = fixture(t, '<button>Reserve</button>')
+    const visits: [number, string, boolean][] = []
+    run.journey = async (item, candidate, html, _run, _repeat, narrow = false) => {
+      visits.push([candidate, html, narrow])
+      item.qaBrowser = { run: crypto.randomUUID(), candidate, narrow, live: false, actions: 3 }
+      return !narrow || (completes && visits.length === 3)
+        ? { verdict: 'passed', summary: 'Booking and cancellation both work.' }
+        : { verdict: 'inconclusive', summary: 'Cancellation was not exercised.' }
+    }
+    await build()
+    assert.deepEqual(
+      visits.map((v) => v[2]),
+      [false, true, true],
+    )
+    assert.deepEqual(visits[1], visits[2])
+    assert.equal(ticket.productReview?.prior?.summary, 'Cancellation was not exercised.')
+    assert.equal(ticket.phase, completes ? 'queued' : 'failed')
+    assert.equal(eligibleForApproval(state, ticket), completes)
+    assert.equal(state.landing.queue.length, Number(completes))
+    const review = ticket.productReview!
+    review.prior!.run = review.run!
+    assert.equal(reviewPhase(ticket), 'stale')
+  }
 })

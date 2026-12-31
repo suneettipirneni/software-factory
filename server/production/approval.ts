@@ -1,3 +1,4 @@
+import { reviewPhase } from '../../shared/production/productReview.ts'
 import { createHash } from 'node:crypto'
 import { sharedPatch } from '../../shared/production/candidates.ts'
 import { type ProductionState, type Ticket } from '../../shared/production/contracts.ts'
@@ -34,6 +35,8 @@ export function eligibleForApproval(state: ProductionState, ticket: Ticket): boo
   )
     return false
   if (!result || !item.patch) return false
+  const review = reviewPhase(ticket)
+  if (review !== 'passed' && review !== 'absent') return false
   const changes = testedChanges(ticket, result)
   if (ticket.crew?.quality || ticket.acceptance || ticket.qaBrowser) {
     const parsed = acceptanceReport.safeParse(ticket.acceptance)
@@ -80,6 +83,7 @@ function scope(ticket: Ticket, branch: string) {
         clarifications,
         ...(ticket.boardIssue ? [ticket.boardIssue, ticket.boardSnapshot] : []),
         ...(ticket.qaBrowser ? [ticket.qaBrowser] : []),
+        ...(ticket.productReview ? [ticket.productReview] : []),
         ...(ticket.acceptance ? [ticket.crew?.quality, ticket.acceptance] : []),
       ]),
     )

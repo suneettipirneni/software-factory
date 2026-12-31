@@ -1,3 +1,4 @@
+import { reviewPhase } from '../../shared/production/productReview.ts'
 import { stopRequest } from '../../shared/production/confirmation.ts'
 import { eligibleForApproval } from './approval.ts'
 import { changeStaffing, teamMembers } from '../../shared/production/staffing.ts'
@@ -53,6 +54,8 @@ function find<T extends { id: string }>(items: T[], id: string) {
 }
 
 export function queue(state: ProductionState, ticket: Ticket, patch: string) {
+  if (ticket.productReviewRequired && reviewPhase(ticket) !== 'passed')
+    throw Error('An independent product review is required before landing.')
   state.landing = enqueueLanding(state.landing, {
     id: ticket.id,
     title: ticket.title,
@@ -263,6 +266,7 @@ export function dispatch(
         delete item.observation
         delete item.plan
         delete item.pendingBrowser
+        delete item.productReview
         delete item.result
         delete item.acceptance
       }
@@ -369,6 +373,7 @@ export function dispatch(
         if (current && item.research && item.research.verdict !== 'blocked') {
           delete item.result
           delete item.acceptance
+          delete item.productReview
           moveTicket(item, 'resume')
           return { kind: 'split', item }
         }

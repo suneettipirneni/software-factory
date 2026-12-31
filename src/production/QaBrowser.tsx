@@ -1,3 +1,5 @@
+import { reviewPhase } from '../../shared/production/productReview'
+import { ReviewEvidence } from './SignOff'
 import { layoutSummary } from './handover'
 import { useRef, useState, useLayoutEffect } from 'react'
 import {
@@ -64,7 +66,8 @@ function Inspector({
             ? 'Live'
             : 'Last frame'
   const build = session.candidate === 0 ? 'A' : 'B'
-  const tester = session.tester ?? ticket.crew?.quality?.name
+  const tester =
+    session.tester ?? (session.narrow ? 'Independent reviewer' : ticket.crew?.quality?.name)
   const size = actual ? 'Fit frame' : 'Actual size'
   const full = expanded ? 'Restore window' : 'Expand window'
   useLayoutEffect(() => {
@@ -156,7 +159,7 @@ function Inspector({
         </Button>
         <div className="qa-location">
           <ShieldCheck size={14} aria-label="Isolated preview" />
-          <span>Build {build}</span>
+          <span>{session.narrow ? '390px · ' + build : 'Build ' + build}</span>
           <ChevronRight aria-hidden size={12} />
           <DialogDescription title={ticket.title}>{ticket.title}</DialogDescription>
         </div>
@@ -288,36 +291,77 @@ function Inspector({
         </section>
       </div>
       <footer className="qa-footer">
-        <img src="/tester.webp" alt="" width={25} height={25} />
-        <p>
-          <strong>{tester ?? 'QA'}</strong>
-          {tester && !session.verdict && ' · QA engineer'}
-          {session.verdict && <span data-verdict={session.verdict}> · {session.verdict}</span>}
-          {session.summary && <> — {session.summary}</>}
-          {session.layout && <span className={session.layout.warnings.length ? 'block text-amber-300' : 'block'}>{layoutSummary(session.layout)}</span>}
-        </p>
+        {session.narrow && !session.live ? (
+          <div className="min-w-0 flex-1">
+            <ReviewEvidence ticket={ticket} />
+            {session.layout && (
+              <p className={session.layout.warnings.length ? 'text-amber-300' : ''}>
+                {layoutSummary(session.layout)}
+              </p>
+            )}
+          </div>
+        ) : (
+          <>
+            <img src="/tester.webp" alt="" width={25} height={25} />
+            <p>
+              <strong>{tester ?? 'QA'}</strong>
+              {!session.verdict &&
+                (session.narrow ? ' · Testing edge cases at 390px' : ' · Desktop QA')}
+              {session.verdict && <span data-verdict={session.verdict}> · {session.verdict}</span>}
+              {session.summary && <> — {session.summary}</>}
+              {session.layout && (
+                <span className={session.layout.warnings.length ? 'block text-amber-300' : 'block'}>
+                  {layoutSummary(session.layout)}
+                </span>
+              )}
+            </p>
+          </>
+        )}
       </footer>
     </DialogContent>
   )
 }
 
-export function QaBrowser({ ticket,inline=false }: { ticket: Ticket;inline?:boolean }) {
+export function QaBrowser({ ticket, inline = false }: { ticket: Ticket; inline?: boolean }) {
   const {
     desk: { project },
   } = useProjectWork()
   const [open, setOpen] = useState(false)
   const qa = ticket.qaBrowser
   if (!project || !qa) return null
-  const session = { ...qa, live: qa.live && ticket.phase === 'building' }
+  const stale = reviewPhase(ticket) === 'stale'
+  const session = {
+    ...qa,
+    live: qa.live && ticket.phase === 'building',
+    ...(stale && { verdict: undefined, summary: undefined }),
+  }
   return (
     <Dialog open={open} onOpenChange={setOpen}>
       <DialogTrigger asChild>
-        {inline?<button type="button" className="qa-thumbnail-trigger" aria-label={session.live?'Watch QA':'QA browser'}>
-          <QaThumbnail key={JSON.stringify([project,ticket.id,session.run,session.candidate])} project={project} id={ticket.id} session={session} open={open}/>
-        </button>:<Button type="button" size="xs" variant="outline" className="w-fit">
-          <Monitor />
-          {session.live ? 'Watch QA' : 'QA browser'}
-        </Button>}
+        {inline ? (
+          <button
+            type="button"
+            className="qa-thumbnail-trigger"
+            aria-label={session.live ? 'Watch QA' : 'QA browser'}
+            aria-description={
+              session.narrow ? 'Only the 390px phone layout has a replay.' : undefined
+            }
+          >
+            <QaThumbnail
+              key={JSON.stringify([project, ticket.id, session.run, session.candidate])}
+              project={project}
+              id={ticket.id}
+              session={session}
+              stale={stale}
+              open={open}
+            />
+          </button>
+        ) : (
+          <Button type="button" size="xs" variant="outline" className="w-fit">
+            <Monitor />
+            {session.live ? 'Watch QA' : session.narrow ? 'Replay phone layout' : 'QA browser'}
+          </Button>
+        )}
       </DialogTrigger>
       {open && (
         <Inspector

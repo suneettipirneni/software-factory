@@ -1,6 +1,16 @@
-import { test, expect } from '@playwright/test'
+import { test, expect, type Page } from '@playwright/test'
 import { createLanding } from '../server/production/lander'
 import type { ProductionState } from '../shared/production/contracts'
+
+// Chromium can briefly lack a compositor surface after a WebGL page closes.
+async function captureFrame(page: Page) {
+  let frame = ''
+  await expect(async () => {
+    frame = (await page.screenshot({ type: 'jpeg' })).toString('base64')
+    expect(frame).toBeTruthy()
+  }).toPass({ timeout: 5000 })
+  return frame
+}
 
 test('simulated QA browser follows only its open session and distinguishes stale or missing evidence', async ({
   page,
@@ -65,9 +75,9 @@ test('simulated QA browser follows only its open session and distinguishes stale
   await page.setContent(
     '<main style="font:24px system-ui;padding:24px"><h1>Activity</h1><p>There are no updates.</p></main>',
   )
-  const initialImage = (await page.screenshot({ type: 'jpeg' })).toString('base64')
+  const initialImage = await captureFrame(page)
   await page.locator('main p').evaluate((el) => (el.textContent = 'Showing the last seven days.'))
-  const image = (await page.screenshot({ type: 'jpeg' })).toString('base64')
+  const image = await captureFrame(page)
   await page.route('**/api/state', (route) =>
     route.fulfill({
       json: route.request().postDataJSON().key
@@ -208,4 +218,166 @@ test('simulated QA browser follows only its open session and distinguishes stale
   await page.setViewportSize({ width: 1440, height: 900 })
   await page.screenshot({ path: info.outputPath('review.png') })
   await expect(screenshot).toBeVisible()
+})
+
+test('simulated independent reviews distinguish the desktop summary from the narrow replay', async ({
+  page,
+  baseURL,
+}, info) => {
+  const result = await page.request.post('/api/info', {
+    headers: { Origin: new URL(baseURL!).origin, 'X-Factory': '1' },
+    data: {},
+  })
+  const { project, rootPin } = await result.json()
+  const message = {
+    id: 'review',
+    author: 'You',
+    body: 'Keep my draft after invalid input.',
+    created: 10,
+  }
+  const run = crypto.randomUUID()
+  const id = crypto.randomUUID()
+  const state: ProductionState = {
+    revision: 0,
+    skills: {
+      'design-principles': 'Keep drafts',
+      'project-goals': 'Keep work',
+      'empirical-research': 'Test edits',
+    },
+    trials: [],
+    history: [],
+    landing: createLanding(),
+    tickets: [
+      {
+        id,
+        phase: 'building',
+        title: 'Keep drafts',
+        source: 'Team',
+        sources: ['Team'],
+        claim: message.body,
+        goal: 'Keep work',
+        principle: 'Keep drafts',
+        verify: 'node --test',
+        base: 'a'.repeat(40),
+        models: ['a', 'b', 'c', 'd'],
+        origins: [
+          {
+            kind: 'team',
+            thread: {
+              root: message.id,
+              channel: 'general',
+              selected: message.id,
+              messages: [message],
+            },
+          },
+        ],
+        acceptance: { candidate: 0, ready: true, summary: 'Drafts stay editable.' },
+        qaBrowser: { run, narrow: true, candidate: 0, live: true, actions: 2, tester: 'Rae' },
+      },
+    ],
+  }
+  const ticket = state.tickets[0]
+  const session = ticket.qaBrowser!
+  await page.setViewportSize({ width: 390, height: 844 })
+  await page.setContent('<main><p>Draft saved</p></main>')
+  const image = await captureFrame(page)
+  await page.route('**/api/state', (route) =>
+    route.fulfill({
+      json: route.request().postDataJSON().key
+        ? { revision: '1' }
+        : { team: [{ ...message, repo: project, channel: 'general' }], tasks: [] },
+    }),
+  )
+  await page.route('**/api/production', (route) => route.fulfill({ json: state }))
+  await page.route('**/api/production/browser', (route) => {
+    expect(route.request().postDataJSON().run).toBe(run)
+    const actions = ['type', 'press Enter']
+    const steps = ['Opened preview', ...actions].map((label, index) => ({
+      index,
+      label,
+      at: 1700000000000 + index * 2000,
+    }))
+    return route.fulfill({
+      json: {
+        width: 390,
+        height: 844,
+        live: session.live,
+        candidate: 0,
+        image,
+        actions,
+        steps,
+        step: 2,
+      },
+    })
+  })
+  const url = '/#root=' + rootPin + '&team=1'
+  await page.goto(url)
+  const watch = page.getByRole('button', { name: 'Watch QA', exact: true })
+  await expect(watch).toContainText('Phone layout')
+  await watch.click()
+  const dialog = page.getByRole('dialog', { name: 'QA browser' })
+  await expect(dialog).toContainText('Testing edge cases at 390px')
+  await expect(dialog.locator('.qa-reviews')).toHaveCount(0)
+  await page.keyboard.press('Escape')
+  const desktop = {
+    tester: 'Amir',
+    run: crypto.randomUUID(),
+    summary: 'Saved a draft and reopened it.',
+    actions: 5,
+  }
+  const challenge = 'Invalid input erased the draft.'
+  session.live = false
+  session.verdict = 'failed'
+  session.summary = challenge
+  ticket.phase = 'failed'
+  ticket.productReview = {
+    desktop,
+    mode: 'narrow',
+    verdict: 'failed',
+    candidate: 0,
+    summary: challenge,
+    run,
+    reviewer: 'Rae',
+  }
+  state.revision++
+  await page.goto('about:blank')
+  await page.goto(url)
+  const replay = page.getByRole('button', { name: 'QA browser', exact: true })
+  await replay.click()
+  await expect(dialog).toContainText('Issue found')
+  await expect(dialog.getByText(challenge, { exact: false }).last()).toBeVisible()
+  await dialog.locator('summary').filter({ hasText: 'Desktop' }).click()
+  await expect(dialog.locator('.qa-reviews')).toContainText(desktop.summary)
+  await page.keyboard.press('Escape')
+  session.verdict = ticket.productReview.verdict = 'passed'
+  session.summary = ticket.productReview.summary =
+    'Corrected invalid input without losing the draft.'
+  ticket.phase = 'queued'
+  ticket.approval = { branch: 'refs/heads/main', commit: 'b'.repeat(40) }
+  ticket.result = {
+    verdict: 'winner',
+    winner: 0,
+    patch: 'saved',
+    assessment: 'Passed',
+    rounds: 1,
+    evidence: [],
+  }
+  state.revision++
+  await page.setViewportSize({ width: 320, height: 760 })
+  await page.goto('about:blank')
+  await page.goto(url)
+  const reviews = page.locator('.qa-reviews')
+  await expect(reviews.getByText('Passed', { exact: true })).toHaveCount(2)
+  await reviews.locator('summary').filter({ hasText: 'Phone layout' }).click()
+  await expect(reviews.locator('details[open]')).toContainText(session.summary)
+  const approve = page.getByRole('button', { name: 'Approve & merge' })
+  await expect(approve).toBeEnabled()
+  await page.screenshot({ path: info.outputPath('reviews-mobile.png') })
+  ticket.productReview.run = desktop.run
+  state.revision++
+  await page.goto('about:blank')
+  await page.goto(url)
+  await expect(replay).toContainText('Out of date')
+  await expect(approve).toBeDisabled()
+  await expect(reviews).toHaveCount(0)
 })

@@ -464,7 +464,12 @@ test.describe('Production on a temporary Git project', () => {
     )
     await click('Save comparison')
     expect((await timed).postDataJSON().action.budget).toEqual({ name: 'cold-start', maxMs: 2000 })
-    await view.getByRole('checkbox').check()
+    // Wait for the saved ticket before checking its authorization. The
+    // outgoing comparison form also has a checkbox for timing.
+    const runPrototypes = view.getByRole('button', { name: 'Run two prototypes', exact: true })
+    await expect(runPrototypes).toBeVisible()
+    await view.locator('.proof-decision').getByRole('checkbox').check()
+    await expect(runPrototypes).toBeEnabled()
     const manual = page.waitForRequest(
       (req) =>
         req.url().endsWith('/api/production') && req.postDataJSON().action.type === 'research',

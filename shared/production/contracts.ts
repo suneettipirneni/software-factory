@@ -7,11 +7,12 @@ import { timeBudget } from './measurements.ts'
 import type { CandidateResult } from './candidates.ts'
 import type { LandingState } from './lander.ts'
 
-// Two Lead attempts, two stages of eight turns, QA review and browser.
-// One returned QA finding can add ten build turns and two fresh QA turns.
+// Two Lead attempts, two stages of eight turns, QA, browser and product review.
+// One returned QA finding can add ten build turns and four fresh review turns.
+// Each review cycle allows one recheck of an incomplete phone interaction.
 // Revising a draft additionally allows one test-preserving retry per builder per stage.
-export const maxTeamTurns = 32
-export const maxRevisionTurns = 36
+export const maxTeamTurns = 36
+export const maxRevisionTurns = 40
 
 export const skillKeys = ['design-principles', 'project-goals', 'empirical-research'] as const
 const page = z.string().trim().min(10).max(3000)
@@ -150,11 +151,23 @@ export type QaLayout = {
 }
 export type Ticket = Omit<z.infer<typeof intake>, 'type' | 'origin' | 'start'> & {
   turn?: {
-    kind: 'baseline' | 'building' | 'review' | 'acceptance' | 'browser'
+    kind: 'baseline' | 'building' | 'review' | 'acceptance' | 'browser' | 'adversary'
     agents: string[]
   }
-  pendingBrowser?: { candidate: 0 | 1; repeat?: string }
+  pendingBrowser?: { candidate: 0 | 1; repeat?: string; repeatNarrow?: boolean }
+  productReviewRequired?: true
+  productReview?: {
+    candidate: 0 | 1
+    mode: 'narrow' | 'inspection'
+    verdict: 'passed' | 'failed' | 'inconclusive'
+    summary: string
+    reviewer?: string
+    prior?: { run: string; summary: string }
+    desktop?: { run: string; actions: number; summary: string; tester?: string }
+    run?: string
+  }
   qaBrowser?: {
+    narrow?: boolean
     layout?: QaLayout
     run: string
     live: boolean

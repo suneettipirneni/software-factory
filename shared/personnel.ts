@@ -62,11 +62,11 @@ const names = [
   'Zoe',
 ]
 
-export function firstName(taken: readonly string[] = []): string {
+export function firstName(taken: readonly string[] = [], draw = Math.random()): string {
   const used = new Set(taken.map((name) => name.trim().toLowerCase()))
   const available = names.filter((name) => !used.has(name.toLowerCase()))
-  if (available.length) return available[Math.floor(Math.random() * available.length)]
-  const base = names[Math.floor(Math.random() * names.length)]
+  if (available.length) return available[Math.floor(draw * available.length)]
+  const base = names[Math.floor(draw * names.length)]
   let suffix = 2
   while (used.has(base.toLowerCase() + ' ' + suffix)) suffix++
   return base + ' ' + suffix

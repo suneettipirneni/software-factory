@@ -350,3 +350,51 @@ test('a held key firing a second action goes back to engineering before agent re
   proof.observe('press', '3', 'press HoldEnter Add')
   assert.equal(proof.changed, true)
 })
+
+test('the narrow reviewer can enter a native date without publishing its value or acting outside the viewport', async (t) => {
+  const frames: QaFrame[] = []
+  const browser = await openQaBrowser(
+    '<input type="date" oninput="document.querySelector(&quot;output&quot;).value=this.value"><output>Pending</output>',
+    new AbortController().signal,
+    (f) => frames.push(f),
+    true,
+  )
+  t.after(browser.release)
+  assert.equal(frames[0].width, 390)
+  assert.equal(frames[0].height, 844)
+  await assert.rejects(browser.call({ action: 'click', x: 394, y: 22 }), /inside the app/)
+  await browser.call({ action: 'press', text: 'Tab' })
+  await assert.rejects(browser.call({ action: 'type', text: 'March' }), /YYYY-MM-DD/)
+  const view = await browser.call({ action: 'type', text: '2028-02-29' })
+  assert.match(view[0].text!, /2028-02-29/)
+  assert.deepEqual(frames.at(-1)?.actions, ['press Tab', 'type'])
+})
+
+test('rapid clicks flag a replacement button only when its action changes visible state', async (t) => {
+  for (const guarded of [false, true]) {
+    const frames: QaFrame[] = []
+    const browser = await openQaBrowser(
+      `<style>button{width:130px;height:50px}</style>
+       <button>Check out</button><output>Reserved</output>
+       <script>
+         document.querySelector('button').onclick = function () {
+           const next = document.createElement('button')
+           next.textContent = 'Return'
+           next.onclick = () => {
+             if (!${guarded}) document.querySelector('output').textContent = 'Returned'
+           }
+           this.replaceWith(next)
+           document.querySelector('output').textContent = 'Checked out'
+         }
+       </script>`,
+      new AbortController().signal,
+      (frame) => frames.push(frame),
+      true,
+    )
+    t.after(browser.release)
+    const result = await browser.call({ action: 'doubleClick', x: 44, y: 30 })
+    assert.match(result[0].text!, guarded ? /Checked out/ : /Returned/)
+    assert.equal(frames.at(-1)?.pointerTransfer, guarded ? undefined : 'Check out')
+    assert.deepEqual(frames.at(-1)?.actions, ['doubleClick (44, 30) Check out'])
+  }
+})

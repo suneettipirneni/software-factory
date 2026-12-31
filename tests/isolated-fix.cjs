@@ -6,6 +6,7 @@ const { execFileSync } = require('node:child_process')
 const { readFileSync, writeFileSync } = require('node:fs')
 const { join } = require('node:path')
 module.exports = async function fix({
+  reviewer,
   page,
   button,
   audit,
@@ -34,7 +35,7 @@ module.exports = async function fix({
         ? 'Only discount.mjs and the new discount.md change.'
         : 'Only discount.mjs changes.'),
   )
-  await page.getByRole('checkbox', { name: /Include reply from Reviewer/ }).click()
+  await page.getByRole('checkbox', { name: 'Include reply from ' + reviewer }).click()
   await page.locator('.repair-quote').last().scrollIntoViewIfNeeded()
   await audit()
   await shot('08-brief', 'One selected reviewer reply and two acceptance checks')
@@ -133,7 +134,7 @@ module.exports = async function fix({
   const context = page.getByRole('button', { name: /fix\/discount.*1 reply/ })
   await context.click()
   await expect(label('Repair context')).toContainText(head)
-  await expect(label('Repair context')).toContainText('Reviewer')
+  await expect(label('Repair context')).toContainText(reviewer)
   await expect(label('Repair context')).not.toContainText('Builder ready')
   await shot('11-context', 'Quoted findings remain separate from the editable goal')
   await context.click()
@@ -169,7 +170,7 @@ module.exports = async function fix({
   assert.equal(draft.id, receipt.id)
   assert.deepEqual(
     draft.input.repair.replies.map((r) => r.author),
-    ['Reviewer'],
+    [reviewer],
   )
   assert.deepEqual(await list(), [])
   const choices = await api('projects', { action: 'list' })

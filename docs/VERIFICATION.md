@@ -1,4 +1,35 @@
-# Factory verification · 28 December 2026
+# Factory verification
+
+## 31 December 2026 · Independent product review
+
+The live trial started from a new Git repository containing only a README. A delivery manager received one DM asking for a polished, in-memory bike rental desk named Tandem. The brief specified three city bikes at $18 per day and two e-bikes at $35, return-exclusive dates, a live quote, search, checkout, cancellation, returns, mobile and desktop support and dependency-free behavioral tests. Factory ran signed-in Codex turns against isolated copies. A Playwright driver sent the message and a single “Yes, please!” reply through the Team UI.
+
+The offer appeared in 10.2 seconds. After confirmation the lead took 22 seconds to start the prototype stage. The team compared two prototypes and started two fresh implementations at 6 minutes 14 seconds. Blind review of the implementations began at 12 minutes 4 seconds. Times are elapsed wall time for one local run, including model latency.
+
+The first handoff arrived 862.5 seconds after confirmation. Both prototype and implementation comparisons completed in one round. The selected implementation passed eight tests independently for the builder and both reviewers. A desktop tester performed 15 actions including held Enter during checkout and return. A fresh narrow reviewer performed 14 actions including recovering from overbooking. Neither requested a repair. The linked issue survived reload and moved to review.
+
+The independent assessment withheld sign-off at **77/100**. Inventory and pricing scored 40/40 across 95 desktop attempts and 18 ordinary cases at each of 390px and 320px. Workflow and recovery scored 10/25. Two taps 185ms apart on Check out returned all three bikes immediately, allowing another $108 booking for the same dates. Rapid resubmission could also mask a successful reservation. Usability scored 15/20 because small screens could hide success feedback and a long unbroken name could cause overflow. Delivery evidence and effort scored 12/15. The rating is a single reviewer’s judgment. It is separate from pass counts.
+
+The revised reviewer was tried on the unchanged, flawed app with the original brief. It created a reservation, double-clicked the checkout control and rejected the unexpected return in six actions over 29.2 seconds. Factory also gained a browser-level check for a second visible transition from a replacement button. The original run missed this defect, so the evaluation required one explicit revision request from the evaluator.
+
+The team revised the app in 7 minutes 22 seconds after the evaluator’s message. The selected patch preserved the eight engine tests and added three UI handler tests. The independent score rose to **91/100** (40 inventory, 25 workflow, 15 usability, 11 delivery). With all three bikes reserved, two clicks or taps 185ms apart kept the bikes checked out at 1280px, 390px and 320px. A conflicting booking failed until a deliberate return. The two remaining usability findings were an offscreen success message at 320 × 663 and horizontal overflow for a long customer identifier. That score excludes a separately tested copy with those two presentation fixes.
+
+The original reviewers held the revision because the narrow tester did not complete keyboard checkout. An 84-second browser recheck reproduced that gap, even though desktop QA had exercised the keyboard. Factory now assigns held keys to desktop and repeated pointer actions to the narrow reviewer, preserving the original viewport when reproducing a failure. A substantive but incomplete phone review can retry once on the same HTML without human intervention. A confirmed defect cannot use that path.
+
+After the routing update the same ticket passed a fresh 84.8-second browser recheck. The desktop reviewer took 17 actions, including holding Enter on booking and checkout. The narrow reviewer took 13 actions, double-clicking both controls, returning deliberately and trying an excessive quantity. The selected patch matched the earlier revision exactly. The handoff offered approval, the checked-out repository remained at the original README commit and the app was never merged or deployed. The driver sent one brief, one confirmation, one revision request and two explicit rechecks. No customer intervention was needed during the evaluation. The newer automatic incomplete-review retry was covered by tests and was not triggered on this last run.
+
+A separate control changed the prototype in memory so its default two-bike booking charged for only one. The same live narrow reviewer received the original brief with no hint about the fault. It reported $18 charged instead of $36, verified that cancelling restored availability and failed the copy in 26.5 seconds. This control was outside the delivery run and did not change its ticket or artifacts.
+
+The build in this evaluation already required independent review. Later refinements to specialist selection, native date entry, prototype feedback and how the UI displays evidence were tested separately. One run cannot establish a general first-pass success rate.
+
+The automated checks include a failed narrow interaction that routes to engineering once and must pass a new desktop run and a repeat of that interaction at the same width. Other tests reject missing or mismatched evidence and prevent approval after an evidence change. Scripted tests use fixture agents and should be distinguished from the signed-in trial above.
+
+```sh
+node --experimental-strip-types --test --test-concurrency=4 tests/*.test.ts
+node --experimental-strip-types --test --test-concurrency=3 tests/*.integration.ts
+pnpm run build
+pnpm exec playwright test tests/production-qa-browser.spec.ts tests/production-ui.spec.ts --workers=1
+```
 
 ## 30 December 2026 · Integrated goal review
 

@@ -71,14 +71,17 @@ test('the channel title animates changes once and respects reduced motion', asyn
   await page.goto('/')
   await page.getByTitle('Team', { exact: true }).click()
   const title = page.locator('.team-location h3')
-  await page.locator('.team-channels button').filter({ hasText: 'engineering' }).click()
+  await page
+    .locator('.team-channels')
+    .getByRole('button', { name: 'engineering', exact: true })
+    .click()
   await expect(title).toHaveText('#engineering')
   await expect(title.locator('[data-motion-seen]')).toHaveAttribute(
     'data-motion-seen',
     '#engineering',
   )
   await page.emulateMedia({ reducedMotion: 'reduce' })
-  await page.locator('.team-channels button').filter({ hasText: 'general' }).click()
+  await page.locator('.team-channels').getByRole('button', { name: 'general', exact: true }).click()
   await expect(title).toHaveText('#general')
   await expect(title.locator('[data-motion-seen]')).toHaveAttribute(
     'data-motion-seen',

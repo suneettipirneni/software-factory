@@ -4,10 +4,14 @@ import { openLibrary } from '../src/workspace/agentProfiles'
 import { staffProject } from '../shared/production/staffing'
 import { createLanding } from '../server/production/lander'
 
+// Keep the full CSS viewport while reducing raster work on software WebGL.
+test.use({ deviceScaleFactor: 0.75 })
+
 test('a running delivery brings managers to the window table, tracks focus and respects pause', async ({
   page,
 }, info) => {
-  test.setTimeout(120000)
+  test.setTimeout(220000)
+
   const errors: string[] = []
   page.on('pageerror', (e) => errors.push(e.message))
   const crew = staffProject(openLibrary(), 'build an accessible web app', [])
@@ -43,7 +47,7 @@ test('a running delivery brings managers to the window table, tracks focus and r
   const walking = labels.and(page.locator('[data-activity="outbound"]'))
   await expect.poll(() => walking.count(), { timeout: 20000 }).toBeGreaterThan(0)
   const meeting = labels.and(page.locator('[data-activity="meeting"]'))
-  await expect(meeting).toHaveCount(2, { timeout: 60000 })
+  await expect(meeting).toHaveCount(2, { timeout: 110000 })
   await floor.getByTitle('Pause scene').press('Enter')
   await expect(floor.getByTitle('Animate scene')).toBeVisible()
   const at = await meeting.first().getAttribute('style')
@@ -77,9 +81,9 @@ test('a running delivery brings managers to the window table, tracks focus and r
   }
   await expect(floor.locator('.camera')).toContainText('272%')
   await floor.getByTitle('Animate scene').press('Enter')
-  await expect(labels.first()).toHaveAttribute('data-activity', 'returning', { timeout: 35000 })
+  await expect(labels.first()).toHaveAttribute('data-activity', 'returning', { timeout: 65000 })
   await expect(labels.first()).toBeInViewport()
-  await expect(labels.first()).toHaveAttribute('data-activity', 'desk', { timeout: 30000 })
+  await expect(labels.first()).toHaveAttribute('data-activity', 'desk', { timeout: 50000 })
   await expect(labels.first()).toBeInViewport()
   expect(errors).toEqual([])
 })

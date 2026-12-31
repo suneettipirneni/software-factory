@@ -74,14 +74,21 @@ export function legacyLibrary(): RecordItem[] {
   return structuredClone([...defaults, lead])
 }
 
-export function colleague(rows: RecordItem[], template: Partial<RecordItem> = {}): RecordItem {
+export function colleague(
+  rows: RecordItem[],
+  template: Partial<RecordItem> = {},
+  draw?: number,
+): RecordItem {
   const role = template.id
     ? agentRole({ id: template.id, role: template.role })
     : (template.role ?? 'Builder')
   return {
     kind: 'Agents',
     id: crypto.randomUUID(),
-    name: firstName(rows.filter((row) => row.kind === 'Agents').map((row) => row.name)),
+    name: firstName(
+      rows.filter((row) => row.kind === 'Agents').map((row) => row.name),
+      draw,
+    ),
     role,
     jobTitle: template.jobTitle,
     model: template.model,
@@ -92,7 +99,7 @@ export function colleague(rows: RecordItem[], template: Partial<RecordItem> = {}
   }
 }
 
-export function openLibrary(saved?: RecordItem[]): RecordItem[] {
+export function openLibrary(saved?: RecordItem[], workspace?: string): RecordItem[] {
   if (saved) {
     if (
       saved.some((item) => item.kind === 'Agents' && (item.id === 'lead' || item.name === 'Lead'))
@@ -100,7 +107,7 @@ export function openLibrary(saved?: RecordItem[]): RecordItem[] {
       return saved
     return [...saved, { ...lead }]
   }
-  const agents = addSpecialists([])
+  const agents = addSpecialists([], workspace)
   const resources = legacyLibrary().filter((item) => item.kind !== 'Agents')
   for (const book of resources) {
     if (book.kind === 'Playbooks' && book.profile)
@@ -114,10 +121,19 @@ export function missingSpecialists(rows: RecordItem[]) {
   return specialistProfiles.filter((profile) => !used.has(profile.id))
 }
 
-export function addSpecialists(rows: RecordItem[]): RecordItem[] {
+export function addSpecialists(rows: RecordItem[], workspace?: string): RecordItem[] {
   const next = [...rows]
   for (const profile of missingSpecialists(rows)) {
-    const person = colleague(next, profile)
+    // Simultaneous first opens must propose identical names before either
+    // window saves the library. Later hires still get a fresh random name.
+    let draw: number | undefined
+    if (workspace) {
+      let seed = 2166136261
+      for (const ch of workspace + '/' + profile.id)
+        seed = Math.imul(seed ^ ch.charCodeAt(0), 16777619)
+      draw = (seed >>> 0) / 2 ** 32
+    }
+    const person = colleague(next, profile, draw)
     next.push({
       ...person,
       id: profile.id,

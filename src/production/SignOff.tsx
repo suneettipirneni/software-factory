@@ -1,12 +1,84 @@
+import { reviewPhase } from '../../shared/production/productReview'
 import { handoverSummary, layoutSummary, reviewSummary } from './handover'
 import { useId, useState } from 'react'
 import { Preview } from './Preview'
-import { GitMerge } from 'lucide-react'
+import { GitMerge, Monitor, Smartphone, ChevronRight, ClipboardCheck } from 'lucide-react'
 import { maxRevisionTurns, type Ticket } from '../../shared/production/contracts'
 import { Button } from '@/components/ui/button'
 import { landingHold, issueSnapshot, sameBrief } from '../../shared/board'
 import { useBoard } from '../board/useBoard'
 import { useProjectWork } from './ProjectWork'
+
+export function ReviewEvidence({ ticket }: { ticket: Ticket }) {
+  const phase = reviewPhase(ticket)
+  if (phase === 'absent' || phase === 'running') return null
+  if (phase === 'stale')
+    return (
+      <p role="status" className="text-xs text-amber-300">
+        Review evidence doesn’t match this version. Refresh to check again.
+      </p>
+    )
+  const { productReview: review, qaBrowser: session } = ticket
+  const desktop = review?.desktop
+  const inspection = review?.mode === 'inspection'
+  const Icon = inspection ? ClipboardCheck : session?.narrow ? Smartphone : Monitor
+  const label = inspection ? 'Product review' : session?.narrow ? 'Phone layout' : 'Desktop'
+  const rows = [
+    ...(desktop
+      ? [
+          {
+            Icon: Monitor,
+            label: 'Desktop',
+            name: desktop.tester,
+            verdict: 'passed',
+            summary: desktop.summary,
+            actions: desktop.actions,
+            prior: undefined,
+          },
+        ]
+      : []),
+    {
+      Icon,
+      label,
+      name: review?.reviewer ?? session?.tester,
+      verdict: phase,
+      summary: review?.summary ?? session?.summary,
+      actions: session?.actions,
+      prior: review?.prior,
+    },
+  ]
+  return (
+    <div className="qa-reviews">
+      {rows.map(({ Icon, label, name, verdict, summary, actions, prior }) => (
+        <details key={label} open={verdict !== 'passed'}>
+          <summary>
+            <Icon size={14} aria-hidden />
+            <strong>{label}</strong>
+            {name && <span>{name}</span>}
+            <span data-verdict={verdict}>
+              {verdict === 'passed'
+                ? 'Passed'
+                : verdict === 'failed'
+                  ? 'Issue found'
+                  : 'Incomplete'}
+            </span>
+            <ChevronRight size={13} aria-hidden />
+          </summary>
+          <p>
+            {actions !== undefined && (
+              <span>
+                {actions} {actions === 1 ? 'action' : 'actions'}
+                {summary && ' · '}
+              </span>
+            )}
+            {summary}
+          </p>
+          {prior && <p>Earlier check incomplete · {prior.summary}</p>}
+        </details>
+      ))}
+    </div>
+  )
+}
 
 export function SignOff({ ticket }: { ticket: Ticket }) {
   const { desk, run } = useProjectWork()
@@ -30,9 +102,8 @@ export function SignOff({ ticket }: { ticket: Ticket }) {
   const summary = handoverSummary(ticket)
   const evidence = reviewSummary(ticket)
   const browser = ticket.qaBrowser
-  const passed =
-    browser?.verdict === 'passed' &&
-    browser.candidate === (acceptance?.candidate ?? result.winner ?? 0)
+  const phase = reviewPhase(ticket)
+  const pending = phase !== 'passed' && phase !== 'absent'
   const caveat = acceptance?.caveat
   const processOnly =
     caveat &&
@@ -53,12 +124,8 @@ export function SignOff({ ticket }: { ticket: Ticket }) {
           </p>
         )}
         {evidence && <p className="text-xs text-muted-foreground">{evidence}</p>}
-        {passed && (
-          <p className="text-xs text-muted-foreground">
-            Desktop check passed{browser.tester ? ' · ' + browser.tester : ''}
-          </p>
-        )}
-        {passed && !!browser.layout?.warnings.length && (
+        <ReviewEvidence ticket={ticket} />
+        {phase === 'passed' && !!browser?.layout?.warnings.length && (
           <p className="text-xs text-amber-300">{layoutSummary(browser.layout)}</p>
         )}
         {caveat && !processOnly && <p className="text-xs text-muted-foreground">{caveat}</p>}
@@ -150,7 +217,7 @@ export function SignOff({ ticket }: { ticket: Ticket }) {
               type="button"
               size="sm"
               aria-describedby={description}
-              disabled={busy || !!hold}
+              disabled={busy || !!hold || pending}
               onClick={() => run({ type: 'approve', id: ticket.id, commit: approval.commit })}
             >
               <GitMerge />

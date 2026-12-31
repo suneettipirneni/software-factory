@@ -8,11 +8,12 @@ type Props = {
   id: string
   session: NonNullable<Ticket['qaBrowser']>
   open: boolean
+  stale: boolean
 }
 
 // Only the visible chat row should follow QA. The dialog has its own
 // playback cursor, and takes over while it is open.
-export function QaThumbnail({ project, id, session, open }: Props) {
+export function QaThumbnail({ project, id, session, open, stale }: Props) {
   const root = useRef<HTMLSpanElement>(null)
   const [visible, show] = useState(false)
   useEffect(() => {
@@ -40,30 +41,32 @@ export function QaThumbnail({ project, id, session, open }: Props) {
   const unavailable = view.phase === 'unavailable'
   const active = live && !unavailable
   const count = frame?.actions.length ?? session.actions
-  const status = unavailable
-    ? frame
-      ? 'Updates paused'
-      : 'Replay unavailable'
-    : active
-      ? 'Live'
-      : session.verdict === 'passed'
-        ? 'Passed'
-        : session.verdict === 'failed'
-          ? 'Issue found'
-          : session.verdict === 'inconclusive'
-            ? 'Incomplete'
-            : session.live
-              ? 'Connecting…'
-              : 'Last frame'
+  const status = stale
+    ? 'Out of date'
+    : unavailable
+      ? frame
+        ? 'Updates paused'
+        : 'Replay unavailable'
+      : active
+        ? 'Live'
+        : session.verdict === 'passed'
+          ? 'Passed'
+          : session.verdict === 'failed'
+            ? 'Issue found'
+            : session.verdict === 'inconclusive'
+              ? 'Incomplete'
+              : session.live
+                ? 'Connecting…'
+                : 'Last frame'
   return (
     <span ref={root} className="qa-thumbnail">
-      <span className="qa-thumbnail-image">
+      <span className="qa-thumbnail-image" data-narrow={session.narrow || undefined}>
         {frame ? (
           <img alt="" src={'data:image/jpeg;base64,' + frame.image} />
         ) : (
           <Monitor size={20} />
         )}
-        {frame && action?.point && (
+        {frame && !session.narrow && action?.point && (
           <span
             className="qa-spot"
             style={{
@@ -81,7 +84,10 @@ export function QaThumbnail({ project, id, session, open }: Props) {
         >
           {status}
         </span>
-        <strong>{session.tester ? session.tester + ' · ' : ''}Browser QA</strong>
+        <strong>
+          {session.narrow ? 'Phone layout' : 'Desktop QA'}
+          {session.tester && ' · ' + session.tester}
+        </strong>
         <span>
           {active && action
             ? action.title +

@@ -168,3 +168,38 @@ test('ordinary clicks or a held key on the wrong button cannot prove a requested
     assert.equal(proof.changed, true)
   }
 })
+
+test('a rapid pointer defect requires a double-click on the affected control with a visible effect', () => {
+  for (const proof of [
+    interactionProof('"Check out" activated Return on a double-click.'),
+    interactionProof(undefined, 'Two quick taps on “Check out” undo the rental.'),
+    interactionProof(undefined, 'Rapid double-clicks on "Check out" can return the bikes.'),
+  ]) {
+    proof.observe('read', 'Available')
+    proof.observe('doubleClick', 'Reserved', 'doubleClick (13, 26) Reserve')
+    proof.observe('click', 'Checked out', 'click (32, 40) Check out')
+    proof.observe('doubleClick', 'Checked out', 'doubleClick (32, 40) Check out')
+    assert.equal(proof.changed, false)
+    proof.observe('read', 'Reserved')
+    proof.observe('doubleClick', 'Checked out', 'doubleClick (32, 40) Check out')
+    assert.equal(proof.changed, true)
+  }
+})
+
+test('desktop owns held keys and the phone reviewer owns rapid clicks unless reproducing a defect', () => {
+  const request = 'Hold Enter on "Reserve". Double-click on "Check out".'
+  const desktop = interactionProof(undefined, request, 'desktop')
+  const phone = interactionProof(undefined, request, 'narrow')
+  const repeat = interactionProof('"Check out" reversed a double-click.', '', 'desktop')
+  for (const proof of [desktop, phone, repeat]) {
+    proof.observe('read', 'Ready')
+    proof.observe('press', 'Reserved', 'press HoldEnter Reserve')
+  }
+  assert.equal(desktop.changed, true)
+  assert.equal(phone.changed, false)
+  assert.equal(repeat.changed, false)
+  for (const proof of [phone, repeat]) {
+    proof.observe('doubleClick', 'Checked out', 'doubleClick (55, 75) Check out')
+    assert.equal(proof.changed, true)
+  }
+})

@@ -198,7 +198,10 @@ test('positive',()=>assert.equal(price(500,100),400))
     starts.map((x) => x.access),
     ['read-only', 'read-only'],
   )
-  assert.equal(starts[1].session.handoff.from, 'Builder')
+  assert.equal(starts[0].session.profileId, 'build')
+  const author = starts[0].session.title.split(' · ')[0]
+  assert.ok(author)
+  assert.equal(starts[1].session.handoff.from, author)
   assert.ok(starts.every((r) => r.prompt.includes(head) && r.prompt.includes(ancestor)))
   await shot('06-review', 'Builder and Reviewer report to the same thread')
   await page.goto('about:blank')
@@ -232,7 +235,9 @@ test('positive',()=>assert.equal(price(500,100),400))
     log('Verified price(500, 700) at ' + commit.slice(0, 10) + ' returned ' + expected + '.')
   }
   if (repair) {
+    assert.equal(starts[1].session.profileRole, 'Reviewer')
     await require('./isolated-fix.cjs')({
+      reviewer: starts[1].session.title.split(' · ')[0],
       page,
       button,
       audit,

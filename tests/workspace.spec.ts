@@ -155,7 +155,12 @@ test('specialist presets, extraction and one-time schedules prepare editable dra
   await go(page, 'Agents')
   await go(page, 'Specialist templates')
   await page.getByRole('menuitem', { name: 'Accessibility reviewer' }).click()
-  await expect(page.getByLabel('Name', { exact: true })).toHaveValue('Accessibility reviewer')
+  const draft = page.getByRole('dialog')
+  await expect(draft.getByLabel('Name', { exact: true })).toHaveValue(/\S+/)
+  await expect(draft.getByLabel('Job title')).toHaveValue('Accessibility reviewer')
+  await expect(draft.getByLabel('Instructions', { exact: true })).toHaveValue(
+    /keyboard navigation and reduced motion/,
+  )
   await page.keyboard.press('Escape')
   await go(page, 'Playbooks')
   await button(page, 'From session').click()

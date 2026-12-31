@@ -18,6 +18,13 @@ test('project expertise, preferences and removal inform the actual independent s
   assert.equal(web.lead?.id, 'lead')
   assert.equal(backend.lead?.id, 'lead-api')
   assert.equal(web.builders[0].id, 'build')
+  const rental = staffProject(
+    agents,
+    'Build a rental app in index.html. Charge daily for each booking. Use node --test.',
+    [],
+  )
+  assert.equal(browserTester(rental.reviewers)?.id, 'test')
+  assert.ok(rental.reviewers.some((r) => r.role === 'Reviewer'))
   assert.equal(backend.builders[0].id, 'build-api')
   assert.equal(backend.reviewers[0].id, 'review-api')
   assert.equal(staffProject(agents, 'Fix a bug', ['Python']).builders[0].id, 'build-api')
@@ -147,4 +154,11 @@ test('interactive checking prefers a browser specialist, then another tester, th
   assert.equal(browserTester([accessibility, tester]), tester)
   assert.equal(browserTester([accessibility]), accessibility)
   assert.equal(browserTester([]), undefined)
+})
+
+test('a first launch shares one generated roster across windows but not projects', () => {
+  const roster = openLibrary(undefined, 'workspace/main')
+  assert.deepEqual(openLibrary(undefined, 'workspace/main'), roster)
+  assert.notDeepEqual(openLibrary(undefined, 'workspace/branch'), roster)
+  assert.equal(openLibrary(roster, 'another workspace'), roster)
 })
