@@ -133,12 +133,12 @@ export function NotificationSettings({ alerts, rows }: { alerts: Notifications; 
       </fieldset>
       <label className="flex items-center justify-between gap-4">
         <span>
-          Message previews
+          Toast previews
           <span className="block text-xs text-muted-foreground">Include a snippet in toasts</span>
         </span>
         <Switch
           checked={options.preview}
-          aria-label="Message previews"
+          aria-label="Toast previews"
           onCheckedChange={(preview) => change({ preview })}
         />
       </label>
@@ -181,12 +181,29 @@ export function NotificationSettings({ alerts, rows }: { alerts: Notifications; 
           <strong>Muted threads</strong>
           {options.muted.map((key) => {
             const row = threads.get(key)
+            const person = row?.channel.startsWith('@')
+              ? rows.find(
+                  (post) =>
+                    post.channel === row.channel &&
+                    post.author !== 'You' &&
+                    post.author !== 'Factory',
+                )?.author
+              : undefined
+            const context = row
+              ? [
+                  person ?? channelName(row),
+                  options.preview ? excerpt(row.body) : new Date(row.created).toLocaleString(),
+                ].join(' · ')
+              : 'Unavailable thread'
             return (
               <div key={key} className="flex min-w-0 items-center justify-between gap-2">
-                <span className="truncate text-muted-foreground">
-                  {row ? channelName(row) + ' · ' + excerpt(row.body) : 'Unavailable thread'}
-                </span>
-                <Button variant="ghost" size="xs" onClick={() => alerts.mute(key)}>
+                <span className="truncate text-muted-foreground">{context}</span>
+                <Button
+                  aria-label={'Unmute · ' + context}
+                  variant="ghost"
+                  size="xs"
+                  onClick={() => alerts.mute(key)}
+                >
                   <Undo2 />
                   Unmute
                 </Button>

@@ -418,7 +418,7 @@ function ProjectInbox({ inbox, openTeam, viewFixes }: InboxProps) {
                 ref={trigger}
                 size="icon-xs"
                 variant="ghost"
-                title="Recent notifications"
+                title="Recent notifications (Alt+Shift+N)"
                 aria-label="Recent notifications"
                 onClick={() => view('history')}
               >

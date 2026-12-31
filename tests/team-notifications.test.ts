@@ -10,6 +10,7 @@ import {
   allowed,
   combine,
   defaults,
+  foreground,
   start,
   thread,
   transition,
@@ -204,4 +205,39 @@ test('a fast confirmation retires the quoted offer without hiding the next quest
     assert.equal(next.waiting.length, 1)
     assert.equal(items.get(next.waiting[0])?.request?.id, 'next')
   }
+})
+
+test('a priority arrival waits for the current interaction and stale events cannot retarget it', () => {
+  const first = signals(feed([dm]))
+  const pending = observe(initial, first)
+  const direct = transition(pending, {
+    type: 'show',
+    keys: pending.waiting,
+    reading: new Set(),
+    signals: first,
+  })
+  const key = foreground(direct)
+  const held = transition(direct, { type: 'hold', key })
+  const data = feed([dm])
+  data.comparisons.requests.push({ ...request('urgent'), failed: true })
+  const items = signals(data)
+  const next = observe(held, items)
+  const waiting = transition(next, {
+    type: 'show',
+    keys: next.waiting,
+    reading: new Set(),
+    signals: items,
+  })
+  assert.equal(foreground(waiting), key)
+  assert.equal(waiting.visible.length, 2)
+  const urgent = waiting.visible[0]
+  assert.equal(items.get(urgent)?.kind, 'blocked')
+  assert.equal(foreground(transition(waiting, { type: 'release', key })), urgent)
+  const dismissed = transition(waiting, { type: 'dismiss', key })
+  assert.deepEqual(dismissed.visible, [urgent])
+  for (const type of ['dismiss', 'release', 'hold'] as const)
+    assert.equal(transition(dismissed, { type, key }), dismissed)
+  data.unread = []
+  assert.equal(foreground(observe(waiting, signals(data))), urgent)
+  assert.equal(observe(waiting, items, true).held, undefined)
 })

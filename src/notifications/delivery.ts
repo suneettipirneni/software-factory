@@ -55,6 +55,7 @@ type State = {
   history: Receipt[]
   waiting: string[]
   visible: string[]
+  held?: string
 }
 export function start(history: Receipt[]): State {
   return {
@@ -75,7 +76,11 @@ type Event =
     }
   | { type: 'sync'; history: Receipt[] }
   | { type: 'show'; keys: string[]; reading: Set<string>; signals: Map<string, Signal> }
-  | { type: 'dismiss'; key: string }
+  | { type: 'hold' | 'release' | 'dismiss'; key: string }
+
+export function foreground(state: State) {
+  return state.held ?? state.visible[0]
+}
 
 const priority = { blocked: 0, question: 1, review: 2, direct: 3, reply: 4, update: 5 }
 // An observation is a complete inbox snapshot. Arrivals wait for Team's
@@ -87,8 +92,19 @@ export function transition(state: State, event: Event): State {
       for (const h of event.history) known.add(h.key)
       return { ...state, known, history: combine(state.history, event.history) }
     }
+    case 'hold':
+      return foreground(state) === event.key ? { ...state, held: event.key } : state
+    case 'release':
+      return state.held === event.key ? { ...state, held: undefined } : state
     case 'dismiss':
-      return state.visible[0] === event.key ? { ...state, visible: [] } : state
+      if (foreground(state) !== event.key) return state
+      // A higher-priority arrival queued during keyboard or pointer use
+      // has never been shown. Dismissing the old toast cannot dismiss it.
+      return {
+        ...state,
+        held: undefined,
+        visible: state.visible.slice(0, state.visible.indexOf(event.key)),
+      }
     case 'show': {
       if (!event.keys.length || event.keys.some((k) => !state.waiting.includes(k))) return state
       const visible = [...state.visible, ...event.keys].filter(
@@ -101,6 +117,7 @@ export function transition(state: State, event: Event): State {
         ...state,
         waiting: state.waiting.filter((k) => !event.keys.includes(k)),
         visible,
+        held: state.held && visible.includes(state.held) ? state.held : undefined,
       }
     }
     case 'observe': {
@@ -136,7 +153,8 @@ export function transition(state: State, event: Event): State {
         return state
       const history = fresh.length ? combine(fresh, state.history) : state.history
       const known = new Set([...signals.keys(), ...history.map((r) => r.key)])
-      return { phase: 'watching', known, waiting, visible, history }
+      const held = state.held && visible.includes(state.held) ? state.held : undefined
+      return { phase: 'watching', known, waiting, visible, history, held }
     }
   }
 }

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import {
   ArrowUpRight,
@@ -70,7 +70,11 @@ function Toast({ alerts, signal, open, history }: Props) {
         : kind === 'blocked'
           ? 'View details'
           : 'Open chat'
-  const { dismiss } = alerts
+  const { dismiss, hold } = alerts
+  const interacting = hover || focused
+  useLayoutEffect(() => {
+    hold(key, interacting)
+  }, [key, interacting, hold])
   useEffect(() => {
     if (hover || focused) return
     const timer = window.setTimeout(() => dismiss(key), 10000)

@@ -1,4 +1,5 @@
 import { expect, type Page } from '@playwright/test'
+import { build } from 'esbuild'
 import AxeBuilder from '@axe-core/playwright'
 import { test } from './fixtures/workspace'
 
@@ -90,7 +91,7 @@ test('muting, privacy and pause survive reload, never acknowledge a message, and
 }) => {
   await start(page)
   await settings(page)
-  await page.getByRole('switch', { name: 'Message previews' }).click()
+  await page.getByRole('switch', { name: 'Toast previews' }).click()
   await page.keyboard.press('Escape')
   await delayedReply(page)
   const toast = popup(page)
@@ -106,7 +107,7 @@ test('muting, privacy and pause survive reload, never acknowledge a message, and
   await page.reload()
   await page.setViewportSize({ width: 360, height: 680 })
   await settings(page)
-  await expect(page.getByRole('switch', { name: 'Message previews' })).not.toBeChecked()
+  await expect(page.getByRole('switch', { name: 'Toast previews' })).not.toBeChecked()
   await expect(page.getByText('Paused until', { exact: false })).toBeVisible()
   await expect(page.getByText('Muted threads')).toBeVisible()
   await expect(page.getByTitle('Team inbox')).toHaveAttribute('aria-description', /[1-9]\d* unread/)
@@ -121,7 +122,8 @@ test('muting, privacy and pause survive reload, never acknowledge a message, and
     .analyze()
   expect(results.violations.map((v) => v.id)).toEqual([])
   await panel.getByRole('button', { name: 'Resume', exact: true }).click()
-  await panel.getByRole('button', { name: 'Unmute', exact: true }).click()
+  await expect(panel).not.toContainText('Report a supporting finding')
+  await panel.getByRole('button', { name: /Unmute · Builder/ }).click()
   await panel.getByTitle('Recent notifications').click()
   const row = panel.locator('.alert-line').filter({ hasText: 'The discount exceeds the price.' })
   await expect(row).toHaveAttribute('data-unread', 'true')
@@ -167,4 +169,52 @@ test('a public answer opens the original thread and leaves an unrelated DM draft
   await page.getByTitle('Back to channel').click()
   await chat(page, 'Reviewer')
   await expect(field(page)).toHaveText('Preserve this pending review')
+})
+
+// Drive two independent arrivals through the real notification hook. The
+// workspace Codex fixture serializes discussions and cannot force this race.
+test('a blocker arriving during keyboard use waits without changing the action', async ({
+  page,
+}) => {
+  const bundle = await build({
+    stdin: {
+      contents: `import {createRoot} from 'react-dom/client'
+      import {useNotifications} from './src/notifications/useNotifications'
+      import {NotificationToast} from './src/notifications/NotificationToast'
+      const dm={id:'one',channel:'@mira',repo:'demo',created:1,author:'Mira',body:'Ready to test'}
+      const issue={...dm,id:'two',channel:'general',author:'Kai'}
+      const request={post:issue,failed:true,label:'Blocked',title:'Missing data',id:'issue'}
+      function Inbox({stage}){
+        const rows=stage ? [dm] : []
+        const alerts=useNotifications({repo:'demo',rows,unread:rows,updates:rows,actions:[],
+          relays:{echoes:new Set(),finalReplies:new Map()},following:new Map(),
+          comparisons:{requests:stage===2?[request]:[]}},false,true)
+        return <NotificationToast alerts={alerts} open={()=>{}} history={()=>{}}/>
+      }
+      const root=createRoot(document.querySelector('main'))
+      window.arrive=stage=>root.render(<Inbox stage={stage}/>)
+      window.arrive(0)`,
+      resolveDir: process.cwd(),
+      loader: 'tsx',
+    },
+    jsx: 'automatic',
+    bundle: true,
+    write: false,
+    loader: { '.css': 'empty' },
+    define: { 'process.env.NODE_ENV': '"production"' },
+  })
+  await page.setContent('<input aria-label="Draft"><main></main>')
+  await page.addScriptTag({ content: bundle.outputFiles[0].text })
+  await expect(page.getByRole('status')).toBeAttached()
+  await page.evaluate('window.arrive(1)')
+  const draft = page.getByLabel('Draft')
+  await draft.focus()
+  const action = popup(page).getByRole('button', { name: 'Open chat' })
+  await action.focus()
+  await page.evaluate('window.arrive(2)')
+  await expect(popup(page)).toContainText('+1 more')
+  await expect(action).toBeFocused()
+  await page.keyboard.press('Escape')
+  await expect(draft).toBeFocused()
+  await expect(popup(page)).toContainText('Missing data')
 })

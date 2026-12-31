@@ -1,4 +1,4 @@
-import { useEffect, useEffectEvent, useState } from 'react'
+import { useCallback, useEffect, useEffectEvent, useState } from 'react'
 import type { z } from 'zod'
 import { readPoint } from '../team/channelRead'
 import type { Inbox } from '../team/Inbox'
@@ -6,6 +6,7 @@ import { connected, headers, workspaceId } from '../workspace/storage'
 import {
   combine,
   defaults,
+  foreground,
   journal,
   preferences,
   start,
@@ -138,7 +139,10 @@ export function useNotifications(inbox: Inbox, quiet: boolean, ready: boolean) {
       document.removeEventListener('visibilitychange', showPending)
     }
   }, [head])
-  const latest = current.get(state.visible[0])
+  const latest = current.get(foreground(state))
+  const hold = useCallback((key: string, active: boolean) => {
+    set((last) => transition(last, { type: active ? 'hold' : 'release', key }))
+  }, [])
   function dismiss(key: string) {
     set((last) => transition(last, { type: 'dismiss', key }))
   }
@@ -174,6 +178,7 @@ export function useNotifications(inbox: Inbox, quiet: boolean, ready: boolean) {
     latest,
     history,
     dismiss,
+    hold,
     more: state.visible.length - 1,
   }
 }
