@@ -64,6 +64,21 @@ test('desktop permissions come only from this checkout, including cancelled and 
   const panel = page.getByRole('tabpanel', { name: 'Computer use' })
   await expect(panel).toContainText('No apps allowed')
   await expect(panel).toContainText('no screen access')
+  const guide = panel.getByText('macOS permissions guide')
+  await guide.focus()
+  await page.keyboard.press('Enter')
+  await expect(panel.getByText(/No extra macOS permissions/)).toBeVisible()
+  await expect(panel.getByRole('link')).toHaveCount(3)
+  for (const link of await panel.getByRole('link').all()) {
+    await expect(link).toHaveAttribute(
+      'href',
+      /^https:\/\/support\.apple\.com\/guide\/mac-help\/(mchl07817563|mh43185|mchld6aa7d23)\/mac$/,
+    )
+    await expect(link).toHaveAttribute('target', '_blank')
+  }
+  await panel.getByText(/If opening fails/).scrollIntoViewIfNeeded()
+  await page.screenshot({ path: info.outputPath('permissions-guide.png') })
+  await guide.click()
   const allow = panel.getByRole('button', { name: 'Allow app' })
   await allow.click()
   await expect(panel.getByRole('button', { name: 'Choosing' })).toBeDisabled()

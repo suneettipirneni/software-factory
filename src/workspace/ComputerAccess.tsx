@@ -142,6 +142,64 @@ export function ComputerAccess({
           Agents can only launch these apps. This grants no screen access, clicks, commands or file
           access.
         </p>
+        <details className="mt-1 px-1 text-xs leading-5">
+          <summary className="cursor-pointer rounded-sm font-medium text-foreground hover:underline">
+            macOS permissions guide
+          </summary>
+          <div className="mt-2 grid gap-2 text-muted-foreground">
+            <p>
+              To launch an app, choose <strong>Allow app…</strong> above, select it from
+              Applications and confirm <strong>Allow opening</strong>. Ask the team to open it by
+              name. Use
+              <strong> Revoke</strong> to prevent future launches.
+            </p>
+            <p>
+              No extra macOS permissions are needed to launch apps. You can leave these controls off
+              for Factory under{' '}
+              <strong>Apple menu → System Settings → Privacy &amp; Security</strong>. Each link
+              opens Apple’s guide.
+            </p>
+            <ul className="list-disc pl-4">
+              <li>
+                <a
+                  className="underline underline-offset-2"
+                  href="https://support.apple.com/guide/mac-help/mchl07817563/mac"
+                  target="_blank"
+                  rel="noreferrer"
+                >
+                  Automation
+                </a>{' '}
+                lets one app control another.
+              </li>
+              <li>
+                <a
+                  className="underline underline-offset-2"
+                  href="https://support.apple.com/guide/mac-help/mh43185/mac"
+                  target="_blank"
+                  rel="noreferrer"
+                >
+                  Accessibility
+                </a>{' '}
+                allows interaction with the interface.
+              </li>
+              <li>
+                <a
+                  className="underline underline-offset-2"
+                  href="https://support.apple.com/guide/mac-help/mchld6aa7d23/mac"
+                  target="_blank"
+                  rel="noreferrer"
+                >
+                  Screen &amp; System Audio Recording
+                </a>{' '}
+                permits capture of screen content or audio.
+              </li>
+            </ul>
+            <p>
+              If opening fails, launch the app from Finder once, then select it again here. Closing
+              Factory’s window clears access. An app update may also require a fresh selection.
+            </p>
+          </div>
+        </details>
       </div>
     </div>
   )
