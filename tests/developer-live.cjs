@@ -146,11 +146,18 @@ async function boot() {
   })
   p = await app.firstWindow()
   p.setDefaultTimeout(12000)
+  // A review notification can arrive after the terminal status sample and
+  // cover Changes. Dismiss only this toast when the next action is attempted.
+  const dismiss = p.locator('.team-toast').getByRole('button', {
+    name: 'Dismiss notification',
+    exact: true,
+  })
+  await p.addLocatorHandler(dismiss, () => dismiss.click())
   p.on('pageerror', (err) => {
     rendererErrors.push(err.message)
     journal('Renderer error · ' + err.message.slice(0, 150))
   })
-  await p.locator('.floor.ready').waitFor({ timeout: 30000 })
+  await enterFloor()
   assert.equal(await p.evaluate(() => typeof window.require), 'undefined')
 }
 const title = (name) => p.getByTitle(name, { exact: true })
@@ -162,13 +169,22 @@ async function shot(name, description) {
   await p.screenshot({ path: join(out, name + '.png') })
   journal('[' + description + '](' + name + '.png)')
 }
+// A new desktop profile opens Welcome. A restored checkout can already be
+// on the floor. Wait for the current page before deciding whether to navigate.
+async function enterFloor() {
+  const welcome = button('Open Factory floor')
+  const ready = p.locator('.floor.ready')
+  await welcome.or(ready).waitFor({ timeout: 30000 })
+  if (await welcome.isVisible()) await welcome.click()
+  await ready.waitFor({ timeout: 30000 })
+}
 async function switchTo(dir) {
   await title('Projects & worktrees').first().click()
   const row = p.locator('.checkout-list button').filter({ hasText: dir })
   await row.waitFor()
   assert.equal(await row.count(), 1)
   await Promise.all([p.waitForEvent('domcontentloaded', { timeout: 25000 }), row.click()])
-  await p.locator('.floor.ready').waitFor({ timeout: 28000 })
+  await enterFloor()
   await title('Projects & worktrees').first().click()
   assert.equal(await p.locator('.checkout-list [data-current=true]').getAttribute('title'), dir)
   await p.keyboard.press('Escape')
@@ -204,6 +220,7 @@ async function waitTurn(prefix) {
 async function followTurn(prefix) {
   const began = Date.now()
   const finish = began + 210000
+  let review = 'following'
   let sync = { phase: 'matched' }
   let prior = '',
     captured = new Set(),
@@ -224,6 +241,23 @@ async function followTurn(prefix) {
       if (['Stopped', 'Failed', 'Interrupted'].includes(row.stage)) {
         file(prefix + '-transcript.txt', await p.locator('.log').innerText())
         throw Error(prefix + ' ended early · ' + row.stage)
+      }
+      // A verified interactive turn can be filed automatically. Reopen it
+      // explicitly so both paths still require the observed Review station.
+      if (row.stage === 'Completed') {
+        assert.equal(review, 'following', 'Unexpected second completion while reopening review')
+        review = 'reopening'
+        await shot(prefix + '-completed', prefix + ' · Automatically filed before operator review')
+        await tab('Review').click()
+        await button('Reopen for review').click()
+        await p
+          .locator('.inspector .status')
+          .filter({ hasText: /^In review$/ })
+          .waitFor()
+        await tab('Transcript').click()
+        review = 'reopened'
+        sync = { phase: 'matched' }
+        continue
       }
       lengths.add(row.length)
       if (row.worker) positions.add(row.worker.split(':').slice(1).join(':'))
@@ -285,9 +319,11 @@ async function main() {
   await label('Team message').fill(
     'Checkout defect · Stop over-discounted orders from creating debt. Reproduce, repair netCents and verify with node --test. Preserve existing behavior for normal discounts.',
   )
-  await button('Post').click()
+  await p.getByRole('button', { name: /^Post( only)?$/ }).click()
   await shot('02-planning', 'Team brief in the repair checkout')
-  await title('Delegate with thread context').click()
+  const brief = p.locator('.team-message').filter({ hasText: 'Checkout defect' })
+  await brief.hover()
+  await brief.getByTitle('Delegate with thread context').click()
   await p
     .getByRole('group', { name: 'Team delegation' })
     .getByText('Your message', { exact: true })
@@ -303,6 +339,8 @@ async function main() {
   await label('Access').click()
   await p.getByRole('option', { name: 'Workspace write' }).click()
   await shot('03-launch', 'Explicit workspace write on the disposable checkout')
+  const reporter = (await label('Codex agent').innerText()).trim()
+  assert.ok(reporter, 'Expected a named agent at launch')
   await button('Run with Codex').click()
   await title('Session actions').click()
   await p.getByText('Follow on factory floor', { exact: true }).click()
@@ -346,7 +384,10 @@ async function main() {
   await button('Use notes').click()
   assert.match(await label('Message').inputValue(), /exact-boundary/)
   await label('Send to Codex').click()
-  await p.locator('.inspector .status').filter({ hasNotText: 'In review' }).waitFor()
+  await p
+    .locator('.inspector .status')
+    .filter({ hasNotText: /In review|Changes requested/ })
+    .waitFor()
   await waitTurn('06-revision')
   verify('retested')
   const full = git(work, 'diff')
@@ -376,7 +417,7 @@ async function main() {
   await label('Evidence').fill(
     'Independent node --test ledger.test.mjs passed. Git apply --check passed on a clean baseline.',
   )
-  const failure = p.getByPlaceholder(/Explain why the failed/)
+  const failure = label('Failure disposition')
   if (await failure.isVisible())
     await failure.fill(
       'The baseline failure was reproduced before the repair and now passes on the same fixture.',
@@ -386,7 +427,8 @@ async function main() {
   await p.locator('.inspector').waitFor({ state: 'hidden' })
   await title('Friction').click()
   await p
-    .getByText(/Reported by Builder/)
+    .locator('.friction-report')
+    .getByText('Reported by ' + reporter, { exact: true })
     .first()
     .waitFor()
   const reported = await p.locator('.friction-report > strong').first().innerText()
@@ -491,7 +533,8 @@ async function main() {
   await title('Friction').click()
   await tab('Resolved').click()
   await p
-    .getByText(/Reported by Builder/)
+    .locator('.friction-report')
+    .getByText('Reported by ' + reporter, { exact: true })
     .first()
     .waitFor()
   await p
