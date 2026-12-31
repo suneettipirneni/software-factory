@@ -301,6 +301,7 @@ export const teamPost = z
     author: z.string(),
     body: z.string(),
     created: z.number(),
+    channelMode: z.enum(['conversation', 'group']).optional(),
     contextIds: z.array(z.string().min(1).max(300)).max(7).optional(),
     quoted: quotedReply.optional(),
     parent: z.string().optional(),

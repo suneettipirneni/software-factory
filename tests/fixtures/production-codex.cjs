@@ -99,9 +99,14 @@ createInterface({ input: process.stdin }).on('line', (line) => {
     prompt.includes('Want me to') &&
     sandbox === 'read-only'
   ) {
-    text = prompt.endsWith('Nothing else.')
-      ? 'Understood.'
-      : 'The answer defaults to zero.\n\nWant me to fix the default answer and test it?'
+    text =
+      prompt.endsWith('Let’s build that as a goal.') &&
+      prompt.includes('Keep the answer an integer') &&
+      prompt.includes('Use 42 instead of zero')
+        ? 'Keep the answer an integer and return 42 instead of zero. Test it with the existing suite.\n\nWant me to fix the default answer and test it?'
+        : prompt.endsWith('Nothing else.')
+          ? 'Understood.'
+          : 'The answer defaults to zero.\n\nWant me to fix the default answer and test it?'
   } else if (prompt.startsWith('Triage') && sandbox === 'read-only') {
     if (prompt.includes('FACTORY_MS')) suite()
     const source = readFileSync('answer.cjs', 'utf8')

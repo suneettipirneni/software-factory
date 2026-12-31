@@ -143,6 +143,54 @@ test.describe('Production on a temporary Git project', () => {
     ).toBeVisible()
     await expect(page.locator('.kb-card').filter({ hasText: 'ISS-1' })).toHaveCount(1)
   })
+  test('turn a channel conversation into a scoped goal only after confirming the work', async ({
+    page,
+  }) => {
+    const actions: ProductionRequest['action'][] = []
+    page.on('request', (r) => {
+      if (r.url().endsWith('/api/production') && r.postDataJSON().action.type === 'intake')
+        actions.push(r.postDataJSON().action)
+    })
+    await page.goto('/')
+    const team = () => page.getByTitle('Team', { exact: true }).click()
+    await team()
+    const field = page.getByLabel('Team message', { exact: true })
+    const answers = page.locator('[data-chat-receipt^="discussion-"]')
+    const send = async (text: string) => {
+      await field.fill(text)
+      await field.press('Enter')
+      await expect(field).toHaveText('')
+    }
+    await send('Keep the answer an integer. Nothing else.')
+    await expect(answers).toHaveCount(1)
+    await send('Use 42 instead of zero. Nothing else.')
+    await expect(answers).toHaveCount(2)
+    await page.evaluate('window.__factoryFlushWrites()')
+    await page.reload()
+    await team()
+    await send('Let’s build that as a goal.')
+    await expect(
+      page
+        .getByRole('group', { name: 'Goal proposal' })
+        .getByRole('button', { name: 'Yes, go ahead' }),
+    ).toBeEnabled()
+    await expect(answers.last()).toContainText(
+      'Keep the answer an integer and return 42 instead of zero',
+    )
+    expect(actions).toHaveLength(0)
+    await send('Let’s build that!')
+    await expect.poll(() => actions.length).toBe(1)
+    expect(actions[0]).toMatchObject({
+      type: 'intake',
+      start: 'compare',
+      conversational: true,
+      claim: expect.stringContaining('Keep the answer an integer and return 42 instead of zero'),
+    })
+    await expect(page.getByRole('button', { name: /Approve.*merge/i })).toBeVisible({
+      timeout: 45000,
+    })
+    expect(actions).toHaveLength(1)
+  })
   for (const destination of ['channel', 'DM', 'thread'] as const)
     test(
       'Confirm a proposal in a ' + destination + ' and keep delivery in chat',

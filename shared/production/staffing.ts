@@ -49,7 +49,7 @@ export function changeStaffing(
   return { included, excluded }
 }
 
-function terms(input: string) {
+export function staffingTerms(input: string) {
   const words = new Set(input.toLowerCase().match(/[a-z0-9]+/g) ?? [])
   const add = (labels: string) => labels.split(' ').forEach((word) => words.add(word))
   if (/\b(app|website|web|browser|frontend|ui|page|html)\b/i.test(input))
@@ -89,8 +89,9 @@ export function staffProject(
   staffing?: Staffing,
   skills?: Skill[],
 ): Crew {
-  const goal = terms(brief)
-  const tech = terms(stack.join(' '))
+  const goal = staffingTerms(brief)
+  const explicit = new Set(brief.toLowerCase().match(/[a-z0-9]+/g))
+  const tech = staffingTerms(stack.join(' '))
   const ranked = agents
     .flatMap((agent) => {
       if (agent.kind !== 'Agents' || staffing?.excluded.includes(agent.id)) return []
@@ -110,6 +111,10 @@ export function staffProject(
       if (!parsed.success) return []
       const member = parsed.data
       let score = staffing?.included.includes(agent.id) ? 1000 : 0
+      // A brief naming both mobile and backend work should keep both
+      // specialists ahead of an incidental match on a shared framework.
+      const specialty = member.jobTitle?.toLowerCase().match(/^(.+?) (?:engineer|developer)$/)?.[1]
+      if (member.role === 'Builder' && specialty && explicit.has(specialty)) score += 16
       for (const keyword of new Set(
         member.expertise
           .join(' ')

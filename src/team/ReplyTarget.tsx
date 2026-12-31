@@ -8,6 +8,7 @@ import type { QuotedReply } from '../../shared/contracts'
 
 export function ReplyTarget({
   quote,
+  compact,
   thread,
   recipient,
   after,
@@ -16,6 +17,7 @@ export function ReplyTarget({
 }: {
   thread?: ThreadBrief
   quote: QuotedReply
+  compact?: boolean
   recipient?: string
   after?: string
   jump?: () => void
@@ -38,12 +40,18 @@ export function ReplyTarget({
         onClick={jump}
       >
         <CornerDownRight className="size-3 shrink-0" />
-        <strong className="max-w-[60%] shrink-0 truncate" title={label}>
-          {after ? 'Follow up with ' + after : 'Replying to ' + label}
+        <strong className={compact ? 'truncate' : 'max-w-[60%] shrink-0 truncate'} title={label}>
+          {after
+            ? 'Follow up with ' + after
+            : compact
+              ? 'Continuing with ' + label
+              : 'Replying to ' + label}
         </strong>
-        <span className="truncate">
-          <InlineExcerpt text={quote.body} />
-        </span>
+        {!compact && (
+          <span className="truncate">
+            <InlineExcerpt text={quote.body} />
+          </span>
+        )}
       </button>
       {messages && (
         <Popover>

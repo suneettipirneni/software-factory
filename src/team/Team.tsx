@@ -47,6 +47,8 @@ import { DecisionHistory } from '../goals/DecisionHistory'
 import { CheckHistory } from './CheckHistory'
 import { AskBar } from './AskBar'
 import { ReplyTarget } from './ReplyTarget'
+import { roomIntent, groupPlan, isGroup, roomMention } from './groupChat'
+import { channelHistory } from './channelHistory'
 import { matchesQuote, quoteReply, threadContext, type ThreadContext } from './threadAsk'
 import { builtins } from '../../shared/pipelines'
 import { channelAsk } from './channelAsk'
@@ -401,6 +403,8 @@ export function Team({
   const scope = posts.filter((p) => p.channel === channel)
   const handoffs = goalMessages(repo, channel === 'goals' ? posts : [])
   const repliesByParent = channelReplies(scope, handoffs.receipts, inbox.relays.echoes)
+  for (const [id, replies] of repliesByParent)
+    if (replies.every((row) => inbox.relays.inline.has(row))) repliesByParent.delete(id)
   const interrupted =
     privateChat &&
     scope.some(
@@ -493,10 +497,14 @@ export function Team({
       : link.phase === 'linked' && link.answer.parent
         ? threadContext(repo, channel, link.answer.parent, posts, suggested, relays.parents)
         : undefined
+  const publicChannel = channel !== 'goals' && !privateChat && !parent && ask?.phase === 'local'
+  const room = publicChannel ? roomIntent(draft) : 'single'
+  const broadcast = publicChannel && roomMention.test(draft.trimStart())
   const conversational =
     ask?.phase === 'local' &&
     draft.trim() &&
-    !draft.trimStart().startsWith('@') &&
+    room !== 'quiet' &&
+    (broadcast || !draft.trimStart().startsWith('@')) &&
     !rowDraft?.answerTo &&
     !waitingForAnswer &&
     !possibleDuplicate
@@ -678,6 +686,18 @@ export function Team({
   )
   const memory = localMemory.intent
   const memoryOnly = localMemory.only || !!personnel
+  const group =
+    room === 'group' &&
+    conversational &&
+    !memory &&
+    !personnel &&
+    !waitingTarget &&
+    !suggested &&
+    !replyingTo
+      ? groupPlan(repo, channel, draft, agents, recent.map((r) => r.profile).reverse())
+      : undefined
+  const audience =
+    group && new Intl.ListFormat('en').format(group.speakers.map((s) => s.agent.name))
   const automatic =
     replying || typed || memoryOnly
       ? undefined
@@ -691,9 +711,11 @@ export function Team({
         !open?.work &&
         !scope.some((p) => p.id === replyingTo?.id && p.reply?.type === 'steering') &&
         !(open && chat.deliveries.length)
-          ? waitingTarget
-            ? pendingFollowUp(waitingTarget, repo, channel, agents, posts, relays.parents)
-            : channelReply(repo, channel, agents, context ?? followContext, relays.recipients)
+          ? group
+            ? { phase: 'ready' as const, plan: group, name: 'team' }
+            : waitingTarget
+              ? pendingFollowUp(waitingTarget, repo, channel, agents, posts, relays.parents)
+              : channelReply(repo, channel, agents, context ?? followContext, relays.recipients)
           : undefined))
   const shift = shiftMessages(chat.live, posts, inbox.actions)
   const timeline =
@@ -773,6 +795,7 @@ export function Team({
       : undefined
   const guiding =
     inDiscussion &&
+    !isGroup(live) &&
     team.canGuide &&
     !live.canceled &&
     (live.limit === null || live.turns + 1 < live.limit)
@@ -794,6 +817,23 @@ export function Team({
     </Button>
   )
   const filtered = !!search || pinned
+  const lastVisible = visible.at(-1)
+  const liveInline =
+    live &&
+    (live.turns === 0
+      ? lastVisible?.id === live.root.id
+      : isGroup(live) && lastVisible?.parent === live.root.id && relays.inline.has(lastVisible))
+  // The stored parent still controls navigation, follow-up routing and receipts.
+  // An uninterrupted conversation only needs the ordinary message gutter.
+  function inlineExchange(index: number) {
+    const post = visible[index]
+    const previous = visible[index - 1]
+    if (filtered || !post || !previous || post.channel !== channel || previous.channel !== channel)
+      return false
+    if (relays.parents.get(post) === previous)
+      return previous.author === 'You' || relays.inline.has(post)
+    return post.author === 'You' && !!post.quoted && matchesQuote(previous, post.quoted)
+  }
   const pendingHandoff =
     !filtered &&
     threadGoal &&
@@ -863,7 +903,7 @@ export function Team({
     sentHere.current = null
     if (sent.key === key) void conversation.current?.scrollToBottom('instant')
   }, [key, visible, revision, filtered, threadGoal])
-  const missingMention = ask?.phase === 'local' && draft.trimStart().startsWith('@')
+  const missingMention = ask?.phase === 'local' && draft.trimStart().startsWith('@') && !broadcast
   const holdSend = !!(
     missingMention ||
     ask?.phase === 'blocked' ||
@@ -886,6 +926,7 @@ export function Team({
       repo,
       parent: root,
       quoted: quoteReply(answer),
+      channelMode: !parent && !privateChat ? 'conversation' : undefined,
       body: draft.trim() || (choice === 'accept' ? 'Yes, go ahead.' : 'Not now.'),
     })
     sentHere.current = { key, id: post.id }
@@ -932,6 +973,12 @@ export function Team({
       quoted:
         rowDraft.quoted ??
         (run?.thread?.focus === suggested?.id && run?.thread ? suggested : undefined),
+      channelMode:
+        run && channelSend && !parent && run.askedIn === channel
+          ? run === group
+            ? 'group'
+            : 'conversation'
+          : undefined,
       contextIds: run?.thread && !run.after ? run.thread.messages.map((m) => m.id) : undefined,
       parent: run ? run.thread?.parent : parent,
     })
@@ -968,6 +1015,12 @@ export function Team({
     }
     if (run) {
       if (channelSend) {
+        // A manually opened thread uses exactly the excerpts the operator selected.
+        if (!parent && run.askedIn === channel)
+          run = {
+            ...run,
+            channelHistory: channelHistory(repo, channel, posts, relays, run.thread?.parent),
+          }
         if (!team.channelSend(root, run)) toast.error('Message posted. The agent could not start.')
       } else team.discuss(root, run)
       plan({ phase: 'closed' })
@@ -1045,16 +1098,18 @@ export function Team({
         : undefined
     const mirror = p.channel !== channel || chat.threadNotes.has(p)
     const prior = visible[index - 1]
-    // Keep the quote in storage for provenance and filtered views. The
-    // thread rail already explains a reply to the immediately preceding row.
+    // Keep explicit quotes available when filtering or visiting an older reply.
     const adjacent =
       !filtered && !mirror && prior && prior.channel === p.channel && prior.repo === p.repo
     const showQuote = p.quoted && !(adjacent && matchesQuote(prior, p.quoted))
-    const nested = !!p.parent && !privateChat && !mirror
+    const inline = !mirror && inlineExchange(index)
+    const nested = !!p.parent && !privateChat && !mirror && !inline
     const linked = nested && !filtered && (prior?.id === p.parent || prior?.parent === p.parent)
     const branch = {
       'data-branch': nested ? (linked ? 'joined' : 'detached') : undefined,
-      'data-continues': (nested && visible[index + 1]?.parent === p.parent) || undefined,
+      'data-continues':
+        (nested && visible[index + 1]?.parent === p.parent && !inlineExchange(index + 1)) ||
+        undefined,
     }
     const rail = nested && <span aria-hidden className="reply-rail" />
     if (p.delivery) {
@@ -1213,10 +1268,15 @@ export function Team({
     const recipient = authors.length === 1 ? authors[0] : undefined
     const exchange = chat.exchanges.get(p) ?? relays.exchanges.get(p)
     const original = relays.parents.get(p)
-    const quote =
-      chat.quotes.get(p) ??
-      relays.quotes.get(p) ??
-      (visible[index - 1] !== original ? original : undefined)
+    const specialty =
+      exchange?.[0].channelMode === 'group' &&
+      original &&
+      pool.find((a) => a.id === relays.recipients.get(p.id) && a.name === p.author)?.jobTitle
+    const quote = inline
+      ? undefined
+      : (chat.quotes.get(p) ??
+        relays.quotes.get(p) ??
+        (adjacent && prior === original ? undefined : original))
     const timestamp = new Date(p.created)
     const replies = repliesByParent.get(p.id) ?? []
     const noteCount = replies.filter((row) => relays.supporting.has(row)).length
@@ -1281,6 +1341,11 @@ export function Team({
           <header className="team-message-heading">
             <div className="team-byline">
               <strong>{p.author}</strong>
+              {specialty && (
+                <span className="min-w-0 truncate text-xs text-muted-foreground" title={specialty}>
+                  {specialty}
+                </span>
+              )}
               {mirror && task && p.reply?.type === 'note' && p.reply.update.kind === 'handoff' ? (
                 p.author !== taskRole(task) && (
                   <span className="chat-role" data-role={taskRole(task)}>
@@ -1352,9 +1417,14 @@ export function Team({
                 </button>
               )}
               <MessageTime timestamp={timestamp} />
-              {(directReply || (!quote && relays.parents.has(p))) && preview}
+              {(directReply ||
+                (!quote &&
+                  relays.parents.has(p) &&
+                  (!inline ||
+                    (exchange?.length !== 2 && exchange?.[0].channelMode !== 'group')))) &&
+                preview}
 
-              {discussion && task && (
+              {discussion && task && !inline && (
                 <Button
                   variant="ghost"
                   size="xs"
@@ -1371,6 +1441,19 @@ export function Team({
             </div>
             <div className="team-row-actions" data-compact={compact || undefined}>
               <MessageActions compact={menu}>
+                {discussion && task && inline && (
+                  <Button
+                    variant="ghost"
+                    size="icon-xs"
+                    title={'Open transcript for ' + p.author}
+                    onClick={() => show(task, 'Transcript', p)}
+                  >
+                    <FileCode2 />
+                    <span className="team-action-label">
+                      Open transcript {sessionCode(task.id)}
+                    </span>
+                  </Button>
+                )}
                 {open &&
                   !mirror &&
                   !privateChat &&
@@ -1602,7 +1685,7 @@ export function Team({
               {preview}
             </div>
           )}
-          {!quote && !showQuote && !mirror && root && !attached && (
+          {!inline && !quote && !showQuote && !mirror && root && !attached && (
             <Button
               size="xs"
               variant="ghost"
@@ -2324,16 +2407,10 @@ export function Team({
                   {inDiscussion && !filtered && (
                     <article
                       data-live-reply=""
-                      className={privateChat ? 'team-message' : 'team-message reply'}
-                      data-branch={
-                        privateChat
-                          ? undefined
-                          : visible.at(-1)?.id === live.root.id
-                            ? 'joined'
-                            : 'detached'
-                      }
+                      className={privateChat || liveInline ? 'team-message' : 'team-message reply'}
+                      data-branch={privateChat || liveInline ? undefined : 'detached'}
                     >
-                      {!privateChat && <span aria-hidden className="reply-rail" />}
+                      {!privateChat && !liveInline && <span aria-hidden className="reply-rail" />}
                       <div className="portrait">
                         <Portrait name={agentRole(speaker(live).agent)} />
                       </div>
@@ -2351,7 +2428,7 @@ export function Team({
                                 session={current?.id}
                               />
                             )}
-                            {live.limit !== 1 && (
+                            {live.limit !== 1 && !isGroup(live) && (
                               <span>
                                 Turn {live.turns + 1}
                                 {live.limit !== null && ' of ' + live.limit}
@@ -2373,16 +2450,18 @@ export function Team({
                             {stopReply}
                           </div>
                         </header>
-                        {!privateChat && (previousReply || visible.at(-1)?.id !== live.root.id) && (
-                          <QuotedNote note={previousReply || live.root} open={jump} />
-                        )}
+                        {!privateChat &&
+                          !liveInline &&
+                          (previousReply || visible.at(-1)?.id !== live.root.id) && (
+                            <QuotedNote note={previousReply || live.root} open={jump} />
+                          )}
                         {current && !live.canceled && (
                           <ReplyActivity
                             task={current}
                             inspect={() => show(current, 'Transcript')}
                           />
                         )}
-                        {stream && (
+                        {stream && !(isGroup(live) && live.turns > 0) && (
                           <MessageResponse
                             components={components}
                             mode="streaming"
@@ -2431,7 +2510,7 @@ export function Team({
                       {!live.canceled && (
                         <TypingIndicator name={speaker(live).agent.name} session={current?.id} />
                       )}
-                      {live.limit !== 1 && (
+                      {live.limit !== 1 && !isGroup(live) && (
                         <span className="shrink-0 tabular-nums">
                           {live.limit === null
                             ? 'Turn ' + (live.turns + 1)
@@ -2552,6 +2631,29 @@ export function Team({
                       </span>
                     </div>
                   )}
+                {group && automatic?.phase === 'ready' && automatic.plan === group && (
+                  <div className="flex min-w-0 items-center gap-2 px-2 text-xs text-muted-foreground">
+                    <span className="min-w-0 flex-1 truncate" role="status" title={audience}>
+                      {audience} can weigh in
+                    </span>
+                    <Button
+                      size="xs"
+                      variant="ghost"
+                      onClick={() => {
+                        const name = group.speakers[0].agent.name
+                        set(
+                          '@' +
+                            name +
+                            ' ' +
+                            draft.trimStart().replace(/^@(?:here|channel|everyone)[,\s:]+/i, ''),
+                        )
+                        requestAnimationFrame(() => composer.current?.focus())
+                      }}
+                    >
+                      Just {group.speakers[0].agent.name}
+                    </Button>
+                  </div>
+                )}
                 {waitingTarget && automatic && (
                   <ReplyTarget
                     thread={automatic?.phase === 'ready' ? automatic.plan.thread : undefined}
@@ -2567,6 +2669,7 @@ export function Team({
                   <ReplyTarget
                     thread={automatic?.phase === 'ready' ? automatic.plan.thread : undefined}
                     quote={suggested}
+                    compact={visible.at(-1) === link.answer && !filtered}
                     recipient={automatic.phase === 'ready' ? automatic.name : undefined}
                     jump={() => jump(link.answer)}
                     clear={clearContinuation}

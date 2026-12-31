@@ -1,5 +1,7 @@
 import type { Task } from '../tasks/types.ts'
 import type { Update } from './feed.ts'
+import { groupExchange } from './groupExchange.ts'
+import { matchesQuote } from './threadAsk.ts'
 import { exchanges } from './exchanges.ts'
 import { response } from './discussion.ts'
 
@@ -50,6 +52,7 @@ export function discussionLinks(repo: string, posts: Update[], tasks: Task[]) {
   const parents = new Map<Update, Update>()
   const answers = new Map<string, Update>()
   const quotes = new Map<Update, Update>()
+  const groupRoots = new Map<Update, Update>()
   for (const task of sessions.values()) {
     const h = task?.handoff
     if (!task?.job || !h?.discussion || h.previous === task.id) continue
@@ -73,6 +76,26 @@ export function discussionLinks(repo: string, posts: Update[], tasks: Task[]) {
           finalReplies.set(answer, root)
         }
       }
+      continue
+    }
+    if (root.channelMode === 'group' && h.limit && h.limit > 1) {
+      const group = groupExchange(
+        root,
+        h.turn,
+        h.limit,
+        task.id,
+        (id) => sessions.get(id),
+        (id) => byId.get(id),
+        response,
+      )
+      if (!group || group.chain.some((t) => duplicateJobs.has(t.job!))) continue
+      const current = group.replies.at(-1)
+      if (!current || current.task !== task.id) continue
+      const previous = group.replies.at(-2) ?? root
+      parents.set(current, previous)
+      answers.set(task.job, current)
+      groupRoots.set(current, root)
+      if (!root.discussion) finalReplies.set(current, root)
       continue
     }
     if (root.parent) {
@@ -115,6 +138,10 @@ export function discussionLinks(repo: string, posts: Update[], tasks: Task[]) {
         finalReplies.set(current, root)
       quotes.set(current, previous)
     }
+  }
+  for (const answer of groupRoots.keys()) {
+    const previous = parents.get(answer)
+    if (previous) finalReplies.delete(previous)
   }
   // Keep actionable notes visible. Supporting notes remain searchable and
   // available in the thread once the corresponding full answer arrives.
@@ -169,7 +196,26 @@ export function discussionLinks(repo: string, posts: Update[], tasks: Task[]) {
     const profile = sessions.get(answer.task)?.profileId
     if (profile) recipients.set(answer.id, profile)
   }
+  // A causal link supports receipts and follow-ups even when the exchange
+  // reads as ordinary channel traffic. Only interrupted exchanges need a thread.
+  const inline = new Set<Update>()
+  const last = new Map<string, Update>()
+  for (const p of posts) {
+    if (p.repo !== repo || p.channel.startsWith('@') || supporting.has(p)) continue
+    const prior = last.get(p.channel)
+    last.set(p.channel, p)
+    if (!prior || !p.parent) continue
+    const source = parents.get(p)
+    if (
+      (source === prior &&
+        ((prior.author === 'You' && (!prior.parent || prior.channelMode)) ||
+          (groupRoots.has(p) && inline.has(prior)))) ||
+      (p.channelMode === 'conversation' && p.quoted && matchesQuote(prior, p.quoted))
+    )
+      inline.add(p)
+  }
   return {
+    inline,
     finalReplies,
     quotes,
     parents,

@@ -14,6 +14,12 @@ import { memoryRequest } from '../shared/production/learning.ts'
 test('project expertise, preferences and removal inform the actual independent seats', () => {
   const agents = openLibrary().filter((a) => a.kind === 'Agents')
   const web = staffProject(agents, 'Make a responsive web app', [])
+  const pilot = staffProject(
+    agents,
+    'Mobile app for iOS and Android. Backend prevents duplicates.',
+    [],
+  )
+  assert.deepEqual(pilot.builders.map((b) => b.id).sort(), ['build-api', 'build-mobile'])
   const backend = staffProject(agents, 'Build an API for a SQL database', [])
   assert.equal(web.lead?.id, 'lead')
   assert.equal(backend.lead?.id, 'lead-api')

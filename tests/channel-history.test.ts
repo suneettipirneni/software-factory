@@ -1,0 +1,172 @@
+import assert from 'node:assert/strict'
+import test from 'node:test'
+import { teamPost, type TeamPost } from '../shared/contracts.ts'
+import { legacyLibrary, openLibrary } from '../src/workspace/agentProfiles.ts'
+import type { Task } from '../src/tasks/types.ts'
+import { groupPlan, roomIntent } from '../src/team/groupChat.ts'
+import { channelHistory } from '../src/team/channelHistory.ts'
+import { discussionLinks } from '../src/team/discussionQuotes.ts'
+import { checkpoint, restoreTurn, replyPost } from '../src/team/recovery.ts'
+import { turnRequest, transitionDiscussion, type DiscussionTurn } from '../src/team/discussion.ts'
+import { silent } from '../src/team/groupExchange.ts'
+
+const root: TeamPost = {
+  repo: 'web',
+  id: 'topic',
+  author: 'You',
+  body: 'Hey team, mobile, backend and QA thoughts?',
+  channel: 'general',
+  created: 1,
+  channelMode: 'group',
+}
+const roster = openLibrary(undefined, 'test')
+test('natural room questions consider project specialties and leave acknowledgements and explicit recipients alone', () => {
+  for (const msg of [
+    'Hey folks, what should we do?',
+    'Anyone know why?',
+    'Any thoughts on this?',
+    'yo team can you weigh in',
+    '@here help',
+    '@channel, quick question',
+    '@everyone thoughts?',
+  ])
+    assert.equal(roomIntent(msg), 'group', msg)
+  for (const msg of [
+    'Thanks',
+    '@here thanks all, that answered it!',
+    '@Lex any thoughts?',
+    '> hey team',
+    'Check status',
+    'Hey team, please build the dashboard',
+    'Team chat is broken',
+    'Anyone can sign in',
+    'I don’t need a second opinion',
+    'Hey team, just one reply please',
+    'All good',
+    'what have we talked about?',
+  ])
+    assert.notEqual(roomIntent(msg), 'group', msg)
+  assert.equal(roomIntent('@here thanks all, that answered it!'), 'quiet')
+  assert.equal(roomIntent('No reply needed.'), 'quiet')
+  assert.equal(groupPlan('web', 'engineering', root.body, roster)?.askedIn, 'engineering')
+  assert.equal(groupPlan('web', '@build', root.body, roster), undefined)
+  const plan = groupPlan('web', 'general', root.body, roster)
+  assert.ok(plan)
+  assert.deepEqual(plan.speakers.map((s) => s.agent.id).sort(), [
+    'build-api',
+    'build-mobile',
+    'lead-quality',
+  ])
+  assert.ok(
+    !groupPlan(
+      'web',
+      'general',
+      root.body,
+      roster.map((a) => ({ ...a, repo: 'other' })),
+    ),
+  )
+  assert.equal(groupPlan('web', 'general', 'Hey team ideas?', legacyLibrary())?.speakers.length, 2)
+})
+
+function respond(turn: DiscussionTurn, text: string, posts: TeamPost[], tasks: Task[]) {
+  const request = turnRequest(turn, posts, tasks)
+  const task: Task = {
+    ...request,
+    id: tasks.length + 1,
+    source: 'Codex',
+    agent: 'Codex',
+    outcome: 'completed',
+    following: false,
+    branch: 'main',
+    seconds: 1,
+    stage: 'Planning',
+    job: crypto.randomUUID(),
+    entries: [
+      { kind: 'user', text: request.prompt },
+      { kind: 'assistant', text },
+    ],
+  }
+  const running = transitionDiscussion(
+    { phase: 'starting', turn },
+    { type: 'admitted', task, turn },
+  )
+  assert.equal(running.phase, 'running')
+  const observed = { type: 'observed' as const, task, turn }
+  assert.equal(transitionDiscussion(running, { ...observed, turn: { ...turn } }), running)
+  const finished = transitionDiscussion(running, observed)
+  if (!turn.turns || !silent(text, posts.at(-1)?.body))
+    posts.push(teamPost.parse(replyPost(turn, task)))
+  tasks.push(task)
+  return finished
+}
+
+test('a silent middle participant preserves context and provenance after recovery, but a changed job stops the relay', () => {
+  const plan = groupPlan('web', 'general', root.body, roster)!
+  const state = transitionDiscussion(
+    { phase: 'idle' },
+    { type: 'start', root, plan: { ...plan, channelHistory: 'earlier verified fact' } },
+  )
+  assert.equal(state.phase, 'starting')
+  const posts = [root]
+  const tasks: Task[] = []
+  const first = respond(
+    { ...state.turn, attempt: crypto.randomUUID() },
+    'Keep a local order ID',
+    posts,
+    tasks,
+  )
+  assert.equal(first.phase, 'starting')
+  const second = respond({ ...first.turn, attempt: crypto.randomUUID() }, '[[pass]]', posts, tasks)
+  assert.equal(second.phase, 'starting')
+  const discussion = checkpoint(
+    { ...second.turn, attempt: crypto.randomUUID() },
+    { phase: 'paused' },
+  )
+  const third = restoreTurn(teamPost.parse({ ...root, discussion }))
+  assert.ok(third)
+  assert.equal(restoreTurn({ ...root, channel: 'other', discussion }), undefined)
+  assert.throws(() => turnRequest(third, posts, [tasks[0], { ...tasks[1], following: true }]))
+  assert.throws(() => turnRequest(third, posts, [...tasks, tasks[1]]))
+  assert.throws(() => turnRequest(third, [root, { ...posts[1], body: 'changed' }], tasks))
+  const end = respond(third, 'Simulate a reconnect', posts, tasks)
+  assert.equal(end.phase, 'finished')
+  assert.match(tasks[2].entries[0].text, /Keep a local order ID/)
+  assert.match(tasks[2].entries[0].text, /earlier verified fact/)
+  assert.equal(posts.length, 3)
+  const relays = discussionLinks('web', posts, tasks)
+  assert.equal(relays.finalReplies.size, 1)
+  assert.equal(relays.parents.get(posts[2]), posts[1])
+  assert.equal(relays.inline.size, 2)
+  const history = channelHistory('web', 'general', posts, relays)!
+  assert.match(history, /Keep a local order ID.*Simulate a reconnect/)
+  assert.doesNotMatch(history, /pass/)
+  assert.equal(channelHistory('web', 'engineering', posts, relays), undefined)
+  assert.equal(channelHistory('other', 'general', posts, relays), undefined)
+  assert.equal(channelHistory('web', 'general', posts, relays, root.id), undefined)
+  assert.equal(channelHistory('web', 'general', posts, relays, 'missing'), undefined)
+  const changed = discussionLinks('web', posts, [
+    { ...tasks[0], access: 'workspace-write' },
+    ...tasks.slice(1),
+  ])
+  assert.equal(channelHistory('web', 'general', posts, changed), undefined)
+})
+
+test('channel recaps preserve whole recent turns, escape pasted text and bound the checkpoint', () => {
+  const rows: TeamPost[] = []
+  const parents = new Map<TeamPost, TeamPost>()
+  for (let i = 0; i < 20; i++) {
+    const question = { ...root, id: 'q' + i, body: 'message ' + i + ' \n' + '🪴'.repeat(800) }
+    const answer = { ...question, author: 'Lex', id: 'a' + i, body: 'reply ' + i }
+    rows.push(question, answer)
+    parents.set(answer, question)
+  }
+  const links = { parents, finalReplies: parents }
+  const text = channelHistory('web', 'general', rows, links)!
+  assert.ok(text.length <= 12000)
+  const history = text.split('\n').map((line) => JSON.parse(line))
+  assert.ok(history.length < 20 && history.length > 1)
+  assert.equal(history.at(-1)[1].body, 'reply 19')
+  assert.equal(history.at(-1)[0].clipped, true)
+  assert.equal(history.at(-2)[1].body, 'reply 18')
+  assert.equal(channelHistory('web', '@lex', rows, links), undefined)
+})

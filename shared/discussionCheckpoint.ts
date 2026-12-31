@@ -50,6 +50,7 @@ export const discussionCheckpoint = z
     root: id,
     team: id.optional(),
     history: z.string().max(24000).optional(),
+    channelHistory: z.string().max(12000).optional(),
     thread: threadBrief.optional(),
     askedIn: z.string().regex(validChannel).optional(),
     after: z.uuid().optional(),
@@ -69,6 +70,7 @@ export const discussionCheckpoint = z
   .refine((c) => {
     const unique = new Set(c.speakers.map((s) => s.agent.id))
     return (
+      (!c.channelHistory || c.askedIn === c.channel) &&
       (!c.thread ||
         (c.thread.repo === c.repo &&
           c.thread.channel === c.channel &&
@@ -88,7 +90,8 @@ export const discussionCheckpoint = z
           !c.team &&
           (c.limit === null
             ? c.speakers.length === 2
-            : c.limit <= 2 && c.speakers.length === c.limit) &&
+            : (c.limit <= 2 || (c.channel !== 'goals' && !c.thread)) &&
+              c.speakers.length === c.limit) &&
           c.speakers.every((s) => !s.assignments.length)
         : c.channel.startsWith('@')
           ? c.channel === '@' + c.speakers[0].agent.id &&

@@ -55,6 +55,7 @@ export function useChatGoal(project: string, agents: RecordItem[], offer?: GoalO
     [
       ...offer.history.map((p) => p.body),
       offer.request.body,
+      offer.answer.body,
       offer.action,
       issue?.title,
       issue?.description,

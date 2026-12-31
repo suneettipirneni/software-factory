@@ -205,7 +205,7 @@ function ProjectInbox({ inbox, openTeam, viewFixes }: InboxProps) {
     if (request && !request.question) {
       toggle(false)
       openItem(request.decision)
-    } else if (post.channel.startsWith('@') && !request) {
+    } else if ((post.channel.startsWith('@') || inbox.relays.inline.has(post)) && !request) {
       visit({ channel: post.channel, focus: post.id })
       inbox.mark([post])
       toggle(false)

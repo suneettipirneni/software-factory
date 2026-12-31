@@ -142,12 +142,24 @@ const accepted = {
 }
 const verified = new Map([[answer, post]])
 test('only explicit confirmation of the last verified proposal can start work', () => {
-  for (const text of ['yes', 'Yes, go ahead.', 'Sure!', 'Please do', 'let’s do it', 'go for it'])
+  for (const text of [
+    'yes',
+    'Yes, go ahead.',
+    'Sure!',
+    'Please do',
+    'let’s do it',
+    'go for it',
+    'Let’s build that!',
+    'Go ahead and implement it',
+    'Start the goal',
+  ])
     assert.equal(confirmation(text), 'accept', text)
   for (const text of [
     'yes, but wait',
     'yes?',
     'yes if it passes',
+    'build it and deploy',
+    'start this goal if it works',
     'I want this',
     '> yes',
     '@Lead yes',

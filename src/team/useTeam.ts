@@ -1,3 +1,5 @@
+import { silent } from './groupExchange'
+import { isGroup } from './groupChat'
 import { resolveFollowUp } from './pendingFollowUp'
 import { editPost, pendingReplies } from './replyStatus'
 import { replyQueue, type PendingReply } from './channelReply'
@@ -166,11 +168,27 @@ export function useTeam(store: ReturnType<typeof useTasks>) {
       event.type === 'observed' &&
       'job' in prior &&
       prior.job === event.task.job &&
-      (prior.turn.limit !== null || matchesAssignment(prior.turn, event.task))
+      ((prior.turn.limit !== null && !isGroup(prior.turn)) ||
+        matchesAssignment(prior.turn, event.task))
         ? event.task
         : undefined
     const reply =
-      observed && 'turn' in prior
+      observed &&
+      'turn' in prior &&
+      !(
+        isGroup(prior.turn) &&
+        prior.turn.turns > 0 &&
+        observed.outcome === 'completed' &&
+        silent(
+          response(observed) ?? '',
+          latest.current.findLast(
+            (p) =>
+              p.parent === prior.turn.root.id &&
+              p.repo === prior.turn.root.repo &&
+              p.id.startsWith('discussion-' + prior.turn.root.id + '-'),
+          )?.body,
+        )
+      )
         ? replyPost(prior.turn, observed, next.phase === 'finished' && !next.reason)
         : undefined
     let progress: TeamPost['discussion']
@@ -255,7 +273,10 @@ export function useTeam(store: ReturnType<typeof useTasks>) {
     if (
       !existingThread(root, latest.current, root.repo, root.channel, plan.thread) ||
       (plan.limit !== 1 &&
-        !((plan.limit === 2 || plan.limit === null) && plan.askedIn === root.channel)) ||
+        !(
+          (plan.limit === 2 || plan.limit === null || isGroup({ ...plan, root, turns: 0 })) &&
+          plan.askedIn === root.channel
+        )) ||
       (plan.askedIn !== root.channel && !root.channel.startsWith('@')) ||
       (active.current.phase !== 'starting' && active.current.phase !== 'running') ||
       root.repo !== running.root.repo

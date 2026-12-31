@@ -47,8 +47,8 @@ test('a public message gets one typed reply and a delayed response stays with it
     )
     expect(layout).toHaveLength(2)
     expect(layout.every((row) => row.grid.startsWith('subgrid'))).toBeTruthy()
-    expect(layout[1].avatar).toBeGreaterThanOrEqual(layout[0].name)
-    expect(layout[1].name).toBeGreaterThan(layout[0].name)
+    expect(layout[1]).toEqual(layout[0])
+    await expect(page.locator('[data-live-reply] .reply-rail')).toHaveCount(0)
     await expect.poll(() => requests.length).toBe(1)
     await field.fill('Unrelated scheduled maintenance')
     await button('Post').click()
@@ -76,8 +76,8 @@ test('a public message gets one typed reply and a delayed response stays with it
   expect(requests[1].session.handoff.discussion).not.toEqual(requests[0].session.handoff.discussion)
   expect(requests.every((r) => r.access === 'read-only')).toBeTruthy()
   await shot('channel-followup')
-  await replies.last().locator('.quoted-note').click()
-  await expect(page.locator('[data-jump=true]')).toContainText('Which edge case matters?')
+  await expect(replies.last().locator('.quoted-note, .reply-rail')).toHaveCount(0)
+  await expect(replies.last()).not.toHaveClass(/\breply\b/)
   await page.reload()
   await page.getByTitle('Team', { exact: true }).click()
   await expect(replies).toHaveCount(2)
@@ -334,7 +334,7 @@ test('Enter queues a named pair, then continues the last agent’s answer in pla
   }
   await expect(replies).toHaveCount(3, { timeout: 30000 })
   await field.fill('What if we swap those?')
-  await expect(page.getByText('Replying to Reviewer', { exact: true })).toBeVisible()
+  await expect(page.getByText('Continuing with Reviewer', { exact: true })).toBeVisible()
   await page.getByLabel('Clear reply target').click()
   await expect(page.getByLabel('Send to Lead', { exact: true })).toBeVisible()
   await field.fill('')
@@ -417,4 +417,91 @@ test('an in-flight follow-up waits for the named agent and uses only their answe
   expect(calls[1].prompt).toContain('"replyTarget":true')
   expect(calls[1].prompt).toContain('What if the price is zero?')
   expect(calls[1].prompt).not.toContain('Unrelated billing data')
+})
+
+test('a new colleague can recap general across a reload without local posts, another channel or DMs', async ({
+  page,
+}) => {
+  const prompts: string[] = []
+  page.on('request', (r) => {
+    if (r.url().endsWith('/api/start')) prompts.push(r.postDataJSON().prompt)
+  })
+  await page.goto('/')
+  const team = () => page.getByTitle('Team', { exact: true }).click()
+  await team()
+  const field = page.getByLabel('Team message', { exact: true })
+  const answers = page.locator('[data-chat-receipt^="discussion-"]')
+  const send = async (text: string, count: number) => {
+    await field.fill(text)
+    await field.press('Enter')
+    await expect(answers).toHaveCount(count, { timeout: 15000 })
+  }
+  const channel = (name: string) =>
+    page.locator('.team-channels').getByRole('button', { name, exact: true }).click()
+  await page.getByTitle('Message Reviewer', { exact: true }).click()
+  await send('DM only Tangerine', 1)
+  await channel('engineering')
+  await send('Engineering only Cottonwood', 1)
+  await channel('general')
+  await field.fill('@Lead Local only Juniper')
+  await page.getByRole('button', { name: 'Post only' }).click()
+  await expect(field).toHaveText('')
+  await send('Our app is Finch', 1)
+  await send('@Builder The pilot starts Friday', 2)
+  await send('Actually make it Monday', 3)
+  await page.evaluate('window.__factoryFlushWrites()')
+  await page.reload()
+  await team()
+  await send('@Reviewer What have we talked about so far in general?', 4)
+  expect(prompts).toHaveLength(6)
+  expect(prompts.at(-1)).toMatch(
+    /Our app is Finch.*The pilot starts Friday.*Actually make it Monday/s,
+  )
+  expect(prompts.at(-1)).toContain('"author":"Builder","body":"**Factory** ready"')
+  expect(prompts.at(-1)).not.toMatch(/Tangerine|Cottonwood|Juniper/)
+  await expect(page.locator('[data-reply]').filter({ hasText: /\d+ repl/ })).toHaveCount(0)
+  await expect(page.locator('.reply-rail,.quoted-note,.thread-context,.chat-session')).toHaveCount(
+    0,
+  )
+  await expect(answers.last().getByTitle('Open transcript for Reviewer')).toHaveCount(1)
+  await expect(page.getByTitle('Back to channel')).toHaveCount(0)
+})
+
+test('a room question invites distinct perspectives while duplicate answers stay silent', async ({
+  page,
+}) => {
+  const starts: { prompt: string; access: string; session: { profileId: string } }[] = []
+  page.on('request', (r) => {
+    if (r.url().endsWith('/api/start')) starts.push(r.postDataJSON())
+  })
+  await page.goto('/')
+  await page.getByTitle('Team', { exact: true }).click()
+  const field = page.getByLabel('Team message', { exact: true })
+  const answers = page.locator('[data-chat-receipt^="discussion-"]')
+  await field.fill('Hey team, any ideas for a smoother checkout?')
+  await expect(page.getByRole('button', { name: 'Send to team' })).toBeVisible()
+  await expect(page.getByText('Lead and Builder can weigh in')).toBeVisible()
+  await page.getByRole('button', { name: 'Just Lead' }).click()
+  await expect(field).toContainText('@Lead Hey team')
+  await expect(page.getByRole('button', { name: 'Ask in channel' })).toBeVisible()
+  expect(starts).toHaveLength(0)
+  await field.fill('Hey team, any ideas for a smoother checkout?')
+  await field.press('Enter')
+  await expect.poll(() => starts.length, { timeout: 15000 }).toBe(2)
+  await expect(page.locator('[data-live-reply]')).toHaveCount(0, { timeout: 15000 })
+  expect(starts.every((r) => r.access === 'read-only')).toBe(true)
+  expect(starts[0].session.profileId).not.toEqual(starts[1].session.profileId)
+  expect(starts[1].prompt).toContain('**Factory** ready')
+  await expect(answers).toHaveCount(1)
+  await expect(page.locator('.reply-rail,.quoted-note,.thread-context')).toHaveCount(0)
+  await field.fill('@here thanks all, that answered it!')
+  await field.press('Enter')
+  await expect(field).toHaveText('')
+  await expect(page.getByText('@here thanks all, that answered it!', { exact: true })).toBeVisible()
+  await field.fill('@Reviewer hey team, any other thoughts?')
+  await field.press('Enter')
+  await expect(answers).toHaveCount(2, { timeout: 15000 })
+  expect(starts).toHaveLength(3)
+  expect(starts[2].prompt).toContain('smoother checkout')
+  expect(starts[2].prompt).not.toContain('[[pass]]')
 })

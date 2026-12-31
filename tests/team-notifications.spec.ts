@@ -151,7 +151,7 @@ test('an answer read in place stays in history without interrupting the conversa
   await expect(page.locator('.alert-open').filter({ hasText: 'Factory ready' })).toHaveCount(1)
 })
 
-test('a public answer opens the original thread and leaves an unrelated DM draft intact', async ({
+test('an adjacent public answer opens in its channel and leaves an unrelated DM draft intact', async ({
   page,
 }) => {
   await start(page)
@@ -162,11 +162,11 @@ test('a public answer opens the original thread and leaves an unrelated DM draft
   const open = toast.getByRole('button', { name: 'Open chat' })
   await open.focus()
   await page.keyboard.press('Enter')
-  await expect(page.locator('.team-location')).toContainText('Thread · #general')
+  await expect(page.locator('.team-location')).toContainText('#general')
+  await expect(page.getByTitle('Back to channel')).toHaveCount(0)
   await expect(page.locator('.team-message').first()).toContainText('How should we test refunds?')
   await expect(page.locator('.team-message').last()).toContainText('Factory ready')
   await expect(toast).toHaveCount(0)
-  await page.getByTitle('Back to channel').click()
   await chat(page, 'Reviewer')
   await expect(field(page)).toHaveText('Preserve this pending review')
 })

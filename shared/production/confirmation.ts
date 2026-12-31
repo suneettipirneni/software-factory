@@ -35,7 +35,7 @@ export function confirmation(text: string) {
     .replace(/[.!]+$/, '')
     .replace(/[,\s]+/g, ' ')
   if (
-    /^(?:(?:yes|yeah|yep|yup|sure|ok|okay|absolutely|sounds good)(?: (?:please|do it|go ahead|please do|let['’]s do it))?|please do|go ahead|do it|let['’]s do it|go for it|start it)$/.test(
+    /^(?:(?:yes|yeah|yep|yup|sure|ok|okay|absolutely|sounds good)(?: (?:please|do it|go ahead|please do|let['’]s do it))?|please do|go ahead|do it|let['’]s do it|go for it|start it|(?:let['’]s |please |go ahead and )?(?:build|implement|fix|start) (?:it|this|that)|(?:please )?(?:start (?:the|this) goal|turn (?:this|that) into a goal))$/.test(
       phrase,
     )
   )
