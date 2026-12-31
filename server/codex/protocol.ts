@@ -14,6 +14,21 @@ export type Request = {
   thread?: string
 }
 
+// Codex starts read-only threads offline. Only turn/start exposes their
+// network switch, so apply it on every turn, including resumes and rechecks.
+export function agentNetwork(access: Access, setting: string | undefined, previewOnly: boolean) {
+  const enabled = !previewOnly && (setting === undefined || setting === '1')
+  return {
+    enabled,
+    config: {
+      web_search: enabled ? 'live' : 'disabled',
+      'sandbox_workspace_write.network_access': access === 'workspace-write' && enabled,
+    },
+    turn:
+      access === 'read-only' ? { sandboxPolicy: { type: 'readOnly', networkAccess: enabled } } : {},
+  }
+}
+
 export function sessionParams(cwd: string, { access, effort, model, thread, prompt }: Request) {
   if (
     !['read-only', 'workspace-write'].includes(access) ||

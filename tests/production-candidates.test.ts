@@ -27,7 +27,7 @@ createInterface({input:process.stdin}).on('line',line=>{
  if(method==='thread/start'){
   if(!params.ephemeral||params.config['features.memories']!==false||params.approvalPolicy!=='never')process.exit(1)
   access=params.sandbox
-  const sandbox=access==='workspace-write'?{type:'workspaceWrite',networkAccess:params.model==='network',writableRoots:[],excludeTmpdirEnvVar:true,excludeSlashTmp:true}:{type:'readOnly',networkAccess:false}
+  const sandbox=access==='workspace-write'?{type:'workspaceWrite',networkAccess:params.model==='mismatch'?!params.config['sandbox_workspace_write.network_access']:params.config['sandbox_workspace_write.network_access'],writableRoots:[],excludeTmpdirEnvVar:true,excludeSlashTmp:true}:{type:'readOnly',networkAccess:false}
   send({id,result:{model:params.model==='silent-fallback'?'first':params.model,approvalPolicy:'never',sandbox,thread:{ephemeral:true,id:crypto.randomUUID()}}})
  }
  if(method!=='turn/start')return
@@ -491,7 +491,7 @@ test('Git redirection and removed tests invalidate the trial and retain earlier 
 
 test('an invalid sandbox or model blocks that turn and prevents review', async (t) => {
   const options = setup(t)
-  for (const bad of ['network', 'silent-fallback']) {
+  for (const bad of ['mismatch', 'silent-fallback']) {
     await assert.rejects(
       runCandidates({ ...options, models: [bad, ...options.models.slice(1)] }),
       (error) => {

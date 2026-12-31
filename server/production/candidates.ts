@@ -79,7 +79,7 @@ function parseReview(message: string) {
 }
 const candidates = [0, 1] as const
 const local =
-  'Work only inside this local copy. No other directories, network, commits, merges or publication. Do not mention model or author identities.'
+  'Work only inside this local copy. No other directories, commits, merges or publication. Do not mention model or author identities.'
 
 function focus(options: CandidateOptions, slot: number) {
   const specialty = options.specialties?.[slot]?.trim()
