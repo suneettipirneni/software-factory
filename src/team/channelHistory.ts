@@ -1,3 +1,5 @@
+import { verifiedTriage } from '../../shared/issueTriage.ts'
+import type { Board } from '../../shared/board.ts'
 import type { Update } from './feed.ts'
 import type { discussionLinks } from './discussionQuotes.ts'
 
@@ -13,6 +15,7 @@ export function channelHistory(
   rows: Update[],
   links: Links,
   beforeThread?: string,
+  board?: Board,
 ) {
   if (channel.startsWith('@')) return
   const scope = rows.filter((p) => p.repo === repo && p.channel === channel)
@@ -24,6 +27,24 @@ export function channelHistory(
   let remaining = 12000
   for (let i = end - 1; i >= 0; i--) {
     const answer = scope[i]
+    // Carry the same verified manager note and card title the room saw.
+    // The Board tool can retrieve the private working details if needed.
+    const issue = verifiedTriage(board, answer)
+    if (issue) {
+      const line = JSON.stringify([
+        {
+          author: answer.author,
+          body: answer.body,
+          issue: issue.id,
+          title: issue.title,
+          status: issue.column,
+        },
+      ])
+      if (line.length + 1 > remaining) break
+      lines.unshift(line)
+      remaining -= line.length + 1
+      continue
+    }
     const question = links.finalReplies.get(answer)
     if (!question || question.discussion || question.assignment || question.author !== 'You')
       continue

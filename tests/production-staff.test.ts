@@ -168,3 +168,35 @@ test('a first launch shares one generated roster across windows but not projects
   assert.notDeepEqual(openLibrary(undefined, 'workspace/branch'), roster)
   assert.equal(openLibrary(roster, 'another workspace'), roster)
 })
+test('a ticket owner gets the first engineering seat without displacing a preferred tester', () => {
+  const agents = openLibrary()
+  const preferred = staffProject(agents, 'Build a website', []).reviewers.find(
+    (a) => a.role === 'Tester',
+  )!
+  const staff = { included: ['build-mobile', preferred.id], excluded: [] }
+  const team = staffProject(agents, 'Build the backend API', [], staff, undefined, 'build')
+  assert.deepEqual(
+    team.builders.map((a) => a.id),
+    ['build', 'build-mobile'],
+  )
+  assert.ok(team.reviewers.some((a) => a.id === preferred.id))
+})
+test('admission uses the same project and global skill overrides as planning', () => {
+  const agents = openLibrary()
+  const lesson = {
+    id: '1',
+    agent: 'build-api',
+    scope: 'global',
+    name: 'SQLite',
+    guide: 'Verify restart.',
+    source: 'agent',
+  } as const
+  const local = { ...lesson, id: '2', scope: 'project', guide: 'Use WAL in tests.' } as const
+  const skills = [lesson, local]
+  const team = staffProject(agents, 'Backend API', [], undefined, skills)
+  assert.equal(team.builders[0].id, lesson.agent)
+  checkCrew(team, agents, 'project', skills)
+  assert.throws(() => checkCrew(team, agents, 'project', [lesson]), /assignment changed/)
+  team.builders[0].practices = ['Forged training']
+  assert.throws(() => checkCrew(team, agents, 'project', skills), /assignment changed/)
+})

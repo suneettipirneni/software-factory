@@ -104,8 +104,9 @@ async function build(
       : '',
     'Before handing off, walk through the agreed examples as a first-time customer. Test boundary conditions, invalid operations leaving state intact, and the next action after a correction. Assert real production behavior with independent expected outputs. Do not copy implementation logic into tests. Reconcile derived totals and lists after changes. For apps, design for a 320px phone and desktop from the start, with a clear primary task, polished typography, helpful empty states and accessible inline feedback.',
     'When building a UI, finish the full user journey, including error recovery, empty states and keyboard focus. Check held keys, rapid double-clicks and two quick taps. Never put an opposite action under the same pointer immediately after a transaction. A repeated submit must not duplicate work, clear a success message or trigger another transition. Test that the intentional next action still works. Use responsive layouts, language and viewport metadata, clear control names and comfortable touch targets. Keep success and error messages in view after focus changes. Check long names and unbroken text in populated states for overflow. Stay within the agreed scope.',
+    'Never remove, reformat or replace any existing test line, even a blank line. Put new regression coverage in a separate test file.',
     options.seed
-      ? 'The previous version is staged in this isolated copy. Revise it in place, preserving working features and tests. Never remove, reformat or replace a single existing test line, even a blank line. Add new coverage in a separate file. Give the latest requested changes precedence within scope.'
+      ? 'The previous version is staged in this isolated copy. Revise it in place, preserving working features and tests. Give the latest requested changes precedence within scope.'
       : '',
     task,
     mode === 'research'
@@ -337,20 +338,13 @@ export async function runCandidates(options: CandidateOptions): Promise<Candidat
                 patches[candidate] = await attempt(input)
                 break
               } catch (error) {
-                if (
-                  !(error instanceof TestDeletion) ||
-                  !options.seed ||
-                  rejected.has(error.message)
-                )
-                  throw error
+                if (!(error instanceof TestDeletion) || rejected.has(error.message)) throw error
                 isolated.signal.throwIfAborted()
                 rejected.add(error.message)
                 // Discard untrusted proof, retaining earlier rounds' obligations.
                 log.evidence.length = 0
                 log.requiredCases[candidate] = new Set(journal.requiredCases[candidate])
-                options.onProgress?.(
-                  'Retrying the revision in a fresh copy to preserve existing tests',
-                )
+                options.onProgress?.('Retrying in a fresh copy to preserve existing tests')
                 input = {
                   ...isolated,
                   task:

@@ -1,6 +1,7 @@
 import type { RecordItem } from '../contracts.ts'
 import { agentRole } from '../pipelines.ts'
-import { teamMembers, type Crew } from './staffing.ts'
+import type { Skill } from './training.ts'
+import { staffedProfile, teamMembers, type Crew } from './staffing.ts'
 import type { ProductionState } from './contracts.ts'
 
 export function conversationDuty(agent: RecordItem) {
@@ -19,18 +20,24 @@ export function conversationDuty(agent: RecordItem) {
   ].join(' ')
 }
 
-export function checkCrew(crew: Crew | undefined, profiles: RecordItem[], project: string) {
+export function checkCrew(
+  crew: Crew | undefined,
+  profiles: RecordItem[],
+  project: string,
+  skills?: Skill[],
+) {
   for (const member of teamMembers(crew)) {
     const rows = profiles.filter(
       (p) => p.kind === 'Agents' && p.id === member.id && (!p.repo || p.repo === project),
     )
-    const [profile] = rows
+    const profile = rows.length === 1 ? staffedProfile(rows[0], skills) : undefined
     if (
-      rows.length !== 1 ||
+      !profile ||
       profile.name !== member.name ||
-      agentRole(profile) !== member.role ||
+      profile.role !== member.role ||
       profile.jobTitle !== member.jobTitle ||
-      JSON.stringify(profile.expertise ?? []) !== JSON.stringify(member.expertise)
+      JSON.stringify(profile.expertise) !== JSON.stringify(member.expertise) ||
+      JSON.stringify(profile.practices) !== JSON.stringify(member.practices)
     )
       throw Error('An assignment changed. Refresh the project team.')
   }

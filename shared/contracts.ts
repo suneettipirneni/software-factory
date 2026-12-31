@@ -300,6 +300,10 @@ export const teamPost = z
     skillReceipt: z
       .strictObject({ scope: z.enum(['project', 'global']), label: z.string().min(1).max(1600) })
       .optional(),
+    triageIssue: z
+      .string()
+      .regex(/^ISS-[1-9]\d*$/)
+      .optional(),
     boardReply: z.uuid().optional(),
     boardLinks: z.array(z.string().max(80)).max(12).optional(),
     id: z.string(),

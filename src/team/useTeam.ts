@@ -1,3 +1,5 @@
+import { mergeTriage } from '../../shared/issueTriage'
+import type { Issue } from '../../shared/board'
 import { silent } from './groupExchange'
 import { isGroup } from './groupChat'
 import { resolveFollowUp } from './pendingFollowUp'
@@ -414,6 +416,10 @@ export function useTeam(store: ReturnType<typeof useTasks>) {
     ...drafts,
     posts,
     post,
+    syncTriage(project: string, issues: Issue[]) {
+      const next = mergeTriage(latest.current, project, issues)
+      if (next !== latest.current) save(next)
+    },
     recordMemory(root: TeamPost, receipt: NonNullable<TeamPost['memoryReceipt']>) {
       const next = attachMemory(latest.current, root, receipt)
       if (next !== latest.current) save(next)

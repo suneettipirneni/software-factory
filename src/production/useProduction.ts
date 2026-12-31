@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useReducer, useRef } from 'react'
 import { flushWrites, request } from '../workspace/storage'
 import type { ProductionAction, ProductionState } from '../../shared/production/contracts'
+import { originStatus } from '../../shared/production/intake'
 import { deskTransition, type Screen } from './desk'
 
 function download(script: string) {
@@ -56,17 +57,50 @@ export function useProduction(project?: string) {
           download(result.script)
           dispatch({ type: 'success', token, data })
         } else {
+          if (action.type === 'intake' && action.conversational && action.origin?.kind === 'team') {
+            const origin = action.origin
+            if (!result.tickets.some((t) => originStatus(t, origin) === 'linked'))
+              throw Error('No goal was returned for this reply. Review the request and retry.')
+          }
           dispatch({ type: 'success', token, data: result, screen: next })
           if (!data || result.revision >= data.revision) return result
         }
       } catch (error) {
+        let refreshed: ProductionState | undefined
+        if (
+          !abort.signal.aborted &&
+          action.type === 'intake' &&
+          action.conversational &&
+          action.origin?.kind === 'team'
+        ) {
+          // The service may have committed before the response was lost. Only read
+          // here. Never spend the same confirmation on another automatic launch.
+          const origin = action.origin
+          refreshed = await request<ProductionState>(
+            'production',
+            { project, action: { type: 'read' } },
+            abort.signal,
+          ).catch(() => undefined)
+          if (abort.signal.aborted) return
+          if (
+            refreshed &&
+            refreshed.revision >= (data?.revision ?? 0) &&
+            refreshed.tickets.some((t) => originStatus(t, origin) === 'linked')
+          ) {
+            dispatch({ type: 'success', token, data: refreshed })
+            return refreshed
+          }
+        }
         if (!abort.signal.aborted)
           dispatch({
             type: 'failure',
             token,
+            refreshed,
             error:
               error instanceof Error
-                ? error.message
+                ? refreshed && error.message === 'Project data changed. Refresh before continuing.'
+                  ? 'Project data changed. Review the refreshed plan and retry.'
+                  : error.message
                 : 'Goal data unavailable. Check the local service.',
           })
       } finally {

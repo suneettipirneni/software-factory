@@ -355,11 +355,15 @@ test('a stale bulk request or comment edit cannot overwrite a newer revision', a
   assert.deepEqual(await read(), original)
   const edited = await submit(3, batch)
   assert.equal(edited.board.revision, 4)
-  const correction: BoardAction = { type: 'editComment', id, index: 1, text: 'Second' }
+  const index = original.board.issues[0].history.findIndex(
+    (entry) => entry.comment && entry.text === 'First',
+  )
+  assert.ok(index > 0)
+  const correction: BoardAction = { type: 'editComment', id, index, text: 'Second' }
   await assert.rejects(submit(3, correction), /changed/)
   assert.deepEqual(await read(), edited)
   const saved = await submit(4, correction)
-  assert.equal(saved.board.issues[0].history[1].text, 'Second')
+  assert.equal(saved.board.issues[0].history[index].text, 'Second')
   await assert.rejects(submit(4, correction), /changed/)
   assert.deepEqual(await read(), saved)
 })

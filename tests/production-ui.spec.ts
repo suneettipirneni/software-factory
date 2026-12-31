@@ -90,6 +90,125 @@ test.describe('Production on a temporary Git project', () => {
     await page.getByRole('button', { name: /Forget Try a calendar view/ }).click()
     await expect(note).toHaveCount(0)
   })
+  for (const mode of ['rejected', 'lost response'] as const)
+    test(
+      'chat start recovers from ' + mode + ' with a trained teammate',
+      async ({ page }, info) => {
+        let starts = 0
+        let release!: () => void
+        const pending = new Promise<void>((resolve) => {
+          release = resolve
+        })
+        await page.route('**/api/production', async (route) => {
+          const { action } = route.request().postDataJSON()
+          if (action.type !== 'intake') return route.continue()
+          starts++
+          if (starts > 1) return route.continue()
+          await pending
+          if (mode === 'rejected')
+            return route.fulfill({
+              status: 409,
+              json: { error: 'Project data changed. Refresh before continuing.' },
+            })
+          const response = await route.fetch()
+          expect(response.ok()).toBeTruthy()
+          return route.abort('failed')
+        })
+        await page.goto('/')
+        const team = () => page.getByTitle('Team', { exact: true }).click()
+        await team()
+        const agent = (await page
+          .locator('[data-profile-id="lead-delivery"]')
+          .getAttribute('title'))!.slice(8)
+        const field = page.getByLabel('Team message', { exact: true })
+        const say = async (text: string) => {
+          await field.fill(text)
+          await field.press('Enter')
+          await expect(field).toHaveText('')
+        }
+        await say('Teach ' + agent + ' SQLite: verify persistence after a restart')
+        await expect(page.getByRole('button', { name: /Updated skills/ })).toBeVisible()
+        await say('I keep seeing zero for the default answer.')
+        const button = (name: string) => page.getByRole('button', { name, exact: true })
+        await button('Yes, go ahead').click({ timeout: 12000 })
+        try {
+          await expect(button('Not now')).toBeDisabled()
+          await expect(button('Retry start')).toBeDisabled()
+        } finally {
+          release()
+        }
+        if (mode === 'rejected') {
+          await expect(
+            page.getByRole('alert').filter({ hasText: 'Project data changed' }),
+          ).toBeVisible()
+          await page.screenshot({ path: info.outputPath('retry.png') })
+          await page.reload()
+          await team()
+          await expect(button('Retry start')).toBeEnabled()
+          await say('Go ahead')
+        }
+        await expect(button('Approve & merge')).toBeEnabled({ timeout: 35000 })
+        expect(starts).toBe(mode === 'rejected' ? 2 : 1)
+        await expect(page.getByText('Yes, go ahead.', { exact: true })).toHaveCount(1)
+        await expect(button('Retry start')).toHaveCount(0)
+      },
+    )
+  test('automatic board triage posts once and a natural go-ahead starts the assigned issue', async ({
+    page,
+  }, info) => {
+    const starts: string[] = []
+    const actions: ProductionRequest['action'][] = []
+    page.on('request', (r) => {
+      if (r.url().endsWith('/api/start')) starts.push(r.url())
+      if (r.url().endsWith('/api/production') && r.postDataJSON().action.type !== 'read')
+        actions.push(r.postDataJSON().action)
+    })
+    await page.goto('/')
+    const button = (name: string) => page.getByRole('button', { name, exact: true })
+    await page.getByTitle('Board', { exact: true }).click()
+    await button('New issue').click()
+    await page.getByLabel('Issue title').fill('Fix the backend API default answer')
+    const dialog = page.getByRole('dialog')
+    await dialog.getByLabel('Description', { exact: true }).fill('Return 42 instead of zero.')
+    await dialog.getByRole('button', { name: 'Create issue' }).click()
+    await expect(page.locator('.kb-card')).toContainText('ISS-1')
+    const team = () => page.getByTitle('Team', { exact: true }).click()
+    await team()
+    const card = page.locator('[data-work-link="ISS-1"]')
+    const name = async (id: string) =>
+      (await page.locator('[data-profile-id="' + id + '"]').getAttribute('title'))!.slice(8)
+    const manager = await name('lead-delivery')
+    const builder = await name('build-api')
+    await expect(card).toContainText(builder)
+    await expect(page.locator('article').filter({ hasText: 'Board triage' })).toContainText(manager)
+    await page.evaluate('window.__factoryFlushWrites()')
+    await page.reload()
+    await team()
+    await expect(card).toHaveCount(1)
+    await expect(button('Yes, go ahead')).toBeEnabled()
+    expect(starts).toEqual([])
+    expect(actions).toEqual([])
+    await page.screenshot({ path: info.outputPath('triage.png') })
+    await page.setViewportSize({ width: 360, height: 800 })
+    await page.screenshot({ path: info.outputPath('triage-mobile.png') })
+    await page.setViewportSize({ width: 1440, height: 900 })
+    const field = page.getByLabel('Team message', { exact: true })
+    await field.fill('Go ahead')
+    await field.press('Enter')
+    await expect.poll(() => actions.length).toBe(1)
+    expect(actions[0]).toMatchObject({
+      type: 'intake',
+      boardIssue: 'ISS-1',
+      boardSnapshot: { assignee: 'build-api' },
+    })
+    await expect(button('Approve & merge')).toBeEnabled({ timeout: 30000 })
+    expect(actions).toHaveLength(1)
+    await page.screenshot({ path: info.outputPath('triage-review.png') })
+    await page.getByTitle('Board', { exact: true }).click()
+    await expect(page.locator('.kb-card')).toHaveCount(1)
+    await expect(page.getByLabel('Linked goal')).toBeVisible()
+  })
+
   test('a changed issue holds approval until an explicit revision is verified and reopened', async ({
     page,
   }, info) => {

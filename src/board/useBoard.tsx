@@ -20,6 +20,7 @@ type Props = {
   agents: RecordItem[]
   active: boolean
   chat: boolean
+  syncTriage: (project: string, issues: Issue[]) => void
   openBoard: () => void
   discuss: (issue: Issue) => void
   children: ReactNode
@@ -58,6 +59,7 @@ export function BoardProvider({
   active,
   chat,
   openBoard,
+  syncTriage,
   discuss,
   children,
 }: Props) {
@@ -100,6 +102,8 @@ export function BoardProvider({
         token.controller.signal,
       )
       if (token.controller.signal.aborted) return
+      if (action.type === 'create' || current?.board?.revision !== result.board.revision)
+        syncTriage(project, result.board.issues)
       set((prev) =>
         prev.phase === 'idle' && !prev.error && prev.board?.revision === result.board.revision
           ? prev

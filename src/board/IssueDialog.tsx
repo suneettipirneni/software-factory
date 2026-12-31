@@ -455,11 +455,8 @@ export function IssueDialog({
               </p>
             )}
             {commenting && dirty && <p>Finish your comment before saving.</p>}
-            {!issue && (
-              <p>
-                Creating an issue saves it to the board. Choose Discuss in Team on the saved issue
-                to start planning.
-              </p>
+            {!issue && !done && (
+              <p>The manager will triage this in #general. Work starts after you confirm.</p>
             )}
             <div className="kb-buttons">
               {issue && desk.project && (

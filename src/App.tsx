@@ -1254,6 +1254,7 @@ export default function App() {
           view === 'Needs review'
         }
         chat={view === 'Team'}
+        syncTriage={team.syncTriage}
         openBoard={() => navigate('Board')}
         discuss={(issue) => {
           const ticket = comparisons.find((t) => t.id === issue.ticket)

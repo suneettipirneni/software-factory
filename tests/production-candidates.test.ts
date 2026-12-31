@@ -306,6 +306,19 @@ test('reject empty suites, cancelled or duplicate roles, and stale transitions',
   assert.throws(() => candidateTransition('building', 'decide'))
 })
 
+test('a first build discards a test rewrite and proves the replacement from a clean copy', async (t) => {
+  const progress: string[] = []
+  const result = await runCandidates({
+    ...setup(t),
+    task: 'REMOVE ONCE',
+    onProgress: (line) => progress.push(line),
+  })
+  assert.equal(progress.filter((line) => line.includes('Retrying')).length, 2)
+  assert.equal(result.evidence.length, 6)
+  assert.ok(result.patch)
+  assert.doesNotMatch(result.patch, /^-.*example.test.cjs/m)
+})
+
 test('Git redirection and removed tests invalidate the trial and retain earlier evidence', async (t) => {
   const options = setup(t)
   for (const task of ['REDIRECT', 'REMOVE']) {

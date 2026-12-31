@@ -16,7 +16,7 @@ import { useMemoryConversation } from './MemoryConversation'
 import { ProjectError, useProjectWork } from '../production/ProjectWork'
 import { ChatGoal, useChatGoal } from './ChatGoal'
 import { confirmation, stopRequest } from '../../shared/production/confirmation'
-import { confirmedGoal, goalOffer } from './goalRequest'
+import { confirmedGoal, goalOffer, retryOffer } from './goalRequest'
 import { ComparisonLinks } from './ComparisonLinks'
 import { FollowReplies } from './FollowReplies'
 import { channelReplies, goalMessages } from './goalMessages'
@@ -660,7 +660,22 @@ export function Team({
     )
     if (result) recordGuidance(draft)
   }
-  const offer = available && !leadTicket ? goalOffer(scope, relays.finalReplies, parent) : undefined
+  const freshOffer =
+    available && !leadTicket
+      ? goalOffer(scope, relays.finalReplies, parent, board.board)
+      : undefined
+  const previous =
+    available && !leadTicket && !freshOffer
+      ? retryOffer(scope, relays.finalReplies, parent, board.board)
+      : undefined
+  const retry =
+    previous &&
+    !workbench.desk.data?.tickets.some((ticket) =>
+      ticket.origins?.some((o) => o.kind === 'team' && o.thread.selected === previous.yes.id),
+    )
+      ? previous
+      : undefined
+  const offer = freshOffer ?? retry?.offer
   const proposal =
     offer &&
     (!replyingTo || matchesQuote(offer.answer, replyingTo)) &&
@@ -929,10 +944,28 @@ export function Team({
   )
   const confirming = useRef<string | undefined>(undefined)
   function respond(choice: 'accept' | 'decline') {
-    if (!chatGoal || (choice === 'accept' && (chatGoal.busy || chatGoal.loading))) return
-    const { answer, root } = chatGoal.offer
     if (
-      confirming.current === answer.id ||
+      !chatGoal ||
+      chatGoal.starting ||
+      (choice === 'accept' && (chatGoal.busy || chatGoal.loading))
+    )
+      return
+    const { answer, root } = chatGoal.offer
+    if (choice === 'accept' && retry) {
+      if (confirming.current === retry.yes.id) return
+      confirming.current = retry.yes.id
+      void chatGoal
+        .start(confirmedGoal(chatGoal.offer, retry.yes), configure)
+        .then((id) => {
+          if (id && rowDraft) team.discardDraft(rowDraft)
+        })
+        .finally(() => {
+          if (confirming.current === retry.yes.id) confirming.current = undefined
+        })
+      return
+    }
+    if (
+      (confirming.current === answer.id && !retry) ||
       (rowDraft && ((draft.trim() && typed !== choice) || !team.posting(rowDraft)))
     )
       return
@@ -1048,7 +1081,14 @@ export function Team({
         if (!parent && run.askedIn === channel)
           run = {
             ...run,
-            channelHistory: channelHistory(repo, channel, posts, relays, run.thread?.parent),
+            channelHistory: channelHistory(
+              repo,
+              channel,
+              posts,
+              relays,
+              run.thread?.parent,
+              board.board,
+            ),
           }
         if (!team.channelSend(root, run)) toast.error('Message posted. The agent could not start.')
       } else team.discuss(root, run)
@@ -1284,10 +1324,11 @@ export function Team({
     const recipient = authors.length === 1 ? authors[0] : undefined
     const exchange = chat.exchanges.get(p) ?? relays.exchanges.get(p)
     const original = relays.parents.get(p)
-    const specialty =
-      exchange?.[0].channelMode === 'group' &&
-      original &&
-      pool.find((a) => a.id === relays.recipients.get(p.id) && a.name === p.author)?.jobTitle
+    const specialty = p.triageIssue
+      ? 'Board triage'
+      : exchange?.[0].channelMode === 'group' &&
+        original &&
+        pool.find((a) => a.id === relays.recipients.get(p.id) && a.name === p.author)?.jobTitle
     const quote = inline
       ? undefined
       : (chat.quotes.get(p) ??
@@ -1299,7 +1340,7 @@ export function Team({
     const replyCount = replies.length - noteCount
     const root =
       !privateChat && p.parent && !open ? scope.find((item) => item.id === p.parent) : undefined
-    if (p.author === 'Factory' && !automated)
+    if (p.author === 'Factory' && !automated && !p.triageIssue)
       return (
         <p className="team-note" key={p.id}>
           {p.body}
@@ -2320,7 +2361,7 @@ export function Team({
                   />
                 </label>
               </header>
-              {checkout && <ProjectError />}
+              {checkout && !(retry && showOffer) && <ProjectError />}
               {board.managing && (
                 <p className="team-banner text-xs" role="status">
                   Checking the board…
@@ -2851,7 +2892,7 @@ export function Team({
                   </div>
                 )}
                 {showOffer && chatGoal && (
-                  <ChatGoal goal={chatGoal} reply={respond} typed={typed} />
+                  <ChatGoal goal={chatGoal} reply={respond} typed={typed} retry={!!retry} />
                 )}
                 <MessageBar
                   workLinks={workLinks}

@@ -1,3 +1,5 @@
+import { triageProposal } from '../issueTriage.ts'
+import type { Board } from '../board.ts'
 import { requestedIssues } from '../boardIntent.ts'
 import { parseQuestion } from './questions.ts'
 import { teamExcerpts } from './contracts.ts'
@@ -125,8 +127,40 @@ export function assertConfirmation(
   posts: TeamPost[],
   project: string,
   claim?: string,
+  board?: Board,
 ) {
   assertGoalSource(source, project, posts)
+  if (source.messages.length === 2) {
+    const [announcement, approval] = source.messages
+    const rows = posts.filter(
+      (p) =>
+        p.repo === project &&
+        p.channel === source.channel &&
+        (p.id === source.root || p.parent === source.root),
+    )
+    const manager = rows[0]
+    const yes = rows.at(-1)
+    const triage = manager && triageProposal(board, manager)
+    if (
+      !triage ||
+      rows.length !== 2 ||
+      manager.id !== announcement.id ||
+      manager.id !== source.root ||
+      !yes ||
+      yes.id !== approval.id ||
+      yes.id !== source.selected ||
+      yes.author !== 'You' ||
+      yes.task !== undefined ||
+      yes.quoted?.id !== manager.id ||
+      yes.quoted.created !== manager.created ||
+      yes.created < manager.created ||
+      confirmation(yes.body) !== 'accept' ||
+      source.messages.some((m) => m.excerptStart !== undefined) ||
+      claim !== triage.action + '\n\nSuccess criteria\n' + chatCheck + teamExcerpts(source)
+    )
+      throw Error('This issue proposal changed. Review the latest issue in Team.')
+    return [triage.issue.id]
+  }
   const [request, offer, reply] = source.messages.slice(-3)
   const rows = posts.filter((p) => p.channel === source.channel && p.repo === project)
   const prompt = rows.find((p) => p.id === request?.id)

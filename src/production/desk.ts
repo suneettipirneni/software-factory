@@ -23,7 +23,7 @@ type Event =
   | { type: 'visit'; screen: Screen; trialId?: string; memoryId?: string }
   | { type: 'request'; token: number; read: boolean }
   | { type: 'success'; token: number; data: ProductionState; screen?: Screen }
-  | { type: 'failure'; token: number; error: string }
+  | { type: 'failure'; token: number; error: string; refreshed?: ProductionState }
 
 export function deskTransition(state: Desk, event: Event): Desk {
   switch (event.type) {
@@ -58,7 +58,13 @@ export function deskTransition(state: Desk, event: Event): Desk {
         !['refreshing', 'loading', 'writing'].includes(state.phase)
       )
         return state
-      if (event.type === 'failure') return { ...state, phase: 'error', error: event.error }
+      if (event.type === 'failure') {
+        const data =
+          event.refreshed && event.refreshed.revision >= (state.data?.revision ?? 0)
+            ? event.refreshed
+            : state.data
+        return { ...state, data, phase: 'error', error: event.error }
+      }
       if (state.data && event.data.revision < state.data.revision)
         return {
           ...state,

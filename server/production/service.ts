@@ -3,7 +3,7 @@ import type { boardService, BoardJournal } from '../board.ts'
 import { qaSessions } from './qaSession.ts'
 import { moveTicket } from '../../shared/production/workflow.ts'
 import { checkCrew } from '../../shared/production/routing.ts'
-import { withExperience, learned } from './experience.ts'
+import { experience, withExperience, learned } from './experience.ts'
 import { feedbackSignal } from '../../shared/production/feedback.ts'
 import {
   changeSkills,
@@ -363,7 +363,13 @@ export function productionService({
       assertGoalSource(action.origin.thread, project, posts)
       if (action.conversational) {
         const thread = action.origin.thread
-        const references = assertConfirmation(thread, posts, project, action.claim)
+        const references = assertConfirmation(
+          thread,
+          posts,
+          project,
+          action.claim,
+          thread.messages.length === 2 ? storage.readBoard(project)?.board : undefined,
+        )
         if (!references || references.length > 1 || references[0] !== action.boardIssue)
           throw Error('Confirm one current issue in Team before starting.')
         if (
@@ -384,11 +390,19 @@ export function productionService({
     )
       throw Error('Bring an engineer onto this project first.')
     if ((action.type === 'intake' || action.type === 'steer') && action.crew && storage.profiles)
-      checkCrew(action.crew, storage.profiles(), project)
+      checkCrew(action.crew, storage.profiles(), project, experience(cwd)?.skills)
     if (action.type === 'intake' && (action.boardIssue || action.boardSnapshot)) {
       if (!boardIssue || !action.conversational || !action.boardIssue || !action.boardSnapshot)
         throw Error('Confirm this issue in Team.')
       const { item, role } = boardIssue(action.boardIssue)
+      if (
+        action.origin?.kind === 'team' &&
+        action.origin.thread.messages.length === 2 &&
+        ![action.crew?.delivery, action.crew?.lead, action.crew?.quality].some(
+          (a) => a && a.id === item.triage?.manager && a.name === item.triage?.author,
+        )
+      )
+        throw Error('The manager changed. Review this issue with the project team.')
       const snapshot = action.boardSnapshot
       if (
         item.title !== snapshot.title ||

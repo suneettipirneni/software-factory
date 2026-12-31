@@ -113,6 +113,7 @@ export type BoardActor =
   string | { actor: string; actorId: string; role: ReturnType<typeof agentRole> }
 
 export type Issue = {
+  triage?: import('./issueTriage.ts').IssueTriage
   id: string
   title: string
   description: string

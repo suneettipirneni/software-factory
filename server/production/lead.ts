@@ -140,6 +140,7 @@ export async function lead(
           expertiseHint(ticket.crew?.lead),
           intentInstructions,
           baselineInstructions,
+          'Before writing the plan, run one standalone cat or head on the relevant source file. For a new checkout without source files use git ls-files or ls -a. Copy one short literal fragment of the output onto the Observed line. Use a separate tool call without cd, pipes, redirects, or chained commands.',
           ticket.budget
             ? 'Before submitting a plan, run the required check exactly as a standalone command to establish the current median. If the committed suite cannot produce the requested samples, explain the missing benchmark with WEAK.'
             : '',
@@ -148,6 +149,9 @@ export async function lead(
           gap
             ? 'Your last plan was incomplete. Supply the exact command on its own line under Proof and cite a fresh literal observation. Missing: ' +
               gap
+            : '',
+          gap === 'matching baseline observation'
+            ? 'Start a fresh inspection with cat followed by just the filename. Quote a short substring exactly, preserving spaces, punctuation and casing. Skip backticks, line numbers and commentary on the Observed line. A probe or multi-command script cannot serve as the citation.'
             : '',
         ].join('\n\n')
         const events = await isolatedTurn(

@@ -1,3 +1,4 @@
+import { triageBrief } from '../../shared/issueTriage'
 import { useBoard } from '../board/useBoard'
 import { issueSnapshot, availableIssue } from '../../shared/board'
 import { requestedIssues } from '../../shared/boardIntent'
@@ -9,8 +10,9 @@ import { Button } from '@/components/ui/button'
 import { staffProject } from '../../shared/production/staffing'
 import type { RecordItem } from '../../shared/contracts'
 import type { ModelChoice } from '../../shared/models'
-import { comparisonModels, comparisonReceipt } from '../goals/comparison'
-import { useProjectWork } from '../production/ProjectWork'
+import { originStatus } from '../../shared/production/intake'
+import { comparisonModels } from '../goals/comparison'
+import { ProjectError, useProjectWork } from '../production/ProjectWork'
 import { request } from '../workspace/storage'
 import { chatComparison, chatSettings, type confirmedGoal, type GoalOffer } from './goalRequest'
 
@@ -35,7 +37,7 @@ export function useChatGoal(project: string, agents: RecordItem[], offer?: GoalO
     return () => controller.abort()
   }, [load, project])
   if (!offer || !data) return
-  const codes = requestedIssues([...offer.history, offer.request])
+  const codes = offer.triage ? [offer.triage] : requestedIssues([...offer.history, offer.request])
   const code = codes[0]
   let issue: ReturnType<typeof availableIssue> | undefined
   let problem
@@ -52,18 +54,29 @@ export function useChatGoal(project: string, agents: RecordItem[], offer?: GoalO
   const owner = issue?.assignee
   const team = staffProject(
     agents.filter((a) => !a.repo || a.repo === project),
-    [
-      ...offer.history.map((p) => p.body),
-      offer.request.body,
-      offer.answer.body,
-      offer.action,
-      issue?.title,
-      issue?.description,
-    ].join(' '),
+    offer.triage && issue
+      ? triageBrief(issue)
+      : [
+          ...offer.history.map((p) => p.body),
+          offer.request.body,
+          offer.answer.body,
+          offer.action,
+          issue?.title,
+          issue?.description,
+        ].join(' '),
     data.experience?.stack ?? [],
-    owner ? { included: [owner], excluded: data.staffing?.excluded ?? [] } : data.staffing,
+    data.staffing,
     data.experience?.skills,
+    owner,
   )
+  if (
+    offer.triage &&
+    issue &&
+    ![team.delivery, team.lead, team.quality].some(
+      (a) => a && a.id === issue.triage?.manager && a.name === offer.answer.author,
+    )
+  )
+    problem = 'The manager changed. Discuss this issue with the current team.'
   const models = catalog?.project === project ? catalog.models : undefined
   const ready = settings && models?.length === 4
   if (
@@ -97,6 +110,7 @@ export function useChatGoal(project: string, agents: RecordItem[], offer?: GoalO
     loading: load,
     busy,
     verify: ready ? settings.verify : undefined,
+    starting: desk.phase === 'writing',
     async start(brief: ReturnType<typeof confirmedGoal>, configure: (value: typeof brief) => void) {
       if (busy) return
       if (!ready) return configure(brief)
@@ -107,13 +121,12 @@ export function useChatGoal(project: string, agents: RecordItem[], offer?: GoalO
         crew: team,
       }
       const saved = await run(action)
-      const id = saved && comparisonReceipt(saved.tickets, action.claim, action)
-      if (!id) {
-        toast.error('Goal start unconfirmed. Check the thread before retrying.')
-        return
-      }
+      if (!saved) return
+      const id = saved.tickets.find((t) => originStatus(t, action.origin) === 'linked')?.id
+      if (!id) return
       if (data.tickets.some((t) => t.id === id))
         toast.info('Linked to the open goal. No extra run started.')
+      return id
     },
   }
 }
@@ -122,7 +135,9 @@ export function ChatGoal({
   goal,
   reply,
   typed,
+  retry,
 }: {
+  retry: boolean
   goal: NonNullable<ReturnType<typeof useChatGoal>>
   reply: (choice: 'accept' | 'decline') => void
   typed?: 'accept' | 'decline'
@@ -135,16 +150,23 @@ export function ChatGoal({
     >
       <div className="min-w-40 flex-1 wrap-anywhere" role="status">
         <p className="text-[13px] font-medium">
-          {typed === 'decline'
-            ? 'Leave it here'
-            : typed === 'accept'
-              ? 'Confirm this goal'
-              : goal.team.builders.length
-                ? goal.team.builders.map((a) => a.name).join(' and ') + ' will build this'
-                : 'Project team'}
+          {retry && typed !== 'decline'
+            ? goal.starting
+              ? 'Starting work…'
+              : 'Resume this request'
+            : typed === 'decline'
+              ? 'Leave it here'
+              : typed === 'accept'
+                ? 'Confirm this goal'
+                : goal.team.builders.length
+                  ? goal.team.builders.map((a) => a.name).join(' and ') + ' will build this'
+                  : 'Project team'}
         </p>
+        {retry && <ProjectError />}
         <p className="mt-0.5 text-muted-foreground">
-          {goal.problem ? (
+          {retry && goal.starting ? (
+            'Checking the handoff…'
+          ) : goal.problem ? (
             goal.problem
           ) : goal.noBuilder ? (
             'Bring an engineer onto this project in Project team.'
@@ -163,7 +185,7 @@ export function ChatGoal({
             'Review the project setup before starting.'
           )}
         </p>
-        {goal.code && (
+        {goal.code && !goal.offer.triage && (
           <Button size="xs" variant="link" onClick={() => goal.openBoard(goal.code)}>
             {goal.code} {goal.issue?.title}
           </Button>
@@ -172,7 +194,13 @@ export function ChatGoal({
       </div>
       <div className="flex items-center gap-1">
         {typed !== 'accept' && (
-          <Button type="button" size="sm" variant="ghost" onClick={() => reply('decline')}>
+          <Button
+            type="button"
+            size="sm"
+            variant="ghost"
+            disabled={goal.starting}
+            onClick={() => reply('decline')}
+          >
             Not now
           </Button>
         )}
@@ -185,7 +213,7 @@ export function ChatGoal({
             onClick={() => reply('accept')}
           >
             <Check />
-            {goal.verify ? 'Yes, go ahead' : 'Set up goal'}
+            {goal.verify ? (retry ? 'Retry start' : 'Yes, go ahead') : 'Set up goal'}
           </Button>
         )}
       </div>

@@ -1,3 +1,6 @@
+import { randomUUID } from 'node:crypto'
+import { experience } from './production/experience.ts'
+import { triageCreated } from '../shared/issueTriage.ts'
 import { z } from 'zod'
 import { basename } from 'node:path'
 import {
@@ -357,7 +360,18 @@ export function boardService({ cwd, binary, storage, check, catalog }: Context) 
       throw Error('The board changed. Refresh to see the latest version.')
     if (action.type === 'create' && action.source)
       throw Error('Use Team to link the original message.')
-    const updated = applyBoard(board, action, agents, Date.now(), person ? audit(person) : 'You')
+    const changed = applyBoard(board, action, agents, Date.now(), person ? audit(person) : 'You')
+    const updated =
+      action.type === 'create' && !person
+        ? triageCreated(
+            changed,
+            agents,
+            storage.readProduction(project)?.staffing,
+            experience(cwd),
+            randomUUID(),
+            Date.now(),
+          )
+        : changed
     storage.saveBoard(project, { board: updated, receipts })
     return { board: updated }
   }

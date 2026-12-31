@@ -41,7 +41,10 @@ test('link work in Team and open a live project issue or session without invokin
   await page.getByRole('button', { name: /Check guest capacity on mobile/ }).click()
   await expect(field).toContainText('SF-42')
   await page.locator('.team-post').click()
-  const issue = page.locator('[data-work-link="ISS-1"]')
+  const issue = page
+    .locator('article')
+    .filter({ hasText: 'I traced the booking conflict' })
+    .locator('[data-work-link="ISS-1"]')
   const session = page.locator('[data-work-link="SF-42"]')
   await expect(issue).toHaveCount(1)
   await expect(issue).toContainText('Backlog')

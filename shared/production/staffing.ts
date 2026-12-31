@@ -80,6 +80,24 @@ export function teamMembers(crew?: Crew) {
   )
 }
 
+// The admission check must verify the same scoped skills the planner ranked.
+export function staffedProfile(agent: RecordItem, skills?: Skill[]) {
+  const lessons = installed(skills, agent.id)
+  const learned = lessons.map((s) => s.name + ' · ' + s.guide.slice(0, 600))
+  const parsed = specialist.safeParse({
+    ...(learned.length ? { practices: learned } : {}),
+    id: agent.id,
+    name: agent.name,
+    jobTitle: agent.jobTitle,
+    role: agentRole(agent),
+    expertise: [...new Set([...lessons.map((s) => s.name), ...(agent.expertise ?? [])])].slice(
+      0,
+      12,
+    ),
+  })
+  return parsed.data
+}
+
 // Delivery owns the conversation, the subject lead scopes the work, and QA
 // independently compares the finished change against that agreement.
 export function staffProject(
@@ -88,6 +106,7 @@ export function staffProject(
   stack: string[],
   staffing?: Staffing,
   skills?: Skill[],
+  owner?: string,
 ): Crew {
   const goal = staffingTerms(brief)
   const explicit = new Set(brief.toLowerCase().match(/[a-z0-9]+/g))
@@ -95,21 +114,8 @@ export function staffProject(
   const ranked = agents
     .flatMap((agent) => {
       if (agent.kind !== 'Agents' || staffing?.excluded.includes(agent.id)) return []
-      const lessons = installed(skills, agent.id)
-      const learned = lessons.map((s) => s.name + ' · ' + s.guide.slice(0, 600))
-      const parsed = specialist.safeParse({
-        ...(learned.length ? { practices: learned } : {}),
-        id: agent.id,
-        name: agent.name,
-        jobTitle: agent.jobTitle,
-        role: agentRole(agent),
-        expertise: [...new Set([...lessons.map((s) => s.name), ...(agent.expertise ?? [])])].slice(
-          0,
-          12,
-        ),
-      })
-      if (!parsed.success) return []
-      const member = parsed.data
+      const member = staffedProfile(agent, skills)
+      if (!member) return []
       let score = staffing?.included.includes(agent.id) ? 1000 : 0
       // A brief naming both mobile and backend work should keep both
       // specialists ahead of an incidental match on a shared framework.
@@ -126,7 +132,14 @@ export function staffProject(
       }
       return [{ member, score }]
     })
-    .sort((a, b) => b.score - a.score)
+    .sort((a, b) => {
+      // A ticket owner takes the first seat in their own discipline.
+      if (owner && a.member.id !== b.member.id) {
+        if (a.member.id === owner) return -1
+        if (b.member.id === owner) return 1
+      }
+      return b.score - a.score
+    })
     .map((row) => row.member)
   const managers = ranked.filter((a) => a.role === 'Lead')
   const delivery = managers.find(

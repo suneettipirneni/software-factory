@@ -30,6 +30,26 @@ test('production request rejects stale updates, concurrent writes and navigation
   )
   assert.equal(deskTransition(recovering, { type: 'success', token: 4, data }).phase, 'ready')
 })
+test('a rejected start can refresh the project without replacing newer data or hiding the error', () => {
+  const saving: Desk = { phase: 'writing', token: 3, screen: 'Work', project: 'one', data }
+  const failed = {
+    type: 'failure',
+    token: 3,
+    error: 'Changed',
+    refreshed: { ...data, revision: 3 },
+  } as const
+  const rejected = deskTransition(saving, failed)
+  assert.equal(rejected.phase, 'error')
+  assert.equal(rejected.error, 'Changed')
+  assert.equal(rejected.data, failed.refreshed)
+  assert.equal(
+    deskTransition(saving, { ...failed, refreshed: { ...data, revision: 1 } }).data,
+    data,
+  )
+  assert.equal(deskTransition(saving, { ...failed, token: 2 }), saving)
+  const other = deskTransition(saving, { type: 'checkout', project: 'two' })
+  assert.equal(deskTransition(other, failed), other)
+})
 test('work actions never authorize a build before a research decision or restart terminal work', () => {
   assert.deepEqual(ticketActions({ phase: 'decision' }), ['retry', 'reject'])
   assert.deepEqual(

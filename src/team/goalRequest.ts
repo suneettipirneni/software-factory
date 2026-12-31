@@ -1,5 +1,8 @@
+import { triageProposal } from '../../shared/issueTriage.ts'
+import type { Board } from '../../shared/board.ts'
 import { choiceInstructions } from '../../shared/production/questions.ts'
 import {
+  confirmation,
   proposedAction,
   clarificationsBefore,
   chatCheck,
@@ -26,6 +29,7 @@ export function goalOffer(
   posts: TeamPost[],
   verified: ReadonlyMap<TeamPost, TeamPost>,
   parent?: string,
+  board?: Board,
 ) {
   const relevant = posts.filter((p) => !parent || p.id === parent || p.parent === parent)
   const last = relevant.at(-1)
@@ -37,6 +41,18 @@ export function goalOffer(
     /^Discussion finished after \d+ turns\.$/.test(last.body)
   const answer = receipt ? prior : last
   if (!answer) return
+  if (answer.triageIssue) {
+    const triage = triageProposal(board, answer)
+    if (!triage) return
+    return {
+      answer,
+      request: answer,
+      action: triage.action,
+      root: answer.id,
+      history: [],
+      triage: triage.issue.id,
+    }
+  }
   const request = verified.get(answer)
   if (
     !request ||
@@ -61,6 +77,34 @@ export function goalOffer(
 
 export type GoalOffer = NonNullable<ReturnType<typeof goalOffer>>
 
+// A failed start leaves the operator's confirmation in the journal. Recover
+// only an adjacent, explicitly quoted approval of the same verified offer.
+export function retryOffer(
+  posts: TeamPost[],
+  verified: ReadonlyMap<TeamPost, TeamPost>,
+  parent?: string,
+  board?: Board,
+) {
+  const yes = posts.findLast((p) => !parent || p.id === parent || p.parent === parent)
+  if (
+    !yes?.quoted ||
+    yes.author !== 'You' ||
+    yes.task !== undefined ||
+    confirmation(yes.body) !== 'accept'
+  )
+    return
+  const offer = goalOffer(posts.slice(0, posts.indexOf(yes)), verified, parent, board)
+  if (
+    !offer ||
+    yes.parent !== offer.root ||
+    yes.quoted.id !== offer.answer.id ||
+    yes.quoted.created !== offer.answer.created ||
+    yes.created < offer.answer.created
+  )
+    return
+  return { offer, yes }
+}
+
 export function chatSettings(current: Skills, suggested?: string) {
   const verify =
     projectCheck(current) ??
@@ -76,7 +120,7 @@ export function chatSettings(current: Skills, suggested?: string) {
 export function confirmedGoal(offer: GoalOffer, confirmation: TeamPost) {
   const { answer, request, root, action, history } = offer
   const direct = request.channel.startsWith('@')
-  const messages = [request, answer, confirmation]
+  const messages = offer.triage ? [answer, confirmation] : [request, answer, confirmation]
   let remaining = contextLimit - messages.reduce((sum, p) => sum + p.body.length, 0)
   if (!direct)
     for (let i = history.length - 2; i >= 0; i -= 2) {
