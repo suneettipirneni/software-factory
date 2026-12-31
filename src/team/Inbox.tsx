@@ -1,8 +1,22 @@
 import { useProjectWork } from '../production/ProjectWork'
 import { sessionCode } from '../../shared/sessionCode.ts'
 import type { FrictionItem } from '../workspace/useNotices'
-import { useState } from 'react'
-import { MessagesSquare, CheckCheck, ArrowUpRight, Search, GitBranch } from 'lucide-react'
+import { useState, useRef, useEffect } from 'react'
+import { NotificationToast } from '../notifications/NotificationToast'
+import { NotificationHistory, NotificationSettings } from '../notifications/NotificationViews'
+import { useNotifications } from '../notifications/useNotifications'
+import type { Signal } from '../notifications/signals'
+import {
+  BellOff,
+  History,
+  Settings2,
+  ArrowLeft,
+  MessagesSquare,
+  CheckCheck,
+  ArrowUpRight,
+  Search,
+  GitBranch,
+} from 'lucide-react'
 import type { comparisonThreads } from './comparisonThreads'
 import { attentionQueue, filterQueue, categories, type Item } from './attention'
 import { Input } from '@/components/ui/input'
@@ -39,6 +53,7 @@ export function useInbox(
   initial?: { repo: string; location: Location },
 ) {
   const [read, setRead] = useState(() => stored<string[]>('teamRead', []))
+  const latestRead = useRef(read)
   const [place, select] = useState<{ repo: string; location: Location } | undefined>(initial)
   const rows = buildFeed(repo, posts, tasks, goals, issues)
   const relays = discussionLinks(repo, rows, tasks)
@@ -52,7 +67,8 @@ export function useInbox(
   function mark(items: Update[]) {
     const next = items.filter((p) => p.repo === repo && !seen.has(noticeKey(p)))
     if (!next.length) return
-    const keys = markNotices(read, next)
+    const keys = markNotices(latestRead.current, next)
+    latestRead.current = keys
     setRead(keys)
     persist('teamRead', keys)
   }
@@ -92,9 +108,43 @@ export function TeamInbox(props: InboxProps) {
 const modes = ['Needs you', 'Unread', 'Following', 'All'] as const
 type Mode = (typeof modes)[number]
 function ProjectInbox({ inbox, openTeam, viewFixes }: InboxProps) {
-  const { openItem } = useProjectWork()
+  const { openItem, desk } = useProjectWork()
   const { unread, updates, visit, actions } = inbox
   const [open, toggle] = useState(false)
+  const [panel, view] = useState<'inbox' | 'history' | 'settings'>('inbox')
+  const alerts = useNotifications(
+    inbox,
+    open,
+    !desk.project || !!desk.data || desk.phase === 'error',
+  )
+  const quiet = alerts.paused || alerts.options.level === 'off'
+  const AlertsIcon = quiet ? BellOff : Settings2
+  const back = useRef<HTMLButtonElement>(null)
+  const trigger = useRef<HTMLButtonElement>(null)
+  useEffect(() => {
+    function shortcut(e: KeyboardEvent) {
+      if (
+        e.altKey &&
+        e.shiftKey &&
+        e.code === 'KeyN' &&
+        !e.repeat &&
+        !e.defaultPrevented &&
+        !e.isComposing &&
+        !document.querySelector('[aria-modal=true]')
+      ) {
+        e.preventDefault()
+        toggle(true)
+        view('history')
+      }
+    }
+    window.addEventListener('keydown', shortcut)
+    return () => window.removeEventListener('keydown', shortcut)
+  }, [])
+  useEffect(() => {
+    if (!open) return
+    if (panel !== 'inbox') back.current?.focus()
+    else trigger.current?.focus()
+  }, [panel, open])
   const [mode, select] = useState<Mode>('All')
   const [query, search] = useState('')
   const [category, filter] = useState('All types')
@@ -143,10 +193,24 @@ function ProjectInbox({ inbox, openTeam, viewFixes }: InboxProps) {
   }
   function changeOpen(value: boolean) {
     if (value) {
+      view('inbox')
       show(count ? 'Needs you' : 'All')
       search('')
     }
     toggle(value)
+  }
+  function openSignal(signal: Signal) {
+    alerts.dismiss(signal.key)
+    const { request, post } = signal
+    if (request && !request.question) {
+      toggle(false)
+      openItem(request.decision)
+    } else if (post.channel.startsWith('@') && !request) {
+      visit({ channel: post.channel, focus: post.id })
+      inbox.mark([post])
+      toggle(false)
+      openTeam()
+    } else jump(post)
   }
   function jump(p: Update) {
     const target = threadOf(p)
@@ -159,49 +223,9 @@ function ProjectInbox({ inbox, openTeam, viewFixes }: InboxProps) {
     toggle(false)
     openTeam()
   }
-  return (
-    <Popover open={open} onOpenChange={changeOpen}>
-      <PopoverTrigger asChild>
-        <Button
-          title="Team inbox"
-          aria-label="Team inbox"
-          size="icon"
-          variant="ghost"
-          className={unread.length || count ? 'attention' : ''}
-          aria-description={count + ' need attention, ' + unread.length + ' unread'}
-        >
-          <MessagesSquare />
-        </Button>
-      </PopoverTrigger>
-      <PopoverContent align="end" collisionPadding={8} className="team-inbox">
-        <header>
-          <strong>Team inbox</strong>
-          <span className="truncate" title={inbox.repo}>
-            {inbox.repo}
-          </span>
-          {viewFixes && (
-            <Button
-              size="xs"
-              variant="outline"
-              onClick={() => {
-                toggle(false)
-                viewFixes()
-              }}
-            >
-              <GitBranch />
-              Project fixes
-            </Button>
-          )}
-          <Button
-            size="icon-xs"
-            variant="ghost"
-            title="Mark all read"
-            disabled={!unread.length}
-            onClick={() => inbox.mark(unread)}
-          >
-            <CheckCheck />
-          </Button>
-        </header>
+  function renderInbox() {
+    return (
+      <>
         <div className="inbox-controls">
           <div className="flex gap-1" role="group" aria-label="Inbox view">
             {modes.map((name) => (
@@ -317,6 +341,120 @@ function ProjectInbox({ inbox, openTeam, viewFixes }: InboxProps) {
               </Button>
             )}
           </div>
+        )}
+      </>
+    )
+  }
+  return (
+    <Popover open={open} onOpenChange={changeOpen}>
+      <NotificationToast
+        alerts={alerts}
+        open={openSignal}
+        history={() => {
+          toggle(true)
+          view('history')
+        }}
+      />
+      <PopoverTrigger asChild>
+        <Button
+          title="Team inbox"
+          aria-label="Team inbox"
+          aria-keyshortcuts="Alt+Shift+N"
+          size="icon"
+          variant="ghost"
+          className={unread.length || count ? 'attention' : ''}
+          aria-description={
+            count +
+            ' need attention, ' +
+            unread.length +
+            ' unread' +
+            (quiet ? ', notifications quiet' : '')
+          }
+        >
+          <MessagesSquare />
+        </Button>
+      </PopoverTrigger>
+      <PopoverContent align="end" collisionPadding={8} className="team-inbox">
+        <header>
+          {panel !== 'inbox' && (
+            <Button
+              ref={back}
+              title="Back to inbox"
+              aria-label="Back to inbox"
+              size="icon-xs"
+              variant="ghost"
+              onClick={() => view('inbox')}
+            >
+              <ArrowLeft />
+            </Button>
+          )}
+          <strong>
+            {panel === 'settings'
+              ? 'Notification settings'
+              : panel === 'history'
+                ? 'Recent notifications'
+                : 'Team inbox'}
+          </strong>
+          <span className="alert-project truncate" title={inbox.repo}>
+            {inbox.repo}
+          </span>
+          <div className="alert-buttons">
+            {panel === 'inbox' && viewFixes && (
+              <Button
+                aria-label="Project fixes"
+                size="xs"
+                variant="outline"
+                onClick={() => {
+                  toggle(false)
+                  viewFixes()
+                }}
+              >
+                <GitBranch />
+                <span className="alert-fixes">Project fixes</span>
+              </Button>
+            )}
+            {panel !== 'history' && (
+              <Button
+                ref={trigger}
+                size="icon-xs"
+                variant="ghost"
+                title="Recent notifications"
+                aria-label="Recent notifications"
+                onClick={() => view('history')}
+              >
+                <History />
+              </Button>
+            )}
+            {panel !== 'settings' && (
+              <Button
+                size="icon-xs"
+                variant="ghost"
+                title="Notification settings"
+                aria-label="Notification settings"
+                onClick={() => view('settings')}
+              >
+                <AlertsIcon />
+              </Button>
+            )}
+            {panel !== 'settings' && (
+              <Button
+                size="icon-xs"
+                variant="ghost"
+                title="Mark all read"
+                disabled={!unread.length}
+                onClick={() => inbox.mark(unread)}
+              >
+                <CheckCheck />
+              </Button>
+            )}
+          </div>
+        </header>
+        {panel === 'settings' ? (
+          <NotificationSettings rows={inbox.rows} alerts={alerts} />
+        ) : panel === 'history' ? (
+          <NotificationHistory alerts={alerts} open={openSignal} jump={jump} mark={inbox.mark} />
+        ) : (
+          renderInbox()
         )}
         <Button
           size="sm"
