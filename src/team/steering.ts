@@ -1,3 +1,4 @@
+import { feedbackSignal } from '../../shared/production/feedback.ts'
 import type { Ticket } from '../../shared/production/contracts.ts'
 import { stopRequest } from '../../shared/production/confirmation.ts'
 
@@ -20,6 +21,7 @@ export function direction(text: string, ticket?: Ticket) {
   )
     return 'ask'
   if (request.includes('?')) return
+  if (feedbackSignal(request)) return 'ask'
   if (
     /^(?:(?:actually|instead|also|one more thing|on second thought)[, .!]+|please |let['’]s )*(?:make|use|change|update|revise|remove|replace|rename|switch|add|include|keep|show|hide|drop|skip|move|give|put|prefer|avoid|fix|don['’]t|do not|i want|i need|we need)\s+\S/i.test(
       request,

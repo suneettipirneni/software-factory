@@ -9,6 +9,8 @@ export type CandidateEvidence = {
   output: string
   elapsedMs?: number
   regression?: string
+  failedCases?: string[]
+  replayed?: string[]
 }
 
 export type CandidateReport = { round: number; candidate: Candidate; text: string }
@@ -47,7 +49,7 @@ const transitions: Record<Phase, Partial<Record<Event, Phase>>> = {
   building: { built: 'reviewing' },
   reviewing: { correct: 'correcting', decide: 'finished' },
   correcting: { built: 'rechecking' },
-  rechecking: { decide: 'finished' },
+  rechecking: { correct: 'correcting', decide: 'finished' },
   finished: {},
   failed: {},
   cancelled: {},

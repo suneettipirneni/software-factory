@@ -62,8 +62,8 @@ export function DiscussionSetup({
       (agents.find((a) => a.id === 'review' && a.id !== lead) || agents.find((a) => a.id !== lead))
         ?.id || '',
   )
-  const [rounds, count] = useState(existing ? '2' : '4')
-  const [budget, limit] = useState<number>()
+  const [rounds, count] = useState('Automatic')
+  const [budget, limit] = useState<number | null>(null)
   const manual = selection === 'pair'
   const saved = pipelines.find((p) => 'team-' + p.id === selection)
   const proposal = manual
@@ -127,7 +127,7 @@ export function DiscussionSetup({
                   value={selection}
                   onValueChange={(value) => {
                     select(value)
-                    limit(undefined)
+                    limit(null)
                   }}
                 >
                   <SelectTrigger
@@ -181,25 +181,29 @@ export function DiscussionSetup({
                   Turn limit
                   <Choice
                     label="Turn limit"
-                    value={String(plan.limit)}
+                    value={plan.limit === null ? 'Automatic' : String(plan.limit)}
                     options={
-                      manual ? pairLimits : plan.speakers.slice(1).map((_, i) => String(i + 2))
+                      manual
+                        ? pairLimits
+                        : ['Automatic', ...plan.speakers.slice(1).map((_, i) => String(i + 2))]
                     }
-                    onChange={manual ? count : (v) => limit(Number(v))}
+                    onChange={manual ? count : (v) => limit(v === 'Automatic' ? null : Number(v))}
                   />
                 </fieldset>
               </div>
               <SpeakingOrder plan={plan} state={settings} edit={edit} />
               <p className="border-t px-3 py-2 text-xs text-muted-foreground" aria-live="polite">
-                {manual
-                  ? 'Models and reasoning apply only to this discussion.'
-                  : plan.limit === plan.speakers.length
-                    ? 'One turn per profile.'
-                    : 'Only the first ' +
-                      plan.limit +
-                      ' of ' +
-                      plan.speakers.length +
-                      ' profiles will speak.'}
+                {plan.limit === null
+                  ? 'The team stops when it has an answer, needs your input or stops making progress. You can stop it anytime.'
+                  : manual
+                    ? 'Models and reasoning apply only to this discussion.'
+                    : plan.limit === plan.speakers.length
+                      ? 'One turn per profile.'
+                      : 'Only the first ' +
+                        plan.limit +
+                        ' of ' +
+                        plan.speakers.length +
+                        ' profiles will speak.'}
                 {plan.speakers.some((s) => s.assignments.length > 1) &&
                   ' Repeated profiles combine their briefs in one turn.'}
               </p>
@@ -225,7 +229,7 @@ export function DiscussionSetup({
             onClick={() => ready && run(ready)}
           >
             <Play />
-            {plan ? 'Run ' + plan.limit + ' read-only turns' : 'Run discussion'}
+            {plan?.limit ? 'Run ' + plan.limit + ' read-only turns' : 'Start read-only discussion'}
           </Button>
         </div>
       </div>

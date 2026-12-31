@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
+import { proofTransition } from '../server/codex/workProof.ts'
 import { convertItem } from '../server/codex/protocol.ts'
 import { advance, results, briefing } from '../server/codex/loop.ts'
 import { goalProgress, type Goal, type Step } from '../shared/loops.ts'
@@ -669,4 +670,25 @@ test('a denied inline probe gets one independent read-only retry, never a pass o
   assert.ok(advance(retry, { ...denied, job: 'fresh' }))
   assert.equal(retry.status, 'blocked')
   assert.equal(retry.steps.at(-1)?.proofRetry, 'blocked')
+})
+
+test('verification continues through shrinking sets of missed tests and stops at a repeated gap', () => {
+  const g: Goal = { ...review([]), proofPolicy: 'independent-v1', steps: [] }
+  const files = ['price', 'coupon', 'tax', 'checkout'].map((name) => name + '.test.ts')
+  for (const file of files) {
+    const current: Step = {
+      ...step(1),
+      job: file,
+      role: 'Builder',
+      outcome: 'completed',
+      verification: { state: 'missing', reason: 'uncovered' },
+      unverifiedTests: files.slice(files.indexOf(file)),
+    }
+    g.steps.push(current)
+    current.proofRetry = proofTransition(g, current)
+    assert.equal(current.proofRetry, 'retry')
+  }
+  const last = { ...g.steps.at(-1)!, job: 'repeat' }
+  g.steps.push(last)
+  assert.equal(proofTransition(g, last), 'blocked')
 })

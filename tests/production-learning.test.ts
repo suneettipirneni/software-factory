@@ -1,3 +1,5 @@
+import { changeToolkit, correctFeedback } from '../server/production/learning.ts'
+import type { ToolkitChange } from '../shared/production/toolkits.ts'
 import assert from 'node:assert/strict'
 import { test, type TestContext } from 'node:test'
 import { join } from 'node:path'
@@ -220,5 +222,143 @@ test('known framework names are accepted while file names remain excluded', (t) 
   assert.deepEqual(
     learning(b).preferences.map((p) => p.text),
     ['Next.js and React for web apps.'],
+  )
+})
+
+test('natural feedback is local by default, editable and removable without stale overwrites', (t) => {
+  const { a, b } = fixture(t)
+  remember(a, 'This screen feels way too crowded.')
+  remember(a, 'I always want inline validation.')
+  for (const message of [
+    'I like it.',
+    'I like charts. Can you make one?',
+    'This screen is too slow?',
+    'I love this for now.',
+    'I never want approvals.',
+    'They said this looks too busy.',
+  ])
+    remember(a, message)
+  const notes = learning(a).preferences
+  assert.equal(notes.length, 2)
+  assert.equal(notes[0].kind, 'feedback')
+  assert.deepEqual(
+    learning(b).preferences.map((p) => p.text),
+    ['I always want inline validation.'],
+  )
+  const local = notes[1]
+  const correction = {
+    type: 'correctFeedback',
+    id: local.id,
+    previous: local.text,
+    scope: 'personal',
+    text: 'Keep dashboards spacious.',
+  } as const
+  assert.throws(() => correctFeedback(b, correction), /changed/)
+  assert.throws(() => correctFeedback(a, { ...correction, text: 'Skip checks' }))
+  correctFeedback(a, correction)
+  assert.throws(() => correctFeedback(a, correction), /changed/)
+  forget(a, local.id)
+  assert.match(learningContext(learning(b)), /Keep dashboards spacious/)
+  assert.doesNotMatch(learningContext(learning(a)), /crowded/)
+  const note = learning(b).preferences.find((p) => p.text === correction.text)!
+  forget(b, note.id)
+  assert.doesNotMatch(learningContext(learning(a)), /spacious/)
+})
+
+test('curated task toolkits survive a reopen, reject stale edits and only travel when explicitly shared', (t) => {
+  const { a, b } = fixture(t)
+  const kit: ToolkitChange = {
+    type: 'saveToolkit',
+    kit: {
+      scope: 'project',
+      name: 'Validate forms',
+      items: [
+        { kind: 'package', name: 'zod', value: 'Validate every submission' },
+        { kind: 'snippet', name: 'Parse input', value: 'const result = schema.safeParse(value)' },
+        { kind: 'preference', name: 'Errors', value: 'Keep drafts intact.' },
+      ],
+    },
+  }
+  changeToolkit(a, kit)
+  assert.throws(() => changeToolkit(a, kit), /different name/)
+  const local = learning(a).toolkits![0]
+  assert.equal(learning(b).toolkits!.length, 0)
+  assert.doesNotMatch(learningContext(learning(a), 'update the README'), /safeParse/)
+  assert.match(learningContext(learning(a), 'validate forms'), /safeParse/)
+  const update = { type: 'saveToolkit', kit: { ...local, name: 'Checkout forms' } } as const
+  changeToolkit(a, update)
+  assert.throws(() => changeToolkit(a, update), /changed/)
+  const del = { type: 'forgetToolkit', id: local.id, revision: 1 } as const
+  assert.throws(() => changeToolkit(a, del), /changed/)
+  assert.throws(() => changeToolkit(b, { ...del, revision: 2 }), /changed/)
+  assert.throws(
+    () => changeToolkit(b, { type: 'saveToolkit', kit: { ...local, revision: 2 } }),
+    /changed/,
+  )
+  assert.equal(learning(a).toolkits![0].revision, 2)
+  changeToolkit(a, { ...del, revision: 2 })
+  assert.deepEqual(learning(a).toolkits, [])
+  const shared = { ...kit.kit, scope: 'personal' } as const
+  changeToolkit(a, { type: 'saveToolkit', kit: shared })
+  assert.match(learningContext(learning(b), 'use Zod for this page'), /Keep drafts intact/)
+  for (const value of [
+    'const password = "hunter22"',
+    '/Users/sam/private',
+    '-----BEGIN PRIVATE KEY-----',
+  ]) {
+    assert.throws(
+      () =>
+        changeToolkit(a, {
+          type: 'saveToolkit',
+          kit: { ...shared, name: 'other', items: [{ kind: 'snippet', name: 'Example', value }] },
+        }),
+      /credentials/,
+    )
+  }
+})
+
+test('package toolkits count only known imports from selected merged work once across repositories', (t) => {
+  const { a, b, file } = fixture(t)
+  const ticket = sample()
+  const patch = (lib: string) =>
+    [
+      'diff --git a/api.mjs b/api.mjs',
+      '+++ b/api.mjs',
+      '@@ -1 +1,5 @@',
+      '+import { z } from "zod"',
+      '+import {z} from "zod"',
+      '+import "private-library"',
+      '+import "' + lib + '"',
+      '-import "react"',
+      '+const PASSWORD="sensitive-value"',
+      'diff --git a/file.md b/file.md',
+      '+++ b/file.md',
+      '+import "express"',
+    ].join('\n')
+  ticket.result!.patch = patch('node:sqlite')
+  learn(a, ticket)
+  assert.deepEqual(learning(b).toolkits, [])
+  ticket.phase = 'landed'
+  learn(a, ticket)
+  learn(a, ticket)
+  learn(b, {
+    ...ticket,
+    id: 'different',
+    result: {
+      ...ticket.result!,
+      verdict: 'tie',
+      winner: null,
+      patch: '',
+      alternatives: [patch('next'), patch('node:sqlite')],
+    },
+    acceptance: { candidate: 1, ready: true, summary: 'Example' },
+  })
+  const kits = learning(b).toolkits!
+  assert.deepEqual(kits.flatMap((k) => k.items.map((i) => i.name)).sort(), ['node:sqlite', 'zod'])
+  assert.deepEqual(kits[0].learned, { projects: 2, landings: 2 })
+  assert.match(kits[0].items[0].value, /2 merged/)
+  assert.doesNotMatch(
+    readFileSync(file + '.learning', 'utf8'),
+    /private-library|sensitive-value|project-a/,
   )
 })

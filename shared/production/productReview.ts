@@ -5,7 +5,7 @@ import type { Ticket } from './contracts.ts'
 export function reviewPhase(ticket: Ticket) {
   const { qaBrowser: session, productReview: review, acceptance } = ticket
   if (
-    ticket.productReviewRequired &&
+    (ticket.productReviewRequired || ticket.localApiRequired) &&
     !review &&
     (session?.verdict === 'passed' || ticket.phase === 'queued' || ticket.phase === 'landed')
   )
@@ -16,6 +16,20 @@ export function reviewPhase(ticket: Ticket) {
     return 'stale'
   if (review && review.candidate !== acceptance?.candidate) return 'stale'
   if (session && acceptance && session.candidate !== acceptance.candidate) return 'stale'
+  if (
+    ticket.localApiRequired &&
+    review?.verdict === 'passed' &&
+    (review.mode !== 'narrow' ||
+      ![session?.api, review.desktop?.api].every(
+        (api) =>
+          api &&
+          Number.isInteger(api.reads) &&
+          api.reads > 0 &&
+          Number.isInteger(api.writes) &&
+          api.writes > 0,
+      ))
+  )
+    return 'stale'
   if (review?.mode === 'inspection') return session ? 'stale' : review.verdict
   if (review) {
     if (

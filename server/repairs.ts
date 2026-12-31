@@ -144,7 +144,7 @@ export async function repairs(raw: unknown, options: RepairOptions) {
         checks: request.checks,
         write: true,
         reviewBuilders: true,
-        budget: 2,
+        budget: previous?.input?.budget ?? null,
       },
     },
     'repair',

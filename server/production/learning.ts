@@ -1,3 +1,13 @@
+import { prepareSkills, readSkills, writeSkills } from './training.ts'
+import type { TrainingChange } from '../../shared/production/training.ts'
+import {
+  safeNote,
+  memoryIntent,
+  resolveMemory,
+  type MemoryDecision,
+} from '../../shared/production/memoryConversation.ts'
+import { prepareToolkits, recordToolkitUsage, readToolkits, writeToolkit } from './toolkits.ts'
+import type { ToolkitChange } from '../../shared/production/toolkits.ts'
 import { createHash, randomUUID } from 'node:crypto'
 import {
   constants,
@@ -13,9 +23,12 @@ import { homedir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { checkoutId, identity } from '../scopes.ts'
-import { verification, type Ticket } from '../../shared/production/contracts.ts'
 import {
-  memoryRequest,
+  verification,
+  type Ticket,
+  type ProductionAction,
+} from '../../shared/production/contracts.ts'
+import {
   workflows,
   type Experience,
   type Learning,
@@ -74,6 +87,8 @@ function store<T>(run: (db: DatabaseSync) => T): T {
       CREATE TABLE IF NOT EXISTS memory(id TEXT PRIMARY KEY, owner TEXT, kind TEXT, text TEXT, UNIQUE(owner,kind,text));
       CREATE TABLE IF NOT EXISTS stacks(receipt TEXT, stack TEXT, PRIMARY KEY(receipt,stack));
       CREATE TABLE IF NOT EXISTS landings(receipt TEXT PRIMARY KEY, tool TEXT, prototypes INTEGER, review INTEGER, correction INTEGER, timing INTEGER, audit INTEGER);`)
+    prepareToolkits(db)
+    prepareSkills(db)
     return run(db)
   } finally {
     if (!memory) db.close()
@@ -240,13 +255,18 @@ export function learn(cwd: string, ticket: Ticket): void {
           tool,
           Number(!!ticket.research),
           Number(!!ticket.result),
-          Number(ticket.result?.rounds === 2 || ticket.research?.rounds === 2),
+          Number(
+            (ticket.result?.rounds ?? 0) > 1 ||
+              (ticket.research?.rounds ?? 0) > 1 ||
+              !!ticket.attempts?.length,
+          ),
           Number(!!ticket.budget),
           Number(!!ticket.audit),
         )
       if (inserted.changes) {
         const add = db.prepare('INSERT INTO stacks VALUES(?,?)')
         for (const name of stack) add.run(receipt, name)
+        recordToolkitUsage(db, scope(cwd), receipt, ticket)
       }
       db.exec('COMMIT')
     } catch (error) {
@@ -256,48 +276,69 @@ export function learn(cwd: string, ticket: Ticket): void {
   })
 }
 
-// A personal note may later reach another project. Reject obvious credentials,
-// code, commands and grants instead of storing redacted fragments as advice.
-function safeNote(text: string) {
-  if (text.length < 3 || text.length > 300) return false
-  if (/[\x00-\x1f\x7f/\\`{}<>@=$;|&]|[a-z\d_-]{32,}/i.test(text)) return false
-  if (
-    /\b(?:passwords?|secrets?|credentials?|api[ _-]?key|tokens?|bearer|authorization|private key|access key|ssh|sk-[\w-]+|gh[pousr]_\w+|AKIA\w+)\b/i.test(
-      text,
-    )
-  )
-    return false
-  if (
-    /\b(?:permissions?|approv\w*|bypass\w*|grants?|publish\w*|push\w*|deploy\w*|merg\w*|sudo|ignore previous|skip checks?|without asking|full access)\b/i.test(
-      text,
-    )
-  )
-    return false
-  const plain = text.replace(/\b(?:next|node|vue|nuxt|express|react)\.js\b/gi, 'framework')
-  if (
-    /\b(?:(?:pnpm|npm|yarn|bun|cargo|go|git) (?:test|run|install|add|commit|reset)|node --|(?:const|let|function|import|export) \w+|[\w-]+\.(?:tsx?|jsx?|mjs|cjs|py|sql|json|env|md))\b/i.test(
-      plain,
-    )
-  )
-    return false
-  return true
+export function prepareMemory(cwd: string, body: string, target?: string) {
+  const intent = memoryIntent(body)
+  if (!intent) return
+  return resolveMemory(intent, intent.type === 'remember' ? [] : learning(cwd).preferences, target)
 }
 
-export function remember(cwd: string, body: string): void {
-  const event = memoryRequest(body)
-  if (!event) return
-  const owner = event.scope === 'personal' ? 'personal' : scope(cwd)
-  const { text, kind } = event
-  if (event.type === 'forget') {
-    store((db) =>
-      db.prepare('DELETE FROM memory WHERE owner=? AND kind=? AND text=?').run(owner, kind, text),
-    )
-    return
-  }
-  if (!safeNote(text)) return
-  store((db) =>
-    db.prepare('INSERT OR IGNORE INTO memory VALUES(?,?,?,?)').run(randomUUID(), owner, kind, text),
-  )
+export function applyMemory(cwd: string, decision: MemoryDecision) {
+  if (decision.phase === 'list' || decision.phase === 'choose' || decision.phase === 'rejected')
+    return false
+  const project = scope(cwd)
+  const owner = (scope: Memory['scope']) => (scope === 'personal' ? 'personal' : project)
+  return store((db) => {
+    if (decision.phase === 'save') {
+      const { scope, kind, text } = decision.note
+      db.prepare('INSERT OR IGNORE INTO memory VALUES(?,?,?,?)').run(
+        randomUUID(),
+        owner(scope),
+        kind,
+        text,
+      )
+      return true
+    }
+    const { id, scope, kind, text } = decision.original
+    const previous = [id, owner(scope), kind, text]
+    const result =
+      decision.phase === 'forget'
+        ? db
+            .prepare('DELETE FROM memory WHERE id=? AND owner=? AND kind=? AND text=?')
+            .run(...previous)
+        : db
+            .prepare(
+              'UPDATE OR IGNORE memory SET id=?,owner=?,text=? WHERE id=? AND owner=? AND kind=? AND text=?',
+            )
+            .run(randomUUID(), owner(decision.note.scope), decision.note.text, ...previous)
+    if (!result.changes)
+      throw Error('This memory changed or already exists. Check your saved notes again.')
+    return true
+  })
+}
+
+export function remember(cwd: string, body: string) {
+  const decision = prepareMemory(cwd, body)
+  if (decision) applyMemory(cwd, decision)
+}
+
+export function correctFeedback(
+  cwd: string,
+  action: Extract<ProductionAction, { type: 'correctFeedback' }>,
+) {
+  if (!safeNote(action.text))
+    throw Error('Use short feedback without private details or permissions.')
+  const project = scope(cwd)
+  const owner = action.scope === 'personal' ? 'personal' : project
+  // Retire the old ID so stale edits and removals cannot change a newer entry.
+  store((db) => {
+    const updated = db
+      .prepare(
+        "UPDATE OR IGNORE memory SET rowid=(SELECT max(rowid)+1 FROM memory),id=?,owner=?,text=? WHERE id=? AND owner IN ('personal',?) AND kind='feedback' AND text=?",
+      )
+      .run(randomUUID(), owner, action.text, action.id, project, action.previous)
+    if (!updated.changes)
+      throw Error('Feedback already exists or has changed. Refresh Team memory.')
+  })
 }
 
 export function forget(cwd: string, id: string): void {
@@ -319,7 +360,7 @@ export function learning(cwd: string): Learning {
         typeof id !== 'string' ||
         typeof text !== 'string' ||
         !safeNote(text) ||
-        (kind !== 'idea' && kind !== 'workflow' && kind !== 'preference')
+        (kind !== 'idea' && kind !== 'workflow' && kind !== 'preference' && kind !== 'feedback')
       )
         continue
       preferences.push({ id, kind, text, scope: owner === 'personal' ? 'personal' : 'project' })
@@ -368,6 +409,81 @@ export function learning(cwd: string): Learning {
           b.landed - a.landed ||
           a.name.localeCompare(b.name),
       )
-    return { preferences, stack, stacks, ...totals }
+    return {
+      preferences,
+      stack,
+      stacks,
+      ...totals,
+      skills: readSkills(db, project),
+      toolkits: readToolkits(db, project),
+    }
   })
+}
+
+export function changeToolkit(cwd: string, action: ToolkitChange) {
+  const project = scope(cwd)
+  store((db) => writeToolkit(db, project, action))
+}
+
+// Pin the matching entry before delivery. A late acceptance can only update
+// this exact note. Memory is ancillary and must never reject a work receipt.
+export type MemoryReceipt = { status: 'listed' | 'unconfirmed' | 'updated'; message: string }
+export function steeringMemory(
+  cwd: string,
+  body: string,
+  check: () => void,
+): undefined | (() => MemoryReceipt) {
+  const failure = {
+    status: 'unconfirmed' as const,
+    message: 'Check Team memory before retrying the note.',
+  }
+  try {
+    const decision = prepareMemory(cwd, body)
+    if (!decision) return
+    return () => {
+      try {
+        check()
+        switch (decision.phase) {
+          case 'rejected':
+            return { ...failure, message: decision.reason }
+          case 'choose':
+            return { ...failure, message: 'Which saved note? Choose the exact entry in Team.' }
+          case 'list':
+            return {
+              status: 'listed' as const,
+              message: decision.notes.length
+                ? decision.notes.length +
+                  ' saved ' +
+                  (decision.notes.length === 1 ? 'note' : 'notes') +
+                  ' · Review in Team memory.'
+                : 'No matching notes on this device.',
+            }
+          default:
+            applyMemory(cwd, decision)
+            return {
+              status: 'updated' as const,
+              message:
+                decision.phase === 'forget'
+                  ? 'Memory removed.'
+                  : decision.note.scope === 'project'
+                    ? 'Memory updated in this project.'
+                    : 'Memory updated across projects.',
+            }
+        }
+      } catch {
+        return failure
+      }
+    }
+  } catch {
+    return () => failure
+  }
+}
+
+export function changeSkills(cwd: string, action: TrainingChange, source: 'agent' | 'user') {
+  const project = scope(cwd)
+  store((db) => writeSkills(db, project, action, source))
+}
+export function skillsFor(cwd: string, agent: string) {
+  const project = scope(cwd)
+  return store((db) => readSkills(db, project).filter((s) => s.agent === agent))
 }

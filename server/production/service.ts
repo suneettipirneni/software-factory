@@ -3,8 +3,17 @@ import type { boardService, BoardJournal } from '../board.ts'
 import { qaSessions } from './qaSession.ts'
 import { moveTicket } from '../../shared/production/workflow.ts'
 import { checkCrew } from '../../shared/production/routing.ts'
-import { withExperience, learned, recordPreference } from './experience.ts'
-import { forget } from './learning.ts'
+import { withExperience, learned } from './experience.ts'
+import { feedbackSignal } from '../../shared/production/feedback.ts'
+import {
+  changeSkills,
+  changeToolkit,
+  correctFeedback,
+  forget,
+  remember,
+  prepareMemory,
+  applyMemory,
+} from './learning.ts'
 import { approve, prepareApproval, eligibleForApproval } from './approval.ts'
 import { assertConfirmation } from '../../shared/production/confirmation.ts'
 import { assertGoalSource } from '../../shared/goalSource.ts'
@@ -263,12 +272,50 @@ export function productionService({
       if (
         posts.length !== 1 ||
         post.author !== 'You' ||
+        post.guideFor ||
+        post.guideAttempt ||
+        post.guideRecipient ||
+        // A channel message can already own a discussion. Only the operator's
+        // original body is interpreted, never replies or discussion metadata.
+        post.boardReply ||
+        post.github ||
+        post.branch ||
+        post.ci ||
+        post.locations?.length ||
         post.assignment ||
         post.quoted ||
         post.task !== undefined
       )
         throw Error('Only your own messages can change memory.')
-      recordPreference(cwd, post.body)
+      if (action.expected !== undefined && post.body.trim() !== action.expected)
+        throw Error('The message changed. Check it before saving.')
+      const decision = prepareMemory(cwd, post.body, action.target)
+      if (!decision || decision.phase === 'list') throw Error('Use a single memory request.')
+      if (decision.phase === 'rejected') throw Error(decision.reason)
+      if (decision.phase === 'choose') throw Error('Choose a matching memory first.')
+      if (decision.phase === 'save') {
+        if (
+          action.target ||
+          (post.channel.startsWith('@') &&
+            decision.note.kind === 'feedback' &&
+            decision.note.scope !== 'personal')
+        )
+          throw Error('Use an explicit memory request.')
+      } else if (!action.expected || action.target !== decision.original.id)
+        throw Error('Check the saved note before changing it.')
+      applyMemory(cwd, decision)
+      return state
+    }
+    if (action.type === 'training') {
+      changeSkills(cwd, action, 'user')
+      return state
+    }
+    if (action.type === 'saveToolkit' || action.type === 'forgetToolkit') {
+      changeToolkit(cwd, action)
+      return state
+    }
+    if (action.type === 'correctFeedback') {
+      correctFeedback(cwd, action)
       return state
     }
     if (action.type === 'forget') {
@@ -404,6 +451,14 @@ export function productionService({
       note(state, 'Started ' + assignment.kind + ' on ' + assignment.item.base, assignment.item.id)
     }
     save(state)
+    if (action.type === 'steer' && feedbackSignal(action.changes)) {
+      // Learning must not invalidate an accepted change or stop the live job.
+      try {
+        remember(cwd, action.changes)
+      } catch {
+        /* Memory is optional. */
+      }
+    }
     // Only transfer ownership after the new brief has been validated and saved.
     // Late worker responses check the token before every write.
     if (superseded) {

@@ -1,5 +1,6 @@
 import { skillContext } from '../../shared/production/workflow.ts'
 import { acceptanceTrend } from './acceptanceTrend.ts'
+import { verificationGuide } from './verificationGuide.ts'
 import { canRepeat } from '../../shared/cycleLimit.ts'
 import { deniedInlineProbe, probeRecheck } from './probeRecheck.ts'
 import { hasOpenMilestones } from './workPlan.ts'
@@ -242,11 +243,19 @@ function prepareBrief(g: Goal, targets: string[] = [], mode: 'dispatch' | 'measu
   // Match sessionParams' UTF-16 limit. Reserve all operator and profile text
   // before allocating any space to reports and the two paragraph breaks.
   const available = 65_000 - objective.length - instructions.length - 4
-  const prior = mode === 'measure' ? undefined : history(g, available, targets)
+  // Optional coaching must never crowd out operator notes or independent evidence.
+  const reserved = (g.next === 'Reviewer' ? testerAttempts(g).length * 760 : 0) + 2000
+  const guide = verificationGuide(
+    g.title + ' ' + g.instructions + ' ' + acceptanceChecks(g).join(' '),
+    g.next === 'Builder' ? 'build' : g.next === 'Lead' ? 'plan' : 'review',
+  )
+  const supplement =
+    mode !== 'measure' && available >= reserved + guide.length + 2 ? '\n\n' + guide : ''
+  const prior = mode === 'measure' ? undefined : history(g, available - supplement.length, targets)
   const receipt = prior?.receipt
   return {
     duty,
-    prompt: [objective, prior?.text ?? '', instructions].join('\n\n'),
+    prompt: [objective, prior?.text ?? '', instructions + supplement].join('\n\n'),
     recheck: receipt ? { ...receipt, offset: objective.length + 2 + receipt.offset } : undefined,
   }
 }
@@ -598,6 +607,37 @@ function failureRecord(step: Step) {
   }
 }
 
+// A passing command can still skip the original regression. Reconstruct the
+// previous cycle with its own cutoff so that later passes cannot rewrite it.
+function repeatedOmission(g: Goal) {
+  const pending = pendingSuites(g)
+  if (!pending.length || !pending.every((s) => s.failure.cycle < g.cycle)) return
+  const previous = pendingSuites({
+    ...g,
+    cycle: g.cycle - 1,
+    steps: g.steps.filter((s) => s.cycle < g.cycle),
+  })
+  // The failure itself is not a missed rerun. A Tester who discovered
+  // a failure in the previous cycle has only now had a chance to rerun it.
+  if (
+    previous.some(
+      (item) =>
+        item.failure.cycle === g.cycle - 1 &&
+        !item.incomplete &&
+        g.steps.some((s) => s.job === item.failure.job && s.role === 'Tester'),
+    )
+  )
+    return
+  const signature = (s: (typeof pending)[number]) =>
+    JSON.stringify([s.slot, s.failure.job, s.command, s.missing?.slice().sort(), s.overflow])
+  if (
+    previous.length !== pending.length ||
+    !pending.every((item) => previous.some((prior) => signature(item) === signature(prior)))
+  )
+    return
+  return rerunProblem(pending[0])
+}
+
 function repeatedFailure(g: Goal, reviewer: Step) {
   if (g.cycle < 2 || reviewer.failed || reviewer.outcome !== 'completed') return
   const previous = g.cycle - 1
@@ -611,6 +651,8 @@ function repeatedFailure(g: Goal, reviewer: Step) {
     return
   // Give new workspace changes a chance to be evaluated on the next pass.
   if (g.steps.some((s) => s.role === 'Builder' && s.cycle === g.cycle && s.files.length)) return
+  const omission = repeatedOmission(g)
+  if (omission) return omission
   const before = testerAttempts({ ...g, cycle: previous })
   const after = testerAttempts(g)
   let example: string | undefined
@@ -744,7 +786,7 @@ export function advance(g: Goal, step: Step) {
       g.note =
         plan.reason +
         (plan.phase === 'retry'
-          ? ' Retrying planning once.'
+          ? ' Revisiting the incomplete plan.'
           : ' Inspect the report before resuming.')
       g.steps = [
         ...g.steps.slice(0, -1),
@@ -763,7 +805,7 @@ export function advance(g: Goal, step: Step) {
     g.note =
       (step.agent || step.role) +
       (hasOpenMilestones(step) ? ' left milestones open. ' : ' needs independent evidence. ') +
-      (phase === 'retry' ? 'Retrying this check once.' : 'Provide guidance before resuming.')
+      (phase === 'retry' ? 'Continuing this check.' : 'Provide guidance before resuming.')
     return true
   }
   const stage = g.pipeline?.steps[g.slot ?? 0].stage

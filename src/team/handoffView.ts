@@ -22,7 +22,7 @@ export function handoffSource(task: Task, assignment: Assignment, tasks: Task[])
     !h.previous ||
     h.previous === task.id ||
     h.turn < 2 ||
-    h.turn > h.limit
+    (h.limit !== null && h.turn > h.limit)
   )
     return unavailable
   // Each discussion turn has its own attempt, including a resumed turn.

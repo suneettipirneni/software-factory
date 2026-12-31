@@ -23,15 +23,16 @@ export function SpeakingOrder({ plan, state, edit }: Props) {
     <ol aria-label="Speaking order" className="divide-y">
       {plan.speakers.map(({ agent, assignments }, index) => {
         const { id, name } = agent
-        const skipped = index >= plan.limit
+        const skipped = plan.limit !== null && index >= plan.limit
         const override = !skipped && state.saved.get(id)
         const value = override || { model: agent.model, effort: agent.effort || 'medium' }
         const open = state.phase === 'editing' && selected === id
         const draft = open ? state.draft : value
         const invalidModel = !modelId.optional().safeParse(draft.model).success
-        const turns = Array.from({ length: plan.limit }, (_, n) => n).filter(
-          (n) => n % plan.speakers.length === index,
-        )
+        const turns = Array.from(
+          { length: plan.limit ?? plan.speakers.length },
+          (_, n) => n,
+        ).filter((n) => n % plan.speakers.length === index)
         const briefs = assignments.filter((s) => s.brief)
         return (
           <li key={id} data-skipped={skipped}>

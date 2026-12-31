@@ -107,7 +107,7 @@ test('Lead, comparisons and landing distinguish a reproduced failure from runner
   assert.equal(suiteVerdict('# fail 1', 130, 'failed'), undefined)
   assert.equal(suiteVerdict('# pass 2', 0, 'cancelled'), undefined)
 })
-test('Split requires four distinct models and never starts a third round', () => {
+test('Split requires four distinct models and only rechecks can request another correction', () => {
   const request = { project: 'local/project', revision: 0, action: intake }
   assert.ok(productionRequest.safeParse(request).success)
   assert.equal(
@@ -117,7 +117,7 @@ test('Split requires four distinct models and never starts a third round', () =>
     }).success,
     false,
   )
-  assert.throws(() => candidateTransition('rechecking', 'correct'))
+  assert.equal(candidateTransition('rechecking', 'correct'), 'correcting')
   assert.throws(() => candidateTransition('building', 'decide'))
 })
 test('Land cannot queue an unreviewed build or reopen a landed ticket', () => {

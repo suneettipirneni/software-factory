@@ -80,6 +80,10 @@ export async function trialTurn(
     evidence.set(candidate, { record, fullOutput: output })
   }
   for (const { record } of evidence.values()) journal.evidence.push(record)
+  const blocked = typeof message === 'string' && /^BLOCKED:\s*(.{5,500})$/s.exec(message.trim())
+  if (blocked) throw Error('Blocked: ' + blocked[1])
+  if (typeof message === 'string' && /^BLOCKED\b/i.test(message.trim()))
+    throw Error('Invalid blocker report.')
   if (evidence.size !== checks.length)
     throw Error(
       'Missing executable trial evidence. Run the requested suite exactly and include a runner summary.',
@@ -88,7 +92,9 @@ export async function trialTurn(
   for (const { record, fullOutput } of evidence.values()) {
     const required = journal.requiredCases[record.candidate]
     if (record.exitCode !== 0) {
-      if (round === 1) for (const name of cases(fullOutput, true)) required.add(name)
+      const failed = cases(fullOutput, true)
+      if (failed.size) record.failedCases = [...failed]
+      for (const name of failed) required.add(name)
       continue
     }
     if (options.budget && record.elapsedMs === undefined)
@@ -97,10 +103,11 @@ export async function trialTurn(
       )
     if (options.audit && !mutationCoverage(record.output))
       throw Error('The audit needs five different passing mutation cases in each test summary.')
-    if (round === 2 && required.size) {
+    if (required.size) {
       const passed = cases(fullOutput, false)
       for (const name of required)
         if (!passed.has(name)) throw Error('Missing named rerun for a previously failing test.')
+      record.replayed = [...required]
     }
   }
   return message

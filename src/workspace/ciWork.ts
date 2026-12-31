@@ -5,6 +5,7 @@ import { runSource, sameRun, type RunIdentity, type WorkflowRun } from '../../sh
 import { matchesInvestigation } from '../../shared/ciInvestigation.ts'
 import { githubTopic } from '../../shared/githubTopic.ts'
 import type { Task } from '../tasks/types.ts'
+import { adaptiveDirection } from '../team/discussionDecision.ts'
 import { ciDiscussion } from '../team/ciDiscussion.ts'
 import { failureLimit } from './githubFailures.ts'
 
@@ -34,12 +35,9 @@ function discussion(project: string, task: Task, posts: TeamPost[]): Link | unde
     first?.kind !== 'user' ||
     typeof task.instructions !== 'string' ||
     first.text.trim() !== task.instructions.trim() ||
-    !Number.isInteger(turn) ||
-    !Number.isInteger(limit) ||
+    !Number.isSafeInteger(turn) ||
     turn < 1 ||
-    turn > limit ||
-    limit < 2 ||
-    limit > 10
+    (limit !== null && (!Number.isInteger(limit) || turn > limit || limit < 2 || limit > 10))
   )
     return
   const prompt = first.text.trim()
@@ -61,17 +59,28 @@ function discussion(project: string, task: Task, posts: TeamPost[]): Link | unde
   const topic = prompt.slice(start + marker.length)
   if (topic !== root.body && !topic.startsWith(root.body + '\n\n')) return
   const instruction = prompt.slice(0, start).split('\n\n').at(-1)
-  const prefix = 'Turn ' + turn + ' of ' + limit + '. '
-  if (!instruction?.startsWith(prefix)) return
-  const direction = instruction.slice(prefix.length)
-  if (
-    turn === limit
-      ? direction !==
-        'Summarize the agreement or remaining disagreement and recommend the next step to the operator.'
-      : !/^Address @.+ in your final answer and ask a specific question\.$/.test(direction)
-  )
-    return
-
+  if (limit === null) {
+    const peer = instruction?.match(
+      /@(.+?)(?: for the next invited perspective|, <specific question>)/,
+    )?.[1]
+    if (
+      !peer ||
+      (instruction !== adaptiveDirection(turn, peer, true) &&
+        instruction !== adaptiveDirection(turn, peer, false))
+    )
+      return
+  } else {
+    const prefix = 'Turn ' + turn + ' of ' + limit + '. '
+    if (!instruction?.startsWith(prefix)) return
+    const direction = instruction.slice(prefix.length)
+    if (
+      turn === limit
+        ? direction !==
+          'Summarize the agreement or remaining disagreement and recommend the next step to the operator.'
+        : !/^Address @.+ in your final answer and ask a specific question\.$/.test(direction)
+    )
+      return
+  }
   const link = ciDiscussion(project, root.ci, posts)
   if (link.phase !== 'linked' || link.root !== root) return
   return { ...root.ci, kind: 'discussion', jobs: root.ci.jobs.map((j) => j.id) }

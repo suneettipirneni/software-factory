@@ -1,5 +1,5 @@
 import { stopRequest } from '../../shared/production/confirmation'
-import { maxTeamTurns, leadQuestion, type Ticket } from '../../shared/production/contracts'
+import { leadQuestion, type Ticket } from '../../shared/production/contracts'
 import { useProjectWork } from './ProjectWork'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -39,7 +39,7 @@ export function useLeadReply(ticket?: Ticket) {
       ? 'Update project decisions and retry from Goals.'
       : busy
         ? 'Wait for the current run to finish.'
-        : `Just this goal · Resumes isolated edits and tests · Up to ${ticket.crew ? maxTeamTurns : 18} Codex turns`,
+        : `Just this goal · Resumes isolated edits and tests · No fixed turn limit`,
     async send(text: string) {
       const answer = text.trim()
       if (stopRequest(answer)) {

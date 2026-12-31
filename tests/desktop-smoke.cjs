@@ -35,6 +35,7 @@ async function ready(page) {
 // Opt in so the normal smoke test still exercises immediate input during startup.
 // Buffered task entries cover renderer startup before the first usable controls.
 async function profileFloor(page) {
+  await page.getByTitle('Factory floor', { exact: true }).click()
   const stop = await require('./workflow-metrics.ts').measureFrames(page)
   const startup = await page.evaluate(async () => {
     const tasks = []

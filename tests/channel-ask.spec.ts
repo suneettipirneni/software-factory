@@ -6,7 +6,9 @@ test('Post only stays local and Enter addresses channel mentions, then the two r
   const sent: Array<{
     access: string
     prompt: string
-    session: { handoff: { channel: string; discussion: string; turn: number } }
+    session: {
+      handoff: { channel: string; discussion: string; turn: number; limit: number | null }
+    }
   }> = []
   page.on('request', (r) => {
     if (r.url().endsWith('/api/start')) sent.push(r.postDataJSON())
@@ -40,6 +42,7 @@ test('Post only stays local and Enter addresses channel mentions, then the two r
   await expect(answers).toHaveCount(3, { timeout: 18000 })
   expect(sent).toHaveLength(3)
   expect(sent.every((r) => r.access === 'read-only')).toBe(true)
+  expect(sent.map((r) => r.session.handoff.limit)).toEqual([1, null, null])
   expect(sent[1].prompt).toContain('Address @Reviewer')
   expect(sent[2].prompt).toContain('Builder: **Factory** ready')
   expect(sent[2].session.handoff).toMatchObject({
@@ -66,6 +69,29 @@ test('Post only stays local and Enter addresses channel mentions, then the two r
   expect(await relay.evaluate((el) => el.getBoundingClientRect().right)).toBeLessThanOrEqual(320)
   await relay.click()
   await expect(page.locator('[data-jump=true]')).toContainText('Builder')
+})
+
+test('a fresh question can bring the first speaker back, and a conclusion ends the discussion even after reload', async ({
+  page,
+}) => {
+  const turns: number[] = []
+  page.on('request', (r) => {
+    if (!r.url().endsWith('/api/start')) return
+    const { session } = r.postDataJSON()
+    turns.push(session.handoff.turn)
+  })
+  await page.goto('/')
+  await page.getByTitle('Team', { exact: true }).click()
+  const editor = page.getByLabel('Team message', { exact: true })
+  await editor.fill('@Builder @Reviewer Audit the cart adjustments')
+  await editor.press('Enter')
+  const conclusion = page.getByText('The balance is clamped at zero.', { exact: true })
+  await expect(conclusion).toBeVisible({ timeout: 18000 })
+  expect(turns).toEqual([1, 2, 3])
+  await page.reload()
+  await page.getByTitle('Team', { exact: true }).click()
+  await expect(conclusion).toBeVisible()
+  expect(turns).toEqual([1, 2, 3])
 })
 
 test('an ordinary channel post stays in the channel while a targeted note reaches the next speaker', async ({

@@ -457,3 +457,18 @@ test('a correction inherits a blocker before the next board refresh', (t) => {
     'ISS-1',
   )
 })
+
+test('approval follows the last builder and both independent reviewers across an arbitrary correction chain', (t) => {
+  const { ticket, state } = fixture(t)
+  const result = ticket.result!
+  result.rounds = 4
+  const failed = checks(0, 2)
+  failed[1].exitCode = 1
+  failed[1].failedCases = ['save']
+  result.evidence.push(...failed, ...checks(0, 3), ...checks(0, 4).slice(1))
+  assert.equal(eligibleForApproval(state, ticket), false)
+  for (const check of result.evidence) if (check.round >= 3) check.replayed = ['save']
+  assert.equal(eligibleForApproval(state, ticket), true)
+  result.evidence = result.evidence.filter((c) => !(c.round === 3 && c.role === 'builder'))
+  assert.equal(eligibleForApproval(state, ticket), false)
+})

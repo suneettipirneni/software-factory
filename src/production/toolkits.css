@@ -1,0 +1,146 @@
+.toolkit-shelf {
+  display: grid;
+  min-width: 0;
+  gap: 8px;
+  padding-top: 12px;
+  border-top: 1px solid var(--border);
+}
+.toolkit-shelf > div > strong svg {
+  color: var(--primary);
+}
+.toolkit {
+  border-top: 1px solid var(--border);
+}
+.toolkit summary {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  gap: 8px;
+  align-items: center;
+  padding-top: 8px;
+  cursor: pointer;
+}
+.toolkit summary::-webkit-details-marker {
+  display: none;
+}
+.toolkit summary > span {
+  display: grid;
+}
+.toolkit summary svg,
+.toolkit li svg,
+.toolkit small {
+  color: var(--muted-foreground);
+}
+.toolkit[open] summary svg {
+  transform: rotate(90deg);
+}
+.toolkit summary:hover strong {
+  color: var(--primary);
+}
+.toolkit ul {
+  margin: 10px 0 8px 6px;
+  border-left: 1px solid var(--border);
+  padding-left: 15px;
+}
+.toolkit li {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 9px;
+  font-size: 13px;
+}
+.toolkit li + li {
+  margin-top: 10px;
+}
+.toolkit li svg {
+  margin-top: 3px;
+}
+.toolkit li small {
+  margin-left: 8px;
+}
+.toolkit-editor[data-slot] {
+  max-width: min(500px, calc(100vw - 20px));
+  gap: 12px;
+  overflow-wrap: anywhere;
+  max-height: calc(100dvh - 32px);
+  grid-template-rows: auto minmax(0, 1fr);
+}
+.toolkit-editor [data-slot='dialog-description'] {
+  margin-top: 5px;
+  font-size: 12px;
+}
+.toolkit-editor form {
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.toolkit-editor fieldset {
+  min-width: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+  padding: 4px 12px;
+  margin: -4px -12px;
+}
+.kit-name {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 10px;
+}
+.kit-name label {
+  display: grid;
+  gap: 5px;
+  font-size: 12px;
+  font-weight: 500;
+}
+.kit-item {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 7px;
+  margin: 13px 0 6px;
+  padding-top: 13px;
+  border-top: 1px solid var(--border);
+}
+.kit-item > div {
+  display: contents;
+}
+.kit-item > div > button {
+  grid-column: 3;
+  grid-row: 1;
+  align-self: center;
+}
+.kit-item textarea {
+  grid-column: 1/-1;
+  min-height: 32px;
+  max-height: 195px;
+  resize: vertical;
+  font-size: 13px;
+}
+.kit-controls {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex-wrap: wrap;
+}
+.toolkit-editor [role='alert'] {
+  font-size: 12px;
+  color: var(--warning);
+  overflow: auto;
+  max-height: 17dvh;
+}
+@media (max-width: 450px) {
+  .kit-name,
+  .kit-item {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .kit-name [data-slot='native-select-wrapper'] {
+    width: 100%;
+  }
+  .kit-item > div {
+    display: flex;
+  }
+  .kit-item :is(input, textarea) {
+    grid-column: 1/-1;
+  }
+  .toolkit-editor[data-slot] {
+    padding: 12px;
+  }
+}

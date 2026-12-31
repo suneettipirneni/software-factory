@@ -136,7 +136,8 @@ export function Consent() {
       <label className="prod-consent">
         <input required type="checkbox" />
         Allow local Codex usage, edits in isolated copies and execution of project checks. Each
-        comparison can run two rounds with two builders and two blind reviewers.
+        comparison uses two builders and two blind reviewers. They can continue while making
+        progress.
       </label>
     </>
   )

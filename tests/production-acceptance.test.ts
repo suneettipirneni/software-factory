@@ -6,6 +6,7 @@ import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import type { ProductionState, Ticket } from '../shared/production/contracts.ts'
 import type { CandidateResult } from '../shared/production/candidates.ts'
+import { lead } from '../server/production/lead.ts'
 import { execute, type Execution } from '../server/production/run.ts'
 import { runCandidates } from '../server/production/candidates.ts'
 import { createLanding } from '../server/production/lander.ts'
@@ -131,7 +132,7 @@ test('distinct tie keeps the blind verdict and requires two verified alternative
   assert.equal(eligibleForApproval(state, ticket), false)
 })
 
-test('negative QA gets one correction and remains retryable, malformed reports never queue', async (t) => {
+test('repeated negative QA stops without progress and remains retryable, malformed reports never queue', async (t) => {
   const { run, build, ticket, state } = fixture(t)
   let comparison: CandidateResult | undefined
   run.compare = async (options) => (comparison ??= await runCandidates(options))
@@ -169,7 +170,7 @@ test('a QA decision must be plain, bounded, and cannot imply browser testing', (
 
 for (const repair of [true, false])
   test(
-    'a failed browser check gets one repair, then ' +
+    'a failed browser check gets a repair, then ' +
       (repair ? 'fresh QA and approval' : 'a retryable failure'),
     async (t) => {
       const html = '<button>Answer</button>'
@@ -342,7 +343,7 @@ test('narrow reviewer returns a failed journey to engineering, then must repeat 
   assert.throws(() => approve(cwd, state, ticket, ticket.approval!.commit), /does not match/)
 })
 
-test('only an incomplete phone journey gets one fresh check of the same candidate', async (t) => {
+test('a phone reviewer requests a fresh check and stops on a repeated incomplete step', async (t) => {
   for (const completes of [false, true]) {
     const { run, ticket, build, state } = fixture(t, '<button>Reserve</button>')
     const visits: [number, string, boolean][] = []
@@ -351,7 +352,7 @@ test('only an incomplete phone journey gets one fresh check of the same candidat
       item.qaBrowser = { run: crypto.randomUUID(), candidate, narrow, live: false, actions: 3 }
       return !narrow || (completes && visits.length === 3)
         ? { verdict: 'passed', summary: 'Booking and cancellation both work.' }
-        : { verdict: 'inconclusive', summary: 'Cancellation was not exercised.' }
+        : { verdict: 'inconclusive', continue: true, summary: 'Cancellation was not exercised.' }
     }
     await build()
     assert.deepEqual(
@@ -367,4 +368,113 @@ test('only an incomplete phone journey gets one fresh check of the same candidat
     review.prior!.run = review.run!
     assert.equal(reviewPhase(ticket), 'stale')
   }
+})
+
+test('full-stack sign-off requires successful reads and writes on both independent browsers', async (t) => {
+  const { ticket, run, build, state } = fixture(t, '<button>Save</button>')
+  run.journey = async (item, candidate, _html, _run, _repeat, narrow = false) => {
+    item.qaBrowser = { run: crypto.randomUUID(), candidate, narrow, live: false, actions: 4 }
+    return { verdict: 'passed', summary: 'Saved successfully.' }
+  }
+  await build()
+  assert.equal(eligibleForApproval(state, ticket), true)
+  ticket.localApiRequired = true
+  assert.equal(eligibleForApproval(state, ticket), false)
+  const review = ticket.productReview!
+  review.desktop!.api = { reads: 1, writes: 1 }
+  for (const bad of [0, -1, 1.5]) {
+    ticket.qaBrowser!.api = { reads: 1, writes: bad }
+    assert.equal(reviewPhase(ticket), 'stale')
+  }
+  ticket.qaBrowser!.api = { reads: 2, writes: 1 }
+  assert.equal(reviewPhase(ticket), 'passed')
+  review.desktop!.api.reads = 0
+  assert.equal(reviewPhase(ticket), 'stale')
+  delete ticket.productReview
+  delete ticket.productReviewRequired
+  assert.equal(reviewPhase(ticket), 'stale')
+})
+
+test('distinct browser findings can drive further repairs, preserving both gestures and the selected candidate', async (t) => {
+  const { ticket, state, build, run } = fixture(t, '<button>Save</button><button>Undo</button>')
+  const first = '"Save" did not persist the change.'
+  const second = '"Undo" did not restore the original value.'
+  const calls: (string | undefined)[] = []
+  run.journey = async (item, candidate, _html, _run, repeat, narrow = false) => {
+    item.qaBrowser = { run: crypto.randomUUID(), candidate, live: false, actions: 4, narrow }
+    calls.push(repeat)
+    if (calls.length === 1) return { verdict: 'failed', summary: first }
+    if (calls.length === 3) return { verdict: 'failed', summary: second }
+    return { verdict: 'passed', summary: 'The record changed and was restored.' }
+  }
+  await build()
+  assert.equal(ticket.phase, 'queued')
+  assert.deepEqual(calls, [undefined, first, undefined, first, undefined, undefined, second])
+  assert.deepEqual(
+    ticket.attempts?.map((a) => [a.browser, a.candidate]),
+    [
+      ['desktop', 1],
+      ['narrow', 1],
+    ],
+  )
+  assert.equal(eligibleForApproval(state, ticket), true)
+})
+
+test('a reviewer may keep exploring with new evidence and an explicit next step', async (t) => {
+  const { ticket, build, run } = fixture(t, '<button>Finish</button>')
+  let phone = 0
+  run.journey = async (item, candidate, _html, _run, _repeat, narrow = false) => {
+    if (narrow) phone++
+    item.qaBrowser = {
+      run: crypto.randomUUID(),
+      candidate,
+      live: false,
+      actions: 3 + phone,
+      narrow,
+    }
+    if (narrow && phone < 3)
+      return {
+        verdict: 'inconclusive',
+        continue: true,
+        summary:
+          phone === 1
+            ? 'Verify the confirmation state.'
+            : 'Verify cancellation after confirmation.',
+      }
+    return { verdict: 'passed', summary: 'Cancellation restores the transaction.' }
+  }
+  await build()
+  assert.equal(phone, 3)
+  assert.equal(ticket.phase, 'queued')
+  assert.equal(ticket.productReview?.prior?.summary, 'Verify cancellation after confirmation.')
+})
+
+test('Lead continues while the missing proof changes, stops on a blocker or repeated gap', async (t) => {
+  const { run, ticket } = fixture(t)
+  const log: string[] = []
+  const inspect = (claim: string) =>
+    lead(run.cwd, run.binary, { ...ticket, claim }, run.signal, (text) => log.push(text))
+  const ready = await inspect('Lead progress fixture')
+  assert.equal(ready.type, 'ready')
+  assert.equal(log.length, 3)
+  await assert.rejects(inspect('Lead blocker fixture'), /Missing required test data/)
+  assert.equal(log.length, 4)
+  await assert.rejects(inspect('Lead stall fixture'), /Progress stopped/)
+  assert.equal(log.length, 6)
+})
+
+test('a specific QA blocker stops without starting another comparison', async (t) => {
+  const { run, ticket, state, build } = fixture(t)
+  ticket.claim = 'Blocked QA fixture'
+  const compare = run.compare
+  let calls = 0
+  run.compare = (options) => {
+    calls++
+    return compare(options)
+  }
+  await build()
+  assert.equal(ticket.phase, 'failed')
+  assert.equal(ticket.error, 'The required input file is unavailable.')
+  assert.equal(calls, 1)
+  assert.equal(state.landing.queue.length, 0)
 })

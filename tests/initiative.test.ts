@@ -124,7 +124,7 @@ test('a text search or constant assertion cannot verify a change', () => {
   assert.equal(c.advice('handoff'), '')
 })
 
-test('verification stays bounded, ignores stale starts and never revives a cancelled run', async () => {
+test('verification follows new evidence, ignores stale starts and never revives a cancelled run', async () => {
   const { passTransition, permitsVerification } =
     await import('../server/codex/verificationPass.ts')
   const done = { type: 'complete' as const, turn: 'one', gap: true, permitted: true }
@@ -136,7 +136,11 @@ test('verification stays bounded, ignores stale starts and never revives a cance
   assert.equal(running.phase, 'verifying')
   assert.equal(passTransition(running, done), running)
   assert.equal(passTransition(running, { ...done, turn: 'two' }).phase, 'finished')
-  for (const current of [queued, running]) {
+  const follow = passTransition(running, { ...done, turn: 'two', progress: true })
+  assert.equal(follow.phase, 'requested')
+  const again = passTransition(follow, { type: 'started', turn: 'three' })
+  assert.equal(passTransition(again, { ...done, turn: 'three', progress: false }).phase, 'finished')
+  for (const current of [queued, running, follow, again]) {
     const stopped = passTransition(current, { type: 'stop' })
     assert.equal(passTransition(stopped, done), stopped)
   }

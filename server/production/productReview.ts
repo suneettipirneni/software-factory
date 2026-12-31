@@ -15,54 +15,53 @@ export async function reviewJourneys(
   const journey = run.journey ?? checkJourney
   delete ticket.productReview
   delete ticket.qaBrowser
-  const desktop = await journey(ticket, candidate, html, run, repeatNarrow ? undefined : repeat)
-  run.check()
-  const first = currentSession(ticket)
-  if (desktop.verdict !== 'passed') return desktop
-  if (!first || first.narrow || first.live || first.candidate !== candidate || first.actions < 1)
-    return incomplete
-  // If a reviewer ran out of room mid-flow, re-open only its viewport once.
-  // Never retry a defect into a pass or retry an unavailable browser.
-  const challengeAtPhoneWidth = async () => {
-    delete ticket.qaBrowser
-    const finding = await journey(
-      ticket,
-      candidate,
-      html,
-      run,
-      repeatNarrow ? repeat : undefined,
-      true,
-    )
-    run.check()
-    return { finding, session: currentSession(ticket) }
+  const runs = new Set<string>()
+  async function inspect(narrow: boolean) {
+    let prior: { run: string; summary: string } | undefined
+    let actions = 0
+    const incompleteSteps = new Set<string>()
+    for (;;) {
+      run.check()
+      delete ticket.qaBrowser
+      const finding = await journey(
+        ticket,
+        candidate,
+        html,
+        { ...run, remaining: prior?.summary },
+        repeatNarrow === narrow ? repeat : undefined,
+        narrow,
+      )
+      run.check()
+      const session = currentSession(ticket)
+      if (
+        !session ||
+        !!session.narrow !== narrow ||
+        session.live ||
+        session.candidate !== candidate ||
+        !session.run ||
+        runs.has(session.run)
+      )
+        return { finding: finding.verdict === 'inconclusive' ? finding : incomplete }
+      runs.add(session.run)
+      if (finding.verdict === 'passed' && session.actions < (narrow ? 2 : 1))
+        return { finding: incomplete }
+      if (
+        finding.verdict !== 'inconclusive' ||
+        !('continue' in finding && finding.continue) ||
+        session.actions <= actions ||
+        incompleteSteps.has(finding.summary)
+      )
+        return { finding, session, prior }
+      incompleteSteps.add(finding.summary)
+      actions = session.actions
+      prior = { run: session.run, summary: finding.summary }
+      run.progress('QA requested a fresh browser to finish checking the same version.')
+    }
   }
-  let { finding: challenge, session } = await challengeAtPhoneWidth()
-  let prior: { run: string; summary: string } | undefined
-  if (
-    challenge.verdict === 'inconclusive' &&
-    session?.narrow &&
-    !session.live &&
-    session.actions >= 2 &&
-    session.candidate === candidate &&
-    session.run !== first.run
-  ) {
-    prior = { run: session.run, summary: challenge.summary }
-    run.progress('The phone review was incomplete. Rechecking the same app in a fresh browser.')
-    run.check()
-    const retry = await challengeAtPhoneWidth()
-    challenge = retry.finding
-    session = retry.session
-  }
-  if (
-    !session ||
-    !session.narrow ||
-    session.live ||
-    session.run === first.run ||
-    session.run === prior?.run ||
-    session.candidate !== candidate ||
-    (challenge.verdict === 'passed' && session.actions < 2)
-  )
-    return incomplete
+  const { finding: desktop, session: first } = await inspect(false)
+  if (desktop.verdict !== 'passed' || !first) return desktop
+  const { finding: challenge, session, prior } = await inspect(true)
+  if (!session) return challenge
   ticket.productReview = {
     candidate,
     mode: 'narrow',
@@ -72,6 +71,7 @@ export async function reviewJourneys(
     run: session.run,
     desktop: {
       run: first.run,
+      api: first.api,
       actions: first.actions,
       summary: desktop.summary,
       tester: first.tester,

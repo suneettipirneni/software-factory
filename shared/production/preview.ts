@@ -1,3 +1,4 @@
+import { apiPreview } from './apiPreview.ts'
 const policy = [
   "default-src 'none'",
   "script-src 'unsafe-inline'",
@@ -46,8 +47,8 @@ document.currentScript.remove()
 // Both levels need allow-forms for submit events, including Enter. The CSP
 // on both documents forbids actual submission, even if JS doesn't cancel it.
 // Keep the two documents in separate opaque origins without same-origin.
-export function frameSource(html: string) {
-  const inner = (head + fragments + html)
+export function frameSource(html: string, localApi = false) {
+  const inner = (head + (localApi ? apiPreview : '') + fragments + html)
     .replaceAll('&', '&amp;')
     .replaceAll('"', '&quot;')
     .replaceAll('<', '&lt;')

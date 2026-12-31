@@ -124,3 +124,14 @@ test('a complete plan can exceed its writing target without losing evidence or r
     'blocked',
   )
 })
+
+test('planning can continue as missing sections are supplied until progress stalls', () => {
+  const goal = { steps: [] } as unknown as Goal
+  for (const section of ['Baseline', 'Work split', 'Proof', 'Risk']) {
+    const step = { role: 'Lead', summary: summary.split('## ' + section)[0] } as Step
+    assert.equal(assessPlan(goal, step).phase, 'retry')
+    goal.steps.push({ ...step, planning: 'retry' })
+  }
+  assert.equal(assessPlan(goal, goal.steps.at(-1)!).phase, 'blocked')
+  assert.equal(assessPlan(goal, { summary } as Step).phase, 'ready')
+})

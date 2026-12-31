@@ -4,7 +4,13 @@ import {
 } from '../../shared/discussionCheckpoint.ts'
 import type { TeamPost } from '../../shared/contracts.ts'
 import type { Task } from '../tasks/types.ts'
-import { speaker, response, type DiscussionTurn, type DiscussionState } from './discussion.ts'
+import {
+  matchesAssignment,
+  speaker,
+  response,
+  type DiscussionTurn,
+  type DiscussionState,
+} from './discussion.ts'
 
 type Topic = TeamPost
 export function checkpoint(turn: DiscussionTurn, status: DiscussionCheckpoint['status']) {
@@ -60,32 +66,6 @@ export function restoreTurn(post: Topic): DiscussionTurn | undefined {
   }
 }
 
-// A local session number can survive a manual resume. Match the exact
-// operator topic, launch attempt, attribution and runner job before observing.
-function matches(turn: DiscussionTurn, task: Task) {
-  const h = task.handoff
-  return (
-    task.source === 'Codex' &&
-    task.access === 'read-only' &&
-    task.repo === turn.root.repo &&
-    task.job &&
-    task.profileId === speaker(turn).agent.id &&
-    task.profile === speaker(turn).agent.name &&
-    (task.base === undefined || task.base <= 1) &&
-    h &&
-    'discussion' in h &&
-    h.discussion === turn.root.id &&
-    'attempt' in h &&
-    h.attempt === turn.attempt &&
-    h.from === (turn.previous === undefined ? 'You' : speaker(turn, -1).agent.name) &&
-    h.previous === turn.previous &&
-    h.channel === turn.root.channel &&
-    h.topic === turn.root.body &&
-    h.limit === turn.limit &&
-    h.turn === turn.turns + 1
-  )
-}
-
 export function recoverDiscussion(
   posts: Topic[],
   tasks: Task[],
@@ -99,7 +79,7 @@ export function recoverDiscussion(
     if (!turn) return { ...p, discussion: undefined }
     const status = p.discussion.status
     if (status.phase === 'paused' || (status.phase === 'uncertain' && !status.requestId)) return p
-    const candidates = tasks.filter((t) => matches(turn, t))
+    const candidates = tasks.filter((t) => matchesAssignment(turn, t))
     const task = candidates[0]
     if (
       candidates.length !== 1 ||
@@ -140,7 +120,7 @@ export function recoverDiscussion(
   return { posts: restored, state }
 }
 
-export function replyPost(turn: DiscussionTurn, task: Task): TeamPost {
+export function replyPost(turn: DiscussionTurn, task: Task, finished = false): TeamPost {
   return {
     id: 'discussion-' + turn.root.id + '-' + task.job,
     created: Date.now(),
@@ -150,6 +130,7 @@ export function replyPost(turn: DiscussionTurn, task: Task): TeamPost {
     author: speaker(turn).agent.name,
     body: response(task) || 'Turn ' + task.outcome + ' without a response.',
     task: task.id,
+    ...(finished && turn.limit === null ? { discussionEnd: turn.attempt } : {}),
   }
 }
 

@@ -160,7 +160,11 @@ require('node:readline').createInterface({input:process.stdin}).on('line',line=>
  }
  if(method==='turn/start'){
    send({method:'turn/started',params:{turn:{id:'fixture'}}})
-   send({method:'item/completed',params:{item:{type:'agentMessage',id:'result',text:JSON.stringify({actions:[{type:'create',title:'Export'}],reply:'Created export'})}}})
+   const {speaker,intent,issues}=JSON.parse(params.input[0].text.split('\\n').at(-1))
+   const result=intent==='read'
+     ? {actions:[],reply:[speaker.name,speaker.role,issues[0].history.at(-1).text].join(' / ')}
+     : {actions:[{type:'create',title:'Export'}],reply:'Created export'}
+   send({method:'item/completed',params:{item:{type:'agentMessage',id:'result',text:JSON.stringify(result)}}})
    send({method:'turn/completed',params:{turn:{status:'completed'}}})
  }
 })
@@ -176,7 +180,12 @@ function setup(t: TestContext) {
   const request = { ...post, repo: project }
   const manage = { project, revision: 0, action: { type: 'manage', post: request.id } }
   let journal: BoardJournal | undefined
-  const state = { posts: [request], turns: 0, gate: Promise.resolve() }
+  const state = {
+    posts: [request],
+    turns: 0,
+    gate: Promise.resolve(),
+    agents: structuredClone(agents),
+  }
   const service = boardService({
     cwd,
     binary,
@@ -188,7 +197,7 @@ function setup(t: TestContext) {
     },
     storage: {
       readProduction: () => undefined,
-      profiles: () => agents,
+      profiles: () => state.agents,
       readBoard: () => journal,
       saveBoard: (_project, body) => {
         journal = body
@@ -273,4 +282,216 @@ test('replacing an authorized request mid-turn cannot publish the original propo
   const result = await service.handle(manage)
   assert.equal(result.board.issues.length, 1)
   assert.equal(state.turns, 2)
+})
+
+test('manager recognizes tracker changes and guards every bulk target, relationship and comment edit', () => {
+  const board = [create, create, create].reduce(
+    (b, a) => applyBoard(b, a, agents, 1, 'You'),
+    emptyBoard(),
+  )
+  const ids = ['ISS-2', 'ISS-1']
+  const run = (body: string, ...actions: BoardAction[]) =>
+    managerChanges(board, plan(...actions), { ...post, body }, agents, 'Jo')
+  const bulk: BoardAction = {
+    type: 'bulk',
+    ids,
+    changes: { labels: ['QA'], milestone: 'Beta', due: '2028-02-29' },
+  }
+  const request = 'Please label ISS-2 and ISS-1 QA for milestone Beta due 2028-02-29'
+  const result = run(request, bulk)
+  assert.deepEqual(result.receipt.issues, ids)
+  assert.equal(result.board.revision, board.revision + 1)
+  assert.equal(result.board.issues[0].milestone, 'Beta')
+  assert.equal(result.board.issues[1].due, '2028-02-29')
+  assert.equal(result.board.issues[2], board.issues[2])
+  const set: BoardAction = {
+    type: 'update',
+    id: 'ISS-1',
+    changes: { parent: 'ISS-2', blockedBy: ['ISS-2'] },
+  }
+  const linked = run('Link ISS-1 to parent and blocker ISS-2', set)
+  assert.equal(linked.board.issues[0].parent, 'ISS-2')
+  assert.throws(
+    () => run('Bulk edit ISS-1', { ...bulk, changes: { priority: 'urgent' } }),
+    /outside/,
+  )
+  assert.throws(
+    () => run('Label all issues', { ...bulk, changes: { priority: 'urgent' } }),
+    /outside/,
+  )
+  for (const changes of [
+    { parent: 'ISS-3' },
+    { blockedBy: ['ISS-2', 'ISS-3'] },
+    { duplicateOf: 'ISS-3' },
+  ])
+    assert.throws(() => run(request, { ...set, changes }), /outside/)
+  assert.throws(
+    () => run('Edit comment on ISS-1', { type: 'editComment', id: 'ISS-1', index: 0, text: 'New' }),
+    /author/,
+  )
+  for (const body of [
+    'Reopen ISS-2',
+    'Tag ISS-1 as QA',
+    'Bulk close ISS-1 and ISS-2',
+    'Remove label QA from ISS-1',
+  ])
+    assert.equal(boardIntent(body), 'change')
+  for (const body of ['Which issues are overdue?', 'List milestones', 'What blocks ISS-2?'])
+    assert.equal(boardIntent(body), 'read')
+  for (const body of ['Implement ISS-1', 'Do not label ISS-2', 'Close ISS-2 on GitHub'])
+    assert.equal(boardIntent(body), undefined)
+})
+
+test('a stale bulk request or comment edit cannot overwrite a newer revision', async (t) => {
+  const { service, project, read } = setup(t)
+  const submit = (revision: number, action: BoardAction) =>
+    service.handle({ project, revision, action })
+  await submit(0, create)
+  await submit(1, create)
+  const id = 'ISS-1'
+  const batch: BoardAction = { type: 'bulk', ids: [id, 'ISS-2'], changes: { labels: ['checked'] } }
+  const original = await submit(2, { type: 'comment', id, text: 'First' })
+  await assert.rejects(submit(2, batch), /changed/)
+  assert.deepEqual(await read(), original)
+  const edited = await submit(3, batch)
+  assert.equal(edited.board.revision, 4)
+  const correction: BoardAction = { type: 'editComment', id, index: 1, text: 'Second' }
+  await assert.rejects(submit(3, correction), /changed/)
+  assert.deepEqual(await read(), edited)
+  const saved = await submit(4, correction)
+  assert.equal(saved.board.issues[0].history[1].text, 'Second')
+  await assert.rejects(submit(4, correction), /changed/)
+  assert.deepEqual(await read(), saved)
+})
+
+test('a DM or leading mention chooses the requested teammate; an unaddressed request still uses the manager', async (t) => {
+  const { state, service, request, manage } = setup(t)
+  state.agents.push({ kind: 'Agents', id: 'qa', role: 'Tester', name: 'Sam Lee', body: '' })
+  for (const [channel, prefix, name, id, role] of [
+    ['@build', '', 'Cam', 'build', 'Builder'],
+    ['general', '@Sam Lee, ', 'Sam Lee', 'qa', 'Tester'],
+    ['general', '', 'Jo', 'lead', 'Lead'],
+  ]) {
+    const post = { ...request, id: crypto.randomUUID(), channel, body: prefix + request.body }
+    state.posts.push(post)
+    const result = await service.handle({
+      ...manage,
+      revision: state.turns,
+      action: { type: 'manage', post: post.id },
+    })
+    assert.equal(result.receipt?.author, name)
+    const item = result.board.issues.at(-1)!
+    assert.equal(item.source, post.id)
+    assert.deepEqual(
+      item.history.map((h) => [h.actor, h.actorId, h.role]),
+      [[name, id, role]],
+    )
+  }
+})
+
+test('ambiguous, absent and conflicting addresses cannot silently delegate to the manager', async (t) => {
+  const { state, service, request, manage } = setup(t)
+  state.agents.push({ ...agents[1], id: 'another' })
+  for (const [channel, prefix] of [
+    ['general', '@Cam, '],
+    ['@missing', ''],
+    ['@build', '@Jo: '],
+    ['general', '@Unknown '],
+    ['general', '@Cam @Jo '],
+  ]) {
+    state.posts = [{ ...request, channel, body: prefix + request.body }]
+    await assert.rejects(service.handle(manage), /teammate|explicit request/)
+  }
+  state.agents = state.agents.filter((a) => a.id !== 'lead')
+  state.posts = [request]
+  await assert.rejects(service.handle(manage), /manager/)
+  assert.equal(state.turns, 0)
+  state.posts = [{ ...request, channel: '@build' }]
+  const result = await service.handle(manage)
+  assert.equal(result.board.issues[0].history[0].actorId, 'build')
+})
+
+test('agent tools are project-scoped, reject identity spoofing and require a fresh revision for each write', async (t) => {
+  const { service, project, state, read } = setup(t)
+  const { agentFor, agentAction } = service
+  state.agents.push(
+    { ...agents[1], id: 'external', repo: 'local/other' },
+    { ...agents[0], id: 'ref', kind: 'Knowledge' },
+  )
+  assert.equal(agentFor('build', 'Jo'), 'build')
+  assert.equal(agentFor(undefined, 'Cam'), 'build')
+  assert.equal(agentFor('missing', 'Cam'), undefined)
+  const query = { action: { type: 'read' } }
+  assert.deepEqual(agentAction('build', query), {
+    board: emptyBoard(),
+    people: [
+      { id: 'lead', name: 'Jo', job: 'Lead' },
+      { id: 'build', name: 'Cam', job: 'Builder' },
+    ],
+  })
+  for (const id of ['external', 'ref', 'unknown'])
+    assert.throws(() => agentAction(id, query), /unavailable/)
+  for (const request of [
+    { action: create },
+    { revision: 0, action: { ...create, source: 'forged' } },
+    { revision: 0, project, action: create },
+    { revision: 0, author: 'You', action: create },
+    { action: { type: 'manage', post: post.id } },
+  ])
+    assert.throws(() => agentAction('build', request))
+  assert.deepEqual((await read()).board, emptyBoard())
+  const saved = agentAction('build', { revision: 0, action: create })
+  assert.equal(saved.people, undefined)
+  assert.equal(saved.board.issues[0].history[0].actorId, 'build')
+  assert.throws(() => agentAction('lead', { revision: 0, action: create }), /changed/)
+  assert.deepEqual(await read(), saved)
+  state.agents.push({ ...agents[1], id: 'second' })
+  assert.equal(agentFor(undefined, 'Cam'), undefined)
+  assert.equal(agentFor('build', 'Cam'), 'build')
+  state.agents.push({ ...agents[1], name: 'Another' })
+  assert.equal(agentFor('build', 'Cam'), undefined)
+  assert.throws(() => agentAction('build', query), /unavailable/)
+  state.agents = []
+  assert.throws(() => agentAction('lead', { revision: 1, action: create }), /unavailable/)
+})
+
+test('comment ownership follows stable IDs across renames, including edits via explicit chat', async (t) => {
+  const { service, state, project } = setup(t)
+  const id = 'ISS-1'
+  const { agentAction } = service
+  agentAction('build', { revision: 0, action: create })
+  const comment = { type: 'comment' as const, id, text: 'A finding' }
+  const original = agentAction('build', { revision: 1, action: comment })
+  state.agents[1].name = 'Renamed'
+  state.agents.push({ ...agents[1], id: 'replacement' })
+  const edit = { type: 'editComment' as const, id, index: 1, text: 'Correction' }
+  assert.throws(() => agentAction('replacement', { revision: 2, action: edit }), /author/)
+  await assert.rejects(service.handle({ project, revision: 2, action: edit }), /author/)
+  const corrected = agentAction('build', { revision: 2, action: edit })
+  const entry = corrected.board.issues[0].history[1]
+  assert.equal(entry.actor, 'Cam')
+  assert.equal(entry.actorId, 'build')
+  assert.equal(entry.edits?.[0].text, comment.text)
+  const request = { ...post, body: 'Edit your comment on ISS-1' }
+  const planEdit = plan({ ...edit, text: 'Edited via chat' })
+  assert.throws(
+    () => managerChanges(original.board, planEdit, request, state.agents, 'Cam'),
+    /author/,
+  )
+  const updated = managerChanges(corrected.board, planEdit, request, state.agents, 'Renamed')
+  assert.equal(updated.board.issues[0].history[1].text, 'Edited via chat')
+  assert.deepEqual(updated.receipt.issues, [id])
+})
+
+test('read-only board chat passes the addressed identity and actual issue history to the isolated turn', async (t) => {
+  const { state, service, request, manage } = setup(t)
+  service.agentAction('build', { revision: 0, action: create })
+  const current = service.agentAction('lead', {
+    revision: 1,
+    action: { type: 'comment', id: 'ISS-1', text: 'Needs review' },
+  })
+  state.posts = [{ ...request, body: '@Cam, show me the latest comment on ISS-1' }]
+  const result = await service.handle({ ...manage, revision: 2 })
+  assert.equal(result.receipt?.body, 'Cam / Builder / Needs review')
+  assert.deepEqual(result.board, current.board)
 })

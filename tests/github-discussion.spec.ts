@@ -205,6 +205,8 @@ test('existing topic is the root for both read-only speakers and the local reply
   await expect.poll(() => preview.evaluate((el) => el.scrollWidth - el.clientWidth)).toBe(0)
   await shot(page, '08-agents-320')
   await page.setViewportSize({ width: 1280, height: 800 })
+  await page.getByLabel('Turn limit').click()
+  await page.getByRole('option', { name: '2', exact: true }).click()
   await button(page, 'Run 2 read-only turns').click()
   await expect(page.getByText(/Discussion finished after 2 turns/).first()).toBeVisible({
     timeout: 16000,

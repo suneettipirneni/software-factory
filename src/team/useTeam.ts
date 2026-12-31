@@ -9,6 +9,7 @@ import { useDrafts } from './useDrafts'
 import { useSteeringReceipts } from '../transcript/useSteering'
 import {
   liveDiscussion,
+  matchesAssignment,
   nextTurn,
   speaker,
   type Discussion,
@@ -37,6 +38,7 @@ export function useTeam(store: ReturnType<typeof useTasks>) {
   const [state, update] = useState<DiscussionState>(initial.state)
   // Async admissions and clicks can race ahead of the next render.
   const active = useRef(state)
+  const guided = useRef<DiscussionTurn | undefined>(undefined)
   // A response can disappear after the runner starts. Keep the original
   // session number, prompt and dispatch ID together until acknowledged.
   const receipts = useRef(new Map<string, PendingSession>())
@@ -161,10 +163,16 @@ export function useTeam(store: ReturnType<typeof useTasks>) {
     }
     const { turn } = next
     const observed =
-      event.type === 'observed' && 'job' in prior && prior.job === event.task.job
+      event.type === 'observed' &&
+      'job' in prior &&
+      prior.job === event.task.job &&
+      (prior.turn.limit !== null || matchesAssignment(prior.turn, event.task))
         ? event.task
         : undefined
-    const reply = observed && 'turn' in prior ? replyPost(prior.turn, observed) : undefined
+    const reply =
+      observed && 'turn' in prior
+        ? replyPost(prior.turn, observed, next.phase === 'finished' && !next.reason)
+        : undefined
     let progress: TeamPost['discussion']
     try {
       if (next.phase === 'starting' || next.phase === 'canceling-start') {
@@ -181,7 +189,7 @@ export function useTeam(store: ReturnType<typeof useTasks>) {
         })
       } else if (next.phase !== 'finished' && turn.attempt) {
         if (observed?.outcome === 'completed' && response(observed) && next.phase === 'stopped') {
-          if (turn.turns + 1 < turn.limit)
+          if (turn.limit === null || turn.turns + 1 < turn.limit)
             progress = checkpoint(nextTurn(turn, observed), { phase: 'paused' })
         } else {
           progress = checkpoint(
@@ -206,17 +214,22 @@ export function useTeam(store: ReturnType<typeof useTasks>) {
       // The inline receipt is actionable until confirmed. A permanent failure
       // post would contradict the answer when the original job is recovered.
       if (progress?.status.phase === 'uncertain' && progress.status.requestId) return
-      if (next.phase !== 'finished' || (turn.limit !== 1 && !turn.askedIn))
+      if (
+        next.phase !== 'finished' ||
+        next.reason === 'stalled' ||
+        (!next.reason && turn.limit !== null && turn.limit !== 1 && !turn.askedIn)
+      )
         note(turn.root, next.message)
       return
     }
     if (next.phase === 'starting') {
       if (event.type === 'start' && turn.team) {
         const order = turn.speakers
-          .slice(0, turn.limit)
+          .slice(0, turn.limit ?? undefined)
           .map((s) => s.agent.name)
           .join(' → ')
-        note(turn.root, turn.team + ' · ' + turn.limit + ' read-only turns · ' + order)
+        if (turn.limit !== null)
+          note(turn.root, turn.team + ' · ' + turn.limit + ' read-only turns · ' + order)
       }
       void launch(turn)
     } else if (next.phase === 'stopping') {
@@ -241,7 +254,8 @@ export function useTeam(store: ReturnType<typeof useTasks>) {
     if (!running) return discuss(root, plan)
     if (
       !existingThread(root, latest.current, root.repo, root.channel, plan.thread) ||
-      (plan.limit !== 1 && !(plan.limit === 2 && plan.askedIn === root.channel)) ||
+      (plan.limit !== 1 &&
+        !((plan.limit === 2 || plan.limit === null) && plan.askedIn === root.channel)) ||
       (plan.askedIn !== root.channel && !root.channel.startsWith('@')) ||
       (active.current.phase !== 'starting' && active.current.phase !== 'running') ||
       root.repo !== running.root.repo
@@ -290,7 +304,7 @@ export function useTeam(store: ReturnType<typeof useTasks>) {
       toast.error('This thread changed. Review it again before starting.')
       return false
     }
-    const history = !plan.thread && plan.limit > 1 ? current.context : undefined
+    const history = !plan.thread && plan.limit !== 1 ? current.context : undefined
     send({ type: 'start', root, plan: { ...plan, history } })
     return true
   }
@@ -330,7 +344,7 @@ export function useTeam(store: ReturnType<typeof useTasks>) {
       current.turns !== expected.turns ||
       root !== expected.root ||
       (state.phase !== 'starting' && state.phase !== 'running') ||
-      current.turns + 1 >= current.limit ||
+      (current.limit !== null && current.turns + 1 >= current.limit) ||
       draft.repo !== root.repo ||
       draft.channel !== root.channel ||
       (draft.parent && draft.parent !== (root.parent ?? root.id)) ||
@@ -358,6 +372,7 @@ export function useTeam(store: ReturnType<typeof useTasks>) {
       guideAttempt: current.attempt,
       guideRecipient: speaker(current, 1).agent.name,
     })
+    guided.current = state.turn
     void drafts.acknowledge(draft)
   }
   function cancel() {
@@ -366,7 +381,7 @@ export function useTeam(store: ReturnType<typeof useTasks>) {
   useEffect(() => {
     if (state !== active.current || !('job' in state)) return
     const task = store.tasks.find((t) => t.id === state.current && t.repo === state.turn.root.repo)
-    if (task) send({ type: 'observed', turn: state.turn, task })
+    if (task) send({ type: 'observed', turn: state.turn, task, guided: guided.current })
   }, [store.tasks, state])
   const current = live?.job
     ? store.tasks.find(

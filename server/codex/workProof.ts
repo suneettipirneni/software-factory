@@ -89,6 +89,21 @@ export function proofBrief(g: Goal) {
   ]
 }
 
+// Only independently observed progress justifies more time in a slot.
+// Keep the same file and milestone identities across retries and recovery.
+function outstanding(step: Step) {
+  const pending = new Set((step.unverifiedTests ?? []).map((path) => 'test:' + path))
+  for (const item of step.milestones ?? [])
+    if (item.status !== 'completed') pending.add('plan:' + item.step)
+  if (step.verification?.state === 'missing') pending.add('proof')
+  return pending
+}
+function reducedGap(prior: Step, step: Step) {
+  const before = outstanding(prior)
+  const after = outstanding(step)
+  return after.size < before.size && [...after].every((item) => before.has(item))
+}
+
 // Retry the reservation, never a saved command. Actual suite failures and
 // rejected criteria belong to the repair loop, even on a nominal PASS.
 export function proofTransition(goal: Goal, step: Step): Step['proofRetry'] {
@@ -99,8 +114,7 @@ export function proofTransition(goal: Goal, step: Step): Step['proofRetry'] {
     step.discovery?.state === 'empty'
   )
     return
-  // A probe denied on the assertion retry did not run. Give it one
-  // separate chance per slot and cycle, including after journal recovery.
+  // A denied probe is a distinct blocker from an assertion failure.
   if (step.role === 'Tester' && step.deniedProbe && step.verification?.state === 'failed') {
     const attempted = goal.steps
       .slice(0, -1)
@@ -135,5 +149,5 @@ export function proofTransition(goal: Goal, step: Step): Step['proofRetry'] {
   // A red regression followed by a fix still records the original failure.
   // Keep its Tester rerun obligation even if the Builder must finish a plan.
   if (step.verification?.state === 'missing' || hasOpenMilestones(step))
-    return previous?.proofRetry ? 'blocked' : 'retry'
+    return previous?.proofRetry && !reducedGap(previous, step) ? 'blocked' : 'retry'
 }

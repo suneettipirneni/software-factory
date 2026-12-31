@@ -56,7 +56,7 @@ export function configuredPlan(plan: Plan, settings: Settings): Plan | undefined
   return {
     ...plan,
     speakers: plan.speakers.map((s, i) => {
-      const override = i < plan.limit && settings.saved.get(s.agent.id)
+      const override = (plan.limit === null || i < plan.limit) && settings.saved.get(s.agent.id)
       return override ? { ...s, agent: { ...s.agent, ...override } } : s
     }),
   }

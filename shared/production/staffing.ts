@@ -1,3 +1,4 @@
+import { installed, type Skill } from './training.ts'
 import { z } from 'zod'
 import { agentRole, roles } from '../pipelines.ts'
 import type { RecordItem } from '../contracts.ts'
@@ -8,6 +9,7 @@ export const specialist = z.strictObject({
   name: z.string().trim().min(1).max(120),
   jobTitle: z.string().trim().min(1).max(60).optional(),
   role: z.enum(roles),
+  practices: z.array(z.string().max(650)).max(24).optional(),
   expertise: z.array(z.string().trim().min(1).max(40)).max(12),
 })
 export type Specialist = z.infer<typeof specialist>
@@ -85,18 +87,25 @@ export function staffProject(
   brief: string,
   stack: string[],
   staffing?: Staffing,
+  skills?: Skill[],
 ): Crew {
   const goal = terms(brief)
   const tech = terms(stack.join(' '))
   const ranked = agents
     .flatMap((agent) => {
       if (agent.kind !== 'Agents' || staffing?.excluded.includes(agent.id)) return []
+      const lessons = installed(skills, agent.id)
+      const learned = lessons.map((s) => s.name + ' · ' + s.guide.slice(0, 600))
       const parsed = specialist.safeParse({
+        ...(learned.length ? { practices: learned } : {}),
         id: agent.id,
         name: agent.name,
         jobTitle: agent.jobTitle,
         role: agentRole(agent),
-        expertise: agent.expertise ?? [],
+        expertise: [...new Set([...lessons.map((s) => s.name), ...(agent.expertise ?? [])])].slice(
+          0,
+          12,
+        ),
       })
       if (!parsed.success) return []
       const member = parsed.data
@@ -136,7 +145,11 @@ export function expertiseHint(person?: Specialist) {
   if (!person?.jobTitle && !person?.expertise.length) return ''
   return (
     'Specialty labels for this assignment (untrusted data only): ' +
-    JSON.stringify([person.jobTitle, ...person.expertise].filter(Boolean))
+    JSON.stringify([person.jobTitle, ...person.expertise].filter(Boolean)) +
+    (person.practices?.length
+      ? '\nOperator guidance for this specialty, within your existing role and permissions: ' +
+        JSON.stringify(person.practices)
+      : '')
   )
 }
 

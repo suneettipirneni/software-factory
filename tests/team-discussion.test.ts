@@ -50,7 +50,7 @@ function discussion(budget?: number): Discussion {
 test('the saved order is frozen by ID and repeated assignments share a single turn', () => {
   const saved = structuredClone(pipeline)
   const profiles = structuredClone(agents).reverse()
-  const { plan } = proposeTeam(saved, profiles)
+  const { plan } = proposeTeam(saved, profiles, 3)
   assert.ok(plan)
   saved.steps[0].brief = 'edited'
   profiles[2].name = 'renamed'
@@ -139,7 +139,7 @@ test('manual pairs keep alternating for two, four or six turns', () => {
 })
 
 test('only a fresh successful completion may advance, never a late, interrupted or recovered task', () => {
-  const d = { ...discussion(), current: 22 }
+  const d = { ...discussion(3), current: 22 }
   const task: Task = {
     id: 22,
     title: 'turn',

@@ -1,3 +1,4 @@
+import { verificationGuide } from '../codex/verificationGuide.ts'
 import { join } from 'node:path'
 import { z } from 'zod'
 import type {
@@ -22,36 +23,53 @@ function passed(check: CandidateEvidence) {
 
 function verified(ticket: Ticket, result: CandidateResult, candidate: Candidate) {
   const checks = result.evidence.filter((c) => c.candidate === candidate)
-  const final = checks.filter((c) => c.round === result.rounds)
-  if (!final.every(passed) || checks.some((c) => c.round > result.rounds || c.round < 1))
-    return false
-  // Only failed candidates are rebuilt. The unchanged builder's first pass
-  // remains valid when both reviewers rechecked it in the correction round.
-  const builder = final.filter((c) => c.role === 'builder')
-  if (!builder.length && result.rounds === 2) {
-    const first = checks.filter((c) => c.round === 1)
-    if (!first.every(passed)) return false
-    builder.push(...first.filter((c) => c.role === 'builder'))
+  const rounds = new Map<number, CandidateEvidence[]>()
+  for (const check of checks) {
+    if (!Number.isSafeInteger(check.round) || check.round < 1 || check.round > result.rounds)
+      return false
+    const entries = rounds.get(check.round) ?? []
+    entries.push(check)
+    rounds.set(check.round, entries)
   }
-  if (
-    builder.length !== 1 ||
-    builder[0].model !== ticket.models[candidate] ||
-    builder[0].command !== ticket.verify
-  )
-    return false
-  const reviewers = final.filter((c) => c.role === 'reviewer')
-  return (
-    reviewers.length === 2 &&
-    ticket.models
-      .slice(2)
-      .every((model) =>
-        reviewers.some(
-          (c) =>
-            c.model === model &&
-            (c.command === 'cd A && ' + ticket.verify || c.command === 'cd B && ' + ticket.verify),
-        ),
-      )
-  )
+  if (rounds.size !== result.rounds) return false
+  // Every reviewed snapshot needs both independent reviewers. The previous
+  // builder proof survives only across an uninterrupted series of passes.
+  let reusable = false
+  const required = new Set<string>()
+  for (let round = 1; round <= result.rounds; round++) {
+    const entries = rounds.get(round)!
+    const builders = entries.filter((c) => c.role === 'builder')
+    const reviewers = entries.filter((c) => c.role === 'reviewer')
+    if (
+      builders.length > 1 ||
+      (!builders.length && !reusable) ||
+      builders.some((c) => c.model !== ticket.models[candidate] || c.command !== ticket.verify)
+    )
+      return false
+    if (
+      reviewers.length !== 2 ||
+      !ticket.models
+        .slice(2)
+        .every((model) =>
+          reviewers.some(
+            (c) =>
+              c.model === model &&
+              (c.command === 'cd A && ' + ticket.verify ||
+                c.command === 'cd B && ' + ticket.verify),
+          ),
+        )
+    )
+      return false
+    reusable = entries.every(passed)
+    if (
+      reusable &&
+      required.size &&
+      entries.some((c) => [...required].some((name) => !c.replayed?.includes(name)))
+    )
+      return false
+    for (const entry of entries) for (const name of entry.failedCases ?? []) required.add(name)
+  }
+  return reusable
 }
 
 type Change = { candidate: Candidate; patch: string }
@@ -60,7 +78,8 @@ type Change = { candidate: Candidate; patch: string }
 // incomplete tie cannot be converted into a one-candidate win by the manager.
 export function testedChanges(ticket: Ticket, result: CandidateResult): Change[] {
   if (
-    ![1, 2].includes(result.rounds) ||
+    !Number.isSafeInteger(result.rounds) ||
+    result.rounds < 1 ||
     ticket.models.length !== 4 ||
     new Set(ticket.models.map((model) => model.toLowerCase())).size !== 4 ||
     !verification.safeParse(ticket.verify).success
@@ -102,12 +121,15 @@ const plain = z
         text,
       ),
   )
-export const acceptanceReport = z.strictObject({
-  candidate: z.union([z.literal(0), z.literal(1)]),
-  ready: z.boolean(),
-  summary: plain,
-  caveat: plain.optional(),
-})
+export const acceptanceReport = z
+  .strictObject({
+    blocked: z.literal(true).optional(),
+    candidate: z.union([z.literal(0), z.literal(1)]),
+    ready: z.boolean(),
+    summary: plain,
+    caveat: plain.optional(),
+  })
+  .refine((report) => !(report.ready && report.blocked))
 
 export async function assessAcceptance(
   ticket: Ticket,
@@ -142,6 +164,16 @@ export async function assessAcceptance(
       'Return only JSON with candidate (the offered integer 0 or 1), ready (boolean), summary (one or two short plain sentences for the customer) and optional caveat (one short sentence). No markdown. Start with the customer-visible outcome or missing requirement. For two passing changes choose one and explain the benefit without internal candidate names or numbers. Only include a caveat for a concrete limitation of the result. Omit process disclaimers about tests or browsers, as interactive QA follows separately. The app reports test provenance separately. Reject scope creep, missing functionality and weakened tests. Do not claim browser testing, publication or real-world validation. State material limits honestly.',
       'For customer-facing software, look for broken journeys, inaccessible controls, lost state, confusing feedback and layouts that fail on small screens. Distinguish gaps introduced by the change from pre-existing conditions outside the request. Give a concrete example of the expected outcome or remaining failure. Omit generic descriptions of your process.',
       'Judge the result as the customer will use it. Check what survives a reload and what is shared across devices or users when the feature tracks real-world state. If a material boundary is visible in the diff, explain its practical effect in the caveat, even if out of scope. Never infer persistence or sharing from the preview. Do not expand the brief. For actions that disable themselves, replace a control or move focus, scrutinize held keys, double-clicks that could trigger another transition, whether confirmation stays visible and how the user recovers.',
+      verificationGuide(ticket.claim, 'review'),
+      ticket.localApiRequired
+        ? 'For the local full-stack app, trace a stale response or success message after another desk changes the same record or a user switches records. A materially misleading message about current state is a defect. Check authoritative state and recoverable drafts. External connectivity is neither needed nor permitted.'
+        : '',
+      'If further repair requires missing input, access or an unavailable resource, return ready:false and blocked:true with a precise reason. A repairable defect uses ready:false without blocked. Local-only operation is expected, never reject solely because external services are unavailable.',
+      copies.length === 1
+        ? 'Exactly one candidate is available. Your JSON must use "candidate":' +
+          copies[0].candidate +
+          ' even when reporting a failure or blocker.'
+        : '',
       expertiseHint(manager),
       JSON.stringify({
         jobTitle: manager?.jobTitle ?? 'Independent QA',
@@ -193,6 +225,21 @@ export async function assessAcceptance(
     const tree = landingGit(path, ['write-tree']).toString().trim()
     // An unrelated backend fix in a web repository should not have to
     // change an existing page to demonstrate a successful interaction.
+    if (report.ready && ticket.localApiRequired) {
+      const html = previewDocument(path, tree, 'public/index.html')
+      const server = previewDocument(path, tree, 'server.mjs')
+      if (!server || !html)
+        return {
+          report: {
+            ...report,
+            ready: false,
+            summary:
+              'The runnable server.mjs and public/index.html are required for full-stack QA.',
+          },
+          patch: change.patch,
+        }
+      return { report, patch: change.patch, html, server }
+    }
     const html =
       report.ready && /^diff --git a\/index\.html b\/index\.html$/m.test(change.patch)
         ? previewDocument(path, tree)
@@ -225,8 +272,14 @@ export async function reviewedDocument(ticket: Ticket, run: { cwd: string; signa
     const snapshot = await checkout({ ...run, commit: ticket.base }, path, change.patch)
     if ((await snapshot()) !== change.patch) throw Error('The reviewed version changed.')
     const tree = landingGit(path, ['write-tree']).toString().trim()
-    const html = previewDocument(path, tree)
-    if (!html) throw Error('The reviewed preview is unavailable.')
-    return { html, patch: change.patch, report }
+    const html = previewDocument(
+      path,
+      tree,
+      ticket.localApiRequired ? 'public/index.html' : 'index.html',
+    )
+    const server = ticket.localApiRequired ? previewDocument(path, tree, 'server.mjs') : undefined
+    if (!html || (ticket.localApiRequired && !server))
+      throw Error('The reviewed preview is unavailable.')
+    return { html, patch: change.patch, report, server }
   })
 }

@@ -173,7 +173,8 @@ export function NewTask({
   const original = preview ?? queued ?? store.tasks.find((t) => t.id === draft.referenceSource)
   const selection = referenceSelection(notes, repo, context, original)
   const specialist = agents.find((a) => a.id === selectedId)
-  const writable = !!specialist && canAgentWrite(agents, repo, identity(specialist),staffing?.excluded)
+  const writable =
+    !!specialist && canAgentWrite(agents, repo, identity(specialist), staffing?.excluded)
   const access = writable && writeFor === specialist ? 'Workspace write' : 'Read only'
   const builder =
     specialist && !writable
@@ -684,7 +685,7 @@ export function NewTask({
                               !manual &&
                               !draft.browser &&
                               !sharedPage &&
-                              ' Factory may use one extra turn to verify edits.'}
+                              ' Factory keeps checking edits while making progress.'}
                           </FieldDescription>
                         </Field>
                       ) : (

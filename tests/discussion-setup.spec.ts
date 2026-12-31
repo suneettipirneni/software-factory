@@ -17,7 +17,7 @@ test('discussion overrides stay with the chosen speaker, apply to one exchange a
   }
   const configure = dialog.getByRole('button', { name: 'Configure Reviewer' })
   await configure.click()
-  await expect(dialog.getByText('Run 4 read-only turns')).toBeDisabled()
+  await expect(dialog.getByText('Start read-only discussion')).toBeDisabled()
   await expect(dialog.getByLabel('Swap speakers')).toBeDisabled()
   await expect(dialog.getByRole('combobox', { name: 'Codex model' })).toBeVisible()
   await pick('Codex model', 'fixture-codex')
@@ -90,5 +90,5 @@ test('a failed model lookup allows validated manual settings and reset before la
   await configure.click()
   await dialog.getByText('Reset', { exact: true }).click()
   await expect(configure).toHaveText(initial!)
-  await expect(dialog.getByText('Run 4 read-only turns')).toBeEnabled()
+  await expect(dialog.getByText('Start read-only discussion')).toBeEnabled()
 })

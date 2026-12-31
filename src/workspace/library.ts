@@ -69,6 +69,9 @@ export function useLibrary(
       if (latest.current.repo !== repo) throw Error('The project changed. Reopen the resource.')
       const next = changeLibrary(latest.current.data, repo, change, Date.now())
       latest.current.data = next
+      // A chat receipt can wait for this exact save immediately, before
+      // React runs the effect that also handles initial library seeding.
+      if (connected) persist('library', next)
       set(next)
       return true
     } catch (error) {

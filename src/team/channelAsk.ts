@@ -60,5 +60,8 @@ export function channelAsk(
   if (!speakers.length || !question) return { phase: 'local' }
   if (question.startsWith('@'))
     return { phase: 'blocked', reason: 'Choose a matching profile for each recipient.' }
-  return { phase: 'ready', plan: { askedIn: channel, repo, speakers, limit: speakers.length } }
+  return {
+    phase: 'ready',
+    plan: { askedIn: channel, repo, speakers, limit: speakers.length === 1 ? 1 : null },
+  }
 }

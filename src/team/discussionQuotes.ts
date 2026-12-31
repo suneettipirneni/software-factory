@@ -94,6 +94,7 @@ export function discussionLinks(repo: string, posts: Update[], tasks: Task[]) {
       !prior?.handoff ||
       prior.profile !== h.from ||
       prior.handoff.turn !== h.turn - 1 ||
+      (h.limit === null && h.attempt === prior.handoff.attempt) ||
       prior.handoff.limit !== h.limit
     )
       continue
@@ -107,7 +108,11 @@ export function discussionLinks(repo: string, posts: Update[], tasks: Task[]) {
     ) {
       parents.set(current, previous)
       answers.set(task.job, current)
-      if (h.turn === h.limit) finalReplies.set(current, root)
+      if (
+        h.turn === h.limit ||
+        (h.limit === null && h.attempt && current.discussionEnd === h.attempt)
+      )
+        finalReplies.set(current, root)
       quotes.set(current, previous)
     }
   }

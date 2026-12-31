@@ -1,3 +1,4 @@
+import { startLocalApi, type ApiEvidence } from './localApi.ts'
 import { checkPointerTransfer } from './qaPointer.ts'
 import { checkFocusTransfer, holdEnter } from './qaKeyboard.ts'
 import type { QaLayout } from '../../shared/production/contracts.ts'
@@ -23,9 +24,11 @@ const viewport = { width: 1280, height: 800 }
 export type QaFrame = typeof viewport & {
   image: string
   actions: string[]
+  actionCount?: number
   layout?: QaLayout
   crossActivation?: string
   pointerTransfer?: string
+  api?: ApiEvidence
 }
 
 // Resolve the target before dispatch, while the original control still exists.
@@ -90,6 +93,10 @@ async function interact(
       if (await date.count()) {
         if (!/^\d{4}-\d{2}-\d{2}$/.test(text)) throw Error('Enter a date as YYYY-MM-DD.')
         await date.fill(text, { timeout: 1200 })
+      } else if (await app.locator('input[type=datetime-local]:focus').count()) {
+        if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(text))
+          throw Error('Enter a local date and time.')
+        await app.locator('input[type=datetime-local]:focus').fill(text, { timeout: 1200 })
       } else await page.keyboard.insertText(text)
       return 'type'
     case 'press':
@@ -126,7 +133,13 @@ async function interact(
 }
 
 // Both pages receive exactly the same opaque-origin sandbox and guards.
-async function mount(page: Page, source: string, check: () => void, release: () => void) {
+async function mount(
+  page: Page,
+  source: string,
+  check: () => void,
+  release: () => void,
+  api?: Awaited<ReturnType<typeof startLocalApi>>,
+) {
   page.setDefaultTimeout(4500)
   // Intercept without choosing a file or opening the system picker.
   page.on('filechooser', () => {})
@@ -143,9 +156,43 @@ async function mount(page: Page, source: string, check: () => void, release: () 
     { times: 1 },
   )
   await page.goto(shell)
+  // Chromium can attach the nested opaque frame before its Playwright
+  // bindings exist. Install the bridge on the trusted shell before srcdoc.
+  if (api)
+    await page.evaluate(() => {
+      window.addEventListener('message', (event) => {
+        if (
+          event.source !== window.frames[0]?.frames[0] ||
+          event.data?.kind !== 'factory-api' ||
+          !event.ports[0]
+        )
+          return
+        const port = event.ports[0]
+        const bridge = window as Window & {
+          __factoryRequest?: (input: unknown) => Promise<unknown>
+        }
+        void bridge
+          .__factoryRequest?.(event.data.request)
+          .then(
+            (result) => port.postMessage(result),
+            () => port.postMessage(null),
+          )
+          .finally(() => port.close())
+      })
+    })
+  // Opening screenshots and the 320px probe need the rendered data, even
+  // when the first fetch completes after the document becomes interactive.
   await page.locator('iframe').evaluate((el, source) => el.setAttribute('srcdoc', source), source)
   const body = page.frameLocator('iframe').frameLocator('iframe').locator('body')
   await body.waitFor({ state: 'attached' })
+  if (api) {
+    const until = Date.now() + 1800
+    while (!api.counts.reads && !api.counts.writes && Date.now() < until) {
+      check()
+      await page.waitForTimeout(40)
+    }
+    await page.waitForTimeout(80)
+  }
   const outer = page.mainFrame().childFrames()[0]
   const app = outer.childFrames()[0]
   function validate() {
@@ -175,10 +222,12 @@ export async function openQaBrowser(
   signal: AbortSignal,
   onFrame: (frame: QaFrame) => void,
   narrowReview = false,
+  server?: string,
 ): Promise<ReturnType<PreviewService['claim']>> {
   signal.throwIfAborted()
   let phase: 'opening' | 'ready' | 'acting' | 'closed' = 'opening'
   let engine: Browser | undefined
+  let api: Awaited<ReturnType<typeof startLocalApi>> | undefined
   let timer: ReturnType<typeof setTimeout>
   let reason = 'QA browser closed.'
   function release() {
@@ -186,6 +235,7 @@ export async function openQaBrowser(
     phase = 'closed'
     clearTimeout(timer)
     signal.removeEventListener('abort', release)
+    api?.stop()
     void engine?.close().catch(() => {})
   }
   function closed() {
@@ -232,13 +282,28 @@ export async function openQaBrowser(
     context.on('page', (popup) => {
       if (popup !== page && popup !== narrow) release()
     })
-    const source = frameSource(bootstrap + html).replace('<iframe ', bootstrap + '<iframe ')
+    if (server) {
+      api = await startLocalApi(server, html, signal)
+      if (closed()) {
+        api.stop()
+        check()
+      }
+      await page.exposeFunction('__factoryRequest', api.invoke)
+    }
+    const source = frameSource(bootstrap + html, !!api).replace('<iframe ', bootstrap + '<iframe ')
     let layout: QaLayout | undefined
     let crossActivation: string | undefined
-    const deadline = setTimeout(() => void narrow.close().catch(() => {}), 3500)
+    let probeApi: typeof api
+    const deadline = setTimeout(() => void narrow.close().catch(() => {}), server ? 8000 : 3500)
     try {
+      // The focus probe can submit a form. Keep its data and counts out of the reviewer session.
+      if (server) {
+        probeApi = await startLocalApi(server, html, signal)
+        check()
+        await narrow.exposeFunction('__factoryRequest', probeApi.invoke)
+      }
       await narrow.setViewportSize({ width: 320, height: viewport.height })
-      const probe = await mount(narrow, source, check, release)
+      const probe = await mount(narrow, source, check, release, probeApi)
       const measured = await narrowLayout(probe.app)
       probe.validate()
       layout = measured
@@ -251,13 +316,15 @@ export async function openQaBrowser(
       // or sandbox violation still terminates the entire review.
       check()
     } finally {
+      probeApi?.stop()
       clearTimeout(deadline)
       await narrow.close().catch(() => {})
     }
     check()
     const diagnostics = browserDiagnostics(page, 'about:srcdoc')
-    const { app, body, validate } = await mount(page, source, check, release)
+    const { app, body, validate } = await mount(page, source, check, release, api)
     const actions: string[] = []
+    let actionCount = 0
     const typed: string[] = []
     let pointerTransfer: string | undefined
     async function capture() {
@@ -273,6 +340,8 @@ export async function openQaBrowser(
         ...size,
         image: encoded,
         actions: actions.slice(),
+        actionCount,
+        ...(api ? { api: { ...api.counts } } : {}),
         ...(layout ? { layout } : {}),
         ...(crossActivation ? { crossActivation } : {}),
         ...(pointerTransfer ? { pointerTransfer } : {}),
@@ -305,8 +374,9 @@ export async function openQaBrowser(
           if (op.action === 'diagnostics')
             return [{ type: 'inputText', text: diagnosticReport(diagnostics()) }]
           if (op.action !== 'read') {
+            actionCount++
             actions.push(label)
-            if (actions.length > 20) actions.shift()
+            if (actions.length > (api ? 32 : 20)) actions.shift()
             await page.waitForTimeout(160)
           }
           const image = await capture()

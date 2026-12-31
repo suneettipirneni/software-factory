@@ -210,6 +210,8 @@ test('a skipped Lead reproduction blocks automatic approval even after green rep
   await page.getByLabel('Success criteria').fill('No negative balances')
   await page.getByLabel('Team pipeline').click()
   await page.getByRole('option', { name: 'Automatic review' }).click()
+  await page.getByLabel('Maximum cycles').click()
+  await page.getByRole('option', { name: '2', exact: true }).click()
   await page.getByRole('button', { name: 'Start goal' }).click()
   await expect(page.getByLabel('Delivery navigator')).toContainText('Cycle limit', {
     timeout: 32000,
@@ -239,6 +241,33 @@ test('a skipped Lead reproduction blocks automatic approval even after green rep
   await expect(page.getByText(/3\/3 Tester checks/)).toBeVisible()
 })
 
+test('automatic review pauses when the same Lead test remains skipped without a cycle limit', async ({
+  page,
+}) => {
+  const open = () => page.getByTitle('Goals', { exact: true }).click()
+  await page.goto('/')
+  await open()
+  await page.getByRole('button', { name: 'New goal' }).click()
+  await page.getByLabel('Goal title').fill('Verify Lead reproduction')
+  await page.getByLabel('Desired result').fill('Preserve the original checkout case')
+  await page.getByLabel('Success criteria').fill('No negative balances')
+  await expect(page.getByLabel('Team pipeline')).toHaveText('Automatic review')
+  await expect(page.getByLabel('Maximum cycles')).toHaveText('No maximum')
+  await page.getByRole('button', { name: 'Start goal' }).click()
+  const stalled = page.getByLabel('Repeated check failure')
+  await expect(stalled).toContainText('Missing named pass · checkout minimum', { timeout: 24000 })
+  await page.reload()
+  await open()
+  await expect(stalled).toContainText('checkout minimum')
+  await expect(page.getByText('Automatically approved locally')).toHaveCount(0)
+  await page
+    .getByLabel('Additional guidance')
+    .fill('Restore the case and retain all existing tests.')
+  await page.getByRole('button', { name: /Resume with cycle/ }).click()
+  await expect(page.getByText('Automatically approved locally')).toBeVisible({ timeout: 20000 })
+  await expect(stalled).toHaveCount(0)
+})
+
 test('No maximum survives reload and pauses for repeated failures', async ({ page }) => {
   await page.goto('/')
   const open = () => page.getByTitle('Goals', { exact: true }).click()
@@ -251,8 +280,7 @@ test('No maximum survives reload and pauses for repeated failures', async ({ pag
     .getByLabel('Desired result')
     .fill('Stall checkout verification until the repeated failure is investigated')
   await page.getByLabel('Success criteria').fill('Discounts cannot make the total negative')
-  await page.getByRole('combobox', { name: 'Maximum cycles' }).click()
-  await page.getByRole('option', { name: 'No maximum' }).click()
+  await expect(page.getByRole('combobox', { name: 'Maximum cycles' })).toHaveText('No maximum')
   await expect(page.getByText(/Uses quota until/)).toBeVisible()
   const request = page.waitForRequest(
     (r) => r.url().endsWith('/api/goals') && r.postDataJSON()?.action === 'start',

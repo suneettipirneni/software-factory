@@ -1,3 +1,4 @@
+import { appPreview } from './production/appPreview.ts'
 import { boardService } from './board.ts'
 import { productionService } from './production/service.ts'
 import { checkoutFingerprint } from './codex/checkoutFingerprint.ts'
@@ -32,14 +33,15 @@ export function workspaceRuntime(
       if (identity(cwd) !== key)
         throw Error('The checkout changed. Reopen the project before starting another run.')
     }
-    const runner = supervisor(cwd, binary, storage, preview, check)
+    const sandboxApp = appPreview(cwd, (project) => storage.readProduction(project), check)
+    const catalog = modelCatalog(cwd, binary)
+    const board = boardService({ cwd, binary, storage, check, catalog })
+    const runner = supervisor(cwd, binary, storage, preview, check, board)
     const loops = createLoops(storage, runner, {
       cwd,
       check,
       checkout: key.includes(':git:') ? () => checkoutFingerprint(cwd, check) : undefined,
     })
-    const catalog = modelCatalog(cwd, binary)
-    const board = boardService({ cwd, binary, storage, check, catalog })
     const production = productionService({
       cwd,
       binary,
@@ -55,6 +57,7 @@ export function workspaceRuntime(
       check,
       storage,
       preview,
+      sandboxApp,
       runner,
       loops,
       backups: workspaceBackups(storage.file, checkoutOwner(cwd, key), check),
@@ -67,6 +70,7 @@ export function workspaceRuntime(
         production.close()
         loops.close()
         runner.close()
+        sandboxApp.close()
         preview.close()
         storage.close()
       },

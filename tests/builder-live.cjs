@@ -214,6 +214,7 @@ async function main() {
   const errors = []
   page.on('pageerror', (e) => errors.push(e.message))
   await page.goto(server.url)
+  await page.getByTitle('Factory floor', { exact: true }).click()
   await page.locator('.floor.ready').waitFor({ timeout: 30000 })
   if (fromTeam) {
     await nav('Team')
@@ -291,7 +292,7 @@ async function main() {
     await button('Edit Prevent negative order totals').click()
     await expect(review).toBeChecked()
     await expect(label('Desired result')).toHaveValue(brief)
-    await expect(label('Maximum cycles')).toHaveText(signed ? '1' : '2')
+    await expect(label('Maximum cycles')).toHaveText(signed ? '1' : 'No maximum')
     assert.deepEqual(inspectDraft(), saved)
     await shot('01-reopen', 'Review restored permissions and checks with zero jobs started')
   }

@@ -190,9 +190,12 @@ export function GoalComposer({
   const automatic = team?.id === automaticReview.id
   const reviewBuilders = hasBuilder && !automatic && (gated || (reviewChoice ?? write))
   const planned = reviewBuilders && supportsFactoryFlow(pipeline)
-  const [budget, limit] = useState(
-    original?.budget === null ? 'No maximum' : String(original?.budget ?? pipeline?.cycles ?? 2),
+  // A saved choice follows the draft across pipeline switches. Unconfigured teams
+  // run until the work is verified, the team stalls, or the operator stops it.
+  const [chosenLimit, limit] = useState<string | undefined>(
+    original ? String(original.budget ?? 'No maximum') : undefined,
   )
+  const budget = chosenLimit ?? String(pipeline?.cycles ?? 'No maximum')
   const current = control.goals.find((g) => g.status === 'running')
   const uncertain = launch.phase === 'uncertain'
   const frozen = busy || uncertain || savingComparison
@@ -477,14 +480,7 @@ export function GoalComposer({
                             </Button>
                           )}
                       </div>
-                      <Select
-                        value={needsChoice ? '' : team?.id}
-                        onValueChange={(id) => {
-                          selectPipeline(id)
-                          if (budget !== 'No maximum')
-                            limit(String(options.find((t) => t.id === id)?.cycles ?? 2))
-                        }}
-                      >
+                      <Select value={needsChoice ? '' : team?.id} onValueChange={selectPipeline}>
                         <SelectTrigger
                           ref={pipelinePicker}
                           aria-label="Team pipeline"
@@ -682,7 +678,7 @@ export function GoalComposer({
                   {missing ||
                     (!launchEnabled
                       ? 'Codex unavailable. Save for later.'
-                      : 'Up to 18 Codex turns · Isolated edits and tests')}
+                      : 'Isolated edits and tests · Stop anytime')}
                 </strong>
                 <p>
                   {missing
@@ -723,7 +719,7 @@ export function GoalComposer({
                   : 'Read only'}{' '}
                 ·{' '}
                 {budget === 'No maximum' ? (
-                  'No maximum · Uses quota until finished, paused or stopped'
+                  'No maximum · Uses quota until the team finishes, needs help or stops making progress'
                 ) : (
                   <>
                     Up to {turns(Number(budget), pipeline)} turns

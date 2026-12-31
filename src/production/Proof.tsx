@@ -164,7 +164,7 @@ function Consent() {
       <details>
         <summary>Access details</summary>
         <p>
-          Each comparison runs up to two rounds with two builders and two blind reviewers. The
+          Two builders and two blind reviewers work until the checks pass or progress stops. The
           isolated copies use a pinned Git commit. Local edits and installed dependencies are
           excluded.
         </p>

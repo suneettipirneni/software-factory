@@ -203,3 +203,18 @@ test('desktop owns held keys and the phone reviewer owns rapid clicks unless rep
     assert.equal(proof.changed, true)
   }
 })
+
+test('long QA runs keep real step numbers after older previews roll out of memory', () => {
+  const sessions = qaSessions(project)
+  for (let actionCount = 0; actionCount < 65; actionCount++)
+    sessions.publish(id, run, {
+      ...request,
+      actionCount,
+      actions: ['Click Reset'],
+      image: String(actionCount),
+    })
+  const latest = sessions.read(target, () => ticket)
+  assert.equal(latest.step, 64)
+  assert.equal(sessions.read({ ...target, step: 49 }, () => ticket).image, '49')
+  assert.throws(() => sessions.read({ ...target, step: 0 }, () => ticket), /unavailable/)
+})

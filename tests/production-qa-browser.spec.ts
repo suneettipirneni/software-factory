@@ -352,6 +352,9 @@ test('simulated independent reviews distinguish the desktop summary from the nar
   session.verdict = ticket.productReview.verdict = 'passed'
   session.summary = ticket.productReview.summary =
     'Corrected invalid input without losing the draft.'
+  ticket.localApiRequired = true
+  ticket.productReview.desktop!.api = { reads: 3, writes: 1 }
+  session.api = { reads: 1, writes: 2 }
   ticket.phase = 'queued'
   ticket.approval = { branch: 'refs/heads/main', commit: 'b'.repeat(40) }
   ticket.result = {
@@ -370,9 +373,43 @@ test('simulated independent reviews distinguish the desktop summary from the nar
   await expect(reviews.getByText('Passed', { exact: true })).toHaveCount(2)
   await reviews.locator('summary').filter({ hasText: 'Phone layout' }).click()
   await expect(reviews.locator('details[open]')).toContainText(session.summary)
+  await expect(reviews.locator('details[open]')).toContainText('1 read · 2 writes')
+  await reviews.locator('summary').filter({ hasText: 'Desktop' }).click()
+  await expect(reviews.getByText('3 reads · 1 write', { exact: false })).toBeVisible()
+  await expect(page.getByText('node server.mjs', { exact: true })).toBeVisible()
   const approve = page.getByRole('button', { name: 'Approve & merge' })
   await expect(approve).toBeEnabled()
   await page.screenshot({ path: info.outputPath('reviews-mobile.png') })
+  const previewCalls: string[] = []
+  const sessions = new Set<string>()
+  await page.route('**/api/production/preview', (route) => {
+    const input = route.request().postDataJSON()
+    expect(input.commit).toBe(ticket.approval!.commit)
+    previewCalls.push(input.type)
+    if (input.type === 'open') {
+      sessions.add(input.session)
+      return route.fulfill({
+        json: {
+          html: `<button onclick="fetch('/api/sample',{method:'POST'}).then(r=>r.json()).then(data=>document.querySelector('output').textContent=data.count)">Record</button><output>0</output>`,
+        },
+      })
+    }
+    expect(sessions.has(input.session)).toBeTruthy()
+    if (input.type === 'close') return route.fulfill({ json: {} })
+    expect(input.request).toMatchObject({ method: 'POST', path: '/api/sample' })
+    return route.fulfill({ json: { status: 200, body: '{"count":1}' } })
+  })
+  await page.getByRole('button', { name: 'Try app' }).click()
+  const app = page
+    .frameLocator('iframe[title="Running app"]')
+    .frameLocator('iframe[title="App content"]')
+  await app.getByText('Record').click()
+  await expect(app.locator('output')).toHaveText('1')
+  await page.getByRole('button', { name: 'Restart', exact: true }).click()
+  await expect(app.locator('output')).toHaveText('0')
+  await page.keyboard.press('Escape')
+  await expect.poll(() => previewCalls.filter((s) => s === 'close').length).toBe(2)
+  expect(sessions.size).toBe(2)
   ticket.productReview.run = desktop.run
   state.revision++
   await page.goto('about:blank')

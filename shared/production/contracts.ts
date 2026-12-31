@@ -1,4 +1,6 @@
 import { crew, staffingChange, type Staffing } from './staffing.ts'
+import { trainingChange } from './training.ts'
+import { saveToolkit, forgetToolkit } from './toolkits.ts'
 import type { Learning } from './learning.ts'
 import { goalSource, type GoalSource } from '../goalSource.ts'
 import { z } from 'zod'
@@ -6,13 +8,6 @@ import { modelId } from '../models.ts'
 import { timeBudget } from './measurements.ts'
 import type { CandidateResult } from './candidates.ts'
 import type { LandingState } from './lander.ts'
-
-// Two Lead attempts, two stages of eight turns, QA, browser and product review.
-// One returned QA finding can add ten build turns and four fresh review turns.
-// Each review cycle allows one recheck of an incomplete phone interaction.
-// Revising a draft additionally allows one test-preserving retry per builder per stage.
-export const maxTeamTurns = 36
-export const maxRevisionTurns = 40
 
 export const skillKeys = ['design-principles', 'project-goals', 'empirical-research'] as const
 const page = z.string().trim().min(10).max(3000)
@@ -122,8 +117,23 @@ const action = z.discriminatedUnion('type', [
   z.strictObject({ type: z.literal('research'), id, continueBuild: z.literal(true).optional() }),
   z.strictObject({ type: z.enum(['build', 'reject', 'cancel', 'retry', 'adopt', 'discard']), id }),
   z.strictObject({ type: z.literal('review') }),
-  z.strictObject({ type: z.literal('remember'), post: id }),
+  z.strictObject({
+    type: z.literal('remember'),
+    post: id,
+    target: id.optional(),
+    expected: text.max(740).optional(),
+  }),
   z.strictObject({ type: z.literal('forget'), id }),
+  trainingChange,
+  saveToolkit,
+  forgetToolkit,
+  z.strictObject({
+    type: z.literal('correctFeedback'),
+    id,
+    previous: text.min(3).max(300),
+    text: text.min(3).max(300),
+    scope: z.enum(['project', 'personal']),
+  }),
   z.strictObject({
     type: z.literal('approve'),
     id,
@@ -144,7 +154,13 @@ export const productionRequest = z.strictObject({
 })
 export type ProductionAction = z.infer<typeof action>
 export type ProductionRequest = z.infer<typeof productionRequest>
-type Attempt = { stage: string; error: string; result?: CandidateResult }
+type Attempt = {
+  candidate?: 0 | 1
+  browser?: 'desktop' | 'narrow'
+  stage: string
+  error: string
+  result?: CandidateResult
+}
 export type QaLayout = {
   width: 320
   warnings: ('viewport' | 'language' | 'overflow' | 'small-controls')[]
@@ -154,8 +170,14 @@ export type Ticket = Omit<z.infer<typeof intake>, 'type' | 'origin' | 'start'> &
     kind: 'baseline' | 'building' | 'review' | 'acceptance' | 'browser' | 'adversary'
     agents: string[]
   }
-  pendingBrowser?: { candidate: 0 | 1; repeat?: string; repeatNarrow?: boolean }
+  pendingBrowser?: {
+    candidate: 0 | 1
+    repeat?: string
+    repeatNarrow?: boolean
+    rechecks?: { summary: string; narrow: boolean }[]
+  }
   productReviewRequired?: true
+  localApiRequired?: true
   productReview?: {
     candidate: 0 | 1
     mode: 'narrow' | 'inspection'
@@ -163,10 +185,17 @@ export type Ticket = Omit<z.infer<typeof intake>, 'type' | 'origin' | 'start'> &
     summary: string
     reviewer?: string
     prior?: { run: string; summary: string }
-    desktop?: { run: string; actions: number; summary: string; tester?: string }
+    desktop?: {
+      api?: { reads: number; writes: number }
+      run: string
+      actions: number
+      summary: string
+      tester?: string
+    }
     run?: string
   }
   qaBrowser?: {
+    api?: { reads: number; writes: number }
     narrow?: boolean
     layout?: QaLayout
     run: string

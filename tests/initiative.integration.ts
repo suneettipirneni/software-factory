@@ -47,7 +47,7 @@ test(
   },
 )
 
-test('a write gets at most one verification pass on the same job and unresolved evidence remains visible', async (t) => {
+test('verification stops on success, a blocker, explicit restrictions or unchanged evidence', async (t) => {
   for (const [name, turns, unconfirmed] of [
     ['normal', 2, false],
     ['already checked', 1, false],

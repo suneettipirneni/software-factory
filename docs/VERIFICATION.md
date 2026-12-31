@@ -1,5 +1,26 @@
 # Factory verification
 
+## 31 December 2026 · Lantern, a full-stack workshop desk
+
+From a README-only Git checkout, a Playwright driver sent a single Team DM requesting a dependency-free Node 24 HTTP app with SQLite for trusted workshop staff. Staff needed local scheduling, registration, a FIFO waitlist, promotion on cancellation, case-insensitive duplicate protection, check-in rules, search, feedback, live counts at two desks, persistence, two starter workshops, mobile and desktop layouts and behavioral tests. The offer took 9.7 seconds. The driver confirmed once. The rest of this original signed-in run had no operator steering or edits.
+
+| Stage | Time from confirmation | Evidence |
+| --- | ---: | --- |
+| Two prototypes started | 26 s | One comparison round |
+| Two fresh implementations started | 9m 59s | Separate builds and blind reviews |
+| First selected implementation | 19m 44s | 10 behavioral tests passed in each of three runs |
+| First proposed handoff | 23m 47s | One automatic listener and documentation revision, then 12 tests passed in each of three runs |
+
+The first selected tree was `87beaf1e84c4d5dabddb4be1fa12e3901973971e`. The quality manager asked for an optional host setting so desks could be on separate machines, despite the brief specifying local use. The handoff tree `718b5822c1d1ebae708069bb5c9f01b7e48022a9` retained the same interface. Factory recorded 31 desktop actions and 17 narrow actions against separate ephemeral databases, with 36 reads and four writes on desktop and 24 reads and two writes on the narrow viewport.
+
+The independent rubric gave the initial implementation **97/100 with a release blocker**. Creation scored 10/10, registration 15/15, state transitions 25/25, concurrency and durability 25/25, staff UX 15/17 and runtime and tests 7/8. This is one scored sample. It does not estimate the odds of a correct delivery. The separate handoff experience scored 78/100, including friction inspecting the live result. Factory subsequently gained **Try app**. A local sign-off simulation using the real reviewed files went from two to three workshops and back to two after a preview restart.
+
+The independent server probe made 222 HTTP requests. Twelve concurrent bookings for one seat produced one confirmation and eleven waitlist entries. Eight variants of one email yielded one active registration. Cancellation races preserved eligibility and FIFO order. A forced process exit and restart on the same SQLite file preserved twelve rosters exactly. The first delivered suite lacked that process-restart test. Three simultaneous Chromium clients at 1440, 390 and 320 pixels used an isolated socket bridge. Counts and rosters converged without reload and drafts survived, but a confirmation remained after cancellation at another desk and after switching workshops. This contradiction blocked sign-off despite the numeric result. Narrow screens also cost a usability point. These were emulated touch viewports on one Mac.
+
+A second signed-in evaluation replayed the handoff comparison through revised acceptance, separately from the first-pass measurement. An initial invalid candidate ID stopped acceptance. After the prompt explicitly identified the offered candidate number, a fresh reviewer flagged the contradictory status in ten seconds without receiving a reproduction from the evaluator. The team handled subsequent repairs independently.
+
+A separate signed-in QA session on a disposable local board created a high-priority bug, labeled it, assigned an engineer and recorded reproduction steps. Another QA session chose and installed Playwright from the local skill catalog for that project. The engineer’s personal skill list stayed empty. The roster and training browser tests use fixture Codex and local storage.
+
 ## 31 December 2026 · Independent product review
 
 The live trial started from a new Git repository containing only a README. A delivery manager received one DM asking for a polished, in-memory bike rental desk named Tandem. The brief specified three city bikes at $18 per day and two e-bikes at $35, return-exclusive dates, a live quote, search, checkout, cancellation, returns, mobile and desktop support and dependency-free behavioral tests. Factory ran signed-in Codex turns against isolated copies. A Playwright driver sent the message and a single “Yes, please!” reply through the Team UI.

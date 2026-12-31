@@ -72,7 +72,7 @@ const launchContext = z
         channel: z.string(),
         topic: z.string().max(9000),
         turn: z.number().int().positive(),
-        limit: z.number().int().positive(),
+        limit: z.number().int().positive().nullable(),
       })
       .strict()
       .optional(),
@@ -309,6 +309,7 @@ export const teamPost = z
     reaction: z.boolean().optional(),
     assignment: z.boolean().optional(),
     discussion: discussionCheckpoint.optional(),
+    discussionEnd: z.uuid().optional(),
     guideAttempt: z.uuid().optional(),
     guideRecipient: z.string().min(1).max(300).optional(),
     guideFor: z.string().min(1).max(300).optional(),

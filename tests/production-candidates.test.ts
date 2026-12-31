@@ -75,10 +75,17 @@ createInterface({input:process.stdin}).on('line',line=>{
   emit({type:'commandExecution',command:'/bin/zsh -lc "'+command+'"',status:result.status?'failed':'completed',exitCode:result.status,aggregatedOutput:output})
  }
  if(access==='workspace-write'&&text.startsWith('Build')){
+  const before=existsSync('answer.cjs')?readFileSync('answer.cjs','utf8'):''
   const bad=text.includes('BROKEN')||(text.includes('REPAIR')&&params.model==='first'&&!text.includes('Correct this'))
   const preferred=params.model==='first'&&!text.includes('SECOND-VARIANT')
   writeFileSync('answer.cjs',bad?'module.exports=0':preferred?'module.exports=42':'module.exports=6*7')
   if(text.includes('FIX-TIME')&&text.includes('cold-start median 155 ms exceeded'))writeFileSync('answer.cjs','module.exports=42 // corrected')
+  if(text.includes('ADVANCE') && params.model==='first') {
+    if(!before)writeFileSync('example.test.cjs',readFileSync('example.test.cjs','utf8')+"\nrequire('node:test')('later case',()=>require('node:assert/strict').notEqual(require('node:fs').readFileSync('answer.cjs','utf8'),'module.exports=21'))")
+    writeFileSync('answer.cjs',!before?'module.exports=0':before==='module.exports=0'?'module.exports=21':'module.exports=42')
+  }
+  if(text.includes('COUNTEREXAMPLE') && text.includes('Investigate this independently'))writeFileSync('answer.cjs','module.exports=42 // fixed')
+  if(text.includes('CHURN'))writeFileSync('answer.cjs','module.exports=42 // '+before.length)
   run('')
   if(text.includes('REDIRECT'))writeFileSync('.git','gitdir: .')
   if(text.includes('REMOVE')&&(!text.includes('ONCE')||!text.includes('Your previous attempt removed test lines')))writeFileSync('example.test.cjs','')
@@ -88,7 +95,9 @@ createInterface({input:process.stdin}).on('line',line=>{
   run('A')
   run('B')
   const vote=text.includes('TIE')?'A':readFileSync('A/answer.cjs','utf8').includes('42')?'A':'B'
-  emit({type:'agentMessage',text:JSON.stringify({vote,reason:'Prefer the direct answer.'})})
+  const repair=text.includes('CHURN')?['A','B']:text.includes('COUNTEREXAMPLE')?['A','B'].filter(label=>readFileSync(label+'/answer.cjs','utf8')==='module.exports=42'):[]
+  const decision=text.includes('NO-ACCESS')?'blocked':repair.length||text.includes('BAD-DECISION')?'continue':'pass'
+  emit({type:'agentMessage',text:JSON.stringify({vote,decision:text.includes('NO-DECISION')?undefined:decision,...(repair.length?{repair}:{}),reason:decision==='blocked'?'Missing local tool.':'Prefer the direct answer.'})})
  }else process.exit(1)
  send({method:'turn/completed',params:{turn:{status:'completed'}}})
 })
@@ -110,7 +119,7 @@ function setup(t: TestContext): CandidateOptions {
   git('init', '-q')
   writeFileSync(
     join(cwd, 'example.test.cjs'),
-    "require('node:test')('answer',()=>require('node:assert/strict').equal(require('./answer.cjs'),42))",
+    "require('node:test')('answer',()=>require('node:assert/strict').equal(require('./answer.cjs'),42))\n",
   )
   git('add', '.')
   git('-c', 'user.name=Test', '-c', 'user.email=test@example.com', 'commit', '-qm', 'base')
@@ -251,7 +260,7 @@ test('reproduced failure requires repair and fresh independent reruns', async (t
   assert.equal(result.evidence.filter((e) => e.role === 'reviewer' && e.round === 2).length, 4)
 })
 
-test('two failing rounds block both candidates without a third turn', async (t) => {
+test('repeated identical unresolved evidence stops both candidates', async (t) => {
   const result = await runCandidates({ ...setup(t), task: 'BROKEN' })
   assert.equal(result.verdict, 'blocked')
   assert.equal(result.rounds, 2)
@@ -259,7 +268,7 @@ test('two failing rounds block both candidates without a third turn', async (t) 
   assert.equal(result.evidence.length, 12)
 })
 
-test('reject empty suites, cancelled or duplicate roles, stale transitions and third rounds', async (t) => {
+test('reject empty suites, cancelled or duplicate roles, and stale transitions', async (t) => {
   const options = setup(t)
   await assert.rejects(runCandidates({ ...options, task: 'EMPTY' }), /executable trial evidence/)
   await assert.rejects(runCandidates({ ...options, models: ['a', 'b', 'b', 'd'] }), /roster/)
@@ -271,7 +280,7 @@ test('reject empty suites, cancelled or duplicate roles, stale transitions and t
   assert.equal(candidateTransition('reviewing', 'correct'), 'correcting')
   assert.equal(candidateTransition('correcting', 'cancel'), 'cancelled')
   assert.throws(() => candidateTransition('cancelled', 'built'))
-  assert.throws(() => candidateTransition('rechecking', 'correct'))
+  assert.equal(candidateTransition('rechecking', 'correct'), 'correcting')
   assert.throws(() => candidateTransition('building', 'decide'))
 })
 
@@ -375,7 +384,7 @@ test('persistent reviewer timing evidence excludes the preferred candidate from 
   )
 })
 
-test('a revision uses the proposed copy as its baseline and retries deleted tests just once', async (t) => {
+test('a revision uses the proposed copy as its baseline and stops on repeated deletion of protected tests', async (t) => {
   const options = setup(t)
   const seed = (await runCandidates(options)).patch!
   assert.ok(seed)
@@ -394,4 +403,31 @@ test('a revision uses the proposed copy as its baseline and retries deleted test
   assert.equal(progress.filter((p) => p.includes('Retrying')).length, 2)
   await assert.rejects(runCandidates({ ...retry, task: 'REMOVE' }), /removed existing test lines/)
   assert.equal(readFileSync(join(options.cwd, 'answer.cjs'), 'utf8'), 'unrelated')
+})
+
+test('a new counterexample continues after round two and all named failures must pass in every final check', async (t) => {
+  const result = await runCandidates({ ...setup(t), task: 'ADVANCE' })
+  assert.equal(result.winner, 0)
+  assert.equal(result.rounds, 3)
+  const final = result.evidence.filter((c) => c.candidate === 0 && c.round === 3)
+  assert.equal(final.length, 3)
+  for (const check of final) assert.deepEqual(check.replayed, ['answer', 'later case'])
+  assert.equal(result.evidence.filter((c) => c.candidate === 1 && c.role === 'builder').length, 1)
+})
+
+test('a blind reviewer may ask for repair despite green tests, report a blocker or fail closed on malformed decisions', async (t) => {
+  const options = setup(t)
+  const corrected = await runCandidates({ ...options, task: 'COUNTEREXAMPLE' })
+  assert.equal(corrected.rounds, 2)
+  assert.match(corrected.patch, /fixed/)
+  const blocked = await runCandidates({ ...options, task: 'NO-ACCESS' })
+  assert.equal(blocked.verdict, 'blocked')
+  assert.equal(blocked.rounds, 1)
+  assert.match(blocked.assessment, /Missing local tool/)
+  for (const task of ['BAD-DECISION', 'NO-DECISION'])
+    await assert.rejects(runCandidates({ ...options, task }), /Expected a blind vote/)
+  const churn = await runCandidates({ ...options, task: 'CHURN' })
+  assert.equal(churn.verdict, 'blocked')
+  assert.equal(churn.rounds, 2)
+  assert.match(churn.assessment, /without progress/)
 })

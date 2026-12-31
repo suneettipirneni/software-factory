@@ -1,7 +1,10 @@
-import { Trash2, Lightbulb, Heart, ListChecks } from 'lucide-react'
+import { useState } from 'react'
+import { Input } from '@/components/ui/input'
+import { Pencil, MessageSquareText, Trash2, Lightbulb, Heart, ListChecks } from 'lucide-react'
 import { Button } from '@/components/ui/button'
+import { Toolkits } from './Toolkits'
 import { useProjectWork } from './ProjectWork'
-import type { Experience as History } from '../../shared/production/learning'
+import type { Experience as History, Memory } from '../../shared/production/learning'
 
 function Counts({ history }: { history: History }) {
   return (
@@ -18,8 +21,165 @@ function Counts({ history }: { history: History }) {
   )
 }
 
-export function Experience() {
+function Preferences({ notes }: { notes: Memory[] }) {
+  // Keep the editor mounted even if a refresh retires the saved note ID.
+  const [editing, remember] = useState<Memory>()
+  const missing = editing && !notes.some((note) => note.id === editing.id)
+  return (missing ? [...notes, editing] : notes).map((note) => (
+    <MemoryRow
+      key={note.id}
+      note={note}
+      missing={!!missing && editing.id === note.id}
+      editing={editing}
+      remember={remember}
+    />
+  ))
+}
+
+function MemoryRow({
+  note,
+  missing,
+  editing,
+  remember,
+}: {
+  note: Memory
+  missing: boolean
+  editing?: Memory
+  remember: (note?: Memory) => void
+}) {
   const { desk, run } = useProjectWork()
+  const [draft, setDraft] = useState<{
+    phase: 'editing' | 'saving' | 'failed'
+    previous: string
+    text: string
+    scope: Memory['scope']
+  }>()
+  const Icon = {
+    idea: Lightbulb,
+    preference: Heart,
+    workflow: ListChecks,
+    feedback: MessageSquareText,
+  }[note.kind]
+  if (draft) {
+    const busy = draft.phase === 'saving'
+    const changed = missing || draft.previous !== note.text
+    const valid =
+      draft.text.trim().length >= 3 &&
+      (draft.text.trim() !== note.text || draft.scope !== note.scope)
+    return (
+      <form
+        className="grid gap-2 border-t pt-3"
+        onSubmit={async (e) => {
+          e.preventDefault()
+          if (busy || changed || !valid) return
+          setDraft({ ...draft, phase: 'saving' })
+          const saved = await run({
+            type: 'correctFeedback',
+            id: note.id,
+            previous: draft.previous,
+            text: draft.text.trim(),
+            scope: draft.scope,
+          })
+          if (saved) remember()
+          setDraft(saved ? undefined : { ...draft, phase: 'failed' })
+        }}
+      >
+        <label>
+          Correct feedback
+          <Input
+            autoFocus
+            required
+            value={draft.text}
+            maxLength={300}
+            disabled={busy}
+            onChange={(e) => setDraft({ ...draft, phase: 'editing', text: e.target.value })}
+          />
+        </label>
+        {note.scope === 'project' && (
+          <label className="prod-check prod-consent">
+            <input
+              type="checkbox"
+              disabled={busy}
+              checked={draft.scope === 'personal'}
+              onChange={(e) =>
+                setDraft({
+                  ...draft,
+                  scope: e.target.checked ? 'personal' : 'project',
+                  phase: 'editing',
+                })
+              }
+            />
+            Use across projects
+          </label>
+        )}
+        {changed ? (
+          <p role="alert">This note changed or was removed. Copy your edits before cancelling.</p>
+        ) : (
+          draft.phase === 'failed' && (
+            <p role="alert">{desk.error || 'Could not save your feedback. Please try again.'}</p>
+          )
+        )}
+        <div className="flex flex-wrap justify-end gap-1">
+          <Button
+            type="button"
+            variant="ghost"
+            size="xs"
+            disabled={busy}
+            onClick={() => {
+              remember()
+              setDraft(undefined)
+            }}
+          >
+            Cancel
+          </Button>
+          <Button size="xs" disabled={busy || changed || !valid}>
+            Save feedback
+          </Button>
+        </div>
+      </form>
+    )
+  }
+  return (
+    <div className="flex min-w-0 items-center gap-2 border-t pt-2">
+      <Icon className="size-4 shrink-0 text-muted-foreground" />
+      <div className="min-w-0 flex-1 wrap-anywhere">
+        <small className="text-muted-foreground">
+          {note.scope === 'personal' ? 'Across projects' : 'This project'} · {note.kind}
+        </small>
+        <p>{note.text}</p>
+      </div>
+      {note.kind === 'feedback' && (
+        <Button
+          type="button"
+          size="icon-sm"
+          variant="ghost"
+          aria-label={'Edit feedback ' + note.text}
+          title="Edit feedback"
+          disabled={!!editing}
+          onClick={() => {
+            remember(note)
+            setDraft({ phase: 'editing', previous: note.text, text: note.text, scope: note.scope })
+          }}
+        >
+          <Pencil />
+        </Button>
+      )}
+      <Button
+        type="button"
+        size="icon-sm"
+        variant="ghost"
+        aria-label={'Forget ' + note.text}
+        title="Forget"
+        onClick={() => run({ type: 'forget', id: note.id })}
+      >
+        <Trash2 />
+      </Button>
+    </div>
+  )
+}
+
+export function Experience() {
+  const { desk } = useProjectWork()
   const history = desk.data?.experience
   if (!history) return <p role="status">Local memory unavailable.</p>
   const { preferences, stacks, stack, landed } = history
@@ -30,33 +190,11 @@ export function Experience() {
         <small className="text-muted-foreground">On this device</small>
       </div>
       <p className="text-muted-foreground">
-        In Team, say “I prefer short demos” or “Remember this workflow: test the API before building
-        the form.” Start with “In this project,” to keep a note here.
+        In Team, “This feels too crowded” stays in this project. “I always want inline validation”
+        applies across projects. For a workflow, say “Remember this workflow: test the API first.”
       </p>
-      {preferences.map((p) => {
-        const Icon = { idea: Lightbulb, preference: Heart, workflow: ListChecks }[p.kind]
-        return (
-          <div key={p.id} className="flex min-w-0 items-center gap-3 border-t pt-2">
-            <Icon className="size-4 shrink-0 text-muted-foreground" />
-            <div className="min-w-0 flex-1 wrap-anywhere">
-              <small className="text-muted-foreground">
-                {p.scope === 'personal' ? 'Across projects' : 'This project'} · {p.kind}
-              </small>
-              <p>{p.text}</p>
-            </div>
-            <Button
-              type="button"
-              size="icon-sm"
-              variant="ghost"
-              aria-label={'Forget ' + p.text}
-              title="Forget"
-              onClick={() => run({ type: 'forget', id: p.id })}
-            >
-              <Trash2 />
-            </Button>
-          </div>
-        )
-      })}
+      <Preferences key={desk.project} notes={preferences} />
+      <Toolkits key={desk.project} kits={history.toolkits ?? []} />
       <div className="grid gap-2 border-t pt-3">
         <strong className="font-medium">Experience across projects</strong>
         <p className="text-xs text-muted-foreground">

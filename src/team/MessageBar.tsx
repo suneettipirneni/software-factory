@@ -51,6 +51,8 @@ type Props = {
   ask?: () => void
   postOnly?: boolean
   automatic?: { queued: boolean; name: string; send: () => void }
+  teamAction?: string
+  memoryList?: boolean
   direct?: 'queue' | 'send'
   blocked?: boolean
   catalog: Catalog
@@ -81,6 +83,8 @@ function preserveNewFocus(event: Event) {
 }
 
 export function MessageBar({
+  teamAction,
+  memoryList,
   direct,
   recipients,
   holdSend,
@@ -289,13 +293,17 @@ export function MessageBar({
           className="team-post"
           data-saved={saved || undefined}
           title={
-            automatic || ask || holdSend
-              ? 'Post without an agent reply'
-              : direct
-                ? direct === 'queue'
-                  ? 'Queue for agent (Enter)'
-                  : 'Send to agent (Enter)'
-                : 'Post a message locally (Enter)'
+            teamAction
+              ? teamAction + ' (Enter)'
+              : memoryList
+                ? 'Show saved notes locally (Enter)'
+                : automatic || ask || holdSend
+                  ? 'Post without an agent reply'
+                  : direct
+                    ? direct === 'queue'
+                      ? 'Queue for agent (Enter)'
+                      : 'Send to agent (Enter)'
+                    : 'Post a message locally (Enter)'
           }
           disabled={!draft.trim() || orphan || locked || blocked}
           onClick={send}
@@ -311,13 +319,16 @@ export function MessageBar({
             ? 'Saving'
             : saved
               ? 'Saved'
-              : direct === 'queue'
-                ? 'Queue'
-                : direct
-                  ? 'Send'
-                  : postOnly
-                    ? 'Post only'
-                    : 'Post'}
+              : (teamAction ??
+                (memoryList
+                  ? 'Show notes'
+                  : direct === 'queue'
+                    ? 'Queue'
+                    : direct
+                      ? 'Send'
+                      : postOnly
+                        ? 'Post only'
+                        : 'Post'))}
         </Button>
       )}
       {!goalAction && automatic && (

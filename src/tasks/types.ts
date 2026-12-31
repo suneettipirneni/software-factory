@@ -78,7 +78,7 @@ export type Task = {
     channel: string
     topic: string
     turn: number
-    limit: number
+    limit: number | null
   }
   handoffFiled?: boolean
   goal?: string

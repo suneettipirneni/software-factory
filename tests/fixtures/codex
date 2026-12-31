@@ -3,7 +3,7 @@ import {createInterface} from 'node:readline'
 if(process.argv.includes('--version')){console.log('codex-cli test-fixture');process.exit()}
 if(process.argv[2]==='login'&&process.argv[3]==='status'){console.error('Not logged in');process.exit(1)}
 const emit=event=>console.log(JSON.stringify(event))
-let planTool,policy,artifacts,paired,verificationCase
+let boardTool,planTool,policy,artifacts,paired,verificationCase
 let resumed=false,preview=false,active,team=false
 createInterface({input:process.stdin}).on('line',line=>{
  const {method,id,params,result,error}=JSON.parse(line)
@@ -24,6 +24,16 @@ createInterface({input:process.stdin}).on('line',line=>{
   if(result?.success)emit({method:'item/completed',params:{item:{type:'agentMessage',id:'response',text:'Attached the report.'}}})
   return emit({method:'turn/completed',params:{turn:{id:'fixture-live',status:result?.success?'completed':'failed'}}})
  }
+ if(id===93&&result?.success){
+  const {revision}=JSON.parse(result.contentItems[0].text)
+  const call={threadId:active,turnId:'fixture-live',callId:'file',tool:'factory_board',arguments:{revision,action:{type:'create',title:'Keep the booking',kind:'bug'}}}
+  for(const id of [94,95])emit({method:'item/tool/call',id,params:call})
+  return
+ }
+ if(id>=93&&id<=95){
+  if(id===95||!result?.success)emit({method:'turn/completed',params:{threadId:active,turn:{id:'fixture-live',status:result?.success?'completed':'failed'}}})
+  return
+ }
  if(id===85){
   const message=result?.success?result.contentItems[0].text:'No receipt'
   emit({method:'item/completed',params:{item:{type:'agentMessage',id:'response',text:message}}})
@@ -42,6 +52,7 @@ createInterface({input:process.stdin}).on('line',line=>{
  if(method==='model/list')emit({id,result:{data:[{model:'fixture-codex',isDefault:true,supportedReasoningEfforts:[{reasoningEffort:'medium'},{reasoningEffort:'high'},{reasoningEffort:'xhigh'}],defaultReasoningEffort:'medium'}]}})
  if(method==='initialize')emit({id,result:{}})
  if(method==='thread/start'||method==='thread/resume'){
+ boardTool=params.dynamicTools?.some(t=>t.name==="factory_board")
  planTool=params.dynamicTools?.some(t=>t.name==="factory_plan")
  artifacts=params.dynamicTools?.some(t=>t.name==="factory_artifact")
  policy=params.developerInstructions
@@ -63,6 +74,26 @@ createInterface({input:process.stdin}).on('line',line=>{
  }
  if(method!=='turn/start')return
  const prompt=params.input[0].text
+ if(prompt.startsWith('Handoff from ') && prompt.includes('Topic from the operator: @Builder @Reviewer Audit the cart adjustments')){
+  const turn = Number(prompt.match(/\n\nTurn (\d+)\. Stop if/)?.[1])
+  const text = [
+    'An empty cart has no items.',
+    'Discounts apply before tax.\n@Builder, can the balance go below zero?',
+    'The balance is clamped at zero.',
+  ][turn-1]
+  emit({method:'turn/started',params:{threadId:params.threadId,turn:{id:'fixture-live'}}})
+  if(text)emit({method:'item/completed',params:{item:{type:'agentMessage',id:'ready',text}}})
+  return emit({method:'turn/completed',params:{turn:{id:'fixture-live',status:text?'completed':'failed'}}})
+ }
+ if(prompt==='Exercise local ticket tools'){
+  active=params.threadId
+  const turnId='fixture-live'
+  emit({method:'turn/started',params:{threadId:active,turn:{id:turnId}}})
+  if(!boardTool)return emit({method:'turn/completed',params:{threadId:active,turn:{id:turnId,status:'completed'}}})
+  const read={threadId:active,turnId,callId:'read',tool:'factory_board',arguments:{action:{type:'read'}}}
+  emit({method:'item/tool/call',id:93,params:read})
+  return
+ }
  if(prompt.includes('Carry fixture ')){
   const turnId='carry'
   const event=(method,item)=>emit({method,params:{threadId:params.threadId,turnId,item}})
@@ -129,8 +160,8 @@ createInterface({input:process.stdin}).on('line',line=>{
   return emit({method:'item/tool/call',id:85,params:{threadId:params.threadId,turnId:'fixture-live',callId:'discovery',tool:'factory_team_update',arguments:{kind:'finding',body:'I reproduced the discount error.'}}})
  }
  paired=prompt.includes('Two views of checkout')
- const revisedVideo=prompt.includes('Objective: Verify cart boundaries on video') && prompt.includes('You are the Builder. Cycle 3 of') && prompt.includes('Builder demo · ')
- if(artifacts && prompt.includes('Objective: Verify cart boundaries') && (prompt.includes('You are the Builder. Cycle 2 of') || revisedVideo)){
+ const revisedVideo=prompt.includes('Objective: Verify cart boundaries on video') && prompt.startsWith('Local Factory delivery loop. You are the Builder. Cycle 3 ') && prompt.includes('Builder demo · ')
+ if(artifacts && prompt.includes('Objective: Verify cart boundaries') && (prompt.startsWith('Local Factory delivery loop. You are the Builder. Cycle 2 ') || revisedVideo)){
   emit({method:'turn/started',params:{threadId:params.threadId,turn:{id:'fixture-live'}}})
   emit({method:'item/completed',params:{item:{type:'commandExecution',id:'demo-check',command:'node --test cart.test.mjs',aggregatedOutput:'2 passed',exitCode:0}}})
   active=params.threadId
@@ -266,7 +297,7 @@ createInterface({input:process.stdin}).on('line',line=>{
  const firstCycle=prompt.startsWith('Local Factory delivery loop. You are the Reviewer. Cycle 1 ') || (prompt.includes('Repeat empty cart gap') && !prompt.includes('Operator guidance: Try a zero subtotal'))
  const failedRecheck=prompt.startsWith('Local Factory delivery loop. You are the Reviewer. Cycle 2 ')&&prompt.includes('Read-only recheck after the checkout changed.')&&prompt.includes('Repair after the checkout recheck')
  const report=failedRecheck?'CHECK 1 FAIL Price changed in the late checkout.\nCHECK 2 PASS Empty cart verified.':firstCycle?'CHECK 1 PASS Price is correct.\nCHECK 2 FAIL Handle the empty cart.':'CHECK 1 PASS Price verified again.\nCHECK 2 PASS Empty cart verified.'+(prompt.includes('Report exactly 3 acceptance checks')?'\nCHECK 3 PASS Mixed cart with an expired discount verified.':'')
- const summary=acceptance && prompt.startsWith('Local Factory delivery loop. You are the Reviewer.')?report+'\nVERDICT: PASS':handoff?'**Lead handoff**\n\n- **Evidence:** Subtraction in `price.mjs` allows a negative total.\n- **Builder:** Clamp the result at zero, then run `node --test price.test.mjs`.\n- **Risk:** Verify both normal discounts and the equal-price boundary.':prompt.includes('You are the Reviewer.')?(prompt.includes('Cycle 1 of')?'Missing a test.\nVERDICT: REVISE':'Confirmed.\n'+criteria+'VERDICT: PASS'):'Review evidence'
+ const summary=acceptance && prompt.startsWith('Local Factory delivery loop. You are the Reviewer.')?report+'\nVERDICT: PASS':handoff?'**Lead handoff**\n\n- **Evidence:** Subtraction in `price.mjs` allows a negative total.\n- **Builder:** Clamp the result at zero, then run `node --test price.test.mjs`.\n- **Risk:** Verify both normal discounts and the equal-price boundary.':prompt.includes('You are the Reviewer.')?(prompt.startsWith('Local Factory delivery loop. You are the Reviewer. Cycle 1 ')?'Missing a test.\nVERDICT: REVISE':'Confirmed.\n'+criteria+'VERDICT: PASS'):'Review evidence'
  emit({method:'item/completed',params:{item:{...item,aggregatedOutput:(stall||skipCase)?suite:'Passed',exitCode:repeated?1:0}}})
  emit({method:'item/completed',params:{item:{type:'agentMessage',id:'02',text:summary}}})
  emit({method:'turn/completed',params:{turn:{status:'completed'}}})

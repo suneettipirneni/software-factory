@@ -54,8 +54,9 @@ export const discussionCheckpoint = z
     askedIn: z.string().regex(validChannel).optional(),
     after: z.uuid().optional(),
     speakers: z.array(speaker).min(1).max(10),
-    limit: z.number().int().min(1).max(10),
-    turns: z.number().int().min(0).max(9),
+    // Only an explicit null enables an adaptive discussion. Old numeric plans keep their bound.
+    limit: z.number().int().min(1).max(10).nullable(),
+    turns: z.number().int().nonnegative(),
     previous: z.number().int().optional(),
     attempt: z.uuid(),
     status: z.discriminatedUnion('phase', [
@@ -80,13 +81,14 @@ export const discussionCheckpoint = z
           !!c.thread &&
           (c.thread.messages.length === 1 || c.thread.focus === c.thread.messages.at(-1)?.id))) &&
       unique.size === c.speakers.length &&
-      c.turns < c.limit &&
+      (c.limit === null || c.turns < c.limit) &&
       (c.turns === 0) === (c.previous === undefined) &&
       (c.askedIn !== undefined
         ? c.askedIn === c.channel &&
           !c.team &&
-          c.limit <= 2 &&
-          c.speakers.length === c.limit &&
+          (c.limit === null
+            ? c.speakers.length === 2
+            : c.limit <= 2 && c.speakers.length === c.limit) &&
           c.speakers.every((s) => !s.assignments.length)
         : c.channel.startsWith('@')
           ? c.channel === '@' + c.speakers[0].agent.id &&
@@ -95,8 +97,9 @@ export const discussionCheckpoint = z
             c.speakers.length === 1 &&
             !c.speakers[0].assignments.length
           : c.team
-            ? c.limit >= 2 && c.limit <= c.speakers.length
-            : c.speakers.length === 2 && [2, 4, 6].includes(c.limit)) &&
+            ? c.speakers.length >= 2 &&
+              (c.limit === null || (c.limit >= 2 && c.limit <= c.speakers.length))
+            : c.speakers.length === 2 && (c.limit === null || [2, 4, 6].includes(c.limit))) &&
       c.speakers.every(
         (s) =>
           (s.agent.repo === undefined || s.agent.repo === c.repo) &&

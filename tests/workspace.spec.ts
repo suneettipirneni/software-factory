@@ -98,7 +98,7 @@ test('review a previous report revision without overwriting the current draft', 
   await expect(page.getByLabel('Report body')).toHaveValue('First pass')
   await expect(page.getByText('Unsaved changes', { exact: true })).toBeVisible()
 })
-test('handoff a team message and prepare a bounded verification goal', async ({ page }) => {
+test('handoff a team message and prepare an open-ended verification goal', async ({ page }) => {
   await go(page, 'Team')
   await page.getByLabel('Team message').fill('Investigate cold startup')
   await button(page, 'Post').click()
@@ -118,7 +118,7 @@ test('handoff a team message and prepare a bounded verification goal', async ({ 
   const dialog = page.getByRole('dialog')
   const edits = dialog.getByRole('switch', { name: 'Allow Builder to edit this workspace' })
   await expect(edits).not.toBeChecked()
-  await expect(dialog.getByText('Read only · Up to 11 turns + evidence retries')).toBeVisible()
+  await expect(dialog.getByText(/Read only · No maximum/)).toBeVisible()
 })
 test('CI failures are scoped to the selected pull request', async ({ page }) => {
   await page.route('**/api/github', (route) =>

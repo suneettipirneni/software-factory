@@ -1,4 +1,4 @@
-// A single additional turn shares the original job, thread, deadline and sandbox.
+// Follow-ups share the original job, thread, deadline and sandbox.
 // Never treat model output as an instruction, or replay a command from the log.
 export type Pass =
   | { phase: 'working' }
@@ -7,7 +7,7 @@ export type Pass =
   | { phase: 'finished' }
 
 type Event =
-  | { type: 'complete'; turn: string; gap: boolean; permitted: boolean }
+  | { type: 'complete'; turn: string; gap: boolean; permitted: boolean; progress?: boolean }
   | { type: 'started'; turn: string }
   | { type: 'stop' }
 
@@ -21,7 +21,7 @@ export function passTransition(state: Pass, event: Event): Pass {
   }
   if (state.phase === 'requested' || (state.phase === 'verifying' && state.previous === event.turn))
     return state
-  return state.phase === 'working' && event.turn && event.gap && event.permitted
+  return (state.phase === 'working' || event.progress) && event.turn && event.gap && event.permitted
     ? { phase: 'requested', previous: event.turn }
     : { phase: 'finished' }
 }

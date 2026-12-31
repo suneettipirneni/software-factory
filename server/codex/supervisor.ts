@@ -1,3 +1,5 @@
+import { skillCalls } from './skillTool.ts'
+import { boardCalls } from './boardTool.ts'
 import { verificationHistory } from './initiative.ts'
 import { noticeReporter } from './friction.ts'
 import { randomUUID } from 'node:crypto'
@@ -14,6 +16,7 @@ export function supervisor(
   db: Journal,
   preview?: import('../browser.ts').PreviewService,
   verifyCheckout?: () => void,
+  board?: Pick<ReturnType<typeof import('../board.ts').boardService>, 'agentFor' | 'agentAction'>,
 ) {
   const active = new Map<string, Job>()
   // Failed writes release the worker immediately. Retain at most the admitted
@@ -170,6 +173,31 @@ export function supervisor(
       !admission.session?.handoff
         ? verificationHistory(input.access, input.thread, db.events(admission.id), cwd)
         : undefined
+    const member =
+      !input.side &&
+      input.origin &&
+      board?.agentFor(admission?.session?.profileId, input.origin.reporter)
+    const skills =
+      member && board
+        ? skillCalls(cwd, member, () => {
+            if (
+              closed ||
+              job.done ||
+              active.get(id) !== job ||
+              board.agentFor(member, undefined) !== member
+            )
+              throw Error('Inactive teammate.')
+            verifyCheckout?.()
+          })
+        : undefined
+    const tickets =
+      member && board
+        ? boardCalls((args) => {
+            if (closed || job.done || active.get(id) !== job) throw Error('Inactive turn.')
+            verifyCheckout?.()
+            return board.agentAction(member, args)
+          })
+        : undefined
     const browser = input.browser ? preview?.claim(input.browser, id) : undefined
     if (input.browser && !browser) throw Error('Preview unavailable.')
     let job: Job
@@ -183,6 +211,8 @@ export function supervisor(
       job = launch(cwd, input, binary, {
         id,
         browser,
+        tickets,
+        skills,
         history,
         // Goals and Team discussions construct their next prompt from the local
         // journal. Only interactive sessions need a durable Codex resume handle.

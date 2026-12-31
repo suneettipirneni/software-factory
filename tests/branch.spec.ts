@@ -168,6 +168,8 @@ test('thread replies stay unread while reviewing earlier evidence and clear at t
     await route.continue()
   })
   try {
+    await page.getByLabel('Turn limit').click()
+    await page.getByRole('option', { name: '2', exact: true }).click()
     await button(page, 'Run 2 read-only turns').click()
     await expect.poll(() => starts.length).toBe(1)
     const log = page.locator('.team-conversation [role=log]')

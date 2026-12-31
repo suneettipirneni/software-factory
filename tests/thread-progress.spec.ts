@@ -25,7 +25,7 @@ test('a goal thread follows the current cycle and links to its exact Builder ses
   await expect(page.locator('.channel-summary')).toContainText('10 replies')
   const panel = page.getByRole('region', { name: 'Delivery progress' })
   await expect(panel).toBeVisible()
-  await expect(panel).toContainText('Cycle 2 of 2')
+  await expect(panel).toContainText('Cycle 2 · No maximum')
   await expect(panel).toContainText('3/3 Tester checks')
   await expect(panel).toContainText('2/2 met')
   await expect(panel).toContainText('Approved')

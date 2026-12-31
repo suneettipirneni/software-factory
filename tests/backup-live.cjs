@@ -80,6 +80,7 @@ async function main() {
     if (r.url().endsWith('/api/start')) launches++
   })
   await page.goto(service.url)
+  await page.getByTitle('Factory floor', { exact: true }).click()
   await page.locator('.floor.ready').waitFor({ timeout: 32000 })
   const title = 'Inventory shortfall review'
   await label('New session').first().click()

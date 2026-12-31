@@ -86,6 +86,13 @@ createInterface({ input: process.stdin }).on('line', (line) => {
         : 'The requested answer is missing.',
       caveat: 'The browser experience was not tested.',
     })
+    if (prompt.includes('Blocked QA fixture'))
+      text = JSON.stringify({
+        candidate: offered.at(-1),
+        ready: false,
+        blocked: true,
+        summary: 'The required input file is unavailable.',
+      })
     if (prompt.includes('Malformed QA fixture')) text = 'Looks good'
   } else if (
     prompt.includes('Latest message from the operator:') &&
@@ -126,6 +133,16 @@ createInterface({ input: process.stdin }).on('line', (line) => {
         '## Risk',
         'Do not bypass the assertion.',
       ].join('\n')
+    if (prompt.includes('Lead blocker fixture')) text = 'BLOCKED: Missing required test data.'
+    if (prompt.includes('Lead progress fixture') || prompt.includes('Lead stall fixture')) {
+      if (
+        prompt.includes('Lead stall fixture') ||
+        !prompt.includes('Your last plan was incomplete.')
+      )
+        text = text.replace('node --test', 'run a suite')
+      else if (prompt.includes('Missing: exact verification command'))
+        text = text.replace('Observed: ' + source, 'Observed: unverified output')
+    }
   } else if (prompt.startsWith('Build') && sandbox === 'workspace-write') {
     const direct = prompt.includes('Use numeric literals.') || params.model === 'two'
     writeFileSync('answer.cjs', direct ? 'module.exports = 42\n' : 'module.exports = 6 * 7\n')
@@ -138,6 +155,7 @@ createInterface({ input: process.stdin }).on('line', (line) => {
     suite('B')
     const direct = readFileSync('A/answer.cjs', 'utf8').includes('42')
     text = JSON.stringify({
+      decision: 'pass',
       vote: prompt.includes('Split QA fixture') ? 'A' : direct ? 'A' : 'B',
       reason: 'Use the literal value.',
     })

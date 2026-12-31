@@ -1,9 +1,10 @@
 import { reviewPhase } from '../../shared/production/productReview'
 import { handoverSummary, layoutSummary, reviewSummary } from './handover'
 import { useId, useState } from 'react'
+import { AppPreview } from './AppPreview'
 import { Preview } from './Preview'
 import { GitMerge, Monitor, Smartphone, ChevronRight, ClipboardCheck } from 'lucide-react'
-import { maxRevisionTurns, type Ticket } from '../../shared/production/contracts'
+import { type Ticket } from '../../shared/production/contracts'
 import { Button } from '@/components/ui/button'
 import { landingHold, issueSnapshot, sameBrief } from '../../shared/board'
 import { useBoard } from '../board/useBoard'
@@ -33,6 +34,7 @@ export function ReviewEvidence({ ticket }: { ticket: Ticket }) {
             verdict: 'passed',
             summary: desktop.summary,
             actions: desktop.actions,
+            api: desktop.api,
             prior: undefined,
           },
         ]
@@ -44,12 +46,13 @@ export function ReviewEvidence({ ticket }: { ticket: Ticket }) {
       verdict: phase,
       summary: review?.summary ?? session?.summary,
       actions: session?.actions,
+      api: session?.api,
       prior: review?.prior,
     },
   ]
   return (
     <div className="qa-reviews">
-      {rows.map(({ Icon, label, name, verdict, summary, actions, prior }) => (
+      {rows.map(({ Icon, label, name, verdict, summary, actions, api, prior }) => (
         <details key={label} open={verdict !== 'passed'}>
           <summary>
             <Icon size={14} aria-hidden />
@@ -73,6 +76,14 @@ export function ReviewEvidence({ ticket }: { ticket: Ticket }) {
             )}
             {summary}
           </p>
+          {ticket.localApiRequired && api && (
+            <p>
+              <span>SQLite backend · Successful HTTP requests</span>
+              <br />
+              {api.reads} {api.reads === 1 ? 'read' : 'reads'} · {api.writes}{' '}
+              {api.writes === 1 ? 'write' : 'writes'}
+            </p>
+          )}
           {prior && <p>Earlier check incomplete · {prior.summary}</p>}
         </details>
       ))}
@@ -156,7 +167,17 @@ export function SignOff({ ticket }: { ticket: Ticket }) {
           </Button>
         </p>
       )}
-      {ticket.preview && <Preview html={ticket.preview} />}
+      {ticket.localApiRequired && phase === 'passed' && (
+        <AppPreview key={ref.commit} ticket={ticket.id} commit={ref.commit} />
+      )}
+      {ticket.localApiRequired ? (
+        <p className="text-xs text-muted-foreground">
+          {handover ? 'Run' : 'After merging, run'} <code>node server.mjs</code> from this project
+          to start the app with its SQLite backend.
+        </p>
+      ) : (
+        ticket.preview && <Preview html={ticket.preview} />
+      )}
       {approval &&
         (editing ? (
           <form
@@ -199,8 +220,8 @@ export function SignOff({ ticket }: { ticket: Ticket }) {
               />
             </label>
             <p className="text-xs text-muted-foreground">
-              Revisions and fresh checks can use up to {maxRevisionTurns} Codex turns, including
-              retries. You’ll review the result before merging.
+              The team will revise and check the work until it passes or needs your input. You’ll
+              review the result before merging.
             </p>
             <div className="flex flex-wrap gap-2">
               <Button size="sm" disabled={busy || !!stale || !changes.trim()}>

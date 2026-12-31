@@ -33,6 +33,7 @@ import { createServer } from 'node:http'
 import { renderer } from './renderer.ts'
 import { basename, extname } from 'node:path'
 import { runnerAvailability } from './codex/availability.ts'
+import { steeringMemory, type MemoryReceipt } from './production/learning.ts'
 import { UnconfirmedSteer } from './codex/steering.ts'
 import { streamEvents } from './codex/supervisor.ts'
 
@@ -48,6 +49,7 @@ export async function startFactory(
   let host = ''
   let closed = false
   const scopes = await discoverProjects(cwd, undefined, worktreeBase)
+  const steeringReceipts = new WeakMap<object, Map<string, MemoryReceipt>>()
   const contexts = new Map<string, ReturnType<typeof workspaceRuntime>>()
   async function context(id: string) {
     const dir = await scopes.checkout(id)
@@ -288,6 +290,14 @@ export async function startFactory(
         const result = await runtime.board.handle(body)
         guard()
         res.end(JSON.stringify(result))
+        return
+      }
+      if (url === '/api/production/preview') {
+        guard()
+        res.setHeader('Cache-Control', 'no-store')
+        const response = await runtime.sandboxApp.handle(body)
+        guard()
+        res.end(JSON.stringify(response))
         return
       }
       if (url === '/api/production/browser') {
@@ -647,7 +657,7 @@ export async function startFactory(
           handoff && access === 'read-only'
             ? deliveryContext(storage.readProduction(project), handoff.channel)
             : ''
-        const decisions = [skillContext(storage.decisions(project)), advice(cwd), status]
+        const decisions = [skillContext(storage.decisions(project)), advice(cwd, prompt), status]
           .filter(Boolean)
           .join('\n\n')
         const next = runner.start(
@@ -672,8 +682,25 @@ export async function startFactory(
         const input = steerRequest.parse(body)
         if (!job.steer || job.done) throw Error('This turn is no longer accepting instructions.')
         try {
-          await job.steer(input.requestId, input.text, input.blockerId)
-          res.end(JSON.stringify({ status: 'accepted', requestId: input.requestId }))
+          let receipts = steeringReceipts.get(job)
+          if (!receipts) {
+            receipts = new Map()
+            steeringReceipts.set(job, receipts)
+          }
+          const memory = input.blockerId ? undefined : steeringMemory(cwd, input.text, guard)
+          await job.steer(
+            input.requestId,
+            input.text,
+            input.blockerId,
+            memory ? () => receipts.set(input.requestId, memory()) : undefined,
+          )
+          res.end(
+            JSON.stringify({
+              status: 'accepted',
+              requestId: input.requestId,
+              memory: receipts.get(input.requestId),
+            }),
+          )
         } catch (error) {
           if (!(error instanceof UnconfirmedSteer)) throw error
           res.writeHead(202).end(JSON.stringify({ status: 'pending', requestId: input.requestId }))

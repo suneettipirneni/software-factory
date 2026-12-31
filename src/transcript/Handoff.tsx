@@ -44,7 +44,7 @@ export function Handoff({
           handoff.channel +
           ' · Turn ' +
           handoff.turn +
-          (assignment?.unlimited ? '' : '/' + handoff.limit)
+          (assignment?.unlimited || handoff.limit === null ? '' : '/' + handoff.limit)
         }
       >
         {source.phase === 'linked' && (

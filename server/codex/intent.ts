@@ -26,7 +26,7 @@ export function assessPlan(goal: Goal, lead: Step): Plan {
     report.length <= planLimit(goal) &&
     (!goal.baselinePolicy || lead.baseline?.phase === 'matched')
   ) {
-    if (split?.phase === 'invalid') return rejectedPlan(goal, split.reason)
+    if (split?.phase === 'invalid') return rejectedPlan(goal, lead, split.reason)
     return { phase: 'ready', report, duties: split?.duties }
   }
   const issue =
@@ -39,10 +39,34 @@ export function assessPlan(goal: Goal, lead: Step): Plan {
           : lead.baseline?.phase === 'unmatched'
             ? 'The observation did not match this turn’s inspection. Run a standalone command and quote its output exactly.'
             : 'Add one Observed: line in Baseline with a 6–160 character output excerpt.'
-  return rejectedPlan(goal, issue)
+  return rejectedPlan(goal, lead, issue)
 }
-function rejectedPlan(goal: Goal, issue: string): Plan {
-  const retry = !goal.steps.some((s) => s.planning === 'retry' || s.planning === 'blocked')
+// Rewording an incomplete report is not progress. Compare only obligations
+// Factory can independently recognize in each recorded Lead turn.
+function gaps(goal: Goal, lead: Step) {
+  const report = lead.summary?.trim() ?? ''
+  const parsed = parseIntent(report)
+  const missing = new Set<string>()
+  if (report.length > planLimit(goal)) missing.add('length')
+  if (parsed.phase === 'legacy') missing.add('format')
+  if (parsed.phase === 'incomplete') for (const name of parsed.missing) missing.add(name)
+  if (goal.baselinePolicy && lead.baseline?.phase !== 'matched') missing.add('observation')
+  if (
+    goal.assignmentPolicy &&
+    (parsed.phase !== 'ready' || workSplit(parsed.tasks, goal.checks.length).phase === 'invalid')
+  )
+    missing.add('assignment')
+  return missing
+}
+
+function rejectedPlan(goal: Goal, lead: Step, issue: string): Plan {
+  const prior = goal.steps.findLast((s) => s.planning === 'retry' || s.planning === 'blocked')
+  const previous = prior && gaps(goal, prior)
+  const current = gaps(goal, lead)
+  const retry =
+    !previous ||
+    (previous.has('format') && !current.has('format')) ||
+    (current.size < previous.size && [...current].every((item) => previous.has(item)))
   return { phase: retry ? 'retry' : 'blocked', reason: 'Incomplete Lead plan. ' + issue }
 }
 

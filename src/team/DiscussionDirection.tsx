@@ -33,7 +33,9 @@ export function DiscussionDirection({ live, draft, pending, send }: Props) {
         disabled={!draft.trim() || pending || !live.attempt}
         title={
           bound
-            ? 'Add guidance for turn ' + (live.turns + 2) + ' of ' + live.limit
+            ? 'Add guidance for turn ' +
+              (live.turns + 2) +
+              (live.limit === null ? '' : ' of ' + live.limit)
             : 'Select the next speaker without sending'
         }
         onClick={() => {

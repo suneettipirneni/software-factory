@@ -1,7 +1,6 @@
 import { useBoard } from '../board/useBoard'
 import { issueSnapshot, availableIssue } from '../../shared/board'
 import { requestedIssues } from '../../shared/boardIntent'
-import { maxTeamTurns } from '../../shared/production/contracts'
 import { useEffect, useState } from 'react'
 import { AssignedTeam } from './AssignedTeam'
 import { Check } from 'lucide-react'
@@ -62,6 +61,7 @@ export function useChatGoal(project: string, agents: RecordItem[], offer?: GoalO
     ].join(' '),
     data.experience?.stack ?? [],
     owner ? { included: [owner], excluded: data.staffing?.excluded ?? [] } : data.staffing,
+    data.experience?.skills,
   )
   const models = catalog?.project === project ? catalog.models : undefined
   const ready = settings && models?.length === 4
@@ -155,8 +155,8 @@ export function ChatGoal({
             'Checking availability…'
           ) : goal.verify ? (
             <>
-              We’ll build and test in isolation. You approve the merge. Up to {maxTeamTurns} Codex
-              turns.
+              We’ll build and test in isolation. You approve the merge. We’ll continue while making
+              progress. You can stop at any time.
             </>
           ) : (
             'Review the project setup before starting.'

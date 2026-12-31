@@ -32,7 +32,7 @@ export function AskBar({
   const saved = state.phase === 'chosen' ? state : undefined
   const changed = !!saved && JSON.stringify(current) !== JSON.stringify(saved.brief)
   const messages = current?.messages.filter((m) => !saved?.excluded.includes(m.id))
-  const label = plan.limit === 2 ? 'Ask both' : current ? 'Ask in thread' : 'Ask in channel'
+  const label = plan.speakers.length > 1 ? 'Ask both' : current ? 'Ask in thread' : 'Ask in channel'
   return (
     <div className="team-direction team-ask">
       <span className="flex shrink-0 -space-x-1" aria-hidden>
@@ -45,7 +45,9 @@ export function AskBar({
           {plan.speakers.map((s) => s.agent.name).join(' → ')}
         </strong>
         <span className="block truncate">
-          {changed ? 'Thread changed' : 'Read-only · ' + (plan.limit === 1 ? '1 turn' : '2 turns')}
+          {changed
+            ? 'Thread changed'
+            : 'Read-only · ' + (plan.limit === 1 ? '1 turn' : 'Until resolved')}
         </span>
       </span>
       <span className="team-local-hint">

@@ -5,6 +5,8 @@ import {
   availableIssue,
   boardAction,
   emptyBoard,
+  issueBlockers,
+  landingHold,
   reconcileBoard,
   type Board,
   type BoardAction,
@@ -377,4 +379,164 @@ test('a manually linked description matching a generated excerpt is never rewrit
   const board = reconcile(manual, linked)
   assert.equal(board.issues[0].description, description)
   assert.equal(reconcile(board, linked), board)
+})
+
+test('issue metadata round-trips, rejects malformed input and can be cleared without changing earlier history', () => {
+  const metadata = {
+    labels: ['Web', 'Accessibility'],
+    milestone: 'Public beta',
+    due: '2028-02-29',
+    parent: id,
+    blockedBy: [id],
+  }
+  const board = apply(emptyBoard(), create, { ...create, ...metadata })
+  const issue = board.issues[1]
+  const change = (changes: Extract<BoardAction, { type: 'update' }>['changes']) =>
+    apply(board, { type: 'update', id: issue.id, changes })
+  assert.equal(change(metadata), board)
+  assert.equal(issue.due, metadata.due)
+  assert.deepEqual(issue.labels, metadata.labels)
+  assert.match(issue.history[0].text, /Public beta/)
+  for (const changes of [
+    { due: '2027-02-29' },
+    { labels: ['UX', ' ux '] },
+    { milestone: ' ' },
+    { parent: 'EP-1' },
+    { blockedBy: [id, id] },
+    { parent: 'ISS-3' },
+    { blockedBy: ['ISS-9'] },
+  ])
+    assert.throws(() => change(changes))
+  const cleared = change({ labels: [], milestone: null, due: null, parent: null, blockedBy: [] })
+  for (const key of Object.keys(metadata)) assert.equal(key in cleared.issues[1], false)
+  assert.equal(issue.parent, id)
+})
+
+test('hierarchy is separate from dependency order, both reject cycles and self links', () => {
+  const rows = apply(
+    emptyBoard(),
+    create,
+    { ...create, parent: id },
+    { ...create, parent: 'ISS-2' },
+  )
+  const hierarchy = apply(
+    rows,
+    { type: 'update', id, changes: { blockedBy: ['ISS-2'] } },
+    { type: 'update', id: 'ISS-2', changes: { blockedBy: ['ISS-3'] } },
+  )
+  assert.throws(
+    () => apply(hierarchy, { type: 'update', id, changes: { parent: 'ISS-3' } }),
+    /Circular/,
+  )
+  assert.throws(
+    () => apply(hierarchy, { type: 'update', id: 'ISS-3', changes: { blockedBy: [id] } }),
+    /Circular/,
+  )
+  const invalid: Extract<BoardAction, { type: 'update' }>['changes'][] = [
+    { parent: id },
+    { blockedBy: [id] },
+    { column: 'done', resolution: 'duplicate', duplicateOf: id },
+  ]
+  for (const changes of invalid)
+    assert.throws(() => apply(hierarchy, { type: 'update', id, changes }), /itself/)
+  assert.throws(
+    () => apply(hierarchy, { type: 'create', title: 'Fourth', parent: 'ISS-4' }),
+    /itself/,
+  )
+})
+
+test('bulk updates publish one revision, resolve in final order, and reject the entire batch on any invalid row', () => {
+  const rows = apply(emptyBoard(), create, { ...create, blockedBy: [id] })
+  const bulk = { type: 'bulk' as const, ids: ['ISS-2', id], changes: { column: 'done' as const } }
+  const done = apply(rows, bulk)
+  assert.equal(done.revision, rows.revision + 1)
+  assert.ok(done.issues.every((i) => i.resolution === 'completed' && i.history.length === 2))
+  assert.equal(apply(done, bulk), done)
+  for (const ids of [[], [id, id], [id, 'ISS-80'], ['ISS-2']])
+    assert.throws(() => apply(rows, { ...bulk, ids }))
+  const linked = reconcile(rows, ticket({ boardIssue: id }))
+  assert.throws(() => apply(linked, bulk), /Linked/)
+  assert.equal(linked.issues[1], rows.issues[1])
+  assert.ok(rows.issues.every((i) => i.column === 'backlog' && i.history.length === 1))
+})
+
+test('manual duplicate, change of reason and reopen have explicit transitions and leave a trail', () => {
+  const rows = apply(emptyBoard(), create, create)
+  const update = (board: Board, changes: Extract<BoardAction, { type: 'update' }>['changes']) =>
+    apply(board, { type: 'update', id, changes })
+  assert.throws(() => update(rows, { resolution: 'completed' }), /closed/)
+  assert.throws(() => update(rows, { column: 'done', resolution: 'duplicate' }), /original/)
+  assert.throws(() => update(rows, { column: 'done', duplicateOf: 'ISS-2' }), /duplicates/)
+  const duplicate = update(rows, { column: 'done', resolution: 'duplicate', duplicateOf: 'ISS-2' })
+  assert.throws(
+    () =>
+      apply(duplicate, {
+        type: 'update',
+        id: 'ISS-2',
+        changes: { column: 'done', resolution: 'duplicate', duplicateOf: id },
+      }),
+    /Circular/,
+  )
+  const declined = update(duplicate, { resolution: 'not-planned' })
+  assert.equal(declined.issues[0].duplicateOf, undefined)
+  const reopened = update(duplicate, { column: 'ready' })
+  assert.equal(reopened.issues[0].resolution, undefined)
+  assert.equal(reopened.issues[0].duplicateOf, undefined)
+  assert.match(reopened.issues[0].history.at(-1)!.text, /Reopened/)
+  assert.match(reopened.issues[0].history.at(-2)!.text, /Duplicate of → ISS-2/)
+})
+
+test('a dependency reopened after intake blocks even a corrected landing and never changes delivery progress', () => {
+  const rows = apply(emptyBoard(), create, { ...create, blockedBy: [id] })
+  const code = 'ISS-2'
+  assert.deepEqual(issueBlockers(rows, rows.issues[1]), [rows.issues[0]])
+  assert.throws(() => availableIssue(rows, code), /ISS-1/)
+  assert.throws(
+    () => apply(rows, { type: 'update', id: code, changes: { column: 'doing' } }),
+    /blocking/,
+  )
+  const done = { type: 'update', id, changes: { column: 'done' } } as const
+  const ready = apply(rows, done)
+  assert.equal(availableIssue(ready, code).id, code)
+  const original = ticket({ boardIssue: code, phase: 'returned' })
+  const correction = ticket({ id: 'second', previous: original.id, phase: 'queued' })
+  const linked = reconcile(ready, original)
+  const held = apply(linked, { type: 'update', id, changes: { column: 'ready' } })
+  assert.equal(landingHold(held, [correction, original], [correction.id])?.id, code)
+  const review = reconcile(held, original, correction)
+  assert.equal(review.issues[1].column, 'review')
+  assert.throws(
+    () => apply(review, { type: 'update', id: code, changes: { resolution: 'not-planned' } }),
+    /Linked/,
+  )
+  const cleared = apply(review, done)
+  assert.equal(landingHold(cleared, [correction, original], [correction.id]), undefined)
+  const landed = reconcile(cleared, original, { ...correction, phase: 'landed' })
+  assert.equal(landed.issues[1].resolution, 'completed')
+  assert.deepEqual(landed.issues[1].blockedBy, [id])
+  assert.throws(
+    () => apply(landed, { type: 'update', id: code, changes: { column: 'ready' } }),
+    /Linked/,
+  )
+})
+
+test('only the author can edit a real comment; all earlier texts and the original timestamp survive', () => {
+  const posted = apply(emptyBoard(), create, { type: 'comment', id, text: 'Original' })
+  const edit = { type: 'editComment', id, index: 1, text: 'Corrected' } as const
+  assert.throws(() => applyBoard(posted, edit, agents, 3, 'Jo'), /author/)
+  for (const index of [0, 2]) assert.throws(() => apply(posted, { ...edit, index }), /author/)
+  const corrected = apply(posted, edit)
+  assert.equal(apply(corrected, edit), corrected)
+  const final = apply(corrected, { ...edit, text: 'Final' })
+  assert.deepEqual(final.issues[0].history[1], {
+    at: 2,
+    actor: 'Jane',
+    comment: true,
+    text: 'Final',
+    edits: [
+      { at: 3, text: 'Original' },
+      { at: 4, text: 'Corrected' },
+    ],
+  })
+  assert.equal(posted.issues[0].history[1].text, 'Original')
 })

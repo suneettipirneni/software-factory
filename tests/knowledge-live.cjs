@@ -89,6 +89,7 @@ async function main() {
     if (request.url().endsWith('/api/start')) sent.push(request.postDataJSON().prompt)
   })
   await page.goto(server.url)
+  await page.getByTitle('Factory floor', { exact: true }).click()
   await page.locator('.floor.ready').waitFor({ timeout: 30000 })
   await nav('Team')
   await label('Team message').fill(policy)

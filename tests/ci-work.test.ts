@@ -115,6 +115,22 @@ test('real Team turns require a unique, unchanged CI root, channel and exact han
     '2',
   )
   assert.ok(plan)
+  const automatic = turnRequest(
+    { ...plan, limit: null, root, turns: 0, attempt: crypto.randomUUID() },
+    [root],
+  )
+  const adaptive = {
+    ...session(1, automatic.prompt),
+    handoff: automatic.handoff,
+    access: automatic.access,
+  }
+  assert.equal(ciWork(project, run, [adaptive], [root])[0]?.kind, 'discussion')
+  for (const patch of [{ turn: 2 }, { limit: 2 }]) {
+    assert.deepEqual(
+      ciWork(project, run, [{ ...adaptive, handoff: { ...adaptive.handoff!, ...patch } }], [root]),
+      [],
+    )
+  }
   const request = turnRequest({ ...plan, root, turns: 0 }, [root])
   const task = { ...session(1, request.prompt), handoff: request.handoff, access: request.access }
   assert.deepEqual(ciWork(project, run, [task], [root]), [

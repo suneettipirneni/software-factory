@@ -1,11 +1,16 @@
 import { useEffect, useLayoutEffect, useRef, useSyncExternalStore } from 'react'
+import { useProjectWork } from '../production/ProjectWork'
 import { toast } from 'sonner'
 import type { Task } from '../tasks/types'
 import { request } from '../workspace/storage'
 import { canGuide, ownsDraft, steeringDelivery, type ActiveComposer } from './steeringDelivery'
 
 const delivery = steeringDelivery()
-type Receipt = { status: 'pending' | 'accepted'; requestId: string }
+type Receipt = {
+  status: 'pending' | 'accepted'
+  requestId: string
+  memory?: { status: 'updated' | 'unconfirmed' | 'listed'; message: string }
+}
 
 // A final journal frame can contain both the receipt and turn completion.
 // The per-turn composer unmounts before its effect could see this frame.
@@ -33,6 +38,7 @@ export function useLiveSteering(
   owner: 'team' | 'inspector',
   draft?: string,
 ) {
+  const { run } = useProjectWork()
   const job = task.job
   const notice = 'steering-' + job
   const pending = useSyncExternalStore(delivery.subscribe, () => delivery.read(job))
@@ -90,7 +96,19 @@ export function useLiveSteering(
         text,
       })
       if (receipt.status === 'accepted' && receipt.requestId === attempt.requestId) {
-        return delivery.transition(job, { type: 'accept', attempt }) === 'accepted'
+        const accepted = delivery.transition(job, { type: 'accept', attempt }) === 'accepted'
+        if (receipt.memory && active.current?.job === job) {
+          if (receipt.memory.status === 'updated') void run({ type: 'read' })
+          const { status, message } = receipt.memory
+          if (status === 'unconfirmed')
+            toast.warning('Instruction sent. Memory unchanged.', { description: message })
+          else
+            toast.success(status === 'listed' ? 'Saved notes' : 'Instruction sent', {
+              description: message,
+              duration: status === 'listed' ? 10000 : 4000,
+            })
+        }
+        return accepted
       }
     } catch (error) {
       if (error instanceof Error && !(error instanceof TypeError || error instanceof SyntaxError)) {

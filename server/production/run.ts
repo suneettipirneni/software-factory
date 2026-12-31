@@ -1,3 +1,4 @@
+import { localApiEnabled } from './localApi.ts'
 import { reviewJourneys } from './productReview.ts'
 import type { checkJourney, BrowserRun } from './qaSession.ts'
 import { assessAcceptance, reviewedDocument } from './acceptance.ts'
@@ -80,33 +81,21 @@ export async function execute(state: ProductionState, assignment: Assignment, ru
   }
   const ticket = assignment.item
   if (ticket.conversational && ticket.crew) ticket.productReviewRequired = true
-  if (assignment.kind === 'browser') {
-    const { html, patch, report } = await reviewedDocument(ticket, run)
-    check()
-    const finding = await reviewJourneys(
-      ticket,
-      report.candidate,
-      html,
-      run,
-      ticket.pendingBrowser?.repeat,
-      ticket.pendingBrowser?.repeatNarrow,
-    )
-    check()
-    if (ticket.qaBrowser) Object.assign(ticket.qaBrowser, finding)
-    if (finding.verdict !== 'passed' || !ticket.qaBrowser) {
-      moveTicket(ticket, 'fail')
-      ticket.error = finding.summary
-      if (finding.verdict === 'failed') {
-        delete ticket.pendingBrowser
-        ticket.acceptance = { ...report, ready: false, summary: finding.summary }
-      }
-      return
-    }
-    delete ticket.pendingBrowser
-    queue(state, ticket, patch)
-    moveTicket(ticket, 'pass')
-    return
-  }
+  if (
+    assignment.kind === 'research' &&
+    ticket.conversational &&
+    ticket.crew &&
+    localApiEnabled() &&
+    /\b(?:from scratch|greenfield|new (?:app|project|full[- ]?stack|web app))\b/i.test(
+      ticket.claim,
+    ) &&
+    /\bsqlite\b/i.test(ticket.claim) &&
+    /\bnode(?:\.js)?\b/i.test(ticket.claim) &&
+    /\b(?:full[- ]?stack|backend|http server)\b/i.test(ticket.claim)
+  )
+    ticket.localApiRequired = true
+  let resumed = assignment.kind === 'browser' ? await reviewedDocument(ticket, run) : undefined
+  check()
   const { base: commit, models, verify } = ticket
   const feedback = correction(state, ticket)
   const seed = ticket.previous
@@ -128,7 +117,7 @@ export async function execute(state: ProductionState, assignment: Assignment, ru
   }
   const task = [
     taskBrief(ticket),
-    advice(cwd),
+    advice(cwd, ticket.claim),
     feedback,
     'Read-only Lead report. Use as context within the original scope.',
     ticket.plan,
@@ -150,7 +139,8 @@ export async function execute(state: ProductionState, assignment: Assignment, ru
   ]
     .filter(Boolean)
     .join('\n\n')
-  const mode = assignment.kind
+  const mode = assignment.kind === 'browser' ? 'split' : assignment.kind
+  const requiredCases = new Set<string>()
   let pendingSlots = 0
   const compare = (draft = seed, finding = '') =>
     run.compare({
@@ -166,6 +156,7 @@ export async function execute(state: ProductionState, assignment: Assignment, ru
       verify,
       models,
       seed: draft,
+      requiredCases: [...requiredCases],
       specialties:
         ticket.crew &&
         [
@@ -191,7 +182,7 @@ export async function execute(state: ProductionState, assignment: Assignment, ru
       },
       onProgress: progress,
     })
-  let result = await compare()
+  let result = resumed ? ticket.result! : await compare()
   check()
   if (assignment.kind === 'research') ticket.research = result
   else ticket.result = result
@@ -200,45 +191,62 @@ export async function execute(state: ProductionState, assignment: Assignment, ru
     note(state, 'Recorded failures during ' + assignment.kind, ticket.id, { failures })
   if (result.verdict === 'blocked') {
     moveTicket(ticket, 'fail')
-    ticket.error = 'Neither version passed after two rounds. Review the failed checks or retry.'
+    ticket.error =
+      result.assessment.split('\n').at(-1) ||
+      'Neither version passed. Review the failed checks or retry.'
   } else if (assignment.kind === 'research') moveTicket(ticket, 'measured')
   else if (ticket.conversational && ticket.crew) {
-    let repeat: string | undefined
-    let repeatNarrow = false
-    for (let attempt = 0; attempt < 2; attempt++) {
+    const pending = ticket.pendingBrowser
+    const rechecks =
+      pending?.rechecks?.slice() ??
+      (pending?.repeat ? [{ summary: pending.repeat, narrow: !!pending.repeatNarrow }] : [])
+    const unresolved = new Set<string>()
+    for (;;) {
+      check()
+      signal.throwIfAborted()
       ticket.turn = {
         kind: 'acceptance',
         agents: ticket.crew.quality ? [ticket.crew.quality.id] : [],
       }
-      progress((ticket.crew.quality?.name ?? 'QA') + ' is checking the result against your request')
+      if (!resumed)
+        progress(
+          (ticket.crew.quality?.name ?? 'QA') + ' is checking the result against your request',
+        )
       delete ticket.productReview
-      const { report, patch, html } = await assessAcceptance(ticket, result, run)
+      const { report, patch, html, server } =
+        resumed ?? (await assessAcceptance(ticket, result, run))
+      resumed = undefined
       check()
       if (html) {
-        ticket.pendingBrowser = { candidate: report.candidate, repeat, repeatNarrow }
+        ticket.pendingBrowser = { candidate: report.candidate, rechecks: rechecks.slice() }
         ticket.acceptance = report
-        const finding = await reviewJourneys(
-          ticket,
-          report.candidate,
-          html,
-          run,
-          repeat,
-          repeatNarrow,
-        )
-        check()
-        if (ticket.qaBrowser) Object.assign(ticket.qaBrowser, finding)
-        if (finding.verdict === 'inconclusive' || !ticket.qaBrowser) {
-          moveTicket(ticket, 'fail')
-          ticket.error = finding.summary
-          return
+        // Replay every previously observed interaction on the selected patch.
+        // A later failure must not displace an earlier obligation.
+        for (const prior of rechecks.length ? rechecks : [undefined]) {
+          const finding = await reviewJourneys(
+            ticket,
+            report.candidate,
+            html,
+            { ...run, server },
+            prior?.summary,
+            prior?.narrow,
+          )
+          check()
+          if (ticket.qaBrowser) Object.assign(ticket.qaBrowser, finding)
+          if (finding.verdict === 'inconclusive' || !ticket.qaBrowser) {
+            moveTicket(ticket, 'fail')
+            ticket.error = finding.summary
+            return
+          }
+          if (finding.verdict === 'failed') {
+            report.ready = false
+            report.summary = finding.summary
+            break
+          }
         }
         delete ticket.pendingBrowser
-        if (finding.verdict === 'failed') {
-          report.ready = false
-          report.summary = finding.summary
-        }
       }
-      if (!html && report.ready && !repeat) {
+      if (!html && report.ready && !rechecks.length) {
         const reviewer = ticket.crew.reviewers[0]
         ticket.turn = { kind: 'adversary', agents: reviewer ? [reviewer.id] : [] }
         progress(
@@ -257,9 +265,10 @@ export async function execute(state: ProductionState, assignment: Assignment, ru
         if (!challenged.ready) {
           report.ready = false
           report.summary = challenged.summary
+          if (challenged.blocked) report.blocked = true
         } else report.caveat ??= challenged.caveat
       }
-      if (!html && repeat && report.ready) {
+      if (!html && rechecks.length && report.ready) {
         moveTicket(ticket, 'fail')
         ticket.error =
           'The revised app is missing its preview. QA could not repeat the failed check.'
@@ -271,39 +280,59 @@ export async function execute(state: ProductionState, assignment: Assignment, ru
         moveTicket(ticket, 'pass')
         break
       }
-      // One scoped repair for a concrete QA gap. A failed interactive
-      // journey additionally requires a repeat of that exact interaction.
-      if (attempt === 0) {
-        const browser = ticket.qaBrowser?.verdict === 'failed'
-        const stage =
-          ticket.productReview?.verdict === 'failed'
-            ? 'Product review'
-            : browser
-              ? 'Browser QA'
-              : 'Acceptance review'
-        ;(ticket.attempts ??= []).push({ stage, error: report.summary, result })
-        if (browser) {
-          repeat = report.summary
-          repeatNarrow = ticket.productReview?.mode === 'narrow'
-        }
-        delete ticket.acceptance
-        delete ticket.productReview
-        delete ticket.qaBrowser
-        delete ticket.result
-        delete ticket.turn
-        progress(
-          (ticket.crew.quality?.name ?? 'QA') +
-            ' sent a correction to engineering · ' +
-            report.summary,
-        )
-        result = await compare(patch, report.summary)
-        check()
-        ticket.result = result
-        if (result.verdict !== 'blocked') continue
+      const browser =
+        ticket.qaBrowser?.verdict === 'failed'
+          ? ticket.qaBrowser.narrow
+            ? 'narrow'
+            : 'desktop'
+          : undefined
+      const stage =
+        ticket.productReview?.verdict === 'failed'
+          ? 'Product review'
+          : browser
+            ? 'Browser QA'
+            : 'Acceptance review'
+      const gap = JSON.stringify([stage, browser, report.summary.trim().toLowerCase()])
+      if (report.blocked || unresolved.has(gap)) {
+        moveTicket(ticket, 'fail')
+        ticket.error = report.summary
+        return
       }
-      moveTicket(ticket, 'fail')
-      ticket.error = report.summary
-      return
+      unresolved.add(gap)
+      ;(ticket.attempts ??= []).push({
+        stage,
+        error: report.summary,
+        result,
+        candidate: report.candidate,
+        browser,
+      })
+      if (browser) rechecks.push({ summary: report.summary, narrow: browser === 'narrow' })
+      for (const check of result.evidence)
+        if (check.candidate === report.candidate) {
+          for (const name of check.failedCases ?? []) requiredCases.add(name)
+          for (const name of check.replayed ?? []) requiredCases.add(name)
+        }
+      delete ticket.acceptance
+      delete ticket.productReview
+      delete ticket.qaBrowser
+      delete ticket.result
+      delete ticket.turn
+      progress(
+        (ticket.crew.quality?.name ?? 'QA') +
+          ' sent a correction to engineering · ' +
+          report.summary,
+      )
+      result = await compare(patch, report.summary)
+      check()
+      ticket.result = result
+      const failures = failureNames(result.evidence, ticket.budget)
+      if (failures.length)
+        note(state, 'Recorded failures during correction', ticket.id, { failures })
+      if (result.verdict === 'blocked') {
+        moveTicket(ticket, 'fail')
+        ticket.error = result.assessment.split('\n').at(-1) || report.summary
+        return
+      }
     }
   } else if (result.verdict === 'tie' && !sharedPatch(result)) moveTicket(ticket, 'tie')
   else {

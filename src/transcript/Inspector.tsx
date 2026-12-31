@@ -1,3 +1,4 @@
+import { memoryIntent, resolveMemory } from '../../shared/production/memoryConversation'
 import { useProjectWork } from '../production/ProjectWork'
 import { fromTask } from '../goals/origins'
 import { sessionBrief } from '../goals/sessionBrief'
@@ -265,6 +266,9 @@ export function Inspector({
     task.resumable &&
     !replacement
   const steerable = live && task.job && task.steerableJob === task.job && !file
+  const memory = steerable ? memoryIntent(text) : undefined
+  const preview =
+    memory && work.data?.experience && resolveMemory(memory, work.data.experience.preferences)
   const clearDraft = useCallback(
     (sent: string) => {
       if (drafts.get(task.id) === sent) setText('')
@@ -779,6 +783,35 @@ export function Inspector({
                       </div>
                     ))}
                   </div>
+                </div>
+              )}
+              {preview && (
+                <div
+                  role="status"
+                  className="max-h-[18dvh] overflow-auto px-3 pt-2 text-xs wrap-anywhere text-muted-foreground"
+                >
+                  {preview.phase === 'rejected'
+                    ? 'Steer only · ' + preview.reason
+                    : preview.phase === 'choose'
+                      ? 'Steer only · Specify the exact note or choose one in Team.'
+                      : preview.phase === 'list'
+                        ? 'Saved notes · Steering still sends your question to the agent'
+                        : preview.phase === 'forget'
+                          ? 'Steer and forget · ' + preview.original.text
+                          : 'Steer and ' +
+                            (preview.phase === 'save' ? 'remember' : 'update') +
+                            ' · ' +
+                            (preview.note.scope === 'project'
+                              ? 'This project'
+                              : 'Across projects') +
+                            ' · ' +
+                            preview.note.text}
+                  {(preview.phase === 'choose' || preview.phase === 'list') &&
+                    preview.notes.map((n) => (
+                      <p key={n.id}>
+                        {n.scope === 'project' ? 'This project' : 'Across projects'} · {n.text}
+                      </p>
+                    ))}
                 </div>
               )}
               <PromptInputBody>

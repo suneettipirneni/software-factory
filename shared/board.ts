@@ -19,7 +19,26 @@ const comment = z
   .max(2000)
   .refine((value) => value.trim().length > 0, 'Write a comment first.')
 const id = text(200)
+export const resolutions = ['completed', 'not-planned', 'duplicate'] as const
+const unique = (items: string[]) => new Set(items).size === items.length
+const issueId = text(200).regex(/^ISS-[1-9]\d*$/)
+const tracker = {
+  labels: z
+    .array(text(50))
+    .max(30)
+    .refine(
+      (items) => unique(items.map((label) => label.toLowerCase())),
+      'Choose each label once.',
+    ),
+  milestone: text(100),
+  parent: issueId,
+  blockedBy: z.array(issueId).max(100).refine(unique, 'Choose each dependency once.'),
+  due: z.iso.date(),
+  resolution: z.enum(resolutions),
+  duplicateOf: issueId,
+}
 const fields = {
+  ...tracker,
   title,
   description,
   kind: z.enum(kinds),
@@ -34,6 +53,13 @@ const fields = {
 const changes = z
   .strictObject({
     ...fields,
+    labels: tracker.labels.nullable(),
+    milestone: tracker.milestone.nullable(),
+    parent: tracker.parent.nullable(),
+    blockedBy: tracker.blockedBy.nullable(),
+    due: tracker.due.nullable(),
+    resolution: tracker.resolution.nullable(),
+    duplicateOf: tracker.duplicateOf.nullable(),
     description: description.nullable(),
     assignee: id.nullable(),
     epic: id.nullable(),
@@ -50,7 +76,18 @@ export const boardAction = z.discriminatedUnion('type', [
     .partial()
     .extend({ type: z.literal('create'), title, source: text(512).optional() }),
   z.strictObject({ type: z.literal('update'), id, changes }),
+  z.strictObject({
+    type: z.literal('bulk'),
+    ids: z.array(issueId).min(1).refine(unique, 'Choose each issue once.'),
+    changes,
+  }),
   z.strictObject({ type: z.literal('comment'), id, text: comment }),
+  z.strictObject({
+    type: z.literal('editComment'),
+    id,
+    index: z.int().nonnegative(),
+    text: comment,
+  }),
   z.strictObject({ type: z.literal('epic'), title, description: description.optional() }),
   z.strictObject({
     type: z.literal('sprint'),
@@ -72,6 +109,9 @@ export type Sprint = {
   phase: 'planned' | 'active' | 'closed'
   ends?: string
 }
+export type BoardActor =
+  string | { actor: string; actorId: string; role: ReturnType<typeof agentRole> }
+
 export type Issue = {
   id: string
   title: string
@@ -79,6 +119,13 @@ export type Issue = {
   kind: (typeof kinds)[number]
   priority: (typeof priorities)[number]
   column: Column
+  labels?: string[]
+  milestone?: string
+  parent?: string
+  blockedBy?: string[]
+  due?: string
+  resolution?: (typeof resolutions)[number]
+  duplicateOf?: string
   blocked?: string
   assignee?: string
   epic?: string
@@ -91,7 +138,15 @@ export type Issue = {
   deliveryBlock?: string
   deliveryPhase?: Ticket['phase']
   deliveryChanges?: Ticket['clarifications']
-  history: { at: number; actor: string; text: string; comment?: true }[]
+  history: {
+    at: number
+    actor: string
+    actorId?: string
+    role?: ReturnType<typeof agentRole>
+    text: string
+    comment?: true
+    edits?: { at: number; text: string }[]
+  }[]
 }
 export type Board = { revision: number; issues: Issue[]; epics: Epic[]; sprints: Sprint[] }
 export function emptyBoard(): Board {
@@ -107,11 +162,20 @@ function find<T extends { id: string }>(rows: T[], id: string): T {
 export function issueSnapshot({ title, description, assignee }: Issue) {
   return { title, description, assignee }
 }
+export function issueBlockers<T extends Pick<Issue, 'blockedBy'>>(board: Board, issue: T): Issue[] {
+  if (!issue.blockedBy?.length) return []
+  const ids = new Set(issue.blockedBy)
+  return board.issues.filter((item) => ids.has(item.id) && item.column !== 'done')
+}
+
 export function availableIssue(board: Board, code: string) {
   const issue = find(board.issues, code)
   if (issue.ticket) throw Error('This issue already has a linked comparison.')
   if (issue.column === 'done') throw Error('Reopen this issue before starting work.')
   if (issue.blocked) throw Error('Clear the blocker on ' + code + ' before starting.')
+  const pending = issueBlockers(board, issue)
+  if (pending.length)
+    throw Error('Resolve ' + pending.map((i) => i.id).join(', ') + ' before starting ' + code + '.')
   return issue
 }
 
@@ -128,10 +192,11 @@ function newIssue(board: Board, title: string): Issue {
   }
 }
 
-function record(issue: Issue, at: number, actor: string, text: string, comment?: true): Issue {
+function record(issue: Issue, at: number, actor: BoardActor, text: string, comment?: true): Issue {
+  const by = typeof actor === 'string' ? { actor } : actor
   return {
     ...issue,
-    history: [...issue.history, { at, actor, text, ...(comment ? { comment } : {}) }],
+    history: [...issue.history, { at, ...by, text, ...(comment ? { comment } : {}) }],
   }
 }
 
@@ -148,21 +213,23 @@ function patchIssue(
   patch: z.infer<typeof changes>,
   agents: RecordItem[],
   now: number,
-  actor: string,
+  actor: BoardActor,
   creating = false,
 ) {
   const next = { ...issue }
   const log: string[] = []
   if (creating) log.push('Created ' + issue.id)
   for (const key of Object.keys(patch) as (keyof typeof patch)[]) {
-    const value = patch[key]
+    const input = patch[key]
+    const value = Array.isArray(input) && !input.length ? null : input
     if (value === undefined) continue
     if ((value ?? undefined) === issue[key]) continue
-    if (key === 'column' && issue.ticket)
+    if (Array.isArray(value) && JSON.stringify(value) === JSON.stringify(issue[key])) continue
+    if (issue.ticket && (key === 'column' || key === 'resolution' || key === 'duplicateOf'))
       throw Error(
         'Linked issues follow their comparison. Review the delivery to change its status.',
       )
-    let label = String(value)
+    let label = Array.isArray(value) ? value.join(', ') : String(value)
     if (key === 'assignee') {
       if (issue.ticket) next.manualAssignee = true
       if (value !== null) {
@@ -183,16 +250,98 @@ function patchIssue(
     if (value === null && key === 'description') next.description = ''
     else if (value === null) delete next[key]
     else Object.assign(next, { [key]: value })
+    const field = key === 'blockedBy' ? 'Blocked by' : key === 'duplicateOf' ? 'Duplicate of' : key
     if (key === 'description') log.push('Updated description')
-    else if (value === null) log.push('Cleared ' + key)
-    else log.push(key + ' → ' + label)
+    else if (value === null)
+      log.push(
+        'Cleared ' +
+          (key === 'blockedBy' ? 'dependencies' : key === 'duplicateOf' ? 'duplicate link' : key),
+      )
+    else
+      log.push(
+        field + ' → ' + (key === 'resolution' && label === 'not-planned' ? 'not planned' : label),
+      )
   }
   if (!log.length) return issue
+  if (next.column !== 'done') {
+    if (patch.resolution || patch.duplicateOf)
+      throw Error('Only closed issues can have a resolution.')
+    if (issue.column === 'done') log.push('Reopened')
+    delete next.resolution
+    delete next.duplicateOf
+  } else if (!issue.ticket) {
+    if (!next.resolution) {
+      next.resolution = 'completed'
+      log.push('Completed')
+    }
+    if (next.resolution === 'duplicate') {
+      if (!next.duplicateOf) throw Error('Choose the original issue for this duplicate.')
+    } else {
+      if (patch.duplicateOf) throw Error('Only duplicates can link to an original issue.')
+      delete next.duplicateOf
+    }
+  }
   if (next.blocked && next.column === 'done')
     throw Error('Clear the blocker before marking the issue done.')
   if (next.column !== 'done' && next.sprint && find(board.sprints, next.sprint).phase === 'closed')
     throw Error('Remove the closed sprint before reopening this issue.')
   return record(next, now, actor, log.join(' · '))
+}
+
+// A parent may wait on a child, so hierarchy and blocking links are separate
+// graphs. Validate the whole proposed batch before publishing any history.
+function validateLinks(issues: Issue[], links: (issue: Issue) => string[]) {
+  const remaining = new Map<string, number>()
+  const incoming = new Map<string, string[]>()
+  const roots: string[] = []
+  for (const issue of issues) {
+    const targets = links(issue)
+    if (!targets.length) roots.push(issue.id)
+    remaining.set(issue.id, targets.length)
+    for (const target of targets) {
+      if (target === issue.id) throw Error('An issue cannot link to itself.')
+      const sources = incoming.get(target) ?? []
+      sources.push(issue.id)
+      incoming.set(target, sources)
+    }
+  }
+  for (const target of incoming.keys())
+    if (!remaining.has(target)) throw Error('Unknown board item ' + target + '.')
+  for (const root of roots) {
+    for (const id of incoming.get(root) ?? []) {
+      const count = remaining.get(id)! - 1
+      remaining.set(id, count)
+      if (!count) roots.push(id)
+    }
+  }
+  if (roots.length !== issues.length) throw Error('Circular issue links are not allowed.')
+}
+
+function publishIssues(board: Board, issues: Issue[]) {
+  const next = { ...board, revision: board.revision + 1, issues }
+  const changed = issues.filter((item, index) => item !== board.issues[index])
+  if (!changed.length) return board
+  if (changed.some((item) => item.parent))
+    validateLinks(issues, (item) => (item.parent ? [item.parent] : []))
+  if (changed.some((item) => item.blockedBy || item.duplicateOf))
+    validateLinks(issues, (item) => [
+      ...(item.blockedBy ?? []),
+      ...(item.duplicateOf ? [item.duplicateOf] : []),
+    ])
+  const before = new Map(board.issues.map((item) => [item.id, item]))
+  for (const item of changed) {
+    const previous = before.get(item.id)
+    const starting = item.column === 'doing' && previous?.column !== 'doing'
+    const closing =
+      item.column === 'done' &&
+      item.resolution === 'completed' &&
+      (previous?.column !== 'done' ||
+        previous.resolution !== item.resolution ||
+        previous.blockedBy !== item.blockedBy)
+    if ((starting || closing) && issueBlockers(next, item).length)
+      throw Error('Resolve the blocking issues on ' + item.id + ' first.')
+  }
+  return next
 }
 
 function checkTitle(items: (Epic | Sprint)[], title: string, current?: Epic | Sprint) {
@@ -205,7 +354,7 @@ export function applyBoard(
   action: BoardAction,
   agents: RecordItem[],
   now: number,
-  actor: string,
+  actor: BoardActor,
 ): Board {
   const event = boardAction.parse(action)
   const revision = board.revision + 1
@@ -215,16 +364,38 @@ export function applyBoard(
       const issue = newIssue(board, title)
       if (source) issue.source = source
       const next = patchIssue(board, issue, patch, agents, now, actor, true)
-      return { ...board, revision, issues: [...board.issues, next] }
+      return publishIssues(board, [...board.issues, next])
+    }
+    case 'bulk':
+    case 'update': {
+      const ids = new Set(event.type === 'bulk' ? event.ids : [event.id])
+      const issues = board.issues.map((row) =>
+        ids.delete(row.id) ? patchIssue(board, row, event.changes, agents, now, actor) : row,
+      )
+      if (ids.size) throw Error('Unknown board item ' + [...ids][0] + '.')
+      return publishIssues(board, issues)
     }
     case 'comment':
-    case 'update': {
+    case 'editComment': {
       const issue = find(board.issues, event.id)
-      const next =
-        event.type === 'comment'
-          ? record(issue, now, actor, event.text, true)
-          : patchIssue(board, issue, event.changes, agents, now, actor)
-      if (next === issue) return board
+      let next: Issue
+      if (event.type === 'comment') next = record(issue, now, actor, event.text, true)
+      else {
+        const entry = issue.history[event.index]
+        const owns =
+          typeof actor === 'string'
+            ? !entry?.actorId && entry?.actor === actor
+            : entry?.actorId === actor.actorId
+        if (!entry?.comment || !owns) throw Error('Only the author can edit a comment.')
+        if (entry.text === event.text) return board
+        const history = [...issue.history]
+        history[event.index] = {
+          ...entry,
+          text: event.text,
+          edits: [...(entry.edits ?? []), { at: now, text: entry.text }],
+        }
+        next = { ...issue, history }
+      }
       return { ...board, revision, issues: board.issues.map((row) => (row === issue ? next : row)) }
     }
     case 'epic':
@@ -367,12 +538,13 @@ export function landingBlocker(
   tickets: Ticket[],
   landing: readonly string[],
 ) {
-  if (!board?.issues.some((issue) => issue.blocked)) return
+  if (!board?.issues.some((issue) => issue.blocked || issue.blockedBy?.length)) return
   for (const { code, ids } of comparisons(tickets)) {
     if (!ids.some((id) => landing.includes(id))) continue
     const blocker = board.issues.find(
       (issue) =>
-        issue.blocked && (issue.id === code || (issue.ticket && ids.includes(issue.ticket))),
+        (issue.id === code || (issue.ticket && ids.includes(issue.ticket))) &&
+        (issue.blocked || issueBlockers(board, issue).length > 0),
     )
     if (blocker) return blocker
   }
@@ -468,6 +640,12 @@ export function reconcileBoard(
       deliveryChanges,
       deliveryPhase: ticket.phase,
     }
+    if (column === 'done') card.resolution = 'completed'
+    else {
+      if (issue.column === 'done') changes.push('Reopened')
+      delete card.resolution
+    }
+    delete card.duplicateOf
     if (!existing && !manual) card.kind = ticket.audit ? 'bug' : 'story'
     if (issue.ticket !== ticket.id) {
       changes.push(issue.ticket ? 'Linked correction' : 'Linked comparison')

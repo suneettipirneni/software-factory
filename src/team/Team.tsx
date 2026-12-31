@@ -1,3 +1,4 @@
+import { usePersonnel } from './Personnel'
 import { useBoard } from '../board/useBoard'
 import { boardIntent } from '../../shared/boardIntent'
 import { direction, steeringTarget } from './steering'
@@ -5,9 +6,9 @@ import { staffProject } from '../../shared/production/staffing'
 import { AgentQuestion } from './AgentQuestion'
 import { parseQuestion } from '../../shared/production/questions'
 import { ProjectPeople } from './ProjectPeople'
-import { leadQuestion, maxRevisionTurns } from '../../shared/production/contracts'
+import { leadQuestion } from '../../shared/production/contracts'
 import { useLeadReply } from '../production/Clarifications'
-import { memoryRequest } from '../../shared/production/learning'
+import { useMemoryConversation } from './MemoryConversation'
 import { ProjectError, useProjectWork } from '../production/ProjectWork'
 import { ChatGoal, useChatGoal } from './ChatGoal'
 import { confirmation, stopRequest } from '../../shared/production/confirmation'
@@ -432,10 +433,6 @@ export function Team({
       : undefined
   const origin = threadGoal && currentSource(threadGoal, team.posts)
   const orphan = !!parent && !open
-  const ask =
-    !orphan && !privateChat && !pending
-      ? channelAsk(repo, channel, draft, agents, !!checkout, !!team.live && (!canQueue || !!parent))
-      : undefined
   const relays = inbox.relays
   const recent =
     !parent && !privateChat ? recentAnswers(repo, channel, relays.parents, relays.recipients) : []
@@ -457,6 +454,28 @@ export function Team({
           (g) =>
             g.repo === repo && chat.deliveries.some((d) => d.goal === g.id) && waitingQuestion(g),
         ))
+  const personnel = usePersonnel(
+    checkout &&
+      !orphan &&
+      !pending &&
+      !threadGoal &&
+      !replyingTo &&
+      !rowDraft?.answerTo &&
+      !rowDraft?.quoted &&
+      !rowDraft?.locations?.length &&
+      !possibleDuplicate &&
+      !waitingForAnswer
+      ? rowDraft
+      : undefined,
+    library,
+    pool,
+    person,
+    () => composer.current?.focus(),
+  )
+  const ask =
+    !personnel && !orphan && !privateChat && !pending
+      ? channelAsk(repo, channel, draft, agents, !!checkout, !!team.live && (!canQueue || !!parent))
+      : undefined
   const latest =
     !search && !pinned && !live && recent[0] && recent[0].answer === scope.at(-1)
       ? recent[0]
@@ -539,7 +558,14 @@ export function Team({
   )
   const leadTicket = questions?.length === 1 ? questions[0].ticket : undefined
   const leadReply = useLeadReply(leadTicket)
-  const intent = boardIntent(draft) ? undefined : direction(draft, leadTicket)
+  const intent =
+    personnel ||
+    boardIntent(
+      draft,
+      agents.map((a) => a.name),
+    )
+      ? undefined
+      : direction(draft, leadTicket)
   const redirection = intent === 'ask' ? undefined : intent
   const [ordinary, setOrdinary] = useState<string>()
   const leadTarget = leadTicket && steeringTarget(leadTicket)
@@ -594,6 +620,7 @@ export function Team({
       ),
       desk.data?.experience?.stack ?? [],
       desk.data?.staffing,
+      desk.data?.experience?.skills,
     )
     const result = await run(
       stopping
@@ -632,19 +659,27 @@ export function Team({
     set(value)
     requestAnimationFrame(() => composer.current?.focus())
   }
-  const memory =
-    checkout &&
-    !replying &&
-    !pending &&
-    !replyingTo &&
-    !rowDraft?.answerTo &&
-    !possibleDuplicate &&
-    !orphan &&
-    !waitingForAnswer
-      ? memoryRequest(draft)
-      : undefined
+  const localMemory = useMemoryConversation(
+    key,
+    rowDraft,
+    !!checkout &&
+      !personnel &&
+      !replying &&
+      !pending &&
+      !replyingTo &&
+      !rowDraft?.answerTo &&
+      !rowDraft?.quoted &&
+      !rowDraft?.locations?.length &&
+      !possibleDuplicate &&
+      !orphan &&
+      !waitingForAnswer,
+    privateChat,
+    () => composer.current?.focus(),
+  )
+  const memory = localMemory.intent
+  const memoryOnly = localMemory.only || !!personnel
   const automatic =
-    replying || typed || memory
+    replying || typed || memoryOnly
       ? undefined
       : (quotedGoal ??
         (checkout &&
@@ -736,7 +771,11 @@ export function Team({
     inDiscussion && live.previous !== undefined
       ? previousAssignment(live, posts, tasks)?.reply
       : undefined
-  const guiding = inDiscussion && team.canGuide && !live.canceled && live.turns + 1 < live.limit
+  const guiding =
+    inDiscussion &&
+    team.canGuide &&
+    !live.canceled &&
+    (live.limit === null || live.turns + 1 < live.limit)
   const stopReply = live && (
     <Button
       size="xs"
@@ -855,7 +894,23 @@ export function Team({
     if (choice === 'accept') void chatGoal.start(confirmedGoal(chatGoal.offer, post), configure)
   }
   function send(run?: Plan, channelSend = false) {
-    if (privateChat && !memory) {
+    if (localMemory.blocked) return
+    if (personnel && rowDraft && !run) {
+      void personnel.apply().then((result) => {
+        if (!result) return
+        const post = team.post({ author: 'You', channel, repo, body: rowDraft.body.trim(), parent })
+        team.post({ author: 'Factory', channel, repo, body: result, parent: parent ?? post.id })
+        sentHere.current = { key, id: post.id }
+        if (team.posting(rowDraft)) void team.acknowledge(rowDraft)
+        toast.success(result)
+      })
+      return
+    }
+    if (rowDraft && memory?.type === 'list') {
+      if (team.discardDraft(rowDraft)) localMemory.list()
+      return
+    }
+    if (privateChat && !memoryOnly) {
       if (dm.phase !== 'ready' || interrupted) return
       channelSend = true
       run = dm.plan
@@ -883,7 +938,16 @@ export function Team({
     sentHere.current = { key, id: root.id }
     selectReply(undefined)
     if (rowDraft.answerTo) steering.select({ phase: 'idle' })
-    if (run && channelSend && !memory && !root.quoted && boardIntent(root.body)) {
+    if (
+      run &&
+      channelSend &&
+      !memory &&
+      !root.quoted &&
+      boardIntent(
+        root.body,
+        agents.map((a) => a.name),
+      )
+    ) {
       void board.manage(root.id).then((receipt) => {
         if (!receipt) {
           toast.error('Board change unconfirmed. Check the board before trying again.')
@@ -914,18 +978,39 @@ export function Team({
         toggle(false)
       }
     }
-    if (memory)
-      void workbench.run({ type: 'remember', post: root.id }).then((saved) => {
-        if (saved)
-          toast.success(
-            memory.type === 'forget'
-              ? 'Memory updated'
-              : memory.scope === 'project'
-                ? 'Remembered in this project'
-                : 'Remembered across projects',
-          )
-        else toast.error('Message posted. Memory update unconfirmed.')
-      })
+    const decision = localMemory.decision
+    if (
+      memory &&
+      decision &&
+      !root.quoted &&
+      decision.phase !== 'rejected' &&
+      decision.phase !== 'choose' &&
+      decision.phase !== 'list'
+    ) {
+      void workbench
+        .run({
+          type: 'remember',
+          post: root.id,
+          expected: root.body,
+          target: decision.phase === 'save' ? undefined : decision.original.id,
+        })
+        .then((saved) => {
+          if (saved)
+            toast.success(
+              decision.phase === 'forget'
+                ? 'Memory removed'
+                : decision.phase === 'update'
+                  ? 'Memory updated'
+                  : decision.note.scope === 'project'
+                    ? 'Remembered in this project'
+                    : 'Remembered across projects',
+            )
+          else
+            toast.error(
+              'Message posted. Memory update unconfirmed. Check Team memory before retrying.',
+            )
+        })
+    }
     void team.acknowledge(rowDraft)
     return root
   }
@@ -1724,7 +1809,8 @@ export function Team({
                   : saved.limit === 1
                     ? 'Reply paused'
                     : 'Discussion paused'}
-                {saved.limit > 1 && ` · Turn ${saved.turns + 1} of ${saved.limit}`} · Read-only
+                {saved.limit !== 1 && ` · Turn ${saved.turns + 1}`}
+                {saved.limit !== null && saved.limit > 1 && ` of ${saved.limit}`} · Read-only
               </span>
               <Button
                 size="xs"
@@ -2107,7 +2193,7 @@ export function Team({
               {checkout && <ProjectError />}
               {board.managing && (
                 <p className="team-banner text-xs" role="status">
-                  Your manager is checking the board…
+                  Checking the board…
                 </p>
               )}
               {!privateChat && !filtered && !parent && (
@@ -2265,9 +2351,10 @@ export function Team({
                                 session={current?.id}
                               />
                             )}
-                            {live.limit > 1 && (
+                            {live.limit !== 1 && (
                               <span>
-                                Turn {live.turns + 1} of {live.limit}
+                                Turn {live.turns + 1}
+                                {live.limit !== null && ' of ' + live.limit}
                               </span>
                             )}
                           </div>
@@ -2344,9 +2431,11 @@ export function Team({
                       {!live.canceled && (
                         <TypingIndicator name={speaker(live).agent.name} session={current?.id} />
                       )}
-                      {live.limit > 1 && (
+                      {live.limit !== 1 && (
                         <span className="shrink-0 tabular-nums">
-                          {live.turns + 1}/{live.limit}
+                          {live.limit === null
+                            ? 'Turn ' + (live.turns + 1)
+                            : live.turns + 1 + '/' + live.limit}
                         </span>
                       )}
                       <span className="truncate">
@@ -2529,13 +2618,7 @@ export function Team({
                     {automatic.reason} Post stays local.
                   </p>
                 )}
-                {memory && (
-                  <p role="status" className="px-2 text-xs text-muted-foreground">
-                    {memory.type === 'remember' ? 'Remember' : 'Forget'} {memory.kind} ·{' '}
-                    {memory.scope === 'personal' ? 'Across projects' : 'This project only'} · Manage
-                    in Knowledge
-                  </p>
-                )}
+                {personnel?.hint ?? localMemory.hint}
                 {suggestEdit && leadTicket && (
                   <div className="flex flex-wrap items-center gap-2 px-2 py-1 text-xs">
                     <span className="min-w-36 flex-1 wrap-anywhere">
@@ -2543,9 +2626,7 @@ export function Team({
                         ? 'Keep your change within 2,000 characters.'
                         : 'Enter sends a chat message. Add this to “' +
                           leadTicket.title +
-                          '” to restart with the change (up to ' +
-                          maxRevisionTurns +
-                          ' Codex turns).'}
+                          '” to restart with the change.'}
                     </span>
                     <Button
                       type="button"
@@ -2575,9 +2656,7 @@ export function Team({
                             : (redirection === 'revise'
                                 ? 'Revise this version and repeat the checks.'
                                 : 'Restart with your updated brief.') +
-                              ' Up to ' +
-                              maxRevisionTurns +
-                              ' Codex turns.'}
+                              ' You can stop at any time.'}
                       </p>
                     </div>
                     <Button size="sm" variant="ghost" onClick={() => setOrdinary(leadTarget)}>
@@ -2665,13 +2744,19 @@ export function Team({
                     holdSend || !!quotedGoal || !!waitingForAnswer || ask?.phase === 'ready'
                   }
                   direct={
-                    privateChat && !memory && !replying && !typed
+                    privateChat && !memoryOnly && !replying && !typed
                       ? canQueue
                         ? 'queue'
                         : 'send'
                       : undefined
                   }
-                  blocked={!memory && privateChat && (dm.phase !== 'ready' || interrupted)}
+                  teamAction={personnel?.label}
+                  memoryList={memory?.type === 'list'}
+                  blocked={
+                    personnel?.blocked ||
+                    localMemory.blocked ||
+                    (!memoryOnly && privateChat && (dm.phase !== 'ready' || interrupted))
+                  }
                   key={'composer:' + key}
                   composer={composer}
                   catalog={{

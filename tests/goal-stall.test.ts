@@ -521,3 +521,33 @@ test('a capped acceptance retry exhausts on its last cycle and a successful revi
     assert.equal(g.stall, undefined)
   }
 })
+
+test('a skipped Lead case stops unlimited cycles only when the unresolved set stops shrinking', () => {
+  for (const improving of [false, true]) {
+    const g = setup()
+    g.budget = null
+    g.baselinePolicy = 'observed-v2'
+    const names = ['checkout minimum', 'coupon']
+    g.steps.unshift({
+      ...step(1, 0),
+      role: 'Lead',
+      job: 'lead',
+      suites: [{ command: 'pnpm test', state: 'failed', cases: names }],
+    })
+    for (const [i, st] of g.steps.entries()) {
+      if (st.role !== 'Tester') continue
+      const passed = step(st.cycle, st.slot!)
+      passed.suites = [
+        {
+          command: 'pnpm test',
+          state: 'passed',
+          cases: improving && st.cycle === 2 ? ['coupon'] : [],
+        },
+      ]
+      g.steps[i] = passed
+    }
+    assert.ok(advance(g, step(2, 3)))
+    if (improving) assert.equal(g.cycle, 3)
+    else assert.match(g.stall?.evidence ?? '', /Missing named pass · checkout minimum/)
+  }
+})

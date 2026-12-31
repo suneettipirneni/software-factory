@@ -22,7 +22,8 @@ test('automatic review revises once and records a local decision without operato
   await expect(page.getByLabel('Success criteria')).toHaveValue(
     'Price is correct\nEmpty cart works',
   )
-  await expect(page.getByText(/Up to 11 turns/)).toBeVisible()
+  await expect(page.getByLabel('Maximum cycles')).toHaveText('No maximum')
+  await expect(page.getByText(/No maximum · Uses quota/)).toBeVisible()
   await page.getByRole('button', { name: 'Start goal' }).click()
   const approved = page.getByText('Automatically approved locally', { exact: true })
   await expect(approved).toBeVisible({ timeout: 32000 })

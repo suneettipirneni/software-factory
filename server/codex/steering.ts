@@ -9,6 +9,7 @@ type Pending = {
   key: string
   text: string
   blockerId?: string
+  accepted?: () => void
   timer: ReturnType<typeof setTimeout>
   resolve: () => void
   reject: (error: Error) => void
@@ -33,7 +34,7 @@ export function steering(
     string,
     { text: string; blockerId?: string } & ({ result: Promise<void> } | { error: Error })
   >()
-  function submit(key: string, text: string, blockerId?: string) {
+  function submit(key: string, text: string, blockerId?: string, accepted?: () => void) {
     const prior = receipts.get(key)
     if (prior) {
       if (prior.text !== text || prior.blockerId !== blockerId)
@@ -55,7 +56,7 @@ export function steering(
           new UnconfirmedSteer('Delivery unconfirmed. Check the transcript before sending again.'),
         )
       }, timeoutMs)
-      state = { phase: 'sending', timer, resolve, reject, key, text, blockerId }
+      state = { phase: 'sending', timer, resolve, reject, key, text, blockerId, accepted }
     })
     receipts.set(key, { text, result, blockerId })
     // The turn already owns the note. Never echo untrusted model text into an operator instruction.
@@ -106,7 +107,14 @@ export function steering(
       })
     if (blocker.phase === 'waiting' && blocker.id === pending.blockerId)
       blocker = { phase: 'clear' }
+    // Only the first verified journal write may trigger side effects, including
+    // when the HTTP request timed out and a late Codex receipt arrived.
     pending.resolve()
+    try {
+      pending.accepted?.()
+    } catch {
+      /* Steering is already journaled. */
+    }
   }
   function close() {
     if (state.phase === 'sending' || state.phase === 'uncertain') {
