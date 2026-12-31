@@ -75,3 +75,14 @@
 .settings-body [data-slot='switch']::after {
   inset-inline: -5px;
 }
+
+@media (max-width: 440px) {
+  .settings-body [role='tablist']:has([role='tab']:nth-child(4)) {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    height: auto;
+  }
+  .settings-body [role='tablist']:has([role='tab']:nth-child(4)) [role='tab'] {
+    min-height: 32px;
+  }
+}

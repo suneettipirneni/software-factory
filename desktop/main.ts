@@ -1,3 +1,5 @@
+import { appGrants } from './computer.ts'
+import { attachApps } from '../server/codex/computer.ts'
 import { desktopCodex } from '../shared/codexProfile.ts'
 import { desktopUpdates } from './updates.ts'
 import { buildFactory } from './sourceBuild.ts'
@@ -53,8 +55,10 @@ function folder(path: string) {
 async function prepare(target: Folder): Promise<Workspace> {
   const backend = await startFactory(target.path, 0, join(app.getAppPath(), 'dist'), codex)
   let candidate: BrowserWindow | undefined
+  let detachApps: (() => void) | undefined
   function dispose() {
     try {
+      detachApps?.()
       if (active?.window === candidate) active = undefined
       if (candidate && !candidate.isDestroyed()) candidate.destroy()
     } finally {
@@ -81,6 +85,46 @@ async function prepare(target: Folder): Promise<Workspace> {
       },
     })
     candidate = window
+    let generation = 0
+    const grants = appGrants(
+      (project) =>
+        active?.window === window &&
+        !window.isDestroyed() &&
+        isWorkspaceDocument(window.webContents.getURL(), backend.url) &&
+        backend.hasCheckout(project),
+      (path) => shell.openPath(path),
+    )
+    if (mac)
+      window.webContents.ipc.handle('factory:computer', async (event, action, project, id) => {
+        const frame = event.senderFrame
+        if (!frame || frame !== window.webContents.mainFrame || typeof project !== 'string')
+          throw Error('Inactive window.')
+        const state = grants.status(project)
+        if (action === 'status') return state
+        if (action === 'revoke' && typeof id === 'string') return grants.revoke(project, id)
+        if (action !== 'choose') throw Error('Unknown permission.')
+        if (!window.isVisible()) throw Error('Inactive window.')
+        const scope = generation
+        const address = frame.url
+        const selection = await dialog.showOpenDialog(window, {
+          title: 'Allow agents to open an application',
+          message:
+            'Agents in this project can open the selected app until the workspace closes. They cannot control its windows.',
+          buttonLabel: 'Allow opening',
+          defaultPath: '/Applications',
+          properties: ['openFile', 'noResolveAliases'],
+          filters: [{ name: 'Applications', extensions: ['app'] }],
+        })
+        if (
+          scope !== generation ||
+          window.isDestroyed() ||
+          frame !== window.webContents.mainFrame ||
+          address !== frame.url
+        )
+          throw Error('Workspace changed.')
+        if (selection.canceled || selection.filePaths.length !== 1) return grants.status(project)
+        return grants.choose(project, selection.filePaths[0])
+      })
     if (updatable)
       window.webContents.ipc.handle('factory:update', (event, action, sha) => {
         if (
@@ -121,12 +165,19 @@ async function prepare(target: Folder): Promise<Workspace> {
         )
           throw Error('Workspace changed while opening. Select the folder again.')
         active = { window, busy: backend.busy }
+        if (mac && staged) detachApps = attachApps(grants.host)
         staged = false
         if (window.isMinimized()) window.restore()
         window.show()
         window.focus()
       },
-      hide: () => window.hide(),
+      hide() {
+        // macOS retains this backend on window close. End native grants even
+        // though its jobs can continue, and invalidate any pending picker.
+        generation++
+        grants.clear()
+        window.hide()
+      },
       async drain() {
         window.setEnabled(false)
         try {

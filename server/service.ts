@@ -785,6 +785,15 @@ export async function startFactory(
   }, 10000)
   return {
     url: 'http://' + host,
+    hasCheckout(project: string) {
+      if (closed) return false
+      return [...contexts.values()].some((runtime) => {
+        const key = identity(runtime.cwd)
+        if (!key || checkoutId(runtime.cwd, key) !== project) return false
+        runtime.check()
+        return true
+      })
+    },
     busy: () =>
       [...contexts.values()].some(
         (c) =>

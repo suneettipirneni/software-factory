@@ -1,7 +1,8 @@
 import type { useCodexProfile } from './useCodexProfile'
 import { CodexProfile } from './CodexProfile'
+import { ComputerAccess } from './ComputerAccess'
 import { FactoryUpdate } from './FactoryUpdate'
-import { Boxes, Copy, Layers, Monitor, RefreshCw, SlidersHorizontal } from 'lucide-react'
+import { AppWindow, Boxes, Copy, Layers, Monitor, RefreshCw, SlidersHorizontal } from 'lucide-react'
 import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
 import { Switch } from '@/components/ui/switch'
@@ -63,6 +64,7 @@ export function Settings({
   close,
 }: Props) {
   const info = runner.info
+  const computer = window.factoryComputer
   const { layout, save } = desk
   const demo = tasks.filter((t) => t.source === 'Demo').length
   async function copy() {
@@ -113,7 +115,7 @@ export function Settings({
         </div>
         {info && !runner.error && <CodexProfile key={info.cwd} {...profile} />}
         <FactoryUpdate />
-        <Tabs defaultValue="floor">
+        <Tabs defaultValue="floor" key={computer && info?.checkoutId ? 'desktop' : 'browser'}>
           <TabsList className="w-full" aria-label="Settings categories">
             <TabsTrigger value="floor">
               <Boxes />
@@ -127,6 +129,12 @@ export function Settings({
               <Layers />
               Samples
             </TabsTrigger>
+            {computer && info?.checkoutId && (
+              <TabsTrigger value="computer">
+                <AppWindow />
+                Computer use
+              </TabsTrigger>
+            )}
           </TabsList>
           <TabsContent value="floor">
             <div className="preference">
@@ -185,6 +193,16 @@ export function Settings({
               change={samples}
             />
           </TabsContent>
+          {computer && info?.checkoutId && (
+            <TabsContent value="computer">
+              <ComputerAccess
+                key={info.checkoutId}
+                bridge={computer}
+                checkoutId={info.checkoutId}
+                project={info.project}
+              />
+            </TabsContent>
+          )}
         </Tabs>
       </div>
     </Dialog>
