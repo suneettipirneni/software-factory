@@ -1,10 +1,12 @@
 import { execFile } from 'node:child_process'
 import { promisify } from 'node:util'
+import { desktopCodex } from '../../shared/codexProfile.ts'
 import { codexProfile } from './home.ts'
 
 const execute = promisify(execFile)
 export async function inspectProfile(cwd: string, binary: string) {
   const { env, id } = codexProfile(cwd)
+  const launcher = desktopCodex.includes(binary) ? { launcher: binary } : {}
   try {
     await execute(binary, ['login', 'status'], {
       cwd,
@@ -14,13 +16,13 @@ export async function inspectProfile(cwd: string, binary: string) {
       killSignal: 'SIGKILL',
       windowsHide: true,
     })
-    return { id, phase: 'signed-in' } as const
+    return { id, ...launcher, phase: 'signed-in' } as const
   } catch (error) {
     // Neither stream is safe to return. Some CLI versions include account details.
     const { code, stderr } = error as { code?: number; stderr?: string }
     if (code === 1 && typeof stderr === 'string' && /not logged in/i.test(stderr))
-      return { id, phase: 'signed-out' } as const
-    return { id, phase: 'unknown' } as const
+      return { id, ...launcher, phase: 'signed-out' } as const
+    return { id, ...launcher, phase: 'unknown' } as const
   }
 }
 
@@ -55,7 +57,9 @@ export function profileLogin() {
         cwd,
         env,
         signal: stop,
-        timeout: 180000,
+        // The CLI owns the browser callback. Leave time for MFA and
+        // first-time onboarding instead of killing the listener mid-flow.
+        timeout: 15 * 60 * 1000,
         killSignal: 'SIGKILL',
         maxBuffer: 65536,
         windowsHide: true,

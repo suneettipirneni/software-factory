@@ -1,3 +1,4 @@
+import { desktopCodex } from '../shared/codexProfile.ts'
 import { desktopUpdates } from './updates.ts'
 import { buildFactory } from './sourceBuild.ts'
 import { desktopLifecycle, type Folder, type Workspace } from './lifecycle.ts'
@@ -41,13 +42,7 @@ const updates = desktopUpdates({
     })
   },
 })
-const codex =
-  [
-    '/Applications/ChatGPT.app/Contents/Resources/codex-cli/CodexCLI.app/Contents/MacOS/codex',
-    '/Applications/Codex.app/Contents/Resources/codex',
-    '/opt/homebrew/bin/codex',
-    '/usr/local/bin/codex',
-  ].find((file) => existsSync(file)) || 'codex'
+const codex = desktopCodex.find((file) => existsSync(file)) || 'codex'
 
 function folder(path: string) {
   const canonical = realpathSync(resolve(path))

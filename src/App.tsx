@@ -4,6 +4,7 @@ import { useProduction } from './production/useProduction'
 import { reviewItems } from './production/reviews'
 import type { Signal } from './production/Forms'
 import { goalStations } from './floor/goalStations'
+import { useCodexProfile } from './workspace/useCodexProfile'
 import { NewWork } from './workspace/NewWork'
 import { sessionBrief } from './goals/sessionBrief'
 import type { TranscriptJump } from './team/transcriptJump'
@@ -164,6 +165,7 @@ export default function App() {
   }, [view])
   const [preset, applyPreset] = useState<{ view: SessionView; key: string }>()
   const [modal, open] = useState('')
+  const profile = useCodexProfile(modal === 'Settings' && !!connection && !runner.error)
   const views =
     modal === 'Search'
       ? stored<SessionView[]>('sessionViews', []).filter((v) =>
@@ -1114,6 +1116,7 @@ export default function App() {
         {modal === 'Settings' && (
           <Suspense fallback={null}>
             <WorkspaceSettings
+              profile={profile}
               close={close}
               desk={desk}
               tasks={store.tasks}

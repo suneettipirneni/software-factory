@@ -1,3 +1,4 @@
+import type { useCodexProfile } from './useCodexProfile'
 import { CodexProfile } from './CodexProfile'
 import { FactoryUpdate } from './FactoryUpdate'
 import { Boxes, Copy, Layers, Monitor, RefreshCw, SlidersHorizontal } from 'lucide-react'
@@ -14,6 +15,7 @@ import { RunnerNotice } from './RunnerNotice'
 import './settings.css'
 
 type Props = {
+  profile: ReturnType<typeof useCodexProfile>
   desk: ReturnType<typeof useLayout>
   runner: ConnectionCheck
   available: boolean
@@ -48,6 +50,7 @@ function Preference({
 }
 
 export function Settings({
+  profile,
   desk,
   runner,
   available,
@@ -108,7 +111,7 @@ export function Settings({
             </Button>
           )}
         </div>
-        {info && !runner.error && <CodexProfile key={info.cwd} />}
+        {info && !runner.error && <CodexProfile key={info.cwd} {...profile} />}
         <FactoryUpdate />
         <Tabs defaultValue="floor">
           <TabsList className="w-full" aria-label="Settings categories">

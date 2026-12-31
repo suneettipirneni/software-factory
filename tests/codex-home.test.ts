@@ -176,3 +176,23 @@ test('automatic selection keeps old sessions private and ignores empty probe fol
   symlinkSync(fresh.env.CODEX_HOME, old.env.CODEX_HOME, 'dir')
   assert.throws(() => codexProfile(a, home, {}), /private Codex profile/)
 })
+
+test('device login uses the active Factory home and accepts only built-in launchers', () => {
+  const id = 'b'.repeat(24)
+  const inspect = (id: string, launcher: string) =>
+    profileState(initialProfile, {
+      type: 'result',
+      attempt: 1,
+      profile: { id, phase: 'signed-out', launcher },
+    })
+  const path = '/Applications/Codex.app/Contents/Resources/codex'
+  assert.equal(
+    loginCommand(inspect('app-' + id, path), 'device'),
+    'CODEX_HOME="$HOME/.software-factory/codex/app" ' + path + ' login --device-auth',
+  )
+  assert.equal(
+    loginCommand(inspect(id, '$(pwd)'), 'device'),
+    'CODEX_HOME="$HOME/.software-factory/codex/' + id + '" codex login --device-auth',
+  )
+  assert.equal(loginCommand(inspect('../other', path), 'device'), undefined)
+})

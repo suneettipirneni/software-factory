@@ -1,8 +1,8 @@
-import { profileDirectory } from '../../shared/codexProfile.ts'
+import { desktopCodex, profileDirectory } from '../../shared/codexProfile.ts'
 type Status = 'signed-in' | 'signed-out' | 'unknown'
 type State =
   | { phase: 'checking' | 'failed'; attempt: number }
-  | { phase: Status | 'authorizing' | 'incomplete'; attempt: number; id: string }
+  | { phase: Status | 'authorizing' | 'incomplete'; attempt: number; id: string; launcher?: string }
 type Event =
   | { type: 'login' | 'cancel' }
   | { type: 'refresh' }
@@ -25,7 +25,11 @@ export function profileState(state: State, event: Event): State {
     state.attempt !== event.attempt
   )
     return state
-  const { phase, id } = (event.profile ?? {}) as { phase?: unknown; id?: unknown }
+  const { phase, id, launcher } = (event.profile ?? {}) as {
+    phase?: unknown
+    id?: unknown
+    launcher?: unknown
+  }
   if (state.phase === 'authorizing') {
     if (id !== undefined && id !== state.id) return { phase: 'failed', attempt: state.attempt }
     if (phase !== 'signed-in' || id !== state.id) return { ...state, phase: 'incomplete' }
@@ -36,11 +40,26 @@ export function profileState(state: State, event: Event): State {
     !profileDirectory(id)
   )
     return { phase: 'failed', attempt: state.attempt }
-  return { phase, id, attempt: state.attempt }
+  return {
+    phase,
+    id,
+    attempt: state.attempt,
+    ...(typeof launcher === 'string' && desktopCodex.includes(launcher) ? { launcher } : {}),
+  }
 }
-export function loginCommand(state: State) {
+export function loginCommand(state: State, method: 'browser' | 'device' = 'browser') {
   if ('id' in state && state.phase !== 'authorizing' && state.phase !== 'signed-in') {
     const directory = profileDirectory(state.id)
-    if (directory) return 'CODEX_HOME="$HOME/.software-factory/codex/' + directory + '" codex login'
+    const launcher = desktopCodex.find((path) => path === state.launcher) ?? 'codex'
+    const flags = method === 'device' ? ' --device-auth' : ''
+    if (directory)
+      return (
+        'CODEX_HOME="$HOME/.software-factory/codex/' +
+        directory +
+        '" ' +
+        launcher +
+        ' login' +
+        flags
+      )
   }
 }

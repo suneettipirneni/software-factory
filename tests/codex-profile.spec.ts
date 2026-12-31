@@ -77,3 +77,77 @@ test('Settings identifies shared history and targets only the Factory home', asy
   await expect(section).toContainText('Signed in')
   await expect(section.locator('code')).toHaveCount(0)
 })
+
+test('closing Settings keeps the same callback alive until sign-in finishes', async ({ page }) => {
+  const id = 'app-' + 'a'.repeat(24)
+  let signed = false
+  let attempts = 0
+  let finish!: () => void
+  const hold = new Promise<void>((r) => {
+    finish = r
+  })
+  await page.route('**/api/codex-profile', (r) =>
+    r.fulfill({ json: { id, phase: signed ? 'signed-in' : 'signed-out' } }),
+  )
+  await page.route('**/api/codex-login', async (r) => {
+    attempts++
+    await hold
+    signed = true
+    await r.fulfill({ json: { id, phase: 'signed-in' } })
+  })
+  const settings = page.getByTitle('Settings', { exact: true })
+  await page.goto('/')
+  await settings.click()
+  const profile = page.getByLabel('Isolated Codex profile')
+  try {
+    await profile.getByRole('button', { name: 'Sign in with Codex' }).click()
+    await expect.poll(() => attempts).toBe(1)
+    await page.keyboard.press('Escape')
+    await expect(profile).toHaveCount(0)
+    await settings.click()
+    await expect(profile).toContainText('Finish sign-in')
+    expect(attempts).toBe(1)
+    await page.keyboard.press('Escape')
+    await expect(profile).toHaveCount(0)
+    finish()
+    await expect(page.getByText('Signed in to Codex', { exact: true })).toBeVisible()
+    await settings.click()
+    await expect(profile).toContainText('Signed in')
+    expect(attempts).toBe(1)
+  } finally {
+    finish()
+  }
+})
+
+test('a failed localhost callback can switch to the bundled CLI device flow', async ({ page }) => {
+  const id = 'app-' + 'd'.repeat(24)
+  const launcher =
+    '/Applications/ChatGPT.app/Contents/Resources/codex-cli/CodexCLI.app/Contents/MacOS/codex'
+  await page.route('**/api/codex-profile', (r) =>
+    r.fulfill({ json: { id, phase: 'signed-out', launcher } }),
+  )
+  await page.route('**/api/codex-login', (r) =>
+    r.fulfill({ status: 400, json: { error: 'private' } }),
+  )
+  await page.goto('/')
+  await page.getByTitle('Settings', { exact: true }).click()
+  const profile = page.getByLabel('Isolated Codex profile')
+  await profile.getByRole('button', { name: 'Sign in with Codex' }).click()
+  await expect(profile).toContainText('Sign-in not confirmed')
+  await profile.getByRole('button', { name: /Use a device code/ }).click()
+  await expect(profile.locator('code')).toHaveText(
+    'CODEX_HOME="$HOME/.software-factory/codex/app" ' + launcher + ' login --device-auth',
+  )
+  await expect(profile.getByRole('button', { name: 'Sign in with Codex' })).toHaveCount(0)
+  await expect(profile.getByRole('button', { name: 'Copy device login command' })).toBeVisible()
+  for (const width of [1200, 360]) {
+    await page.setViewportSize({ width, height: 780 })
+    await expect(profile.locator('code')).toBeVisible()
+    expect(await profile.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1)
+    if (process.env.FACTORY_EVIDENCE)
+      await page.screenshot({ path: process.env.FACTORY_EVIDENCE + '/device-' + width + '.png' })
+  }
+  await profile.getByRole('button', { name: 'Use browser login instead' }).click()
+  await expect(profile.getByRole('button', { name: 'Sign in with Codex' })).toBeVisible()
+  await expect(profile.getByText('Recheck sign-in', { exact: true })).toBeVisible()
+})
