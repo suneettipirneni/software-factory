@@ -1,3 +1,4 @@
+import { managerReview } from './reviews'
 import { WorkLog } from './WorkLog'
 import { CopyGoalLink } from '../goals/CopyGoalLink'
 import { useProjectWork } from './ProjectWork'
@@ -492,7 +493,8 @@ function Claim({ ticket }: { ticket: Ticket }) {
   )
   return (
     <>
-      {request.length > 260 || request.split('\n').length > 4 ? (
+      {request.trim() === ticket.title.trim() ? null : request.length > 260 ||
+        request.split('\n').length > 4 ? (
         <Disclosure icon={FileText} label="Full claim">
           <div className="proof-claim">
             <TicketMarkdown text={request} />
@@ -532,7 +534,7 @@ export function TicketView(props: TicketProps) {
         <div className="proof-line">
           <span className="prod-kicker" data-phase={phase}>
             <Icon />
-            {ticketLabel(ticket)}
+            {managerReview(ticket) ? 'Review paused' : ticketLabel(ticket)}
           </span>
           {desk.project && <CopyGoalLink repo={desk.project} id={ticket.id} />}
           {ticket.base && (
@@ -558,7 +560,12 @@ export function TicketView(props: TicketProps) {
             {ticket.error}
           </p>
         )}
-        {ticket.progress && <p role="status">{ticket.progress}</p>}
+        {ticket.progress &&
+          !(
+            ticket.conversational &&
+            /^Round \d+ · /.test(ticket.progress) &&
+            ticket.worklog?.length
+          ) && <p role="status">{ticket.progress}</p>}
         <WorkLog
           key={ticket.id}
           ticket={ticket}

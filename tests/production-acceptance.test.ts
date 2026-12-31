@@ -411,6 +411,10 @@ test('full-stack sign-off requires successful reads and writes on both independe
   }
   ticket.qaBrowser!.api = { reads: 2, writes: 1 }
   assert.equal(reviewPhase(ticket), 'passed')
+  ticket.restartRequired = true
+  assert.equal(reviewPhase(ticket), 'stale')
+  review.desktop!.api.restarted = true
+  assert.equal(reviewPhase(ticket), 'passed')
   review.desktop!.api.reads = 0
   assert.equal(reviewPhase(ticket), 'stale')
   delete ticket.productReview

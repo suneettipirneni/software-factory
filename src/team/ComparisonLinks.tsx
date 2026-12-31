@@ -1,3 +1,4 @@
+import { hasTeamSession } from '../tasks/teamSessions'
 import { WorkLog } from '../production/WorkLog'
 import { useBoard } from '../board/useBoard'
 import { QaBrowser } from '../production/QaBrowser'
@@ -20,12 +21,12 @@ export function ComparisonLinks({
   replying?: string
   openThread?: (post: TeamPost) => void
 }) {
-  const { openTicket, openLanding, desk, run } = useProjectWork()
+  const { openSession, openTicket, openLanding, desk, run } = useProjectWork()
   const planning = useBoard()
   if (!links?.length) return null
   return (
     <div className="my-2 grid grid-cols-1 max-w-lg min-w-0 gap-1">
-      {links.map(({ ticket, label, detail, decision, post }) => (
+      {links.map(({ ticket, label, detail, decision, post, managerReview }) => (
         <div key={ticket.id} className="grid grid-cols-1 min-w-0 gap-2">
           <Clarifications ticket={ticket} />
           <button
@@ -56,7 +57,15 @@ export function ComparisonLinks({
                 </span>
               </span>
               {!leadQuestion(ticket) && (
-                <span className="line-clamp-2 text-muted-foreground wrap-anywhere">{detail}</span>
+                <span
+                  className={
+                    managerReview
+                      ? 'text-muted-foreground wrap-anywhere'
+                      : 'line-clamp-2 text-muted-foreground wrap-anywhere'
+                  }
+                >
+                  {detail}
+                </span>
               )}
               {leadQuestion(ticket) && ticket.id !== replying && (
                 <span className="wrap-anywhere">
@@ -84,10 +93,21 @@ export function ComparisonLinks({
                     {i.id}
                   </Button>
                 ))}
+              {hasTeamSession(ticket) && (
+                <Button
+                  type="button"
+                  variant="link"
+                  size="xs"
+                  onClick={() => openSession(ticket.id)}
+                >
+                  Open session
+                </Button>
+              )}
               <AssignedTeam crew={ticket.crew} active={ticket.turn?.agents} />
             </div>
 
             {ticket.conversational &&
+              !managerReview &&
               (ticket.phase === 'failed' || ticket.phase === 'cancelled') &&
               !desk.data?.tickets.some((t) => t.approval) && (
                 <Button

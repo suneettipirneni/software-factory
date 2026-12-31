@@ -16,6 +16,7 @@ import {
   type Issue,
 } from '../../shared/board'
 import { Dialog } from '../ui'
+import { hasTeamSession } from '../tasks/teamSessions'
 import { useProjectWork } from '../production/ProjectWork'
 import { agentRole } from '../tasks/identity'
 import { useBoard } from './useBoard'
@@ -63,7 +64,7 @@ export function IssueDialog({
   createChild?: (parent: Issue) => void
 }) {
   const { submit, busy, agents, discuss, error, refresh } = useBoard()
-  const { openTicket, desk, linkScope } = useProjectWork()
+  const { openTicket, openSession, desk, linkScope } = useProjectWork()
   const linked = issue?.ticket ? desk.data?.tickets.find((t) => t.id === issue.ticket) : undefined
   const [initial, reset] = useState(() => draft(issue ?? defaults ?? {}))
   const [fields, set] = useState(initial)
@@ -494,10 +495,11 @@ export function IssueDialog({
                       disabled={pending}
                       onClick={() => {
                         close()
-                        openTicket(issue.ticket!)
+                        if (hasTeamSession(linked)) openSession(issue.ticket!)
+                        else openTicket(issue.ticket!)
                       }}
                     >
-                      Open goal
+                      {hasTeamSession(linked) ? 'Open session' : 'Open goal'}
                       <ArrowUpRight />
                     </Button>
                   )}

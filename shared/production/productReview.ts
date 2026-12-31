@@ -20,6 +20,7 @@ export function reviewPhase(ticket: Ticket) {
     ticket.localApiRequired &&
     review?.verdict === 'passed' &&
     (review.mode !== 'narrow' ||
+      (ticket.restartRequired && review.desktop?.api?.restarted !== true) ||
       ![session?.api, review.desktop?.api].every(
         (api) =>
           api &&

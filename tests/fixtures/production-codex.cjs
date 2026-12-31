@@ -182,6 +182,11 @@ createInterface({ input: process.stdin }).on('line', (line) => {
         })
     } else suite()
     text = 'The answer is now 42.'
+  } else if (prompt.startsWith('Act as the engineering manager.') && sandbox === 'read-only') {
+    text = JSON.stringify({
+      action: 'delegate',
+      reason: 'Keep the comparison and include a clear ballot.',
+    })
   } else if (prompt.startsWith('Review') && sandbox === 'read-only') {
     if (prompt.includes('Use numeric literals.') || prompt.includes('The answer is now 42.'))
       process.exit(1)
@@ -193,6 +198,10 @@ createInterface({ input: process.stdin }).on('line', (line) => {
       vote: prompt.includes('Split QA fixture') ? 'A' : direct ? 'A' : 'B',
       reason: 'Use the literal value.',
     })
+    if (prompt.includes('Stalled ballot fixture')) {
+      item({ type: 'agentMessage', text: 'TEAM: The default now returns the expected answer.' })
+      text = 'Stalled ballot fixture. No decision.'
+    }
   } else process.exit(1)
   item({ type: 'agentMessage', text })
   emit({ method: 'turn/completed', params: { turn: { status: 'completed' } } })

@@ -33,6 +33,14 @@ createInterface({input:process.stdin}).on('line',line=>{
  if(method!=='turn/start')return
  send({method:'turn/started',params:{turn:{id:'fixture'}}})
  const text=params.input[0].text
+ if(text.startsWith('Act as the engineering manager.')){
+   if(access!=='read-only')process.exit(2)
+   const blocked=text.includes('NO-CREDENTIALS')
+   const reason=blocked?'NO-CREDENTIALS is required for this operation.':'Send a ballot with the exact affected labels.'
+   emit({type:'agentMessage',text:JSON.stringify({action:blocked?'blocked':'delegate',reason})})
+   send({method:'turn/completed',params:{turn:{status:'completed'}}})
+   return
+ }
  if(text.includes('BARRIER')){
    const marker=model=>__filename+'.'+model
    const peer={first:'second',second:'first','judge-a':'judge-b','judge-b':'judge-a'}[params.model]
@@ -112,6 +120,12 @@ createInterface({input:process.stdin}).on('line',line=>{
   emit({type:'commandExecution',command:'/bin/zsh -lc "'+command+'"',status:result.status?'failed':'completed',exitCode:result.status,aggregatedOutput:output})
  }
  if(access==='workspace-write'&&text.startsWith('Build')){
+  if(text.includes('RESTORE-ME') && !existsSync('answer.cjs'))process.exit(2)
+  if(text.includes('NO-CREDENTIALS')){
+    emit({type:'agentMessage',text:'BLOCKED: NO-CREDENTIALS is missing.'})
+    send({method:'turn/completed',params:{turn:{status:'completed'}}})
+    return
+  }
   const before=existsSync('answer.cjs')?readFileSync('answer.cjs','utf8'):''
   const bad=text.includes('BROKEN')||(text.includes('REPAIR')&&params.model==='first'&&!text.includes('Correct this'))
   const preferred=params.model==='first'&&!text.includes('SECOND-VARIANT')
@@ -131,6 +145,17 @@ createInterface({input:process.stdin}).on('line',line=>{
   emit({type:'agentMessage',text:'Private builder notes'})
  }else if(access==='read-only'&&text.startsWith('Review')){
   if(/Private builder|SECOND-VARIANT/.test(text))process.exit(1)
+  if(params.model==='judge-a'&&text.includes('MISSING-VOTE')&&!existsSync(__filename+'.recovered')){
+    if(!recovering){run('A');run('B')}
+    if(text.includes('Send a ballot with the exact affected labels.') && !text.includes('STUCK')){
+      writeFileSync(__filename+'.recovered','')
+      emit({type:'agentMessage',text:JSON.stringify({vote:'A',decision:'pass',reason:'Reviewed both.'})})
+    }else{
+      emit({type:'agentMessage',text:JSON.stringify({decision:'continue',repair:['A'],reason:'MISSING-VOTE '+(text.includes('STUCK')?'STUCK':'')+' regression in A.'})})
+    }
+    send({method:'turn/completed',params:{turn:{status:'completed'}}})
+    return
+  }
   const partial=text.includes('PARTIAL-DEFECT')&&params.model==='judge-a'&&!recovering&&!existsSync(__filename+'.defect')
   run('A')
   if(partial)writeFileSync(__filename+'.defect','')
@@ -143,7 +168,9 @@ createInterface({input:process.stdin}).on('line',line=>{
     return text.includes('CHURN')
   })
   if(partial)repair.push('A')
-  const decision=text.includes('NO-ACCESS')?'blocked':repair.length||text.includes('BAD-DECISION')?'continue':'pass'
+  if(text.includes('LATE-QA') && !text.includes('The QA manager owns real browser'))process.exit(2)
+  const late=text.includes('LATE-QA') && !text.includes('Send a ballot with the exact affected labels.')
+  const decision=late||text.includes('NO-ACCESS')?'blocked':repair.length||text.includes('BAD-DECISION')?'continue':'pass'
   emit({type:'agentMessage',text:JSON.stringify({vote,decision:text.includes('NO-DECISION')?undefined:decision,...(repair.length?{repair}:{}),reason:decision==='blocked'?'Missing local tool.':'Prefer the direct answer.'})})
  }else process.exit(1)
  send({method:'turn/completed',params:{turn:{status:'completed'}}})
@@ -593,4 +620,81 @@ test('a blind reviewer may ask for repair despite green tests, report a blocker 
   assert.equal(churn.verdict, 'blocked')
   assert.equal(churn.rounds, 2)
   assert.match(churn.assessment, /without progress/)
+})
+
+function management(notes: string[]): NonNullable<CandidateOptions['manager']> {
+  return {
+    assignee: (slot) => ['Eli', 'Rosa', 'Nadia', 'Gus'][slot],
+    report: (kind, text, to) => notes.push([kind, text, to].join(' ')),
+  }
+}
+
+test('manager redirects a malformed ballot without voting or erasing an earlier defect', async (t) => {
+  const notes: string[] = []
+  const result = await runCandidates({
+    ...setup(t),
+    task: 'MISSING-VOTE',
+    manager: management(notes),
+  })
+  assert.equal(result.rounds, 2)
+  assert.match(result.assessment, /regression in A/)
+  assert.equal(result.evidence.filter((e) => e.role === 'reviewer').length, 8)
+  assert.equal(result.evidence.filter((e) => e.role === 'builder').length, 3)
+  assert.ok(notes.some((n) => n.includes('Both checks are recorded') && n.endsWith('Nadia')))
+  assert.ok(notes.some((n) => n.includes('Send a ballot') && n.endsWith('Nadia')))
+  assert.ok(notes.some((n) => n.includes('regression test')))
+})
+
+test('unresolved reports stop with two recoverable drafts, never approval or reused proof', async (t) => {
+  const options = setup(t)
+  const drafts: NonNullable<CandidateOptions['drafts']> = [undefined, undefined]
+  const notes: string[] = []
+  await assert.rejects(
+    runCandidates({
+      ...options,
+      task: 'MISSING-VOTE STUCK',
+      manager: management(notes),
+      onDraft: (slot, draft) => {
+        drafts[slot] = draft
+      },
+    }),
+    (error: CandidateError) => {
+      assert.equal(error.partial.patch, '')
+      assert.equal(error.partial.winner, null)
+      assert.equal(error.partial.verdict, 'blocked')
+      assert.match(error.message, /Expected a blind vote/)
+      return true
+    },
+  )
+  assert.equal(notes.filter((n) => n.includes('Send a ballot')).length, 1)
+  for (const draft of drafts) assert.match(draft!.patch, /answer.cjs/)
+  const result = await runCandidates({ ...options, task: 'RESTORE-ME', drafts })
+  assert.equal(result.evidence.length, 6)
+  assert.equal(result.verdict, 'winner')
+})
+
+test('manager confirms real external dependency and stops with no retry loop', async (t) => {
+  const notes: string[] = []
+  await assert.rejects(
+    runCandidates({ ...setup(t), task: 'NO-CREDENTIALS', manager: management(notes) }),
+    /Blocked: NO-CREDENTIALS is required/,
+  )
+  assert.ok(notes.some((n) => n.startsWith('blocked ')))
+  assert.ok(!notes.some((n) => n.startsWith('handoff ')))
+})
+
+test('a structured reviewer blocker goes to the manager and still needs both independent decisions', async (t) => {
+  const notes: string[] = []
+  const options = setup(t)
+  const result = await runCandidates({
+    ...options,
+    manager: management(notes),
+    task: 'LATE-QA',
+    runtimeQA: true,
+  })
+  assert.equal(result.verdict, 'winner')
+  assert.equal(result.rounds, 1)
+  assert.equal(result.evidence.length, 6)
+  assert.equal(notes.filter((n) => n.includes('Send a ballot')).length, 2)
+  assert.ok(result.unanimous)
 })

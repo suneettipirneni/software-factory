@@ -187,3 +187,43 @@ test(
     await assert.rejects(call(), /expired/)
   },
 )
+
+test(
+  'a saved change must survive a second process using the same SQLite store',
+  {
+    skip: process.platform !== 'darwin' || Number(process.versions.node.split('.')[0]) < 24,
+  },
+  async (t) => {
+    const previous = process.env.FACTORY_NODE_SQLITE_QA
+    process.env.FACTORY_NODE_SQLITE_QA = '1'
+    t.after(() => {
+      if (previous === undefined) delete process.env.FACTORY_NODE_SQLITE_QA
+      else process.env.FACTORY_NODE_SQLITE_QA = previous
+    })
+    for (const restore of [true, false]) {
+      const source = server.replace(
+        'create table t(x)',
+        'create table if not exists t(x)' + (restore ? '' : ';delete from t'),
+      )
+      const api = await startLocalApi(source, html, new AbortController().signal)
+      try {
+        const get = { method: 'GET', path: '/api/book' }
+        assert.equal(await api.verifyRestart(), false)
+        await api.invoke(get)
+        await api.invoke({ method: 'POST', path: '/api/book', key: 'one-click' })
+        const result = api.verifyRestart()
+        await assert.rejects(api.invoke(get), /unavailable/)
+        assert.equal(await result, restore)
+        assert.deepEqual(api.counts, {
+          reads: 1,
+          writes: 1,
+          ...(restore ? { restarted: true } : {}),
+        })
+        assert.equal(await api.verifyRestart(), false)
+        await assert.rejects(api.invoke(get), /unavailable/)
+      } finally {
+        api.stop()
+      }
+    }
+  },
+)

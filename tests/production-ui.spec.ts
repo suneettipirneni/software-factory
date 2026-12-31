@@ -114,6 +114,92 @@ test.describe('Production on a temporary Git project', () => {
       await page.screenshot({ path: info.outputPath('first-review.png') })
     },
   )
+  test('one issue session follows the admitted work from live chat through reload and review', async ({
+    page,
+  }, info) => {
+    const actions: string[] = []
+    page.on('request', (r) => {
+      if (r.url().endsWith('/api/start')) actions.push('start')
+      if (r.url().endsWith('/api/production') && r.postDataJSON().action.type !== 'read')
+        actions.push(r.postDataJSON().action.type)
+    })
+    const go = (name: string) => page.getByTitle(name, { exact: true }).click()
+    const button = (name: string) => page.getByRole('button', { name, exact: true })
+    const session = page.getByRole('button', { name: /Open team session · ISS-1/ })
+    const panel = page.getByRole('region', { name: 'Team session', exact: true })
+    await page.goto('/')
+    await go('Board')
+    await button('New issue').click()
+    await page
+      .getByLabel('Issue title')
+      .fill('Live loop fixture · Fix the backend API default answer')
+    await button('Create issue').click()
+    await expect(page.locator('.kb-card')).toContainText('ISS-1')
+    await go('Sessions')
+    await expect(session).toHaveCount(0)
+    await go('Team')
+    await button('Yes, go ahead').click()
+    await expect(button('Stop work')).toBeEnabled()
+    await go('Sessions')
+    await expect(session).toHaveCount(1)
+    await expect(page.getByText('No sessions yet')).toHaveCount(0)
+    await page.getByLabel('Search sessions', { exact: true }).fill('ISS-1')
+    await session.click()
+    await expect(panel).toContainText('The existing answer is zero.', { timeout: 16000 })
+    await page.screenshot({ path: info.outputPath('session-live.png') })
+    await button('Close team session').click()
+    await page.getByRole('radio', { name: 'Board view' }).click()
+    await expect(session).toHaveCount(1)
+    await session.click()
+    await expect(panel.getByRole('button', { name: 'Approve & merge', exact: true })).toBeEnabled({
+      timeout: 35000,
+    })
+    await page.reload()
+    await go('Sessions')
+    await expect(session).toHaveCount(1)
+    await page.getByLabel('Search sessions', { exact: true }).fill('The existing answer is zero')
+    await session.click()
+    await expect(panel).toContainText('Ready to merge')
+    await page.setViewportSize({ width: 390, height: 844 })
+    await expect(panel).toBeInViewport()
+    await page.screenshot({ path: info.outputPath('session-mobile.png') })
+    await panel.getByRole('button', { name: 'Team chat' }).click()
+    await expect(button('Approve & merge')).toBeVisible()
+    expect(actions).toEqual(['intake'])
+  })
+  test('a stalled ballot keeps saved work with the manager across reloads', async ({
+    page,
+  }, info) => {
+    const button = (name: string) => page.getByRole('button', { name, exact: true })
+    await page.goto('/')
+    await page.getByTitle('Board', { exact: true }).click()
+    await button('New issue').click()
+    await page
+      .getByLabel('Issue title')
+      .fill('Stalled ballot fixture · Fix the backend API default answer')
+    await button('Create issue').click()
+    await expect(page.locator('.kb-card')).toContainText('ISS-1')
+    await page.getByTitle('Team', { exact: true }).click()
+    await button('Yes, go ahead').click()
+    await expect(page.getByText(/owns verification.*Both drafts saved/).first()).toBeVisible({
+      timeout: 35000,
+    })
+    await page.reload()
+    await page.getByTitle('Team', { exact: true }).click()
+    await expect(page.getByText(/owns verification.*Both drafts saved/).first()).toBeVisible()
+    await expect(page.getByRole('region', { name: 'Waiting on you' })).toHaveCount(0)
+    await expect(button('Retry work')).toHaveCount(0)
+    await expect(button('Approve & merge')).toHaveCount(0)
+    const activity = page.getByRole('region', { name: 'Goal activity' }).first()
+    await expect(activity).toContainText('The default now returns the expected answer.')
+    await page.screenshot({ path: info.outputPath('manager.png') })
+    await button('Show activity').first().click()
+    await expect(activity).toContainText('Tests passed')
+    await page.setViewportSize({ width: 360, height: 790 })
+    await expect(activity).toBeInViewport()
+    expect(await activity.evaluate((el) => el.scrollWidth <= el.clientWidth + 1)).toBe(true)
+    await page.screenshot({ path: info.outputPath('manager-mobile.png') })
+  })
   test('Team streams individual findings and an evidence loop before the goal finishes', async ({
     page,
   }, info) => {

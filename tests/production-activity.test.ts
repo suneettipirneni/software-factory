@@ -75,3 +75,23 @@ test('retention prioritizes findings, coalesces duplicates, and rejects stale ob
   report('finding', 'should never appear')
   assert.equal(ticket.worklog?.at(-1)?.seq, 201)
 })
+
+test('a blank project is a baseline observation, never a passing verification', () => {
+  const { ticket, report, observe } = fixture()
+  const event = JSON.stringify({
+    type: 'item.completed',
+    item: {
+      type: 'command_execution',
+      command: 'node --test',
+      exit_code: 0,
+      status: 'completed',
+      aggregated_output: 'ℹ tests 0\nℹ pass 0',
+    },
+  })
+  observeWork(report, 'node --test', 'baseline')(event)
+  observe(event)
+  assert.deepEqual(
+    ticket.worklog?.map((row) => row.kind),
+    ['finding', 'failed'],
+  )
+})

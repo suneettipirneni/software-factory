@@ -12,6 +12,28 @@ export type ReviewItem = {
   keywords: string
 }
 
+// A checkpoint is evidence of saved work, never a passing result. Keep access
+// failures and customer decisions in the inbox even if a copy was saved.
+export function managerReview(ticket: Ticket) {
+  const { crew, drafts } = ticket
+  if (
+    ticket.phase !== 'failed' ||
+    !ticket.conversational ||
+    !crew?.lead ||
+    !drafts ||
+    drafts.base !== ticket.base ||
+    ticket.error?.startsWith('Blocked:') ||
+    ticket.pendingBrowser ||
+    ticket.approval ||
+    ticket.handover
+  )
+    return
+  // Absent slots come back from storage as null.
+  const saved = drafts.copies.filter((copy) => copy?.patch.trim()).length
+  if (!saved) return
+  return { lead: crew.lead.name, saved }
+}
+
 const work: Partial<Record<Ticket['phase'], string>> = {
   decision: 'Review research',
   failed: 'Review failure',
@@ -35,7 +57,7 @@ export function reviewItems(data?: ProductionState): ReviewItem[] {
           : phase === 'decision' && !ticket.research && ticket.error
             ? 'Answer Lead'
             : work[phase]
-    if (superseded.has(id) || !action) continue
+    if (superseded.has(id) || !action || managerReview(ticket)) continue
     const failed = phase === 'failed' || phase === 'returned'
     items.push({
       kind: 'ticket',

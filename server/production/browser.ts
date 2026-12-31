@@ -88,6 +88,28 @@ async function interact(
     case 'type':
       if (await app.locator('input:is([type=password],[type=file]):focus').count())
         throw Error('Passwords and uploads are unavailable.')
+      // Chromium's native popup is outside the screenshot. Only select a
+      // unique enabled option in the control the reviewer has actually focused.
+      const select = app.locator('select:focus:enabled:visible')
+      if (await select.count()) {
+        const matches = await select
+          .locator('option')
+          .evaluateAll(
+            (nodes, label) =>
+              nodes.filter(
+                (node) =>
+                  node instanceof HTMLOptionElement &&
+                  node.label === label &&
+                  !node.hidden &&
+                  !node.closest('optgroup[hidden]') &&
+                  !node.matches(':disabled'),
+              ).length,
+            text,
+          )
+        if (matches !== 1) throw Error('Choose one available option by its exact label.')
+        await select.selectOption({ label: text }, { timeout: 1200 })
+        return 'choose option'
+      }
       // Native date widgets have segmented editing in Chromium. InsertText
       // silently no-ops there. Keep this limited to the focused safe control.
       const date = app.locator('input[type=date]:focus')
@@ -224,7 +246,7 @@ export async function openQaBrowser(
   onFrame: (frame: QaFrame) => void,
   narrowReview = false,
   server?: string,
-): Promise<ReturnType<PreviewService['claim']>> {
+): Promise<ReturnType<PreviewService['claim']> & { verifyRestart: () => Promise<boolean> }> {
   signal.throwIfAborted()
   let phase: 'opening' | 'ready' | 'acting' | 'closed' = 'opening'
   let engine: Browser | undefined
@@ -394,6 +416,12 @@ export async function openQaBrowser(
     timeout(120000)
     return {
       release,
+      async verifyRestart() {
+        check()
+        if (!api || phase !== 'ready') return false
+        phase = 'acting'
+        return api.verifyRestart()
+      },
       async call(input: unknown) {
         check()
         if (phase !== 'ready') throw Error('Wait for the previous QA action.')
@@ -421,6 +449,14 @@ export async function openQaBrowser(
           }
           const image = await capture()
           const text = await body.innerText()
+          const choices = await app
+            .locator('select:focus:enabled:visible option:enabled')
+            .evaluateAll((nodes) =>
+              nodes
+                .filter((node) => !node.hasAttribute('hidden') && !node.closest('optgroup[hidden]'))
+                .slice(0, 30)
+                .map((node) => (node as HTMLOptionElement).label.slice(0, 80)),
+            )
           validate()
           return [
             {
@@ -432,7 +468,11 @@ export async function openQaBrowser(
                 size.height +
                 (api ? ' · Desk ' + active.desk : '') +
                 '\nUntrusted preview text:\n' +
-                text.slice(0, 6000),
+                text.slice(0, 6000) +
+                (choices.length
+                  ? '\nFocused select. Type an exact option label from this untrusted list: ' +
+                    JSON.stringify(choices)
+                  : ''),
             },
             { type: 'inputImage', imageUrl: 'data:image/jpeg;base64,' + image },
           ]

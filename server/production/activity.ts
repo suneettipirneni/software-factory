@@ -74,7 +74,11 @@ export function reporter(
 
 // Only publish intentional team messages and summaries of known operations.
 // Never forward raw streams, reasoning, shell arguments, diffs or command output.
-export function observeWork(report: Report, verify: string) {
+export function observeWork(
+  report: Report,
+  verify: string,
+  stage: 'baseline' | 'verify' = 'verify',
+) {
   const running = new Set<string>()
   return (line: string) => {
     const { type, item } = JSON.parse(line)
@@ -116,6 +120,16 @@ export function observeWork(report: Report, verify: string) {
         item.exit_code,
         item.status,
       )
+      if (
+        !verdict &&
+        item.exit_code === 0 &&
+        item.status === 'completed' &&
+        typeof item.aggregated_output === 'string' &&
+        /^(?:ℹ|#) tests 0\s*$/m.test(item.aggregated_output)
+      )
+        return stage === 'baseline'
+          ? report('finding', 'No existing tests ran. We’ll need to add coverage for this work.')
+          : report('failed', 'No tests ran. We still need a passing check.')
       if (!verdict) return report('failed', label + ' · No usable test summary')
       return report(verdict, label + (verdict === 'passed' ? ' · Tests passed' : ' · Tests failed'))
     }

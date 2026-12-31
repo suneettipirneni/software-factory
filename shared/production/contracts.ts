@@ -6,7 +6,7 @@ import { goalSource, type GoalSource } from '../goalSource.ts'
 import { z } from 'zod'
 import { modelId } from '../models.ts'
 import { timeBudget } from './measurements.ts'
-import type { CandidateResult } from './candidates.ts'
+import type { CandidateResult, TrialDraft } from './candidates.ts'
 import type { LandingState } from './lander.ts'
 
 export const skillKeys = ['design-principles', 'project-goals', 'empirical-research'] as const
@@ -177,7 +177,22 @@ export type WorkUpdate = {
   text: string
   to?: string
 }
+// Disposable work in progress. A draft never carries a verdict or approval.
+export type TicketDrafts = {
+  mode: 'research' | 'split'
+  base: string
+  scope: string
+  copies: [TrialDraft | undefined, TrialDraft | undefined]
+  repair?: {
+    seed: string
+    finding: string
+    requiredCases: string[]
+    rechecks: { summary: string; narrow: boolean }[]
+    failedChecks: string[]
+  }
+}
 export type Ticket = Omit<z.infer<typeof intake>, 'type' | 'origin' | 'start'> & {
+  drafts?: TicketDrafts
   worklog?: WorkUpdate[]
   turn?: {
     kind: 'baseline' | 'building' | 'review' | 'acceptance' | 'browser' | 'adversary'
@@ -191,6 +206,7 @@ export type Ticket = Omit<z.infer<typeof intake>, 'type' | 'origin' | 'start'> &
     failedChecks?: string[]
   }
   productReviewRequired?: true
+  restartRequired?: true
   localApiRequired?: true
   productReview?: {
     candidate: 0 | 1
@@ -200,7 +216,7 @@ export type Ticket = Omit<z.infer<typeof intake>, 'type' | 'origin' | 'start'> &
     reviewer?: string
     prior?: { run: string; summary: string }
     desktop?: {
-      api?: { reads: number; writes: number }
+      api?: { reads: number; writes: number; restarted?: true }
       run: string
       actions: number
       summary: string
@@ -209,7 +225,7 @@ export type Ticket = Omit<z.infer<typeof intake>, 'type' | 'origin' | 'start'> &
     run?: string
   }
   qaBrowser?: {
-    api?: { reads: number; writes: number }
+    api?: { reads: number; writes: number; restarted?: true }
     narrow?: boolean
     layout?: QaLayout
     run: string

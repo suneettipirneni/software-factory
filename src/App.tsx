@@ -67,6 +67,7 @@ import { useConnection } from './tasks/codex'
 import { Navigation, MobileMenu, pages, primary, manage, type View } from './workspace/Navigation'
 import { useLibrary, type Draft } from './workspace/library'
 import type { Task } from './tasks/types'
+import { teamSessions, onPage, sessionText } from './tasks/teamSessions'
 const CheckoutPicker = lazy(() =>
   import('./workspace/CheckoutPicker').then((m) => ({ default: m.CheckoutPicker })),
 )
@@ -79,6 +80,9 @@ const WorkspaceSettings = lazy(() =>
 )
 const NewTask = lazy(() => import('./tasks/NewTask').then((m) => ({ default: m.NewTask })))
 const ProjectFixes = lazy(() => import('./team/ProjectFixes'))
+const TeamInspector = lazy(() =>
+  import('./tasks/TeamSession').then((m) => ({ default: m.TeamInspector })),
+)
 const TaskList = lazy(() => import('./tasks/TaskList').then((m) => ({ default: m.TaskList })))
 const BoardView = lazy(() => import('./board/BoardView').then((m) => ({ default: m.BoardView })))
 const Team = lazy(() => import('./team/Team').then((m) => ({ default: m.Team })))
@@ -195,7 +199,7 @@ export default function App() {
   const [wide, setWide] = useState(false)
   const [expanded, setExpanded] = useState(false)
   const [reviewQueue, setReviewQueue] = useState<number[]>()
-  const [id, setId] = useState<number>()
+  const [id, setId] = useState<number | { project: string; ticket: string }>()
   const [skin, setSkin] = useState<Skin>(() => stored<Skin[]>('preferences', [])[0] || 'Factory')
   const [jump, setJump] = useState<TranscriptJump>()
   const [initialTab, setTab] = useState('Transcript')
@@ -214,6 +218,18 @@ export default function App() {
   const goalConnection = connection?.project === target ? connection : undefined
   const work = useProduction(goalConnection?.project)
   const comparisons = work.desk.data?.tickets ?? []
+  const teamRows = useMemo(
+    () =>
+      teamSessions(
+        work.desk.data?.tickets ?? [],
+        work.desk.project === target ? target : undefined,
+      ),
+    [work.desk.data, work.desk.project, target],
+  )
+  const currentTeam =
+    typeof id === 'object' && id.project === target
+      ? teamRows.find((row) => row.ticket.id === id.ticket)
+      : undefined
   const decisions = useMemo(() => reviewItems(work.desk.data), [work.desk.data])
   const linkedComparisons = useMemo(
     () => comparisonThreads(team.posts, work.desk.project, work.desk.data, decisions),
@@ -313,7 +329,17 @@ export default function App() {
     })
     open('Plan goal')
   }
+  function openSession(ticket: string) {
+    const row = teamRows.find((row) => row.ticket.id === ticket)
+    if (!row) return openTicket(ticket)
+    const page = onPage(row, 'History') ? 'History' : 'Sessions'
+    if (view !== page) navigate(page)
+    setWide(false)
+    close()
+    setId({ ticket, project: row.repo })
+  }
   const projectWork = {
+    openSession,
     linkScope: (repo: string) =>
       connection?.project === repo && connection.checkoutId ? connection.checkoutId : repo,
     ...work,
@@ -494,7 +520,9 @@ export default function App() {
           focused={!!selected && wide}
           counts={{
             Team: inbox.unread.length,
-            Sessions: project.filter((t) => t.stage !== 'Done').length,
+            Sessions:
+              project.filter((t) => t.stage !== 'Done').length +
+              teamRows.filter((row) => onPage(row, 'Sessions')).length,
             'Needs review': decisionCount,
             Goals:
               comparisons.filter((t) => t.phase === 'researching' || t.phase === 'building')
@@ -586,10 +614,10 @@ export default function App() {
               goal={goalConnection && view !== 'Goals' ? () => planGoal() : undefined}
             />
           </header>
-          <main className={'desk ' + (selected ? 'inspecting' : '')}>
+          <main className={'desk ' + (selected || currentTeam ? 'inspecting' : '')}>
             <SplitView
               mode={
-                selected
+                selected || currentTeam
                   ? wide
                     ? 'focus'
                     : 'session'
@@ -617,6 +645,26 @@ export default function App() {
                       all={() => navigate('Needs review')}
                       update={store.update}
                     />
+                  )}
+                  {currentTeam && (
+                    <PaneBoundary
+                      name="team session"
+                      key={currentTeam.ticket.id}
+                      close={() => setId(undefined)}
+                      className="loading-panel"
+                    >
+                      <TeamInspector
+                        row={currentTeam}
+                        posts={team.posts}
+                        tasks={project}
+                        show={show}
+                        close={() => setId(undefined)}
+                        showPost={(post) => {
+                          inbox.visit({ ...threadOf(post), focus: post.id })
+                          navigate('Team')
+                        }}
+                      />
+                    </PaneBoundary>
                   )}
                   {selected && (
                     <PaneBoundary
@@ -1022,6 +1070,7 @@ export default function App() {
                     />
                   ) : (
                     <TaskList
+                      teamRows={teamRows}
                       agents={library.list('Agents')}
                       key={preset?.key || repo + view}
                       initial={preset?.view}
@@ -1227,6 +1276,16 @@ export default function App() {
                   ))}
               </CommandGroup>
               <CommandGroup heading="Sessions">
+                {teamRows.map((row) => (
+                  <CommandItem
+                    key={row.ticket.id}
+                    value={'Session ' + row.ticket.id}
+                    keywords={[sessionText(row)]}
+                    onSelect={() => openSession(row.ticket.id)}
+                  >
+                    {row.code} · {row.title}
+                  </CommandItem>
+                ))}
                 {project.map((t) => (
                   <CommandItem
                     key={t.id}
@@ -1251,6 +1310,8 @@ export default function App() {
         agents={library.list('Agents')}
         active={
           view === 'Board' ||
+          view === 'Sessions' ||
+          view === 'History' ||
           view === 'Factory floor' ||
           view === 'Goals' ||
           view === 'Needs review'

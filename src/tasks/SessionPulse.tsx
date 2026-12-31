@@ -15,6 +15,7 @@ import {
 import { Button } from '@/components/ui/button'
 import type { Task } from './types'
 
+import { teamMatches, type TeamSession } from './teamSessions'
 import { matches } from './filters'
 
 const buckets = {
@@ -41,8 +42,10 @@ export function SessionPulse({
   rows,
   filter,
   change,
+  team = [],
   decisions = 0,
 }: {
+  team?: TeamSession[]
   decisions?: number
   page: string
   rows: Task[]
@@ -50,7 +53,7 @@ export function SessionPulse({
   change: (value: string) => void
 }) {
   const options = groups[page as keyof typeof groups]
-  const total = rows.length + decisions
+  const total = rows.length + decisions + team.length
   return (
     <div role="group" aria-label="Quick filters" className="session-pulse">
       {options.map((name) => {
@@ -58,6 +61,7 @@ export function SessionPulse({
         const Icon = buckets[name]
         const count =
           rows.filter((t) => matches(t, name)).length +
+          team.filter((t) => teamMatches(t, name)).length +
           (name === 'All' || name === 'Decisions' ? decisions : 0)
         return (
           <Button

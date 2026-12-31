@@ -17,7 +17,7 @@ export function taskBrief(ticket: Ticket) {
     ticket.title,
     ticket.claim,
     ticket.localApiRequired
-      ? 'Local full-stack QA contract for this new Node 24 SQLite app. Use one server.mjs for backend logic and public/index.html with inline CSS and JS for the UI, no dependencies. Serve the exact file at GET / with JSON under /api/ using same-origin relative fetch, no external assets. The server must initialize its database before listening. Use DB_PATH for the SQLite filename with a persistent default; listen on SOCKET_PATH when supplied, else on 127.0.0.1 and configurable PORT. Document startup. Use atomic database transitions and constraints. Test actual production logic including competing desks, retries, impossible inputs, persistence and recovery. The test runner is read-only with no network, so use real in-memory SQLite and invoke handlers directly without binding sockets or writing files. Factory independently exercises the running app with a real disposable database.'
+      ? 'Local full-stack QA contract for this new Node 24 SQLite app. Use one server.mjs for backend logic and public/index.html with inline CSS and JS for the UI, no dependencies. Serve the exact file at GET / with JSON under /api/ using same-origin relative fetch, no external assets. The server must initialize its database before listening. Use DB_PATH for the SQLite filename with a persistent default; listen on SOCKET_PATH when supplied, else on 127.0.0.1 and configurable PORT. Document startup. Use atomic database transitions and constraints. Test actual production logic including competing desks, retries, impossible inputs, persistence and recovery. The test runner is read-only with no network, so use real in-memory SQLite and invoke handlers directly without binding sockets or writing files. Factory independently exercises the running app with a real disposable database after code review. Assign actual browser and durable restart observations to that later QA stage, never to a read-only code reviewer. Serve a stable initial GET of the persisted state without volatile metadata. This should reflect the first successful write and remain consistent across a server restart.'
       : '',
     ...(ticket.boardSnapshot
       ? [
@@ -164,7 +164,7 @@ export async function lead(
             : '',
         ].join('\n\n')
         const events = await isolatedTurn(
-          { cwd, binary, signal, observe: observeWork(share, ticket.verify) },
+          { cwd, binary, signal, observe: observeWork(share, ticket.verify, 'baseline') },
           directory,
           'read-only',
           ticket.models[2],

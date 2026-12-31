@@ -3,11 +3,12 @@ import { stopRequest } from '../../shared/production/confirmation.ts'
 import { eligibleForApproval } from './approval.ts'
 import { changeStaffing, teamMembers } from '../../shared/production/staffing.ts'
 import { sharedPatch } from '../../shared/production/candidates.ts'
-import { randomUUID } from 'node:crypto'
+import { createHash, randomUUID } from 'node:crypto'
 import type {
   Activity,
   ProductionState,
   ProductionAction,
+  TicketDrafts,
   Ticket,
   Trial,
 } from '../../shared/production/contracts.ts'
@@ -53,7 +54,73 @@ function find<T extends { id: string }>(items: T[], id: string) {
   return item
 }
 
+// A retry may change the generated Lead wording, but not the operator's
+// agreement, project decisions, assigned roles or outstanding QA obligations.
+export function draftScope(
+  ticket: Ticket,
+  mode: TicketDrafts['mode'],
+  repair?: TicketDrafts['repair'],
+  copies: TicketDrafts['copies'] = [undefined, undefined],
+) {
+  return createHash('sha256')
+    .update(
+      JSON.stringify([
+        ticket.id,
+        ticket.base,
+        mode,
+        ticket.previous,
+        ticket.title,
+        ticket.claim,
+        ticket.goal,
+        ticket.principle,
+        ticket.sources,
+        ticket.boardIssue,
+        ticket.boardSnapshot,
+        ticket.clarifications,
+        ticket.verify,
+        ticket.skills,
+        ticket.models,
+        ticket.crew,
+        ticket.conversational,
+        ticket.audit,
+        ticket.budget,
+        ticket.productReviewRequired,
+        ticket.localApiRequired,
+        ticket.restartRequired,
+        mode === 'split'
+          ? [ticket.plan, ticket.observation, ticket.research?.winner, ticket.research?.assessment]
+          : undefined,
+        repair,
+        copies,
+      ]),
+    )
+    .digest('hex')
+}
+
+export function compatibleDrafts(ticket: Ticket, mode: TicketDrafts['mode']) {
+  const saved = ticket.drafts
+  if (!saved) return
+  if (
+    saved.mode !== mode ||
+    saved.base !== ticket.base ||
+    !Array.isArray(saved.copies) ||
+    saved.copies.length !== 2 ||
+    saved.scope !== draftScope(ticket, mode, saved.repair, saved.copies)
+  ) {
+    delete ticket.drafts
+    return
+  }
+  return saved
+}
+
 export function queue(state: ProductionState, ticket: Ticket, patch: string) {
+  const result = ticket.result
+  if (
+    !result ||
+    result.verdict === 'blocked' ||
+    !(result.verdict === 'winner' ? result.patch === patch : result.alternatives?.includes(patch))
+  )
+    throw Error('Only a reviewed comparison can be queued. Drafts must be checked first.')
   if (ticket.productReviewRequired && reviewPhase(ticket) !== 'passed')
     throw Error('An independent product review is required before landing.')
   state.landing = enqueueLanding(state.landing, {
@@ -65,6 +132,7 @@ export function queue(state: ProductionState, ticket: Ticket, patch: string) {
     audit: ticket.audit,
     patch,
   })
+  delete ticket.drafts
   note(state, 'Ready for landing checks · ' + ticket.title, ticket.id)
 }
 
@@ -208,6 +276,7 @@ export function dispatch(
     case 'reject': {
       const ticket = find(state.tickets, action.id)
       moveTicket(ticket, 'reject')
+      delete ticket.drafts
       note(state, 'Declined · ' + ticket.title, ticket.id)
       return
     }
@@ -270,6 +339,7 @@ export function dispatch(
         delete item.result
         delete item.acceptance
       }
+      delete item.drafts
       if (action.crew) item.crew = action.crew
       // Only the explicit revision form can replace the original agreement.
       if (action.revisedBrief) item.boardSnapshot = action.revisedBrief
@@ -360,6 +430,7 @@ export function dispatch(
         if (base !== item.base || !item.skills || !sameSkills(item.skills, context))
           throw Error('The commit or skills changed. Retry research before building.')
         moveTicket(item, 'build')
+        delete item.drafts
         return { kind: 'split', item }
       } else if (action.type === 'retry') {
         const current = item.base === base && item.skills && sameSkills(context, item.skills)
@@ -368,13 +439,16 @@ export function dispatch(
         if (item.pendingBrowser) {
           if (!current) throw Error('Project changed. Start a fresh goal to check the new version.')
           moveTicket(item, 'resume')
+          delete item.drafts
           return { kind: 'browser', item }
         }
         if (current && item.research && item.research.verdict !== 'blocked') {
+          moveTicket(item, 'resume')
+          compatibleDrafts(item, 'split')
+          delete item.qaBrowser
           delete item.result
           delete item.acceptance
           delete item.productReview
-          moveTicket(item, 'resume')
           return { kind: 'split', item }
         }
         moveTicket(item, 'restart')
@@ -382,6 +456,8 @@ export function dispatch(
       checkBrief(context, item)
       item.base = base
       item.skills = { ...context }
+      if (action.type === 'retry') compatibleDrafts(item, 'research')
+      else delete item.drafts
       if (item.research) {
         const attempts = (item.attempts ??= [])
         attempts.push({

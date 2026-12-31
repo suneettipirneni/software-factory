@@ -22,8 +22,12 @@ export function readDisplay(raw: string | null): Display {
   }
 }
 
-export function groupRows(rows: Task[], group: Group, agent: (t: Task) => string) {
-  const result = new Map<string, Task[]>()
+export function groupRows<T extends Pick<Task, 'stage' | 'repo' | 'folder' | 'source'>>(
+  rows: T[],
+  group: Group,
+  agent: (t: T) => string,
+) {
+  const result = new Map<string, T[]>()
   for (const row of rows) {
     const key =
       group === 'Stage'

@@ -4,7 +4,7 @@ import type { ProductionState, Ticket } from '../../shared/production/contracts.
 import type { TeamPost } from '../../shared/contracts.ts'
 import { sourcePosts } from '../goals/origins.ts'
 import { ticketLabel } from '../production/desk.ts'
-import type { ReviewItem } from '../production/reviews.ts'
+import { managerReview, type ReviewItem } from '../production/reviews.ts'
 
 export type ComparisonLink = {
   ticket: Ticket
@@ -12,6 +12,7 @@ export type ComparisonLink = {
   label: string
   detail: string
   decision?: ReviewItem
+  managerReview?: ReturnType<typeof managerReview>
 }
 
 export type ComparisonRequest = {
@@ -130,17 +131,24 @@ export function comparisonThreads(
   }
   for (const ticket of data?.tickets ?? []) {
     if (superseded.has(ticket.id)) continue
-    const decision =
-      reviews.get(ticket.id) ??
-      (ticket.phase === 'queued' && pending.has(ticket.id) ? landing : undefined)
+    const stalled = managerReview(ticket)
+    const decision = stalled
+      ? undefined
+      : (reviews.get(ticket.id) ??
+        (ticket.phase === 'queued' && pending.has(ticket.id) ? landing : undefined))
     for (const post of sourcePosts(ticket, posts, project)) {
       const root = roots.get(post.parent ?? post.id)
       if (!root) continue
       const link = {
         ticket,
         post,
-        label: decision?.action ?? ticketLabel(ticket),
-        detail: detail(ticket),
+        label: stalled ? 'Review paused' : (decision?.action ?? ticketLabel(ticket)),
+        detail: stalled
+          ? stalled.lead +
+            ' owns verification. ' +
+            (stalled.saved === 1 ? 'One draft saved.' : 'Both drafts saved.')
+          : detail(ticket),
+        managerReview: stalled,
         decision,
       }
       add(byMessage, post, link)

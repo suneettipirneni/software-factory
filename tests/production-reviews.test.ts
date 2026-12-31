@@ -1,3 +1,4 @@
+import { ticketActions } from '../src/production/desk.ts'
 import { goalStations } from '../src/floor/goalStations.ts'
 import { deliveries } from '../src/goals/deliveryList.ts'
 import { test } from 'node:test'
@@ -187,5 +188,70 @@ test('a comparison follows its exact reply, collapses corrections and skips stal
   assert.equal(
     comparisonThreads([root, reply], root.repo, data, reviewItems(data)).requests[0].decision.kind,
     'landing',
+  )
+})
+
+test('a stalled team review keeps saved drafts with the lead, even with a stale inbox decision', () => {
+  const data = project()
+  const message = { id: 'root', created: 1, author: 'You', body: 'Fix this' }
+  const post = { ...message, repo: 'here', channel: 'general' }
+  const goal = ticket('team', 'failed')
+  goal.error = 'Verification failed'
+  goal.conversational = true
+  goal.origins = [
+    {
+      kind: 'team',
+      thread: { root: post.id, selected: post.id, channel: post.channel, messages: [message] },
+    },
+  ]
+  const lead = { id: 'lead', name: 'Mei', role: 'Lead' as const, expertise: [] }
+  goal.crew = { lead, builders: [], reviewers: [] }
+  data.tickets = [goal]
+  const stale = reviewItems(data)
+  assert.equal(stale[0].action, 'Review failure')
+  const copy = { patch: 'unsent patch', requiredCases: [], feedback: [] }
+  goal.drafts = { mode: 'split', scope: 'test', base, copies: [undefined, copy] }
+  const links = () => comparisonThreads([post], post.repo, JSON.parse(JSON.stringify(data)), stale)
+  assert.deepEqual(reviewItems(data), [])
+  assert.deepEqual(links().requests, [])
+  const single = links().timeline.get(post)?.[0]
+  assert.ok(single)
+  assert.equal(single.decision, undefined)
+  assert.equal(single.label, 'Review paused')
+  assert.match(single.detail, /Mei.*One draft saved/)
+  goal.drafts.copies[0] = copy
+  const both = links().timeline.get(post)?.[0]
+  assert.ok(both)
+  assert.match(both.detail, /Mei.*Both drafts saved/)
+  assert.doesNotMatch(both.detail, /unsent patch|Verification failed/)
+  assert.deepEqual(ticketActions(goal), ['retry', 'reject'])
+
+  const actionable: Partial<Ticket>[] = [
+    { error: 'Blocked: grant access' },
+    { pendingBrowser: { candidate: 0 as const } },
+    { conversational: undefined },
+    { crew: { builders: [], reviewers: [] } },
+    { base: 'b'.repeat(40) },
+    {
+      drafts: {
+        ...goal.drafts,
+        copies: [undefined, { ...copy, patch: ' ' }],
+      },
+    },
+  ]
+  for (const change of actionable) {
+    data.tickets = [{ ...goal, ...change }]
+    assert.equal(reviewItems(data)[0]?.action, 'Review failure')
+    assert.equal(links().requests.length, 1)
+    assert.equal(links().timeline.get(post)?.[0].managerReview, undefined)
+  }
+  data.tickets = [{ ...goal, phase: 'decision', error: 'Which team?' }]
+  assert.equal(reviewItems(data)[0]?.action, 'Answer Lead')
+  data.tickets = [{ ...goal, phase: 'cancelled' }]
+  assert.deepEqual(reviewItems(data), [])
+  assert.deepEqual(ticketActions(data.tickets[0]), ['retry', 'reject'])
+  assert.equal(
+    comparisonThreads([post], post.repo, data, []).timeline.get(post)?.[0].managerReview,
+    undefined,
   )
 })

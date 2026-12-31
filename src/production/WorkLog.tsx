@@ -22,6 +22,10 @@ const icons = {
   retry: RotateCw,
 }
 
+function keyFinding(row: WorkUpdate) {
+  return row.kind === 'finding' || row.kind === 'blocked'
+}
+
 function Line({ row }: { row: WorkUpdate }) {
   const Icon = row.kind in icons ? icons[row.kind as keyof typeof icons] : undefined
   const tone =
@@ -64,16 +68,30 @@ export function WorkLog({
   const content = useRef<HTMLDivElement>(null)
   const viewport = useRef<HTMLDivElement>(null)
   const id = useId()
-  const open = expanded ?? activeGoal
+  const stopped = ticket.phase === 'failed' || ticket.phase === 'cancelled'
+  const open = expanded ?? (activeGoal || (stopped && rows.some(keyFinding)))
   const speakers = new Map(rows.map((row) => [row.agent, row.name]))
   const selected = speakers.has(filter) ? filter : ''
   const working = new Set(ticket.turn?.agents)
   const latestByAgent = new Map(rows.map((row) => [row.agent, row]))
-  const visible = rows.filter(
+  // Keep the complete activity trail and individual filters. The summary
+  // needs a finding just once when a reviewer repeats it on a retry.
+  const recent = new Map<string, string>()
+  const summary = showActivity
+    ? rows
+    : rows.filter((row) => {
+        if (row.kind !== 'finding') return true
+        const key = row.stage + '/' + row.agent
+        if (recent.get(key) === row.text) return false
+        recent.set(key, row.text)
+        return true
+      })
+  const visible = summary.filter(
     (row) =>
       (!selected || row.agent === selected) &&
       (showActivity ||
-        ['finding', 'handoff', 'retry', 'blocked'].includes(row.kind) ||
+        keyFinding(row) ||
+        (!stopped && (row.kind === 'handoff' || row.kind === 'retry')) ||
         (live && working.has(row.agent) && latestByAgent.get(row.agent) === row)),
   )
   const lastByAgent = new Map(visible.map((row) => [row.agent, row.seq]))
@@ -176,7 +194,11 @@ export function WorkLog({
         >
           <div ref={content} className="grid grid-cols-1 gap-1 px-2.5 pt-1 pb-2.5">
             {!visible.length && (
-              <div className="py-2 text-xs text-muted-foreground">No updates to show yet.</div>
+              <div className="py-2 text-xs text-muted-foreground">
+                {stopped
+                  ? 'Show activity to see the checks and handoffs.'
+                  : 'No updates to show yet.'}
+              </div>
             )}
             {visible.map((row, i) => {
               const prior = visible[i - 1]

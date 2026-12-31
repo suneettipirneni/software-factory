@@ -82,6 +82,7 @@ export function ReviewEvidence({ ticket }: { ticket: Ticket }) {
               <br />
               {api.reads} {api.reads === 1 ? 'read' : 'reads'} · {api.writes}{' '}
               {api.writes === 1 ? 'write' : 'writes'}
+              {api.restarted && ' · State matched after restart'}
             </p>
           )}
           {prior && <p>Earlier check incomplete · {prior.summary}</p>}

@@ -1,4 +1,6 @@
 export type Candidate = 0 | 1
+// An unverified checkpoint is never a candidate or a source of passing evidence.
+export type TrialDraft = { patch: string; requiredCases: string[]; feedback: string[] }
 export type CandidateEvidence = {
   role: 'builder' | 'reviewer'
   model: string

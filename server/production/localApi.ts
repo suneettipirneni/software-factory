@@ -1,3 +1,4 @@
+import { isDeepStrictEqual } from 'node:util'
 import { spawn } from 'node:child_process'
 import { constants } from 'node:fs'
 import { mkdtemp, mkdir, rm, writeFile, lstat, open } from 'node:fs/promises'
@@ -6,7 +7,7 @@ import { join } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
 import { z } from 'zod'
 
-export type ApiEvidence = { reads: number; writes: number }
+export type ApiEvidence = { reads: number; writes: number; restarted?: true }
 
 // Only the service operator can enable execution. Never opt in based on
 // text in the checkout or a model's output. There is no unsandboxed fallback.
@@ -90,83 +91,98 @@ export async function startLocalApi(server: string, html: string, signal: AbortS
   const root = await mkdtemp('/private/tmp/factory-api-')
   const data = join(root, 'data')
   const socket = join(data, 'app.sock')
+  const cleanup = () =>
+    void rm(root, { recursive: true, force: true, maxRetries: 2 }).catch(() => {})
+  let phase: 'running' | 'restarting' | 'closed' = 'running'
+  let terminate = () => cleanup()
+  function stop() {
+    phase = 'closed'
+    terminate()
+  }
   const db = join(data, 'app.sqlite')
   const counts: ApiEvidence = { reads: 0, writes: 0 }
-  let stop = () => {
-    void rm(root, { force: true, recursive: true })
-  }
   try {
     await mkdir(data)
     await mkdir(join(root, 'public'))
     await writeFile(join(root, 'public/index.html'), html)
     await writeFile(join(root, 'server.mjs'), server)
-    signal.throwIfAborted()
-    const child = spawn(
-      '/usr/bin/sandbox-exec',
-      [
-        '-D',
-        'NODE=' + process.execPath,
-        '-D',
-        'WORK=' + root,
-        '-D',
-        'DATA=' + data,
-        '-D',
-        'SOCKET=' + socket,
-        '-p',
-        profile,
-        process.execPath,
-        '--permission',
-        '--allow-fs-read=' + root,
-        '--allow-fs-write=' + data,
-        '--max-old-space-size=128',
-        'server.mjs',
-      ],
-      { cwd: root, stdio: 'ignore', env: { DB_PATH: db, SOCKET_PATH: socket, TMPDIR: data } },
-    )
-    let closed = false
-    const timer = setTimeout(() => stop(), 300000)
-    timer.unref()
-    stop = () => {
-      if (closed) return
-      closed = true
-      clearTimeout(timer)
-      signal.removeEventListener('abort', stop)
-      if (child.exitCode === null && !child.signalCode) child.kill('SIGKILL')
-    }
-    child.on('error', stop)
-    child.once('close', () => {
-      stop()
-      void rm(root, { recursive: true, force: true, maxRetries: 2 }).catch(() => {})
-    })
-    signal.addEventListener('abort', stop, { once: true })
-    for (let i = 0; i < 100 && !closed; i++) {
-      if (
-        await lstat(socket).then(
-          (s) => s.isSocket(),
-          () => false,
-        )
+    async function launch(socket: string) {
+      signal.throwIfAborted()
+      const child = spawn(
+        '/usr/bin/sandbox-exec',
+        [
+          '-D',
+          'NODE=' + process.execPath,
+          '-D',
+          'WORK=' + root,
+          '-D',
+          'DATA=' + data,
+          '-D',
+          'SOCKET=' + socket,
+          '-p',
+          profile,
+          process.execPath,
+          '--permission',
+          '--allow-fs-read=' + root,
+          '--allow-fs-write=' + data,
+          '--max-old-space-size=128',
+          'server.mjs',
+        ],
+        { cwd: root, stdio: 'ignore', env: { DB_PATH: db, SOCKET_PATH: socket, TMPDIR: data } },
       )
-        break
-      await delay(40, undefined, { signal })
+      let closed = false
+      const timer = setTimeout(() => stop(), 300000)
+      timer.unref()
+      terminate = () => {
+        if (closed) return
+        closed = true
+        clearTimeout(timer)
+        signal.removeEventListener('abort', stop)
+        if (child.exitCode === null && !child.signalCode) child.kill('SIGKILL')
+      }
+      child.on('error', stop)
+      const done = new Promise<void>((resolve) =>
+        child.once('close', () => {
+          if (!closed || phase !== 'restarting') {
+            stop()
+            cleanup()
+          }
+          resolve()
+        }),
+      )
+      signal.addEventListener('abort', stop, { once: true })
+      for (let i = 0; i < 100 && !closed; i++) {
+        if (
+          await lstat(socket).then(
+            (s) => s.isSocket(),
+            () => false,
+          )
+        )
+          break
+        await delay(40, undefined, { signal })
+      }
+      if (closed || !(await lstat(socket)).isSocket()) throw Error('Backend unavailable')
+      const page = await queryApi(socket, 'GET', '/')
+      if (page.status !== 200 || !page.body.equals(Buffer.from(html)))
+        throw Error('Unexpected app document')
+      // Require an actual database file before taking any credit for a run.
+      if (!(await lstat(db)).isFile()) throw Error('Database unavailable')
+      const file = await open(db, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK)
+      try {
+        if (!(await file.stat()).isFile()) throw Error('Expected a regular database file')
+        const buffer = Buffer.alloc(16)
+        await file.read(buffer, 0, 16, 0)
+        if (buffer.toString() !== 'SQLite format 3\0') throw Error('Expected SQLite')
+      } finally {
+        await file.close()
+      }
+      return { done }
     }
-    if (closed || !(await lstat(socket)).isSocket()) throw Error('Backend unavailable')
-    const page = await queryApi(socket, 'GET', '/')
-    if (page.status !== 200 || !page.body.equals(Buffer.from(html)))
-      throw Error('Unexpected app document')
-    // Require an actual database file before taking any credit for a run.
-    if (!(await lstat(db)).isFile()) throw Error('Database unavailable')
-    const file = await open(db, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK)
-    try {
-      if (!(await file.stat()).isFile()) throw Error('Expected a regular database file')
-      const buffer = Buffer.alloc(16)
-      await file.read(buffer, 0, 16, 0)
-      if (buffer.toString() !== 'SQLite format 3\0') throw Error('Expected SQLite')
-    } finally {
-      await file.close()
-    }
+    const first = await launch(socket)
     let inFlight = 0
+    const before = new Map<string, Buffer>()
     async function invoke(input: unknown) {
-      if (closed || inFlight >= 12) throw Error('Preview unavailable.')
+      if (phase !== 'running' || inFlight >= 12) throw Error('Preview unavailable.')
       const request = apiRequest.parse(input)
       const url = new URL(request.path, 'https://qa.invalid')
       const body = request.body ? Buffer.from(request.body) : null
@@ -185,15 +201,69 @@ export async function startLocalApi(server: string, html: string, signal: AbortS
           body,
           request.key,
         )
-        if (closed || response.status < 200 || (response.status >= 300 && response.status < 400))
+        if (
+          phase !== 'running' ||
+          response.status < 200 ||
+          (response.status >= 300 && response.status < 400)
+        )
           throw Error('Preview unavailable.')
+        if (
+          request.method === 'GET' &&
+          !counts.writes &&
+          response.status === 200 &&
+          before.size < 4
+        )
+          before.set(url.pathname + url.search, response.body)
         if (response.status < 300) counts[request.method === 'GET' ? 'reads' : 'writes']++
         return { status: response.status, body: response.body.toString('utf8') }
       } finally {
         inFlight--
       }
     }
-    return { invoke, stop, counts }
+    // Freeze the browser bridge, then compare a changed application read
+    // across two different processes using the very same SQLite store. No
+    // client-side state, write replay or probe traffic contributes to QA counts.
+    async function verifyRestart() {
+      if (phase !== 'running' || !counts.writes || !before.size) return false
+      phase = 'restarting'
+      try {
+        while (inFlight) await delay(15, undefined, { signal })
+        for (const [path, initial] of before) {
+          const saved = await queryApi(socket, 'GET', path)
+          if (
+            saved.status !== 200 ||
+            isDeepStrictEqual(JSON.parse(initial.toString()), JSON.parse(saved.body.toString()))
+          )
+            continue
+          signal.throwIfAborted()
+          if (phase !== 'restarting') return false
+          terminate()
+          await first.done
+          signal.throwIfAborted()
+          if (phase !== 'restarting') return false
+          const fresh = join(data, 'reopened.sock')
+          await launch(fresh)
+          const reopened = await queryApi(fresh, 'GET', path)
+          signal.throwIfAborted()
+          if (
+            phase !== 'restarting' ||
+            reopened.status !== 200 ||
+            !isDeepStrictEqual(
+              JSON.parse(saved.body.toString()),
+              JSON.parse(reopened.body.toString()),
+            )
+          )
+            return false
+          counts.restarted = true
+          return true
+        }
+        return false
+      } finally {
+        stop()
+        cleanup()
+      }
+    }
+    return { invoke, stop, counts, verifyRestart }
   } catch (error) {
     stop()
     throw error

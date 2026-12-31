@@ -8,6 +8,7 @@ type Work = ReturnType<typeof useProduction> & {
   stations: GoalStation[]
   decisions: ReviewItem[]
   openTicket: (id: string) => void
+  openSession: (id: string) => void
   openLanding: () => void
   openCheckouts: () => void
   openSettings: () => void

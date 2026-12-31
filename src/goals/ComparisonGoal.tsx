@@ -95,7 +95,7 @@ export function ComparisonGoal({
   show: (t: Task) => void
   pick: (id: string) => void
 }) {
-  const { desk, run, visit, openSkills } = useProjectWork()
+  const { desk, run, openLanding, openSkills } = useProjectWork()
   const successor = desk.data?.tickets.find((t) => t.previous === ticket.id)
   const threads = sourcePosts(ticket, posts, desk.project)
   const sessions = tasks.filter((t) => fromTask(ticket, t, desk.project))
@@ -113,7 +113,7 @@ export function ComparisonGoal({
               if (correction) pick(correction.id)
             }
           }}
-          visit={(s) => (s === 'Skills' ? openSkills() : visit(s))}
+          visit={(s) => (s === 'Skills' ? openSkills() : openLanding())}
         />
         <div className="prod-row mt-3">
           {threads.map((p) => (

@@ -398,3 +398,23 @@ test('rapid clicks flag a replacement button only when its action changes visibl
     assert.deepEqual(frames.at(-1)?.actions, ['doubleClick (44, 30) Check out'])
   }
 })
+
+test('QA can choose a focused native option and never silently select an unavailable technician', async () => {
+  const browser = await openQaBrowser(
+    '<label>Tech<select onchange="document.querySelector(\'output\').textContent=this.value"><option value="">Choose</option><option disabled>Jo</option><option>Max</option><option hidden>Lee</option><option>Sam</option><option>Sam</option></select></label><output></output>',
+    new AbortController().signal,
+    () => {},
+  )
+  try {
+    const response = await browser.call({ action: 'press', text: 'Tab' })
+    const choices = response[0].text?.split('Focused select.').at(-1)
+    assert.match(choices ?? '', /Max/)
+    assert.doesNotMatch(choices ?? '', /Jo|Lee/)
+    for (const text of ['Jo', 'Lee', 'Sam', 'nobody'])
+      await assert.rejects(browser.call({ action: 'type', text }), /exact label/)
+    const result = await browser.call({ action: 'type', text: 'Max' })
+    assert.match(result[0].text ?? '', /Max\s*\nFocused select\./)
+  } finally {
+    browser.release()
+  }
+})

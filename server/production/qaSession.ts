@@ -1,3 +1,4 @@
+import { reporter } from './activity.ts'
 import { randomUUID } from 'node:crypto'
 import { z } from 'zod'
 import type { Ticket } from '../../shared/production/contracts.ts'
@@ -320,7 +321,8 @@ export async function checkJourney(
     } as const
   }
   const tool = {
-    release: browser.release,
+    // The QA scope owns this browser through the post-turn persistence check.
+    release: () => {},
     async call(input: unknown) {
       const result = await browser.call(input)
       if (typeof input === 'object' && input && 'action' in input) {
@@ -354,6 +356,7 @@ export async function checkJourney(
       narrow
         ? 'Collect at least two distinct interactions and a visible state change. Reproduce any prior failure first.'
         : 'Your interaction viewport is desktop, 1280 × 800.',
+      'For native dropdowns, Tab to or click the control and use action type with an exact enabled option label. The native popup is outside the screenshot. Read the focused select choices in the tool response.',
       'Your verdict covers observable app behavior only. The builder and two independent reviewers already ran the required test suite. Never attempt or grade code, regression tests, dependencies or the delivery channel. Omit those from your verdict.',
       'Type dates into a focused date field using YYYY-MM-DD. For business workflows, work out an expected total yourself, complete the primary transaction, challenge a boundary, and verify the effect of cancelling or recovering. Continue until you have exercised the high-impact cases or identified a specific blocker. Do not claim coverage of scenarios you did not execute.',
       narrow
@@ -413,6 +416,24 @@ export async function checkJourney(
         2
     )
       return inconclusive
+    if (ticket.restartRequired && !narrow && run.server && result.verdict === 'passed') {
+      const share = reporter(ticket, signal, 'QA', ticket.crew?.quality, 'QA')
+      share('action', 'Restarting the server on the same database and checking the saved state.')
+      const persisted = await browser.verifyRestart().catch(() => false)
+      signal.throwIfAborted()
+      run.check()
+      if (!persisted || !last?.api) {
+        const summary =
+          'I couldn’t confirm a changed record after restarting the server. Check database reopening and the initial state read after a save.'
+        share('handoff', summary, 'Engineering')
+        return { verdict: 'failed', summary } as const
+      }
+      last.api.restarted = true
+      share(
+        'finding',
+        'I restarted the server. The saved application state matched the state before restart.',
+      )
+    }
     return result
   } finally {
     finished = true
