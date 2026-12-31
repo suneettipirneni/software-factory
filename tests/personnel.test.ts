@@ -96,9 +96,15 @@ test('active agents can install for themselves, duplicate calls replay, closed t
   const request = { action: 'install', name: 'Playwright', scope: 'project' }
   assert.equal(tool.call('bad', { ...request, agent: 'other' }).success, false)
   assert.equal(tool.call('bad', { ...request, name: 'private-script' }).success, false)
-  const saved = tool.call('install', request)
+  const installs: unknown[] = []
+  const saved = tool.call('install', request, (skill) => installs.push(skill))
   assert.ok(saved.success)
-  assert.deepEqual(tool.call('install', request), saved)
+  assert.deepEqual(
+    tool.call('install', request, (skill) => installs.push(skill)),
+    saved,
+  )
+  assert.equal(tool.call('repeat', request, (skill) => installs.push(skill)).success, true)
+  assert.deepEqual(installs, [{ name: 'Playwright', scope: 'project' }])
   assert.equal(tool.call('install', { ...request, name: 'React' }).success, false)
   assert.match(tool.context('Test the desk'), /Playwright/)
   assert.equal(skillCalls(resolve('.'), 'other', () => {}).context('Test the desk'), '')

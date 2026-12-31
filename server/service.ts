@@ -15,7 +15,7 @@ import { servicePin } from './db/ownership.ts'
 import { assertLaunchRetry } from './db/jobOwnership.ts'
 import { assertApprovalChanges, assertLaunchEvidence } from '../shared/approval.ts'
 import { workspaceRuntime } from './runtime.ts'
-import { discoverProjects } from './scopes.ts'
+import { discoverProjects, checkoutId, identity } from './scopes.ts'
 import { builderCheckout, waitingBuilder } from './builderCheckout.ts'
 import { workingTree } from './workingTree.ts'
 import { repairReview } from './repairChanges.ts'
@@ -561,12 +561,14 @@ export async function startFactory(
       }
       const job = runner.find(body.id)
       if (url === '/api/info') {
+        const key = identity(cwd)
         if (body.refresh === true) status = await probe.check(true)
         res.end(
           JSON.stringify({
             project,
             cwd,
             version: version(),
+            checkoutId: key ? checkoutId(cwd, key) : undefined,
             runnerStatus: status,
             rootPin,
           }),

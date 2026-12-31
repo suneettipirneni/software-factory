@@ -6,7 +6,7 @@ import { skillKeys, type Skills } from '../../shared/production/contracts'
 import type { Run } from './desk'
 import './skills.css'
 
-const prompts = {
+export const prompts = {
   'design-principles': {
     title: 'Design principles',
     icon: Compass,

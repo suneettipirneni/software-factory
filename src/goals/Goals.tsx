@@ -1,3 +1,4 @@
+import { CopyGoalLink } from './CopyGoalLink'
 import { useProjectWork, ProjectError } from '../production/ProjectWork'
 import { deliveries } from './deliveryList'
 import { ComparisonGoal, GoalStart } from './ComparisonGoal'
@@ -279,7 +280,8 @@ export function Goals({
                   </small>
                 </header>
                 <div className="flex flex-wrap items-center justify-between gap-2">
-                  <h2>{goal.title}</h2>
+                  <h2 className="flex-1">{goal.title}</h2>
+                  <CopyGoalLink repo={goal.repo} id={goal.id} />
                   <Button
                     size="xs"
                     variant="ghost"

@@ -1,3 +1,4 @@
+import { installedSkill } from '../../shared/production/training.ts'
 import { artifact } from '../../shared/artifacts.ts'
 import type { End } from '../../shared/contracts.ts'
 import { teamUpdate } from '../../shared/teamUpdate.ts'
@@ -77,6 +78,9 @@ function accept(line: string, cursor: Cursor, receiver: Receiver): End | 'duplic
   if (timestamp !== undefined && !Number.isFinite(timestamp))
     throw Error('Invalid Codex timestamp.')
   switch (event.type) {
+    case 'skill.installed':
+      installedSkill.parse(event.skill)
+      break
     case 'artifact.saved':
       artifact.parse(event.artifact)
       break

@@ -41,6 +41,12 @@ export function isMemoryRequest(body: string) {
   return !!memoryIntent(body)
 }
 
+// The memory browser and the runner must agree on the default prompt window.
+export const noteWindow = 12
+export function promptNotes(notes: Memory[]) {
+  return notes.slice(0, noteWindow)
+}
+
 export function learningContext(learning?: Learning, task = ''): string {
   if (!learning) return ''
   const kits = relevantToolkits(
@@ -61,7 +67,7 @@ export function learningContext(learning?: Learning, task = ''): string {
   if (preferences.length)
     guidance.push(
       JSON.stringify(
-        preferences.slice(0, 12).map(({ kind, text, scope }) => ({ kind, text, scope })),
+        promptNotes(preferences).map(({ kind, text, scope }) => ({ kind, text, scope })),
       ),
     )
   const matches = learning.stacks.filter((item) => learning.stack.includes(item.name))

@@ -52,9 +52,9 @@ export function LibraryView(props: Parameters<typeof Resources>[0]) {
   if (
     props.kind === 'Knowledge' &&
     desk.data &&
-    ['Skills', 'Experiment', 'Trials'].includes(desk.screen)
+    ['ProjectMemory', 'GlobalMemory', 'Skills', 'Experiment', 'Trials'].includes(desk.screen)
   )
-    return <ProjectKnowledge />
+    return <ProjectKnowledge agents={props.library.list('Agents')} />
   return <Resources key={props.kind + ':' + props.library.repo} {...props} />
 }
 

@@ -1,3 +1,5 @@
+import type { RecordItem } from '../../shared/contracts'
+import { MemoryPage } from './MemoryPage'
 import { Experience } from './Experience'
 import { Button } from '@/components/ui/button'
 import { WorkspacePage } from '@/components/ui/workspace'
@@ -17,6 +19,8 @@ export function KnowledgeTabs() {
       {(
         [
           ['Work', 'References'],
+          ['ProjectMemory', 'Project memory'],
+          ['GlobalMemory', 'Global memory'],
           ['Skills', 'Project skills'],
           ['Trials', 'Skill trials'],
         ] as const
@@ -39,10 +43,21 @@ export function KnowledgeTabs() {
   )
 }
 
-export function ProjectKnowledge() {
+export function ProjectKnowledge({ agents }: { agents: RecordItem[] }) {
   const { desk, run, visit, openTicket, audit } = useProjectWork()
   const { data, screen } = desk
   if (!data) return null
+  if (screen === 'ProjectMemory' || screen === 'GlobalMemory')
+    return (
+      <WorkspacePage className="resource-page" data-collection="Knowledge">
+        <KnowledgeTabs />
+        <MemoryPage
+          key={desk.project}
+          scope={screen === 'ProjectMemory' ? 'project' : 'personal'}
+          agents={agents}
+        />
+      </WorkspacePage>
+    )
   const ready = complete(data.skills)
   const trials = data.trials
     .slice()

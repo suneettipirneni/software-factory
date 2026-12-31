@@ -288,8 +288,18 @@ const quotedReply = z
   .strict()
 export type QuotedReply = z.infer<typeof quotedReply>
 
+const memoryScope = z.enum(['project', 'personal'])
+export const memoryReceipt = z.discriminatedUnion('phase', [
+  z.strictObject({ phase: z.enum(['saved', 'updated']), scope: memoryScope, id: z.uuid() }),
+  z.strictObject({ phase: z.enum(['removed', 'unconfirmed']), scope: memoryScope }),
+])
+export type MemoryReceipt = z.infer<typeof memoryReceipt>
 export const teamPost = z
   .object({
+    memoryReceipt: memoryReceipt.optional(),
+    skillReceipt: z
+      .strictObject({ scope: z.enum(['project', 'global']), label: z.string().min(1).max(1600) })
+      .optional(),
     boardReply: z.uuid().optional(),
     boardLinks: z.array(z.string().max(80)).max(12).optional(),
     id: z.string(),
@@ -429,6 +439,7 @@ export const stateChange = z.discriminatedUnion('key', [
 export type StateChange = z.infer<typeof stateChange>
 export type LocalState = { [K in StateChange['key']]: Extract<StateChange, { key: K }>['value'] }
 export type Connection = {
+  checkoutId?: string
   version: string
   cwd: string
   project: string

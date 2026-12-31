@@ -74,3 +74,86 @@ test('the same instruction reaches the live transcript and the memory store', as
   await page.getByLabel('Team message', { exact: true }).fill('What do you remember?')
   await expect(page.getByRole('region', { name: 'Team memory' })).toContainText('wider rows')
 })
+
+test('inline memory receipts open the saved scope after reload and retire forgotten notes', async ({
+  page,
+}) => {
+  await page.goto('/')
+  const team = () => page.getByTitle('Team', { exact: true }).click()
+  await team()
+  const field = page.getByLabel('Team message', { exact: true })
+  for (const [body, receipt] of [
+    ['I prefer keyboard shortcuts', 'Remembered across projects'],
+    ['In this project, I prefer larger targets', 'Remembered in this project'],
+  ]) {
+    await field.fill(body)
+    await field.press('Enter')
+    await expect(page.getByRole('button', { name: receipt })).toBeVisible()
+  }
+  await page.reload()
+  await team()
+  await page.getByRole('button', { name: 'Remembered across projects' }).click()
+  const global = page.getByRole('region', { name: 'Global memory' })
+  await expect(global).toContainText('keyboard shortcuts')
+  await expect(
+    global.locator('[data-memory-note]').filter({ hasText: 'keyboard shortcuts' }),
+  ).toBeFocused()
+  await expect(global).not.toContainText('larger targets')
+  await global.getByRole('button', { name: 'Forget keyboard shortcuts' }).click()
+  await expect(global).not.toContainText('keyboard shortcuts')
+  await team()
+  await expect(page.getByRole('button', { name: 'Remembered across projects' })).toHaveCount(0)
+  await expect(page.getByText('Memory changed or removed')).toBeVisible()
+  await page.getByRole('button', { name: 'Team memory', exact: true }).click()
+  await expect(page.getByRole('region', { name: 'Project memory' })).toContainText('larger targets')
+})
+
+test('a rejected memory write stays unconfirmed on the message', async ({ page }) => {
+  await page.goto('/')
+  await page.getByTitle('Team', { exact: true }).click()
+  await page.route('**/api/production', (route) =>
+    route.request().postDataJSON().action.type === 'remember'
+      ? route.fulfill({ status: 409, json: { error: 'Refresh first' } })
+      : route.continue(),
+  )
+  const field = page.getByLabel('Team message', { exact: true })
+  await field.fill('I prefer compact lists')
+  await field.press('Enter')
+  await expect(page.getByRole('button', { name: /Memory update unconfirmed/ })).toBeVisible()
+  await expect(page.getByText('Remembered across projects')).toHaveCount(0)
+})
+
+test('a real catalog write leaves an agent skill receipt in the discussion', async ({ page }) => {
+  await page.goto('/')
+  await page.getByTitle('Team', { exact: true }).click()
+  await page.getByTitle('Message Builder', { exact: true }).click()
+  const field = page.getByLabel('Team message', { exact: true })
+  await field.fill('Use the fixture browser skill for bookings')
+  await field.press('Enter')
+  await expect(page.getByText('I can check the booking flow in a browser.')).toBeVisible()
+  await page
+    .getByRole('button', { name: 'Installed Playwright · Project skill' })
+    .click({ timeout: 5000 })
+  const screen = page.getByRole('region', { name: 'Project memory' })
+  await expect(screen).toContainText('Self-installed')
+  await expect(screen).toContainText('Playwright')
+})
+
+test('checking global memory preserves the local feedback draft', async ({ page }) => {
+  await page.goto('/')
+  const button = (name: string) => page.getByRole('button', { name, exact: true })
+  await page.getByTitle('Team', { exact: true }).click()
+  const field = page.getByLabel('Team message', { exact: true })
+  await field.fill('This feels too crowded')
+  await field.press('Enter')
+  await button('Remembered in this project').click()
+  await button('Edit feedback This feels too crowded').click()
+  const correction = page.getByLabel('Correct feedback')
+  await correction.fill('Keep the footer compact.')
+  await button('Global memory').click()
+  await expect(correction).not.toBeVisible()
+  await button('Project memory').click()
+  await expect(correction).toHaveValue('Keep the footer compact.')
+  await button('Save feedback').click()
+  await expect(page.getByText('Keep the footer compact.')).toBeVisible()
+})

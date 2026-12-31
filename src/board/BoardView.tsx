@@ -316,7 +316,11 @@ function Card({
 export function BoardView() {
   const { agents, board, busy, error, refresh, submit, selected, select } = useBoard()
   const [panel, open] = useState<Panel>({ mode: 'idle' })
-  const [filters, change] = useState(all)
+  const [filters, change] = useState(() => ({
+    ...all,
+    epic: board?.epics.find((e) => e.id === selected)?.id ?? '',
+    sprint: board?.sprints.find((s) => s.id === selected)?.id ?? '',
+  }))
   const [moving, drag] = useState<{ id: string; revision: number }>()
   const [over, hover] = useState<Column>()
   const issue = board?.issues.find((i) => i.id === selected)

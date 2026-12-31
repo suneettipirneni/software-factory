@@ -1,3 +1,5 @@
+import { WorkPicker } from './WorkCards'
+import type { WorkIndex } from './workLinks'
 import { EmojiPicker } from './EmojiPicker'
 import { RecipientPicker } from './RecipientPicker'
 import type { RecordItem } from '../../shared/contracts'
@@ -45,6 +47,7 @@ const options = [
 ] as const
 const preview = { img: () => null }
 type Props = {
+  workLinks: WorkIndex
   recipients?: { repo: string; agents: RecordItem[] }
   holdSend: boolean
   goalAction?: { kind: 'resume' | 'stop' | 'proposal' | 'steer'; send: () => void }
@@ -83,6 +86,7 @@ function preserveNewFocus(event: Event) {
 }
 
 export function MessageBar({
+  workLinks,
   teamAction,
   memoryList,
   direct,
@@ -239,6 +243,7 @@ export function MessageBar({
       >
         <CaseSensitive />
       </Button>
+      {!locked && <WorkPicker index={workLinks} selection={selection} replace={replace} />}
       {!locked && <EmojiPicker selection={selection} replace={replace} />}
       {draft.trim() && !locked && (
         <Popover>

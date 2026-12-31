@@ -1,4 +1,6 @@
 import { usePersonnel } from './Personnel'
+import { WorkCards } from './WorkCards'
+import { workIndex, resolveLinks } from './workLinks'
 import { useBoard } from '../board/useBoard'
 import { boardIntent } from '../../shared/boardIntent'
 import { direction, steeringTarget } from './steering'
@@ -8,6 +10,8 @@ import { parseQuestion } from '../../shared/production/questions'
 import { ProjectPeople } from './ProjectPeople'
 import { leadQuestion } from '../../shared/production/contracts'
 import { useLeadReply } from '../production/Clarifications'
+import { confirmedMemory } from './memoryReceipt'
+import { MemoryNotice, SkillNotice } from './MemoryNotice'
 import { useMemoryConversation } from './MemoryConversation'
 import { ProjectError, useProjectWork } from '../production/ProjectWork'
 import { ChatGoal, useChatGoal } from './ChatGoal'
@@ -97,6 +101,7 @@ import { createPortal } from 'react-dom'
 import {
   BookPlus,
   ChevronDown,
+  Brain,
   GitBranch,
   Target,
   Bell,
@@ -394,6 +399,18 @@ export function Team({
   // Staffing controls assignment and channel invitations. A direct message
   // is an explicit choice and its history stays accessible off project.
   const excluded = new Set(workbench.desk.data?.staffing?.excluded)
+  const workLinks = workIndex({
+    repo,
+    scope: workbench.linkScope(repo),
+    board: checkout ? board.board : undefined,
+    owners: new Map(pool.map((a) => [a.id, a.name])),
+    tasks,
+    goals: control.goals,
+    tickets: checkout ? workbench.desk.data?.tickets : undefined,
+    openBoard: board.open,
+    openGoal,
+    show,
+  })
   const agents = pool.filter((a) => !excluded.has(a.id))
   const canQueue = !!live && team.canGuide && !live.canceled
   const dm = directChat(channel, repo, pool, !!checkout, !!team.live && (!canQueue || !!parent))
@@ -939,11 +956,23 @@ export function Team({
     if (personnel && rowDraft && !run) {
       void personnel.apply().then((result) => {
         if (!result) return
-        const post = team.post({ author: 'You', channel, repo, body: rowDraft.body.trim(), parent })
-        team.post({ author: 'Factory', channel, repo, body: result, parent: parent ?? post.id })
+        const skillReceipt = personnel.trainingScope
+          ? { scope: personnel.trainingScope, label: result }
+          : undefined
+        const post = team.post({
+          author: 'You',
+          channel,
+          repo,
+          body: rowDraft.body.trim(),
+          parent,
+          skillReceipt,
+        })
+        if (!skillReceipt) {
+          team.post({ author: 'Factory', channel, repo, body: result, parent: parent ?? post.id })
+          toast.success(result)
+        }
         sentHere.current = { key, id: post.id }
         if (team.posting(rowDraft)) void team.acknowledge(rowDraft)
-        toast.success(result)
       })
       return
     }
@@ -1048,20 +1077,7 @@ export function Team({
           target: decision.phase === 'save' ? undefined : decision.original.id,
         })
         .then((saved) => {
-          if (saved)
-            toast.success(
-              decision.phase === 'forget'
-                ? 'Memory removed'
-                : decision.phase === 'update'
-                  ? 'Memory updated'
-                  : decision.note.scope === 'project'
-                    ? 'Remembered in this project'
-                    : 'Remembered across projects',
-            )
-          else
-            toast.error(
-              'Message posted. Memory update unconfirmed. Check Team memory before retrying.',
-            )
+          team.recordMemory(root, confirmedMemory(decision, saved?.experience?.preferences))
         })
     }
     void team.acknowledge(rowDraft)
@@ -1315,6 +1331,11 @@ export function Team({
       (prior?.channel !== p.channel ||
         prior.parent !== p.parent ||
         new Date(prior.created).toDateString() !== timestamp.toDateString())
+    const body = p.guidance?.displayText ?? p.guidance?.text ?? p.body
+    const references =
+      !mirror && p.repo === repo && !p.github && !p.branch && !p.ci
+        ? resolveLinks(workLinks, body, p.boardLinks)
+        : undefined
     const message = (
       <article
         key={p.id}
@@ -1734,25 +1755,41 @@ export function Team({
               isAnimating={!!work?.following}
               animated={!reducedMotion && !!work?.following}
             >
-              {p.guidance?.displayText ?? p.guidance?.text ?? p.body}
+              {references?.display ?? body}
             </MessageResponse>
           )}
-          {checkout && !mirror && p.boardReply && (
-            <div className="my-1 flex flex-wrap gap-1">
-              {p.boardLinks?.length ? (
-                p.boardLinks.map((id) => (
-                  <Button key={id} size="xs" variant="outline" onClick={() => board.open(id)}>
-                    {id}
-                    <ArrowUpRight />
-                  </Button>
-                ))
-              ) : (
-                <Button size="xs" variant="outline" onClick={() => board.open()}>
-                  Open board
-                  <ArrowUpRight />
-                </Button>
-              )}
-            </div>
+          {checkout && !mirror && p.repo === repo && p.author === 'You' && p.skillReceipt && (
+            <SkillNotice {...p.skillReceipt} />
+          )}
+          {checkout && !mirror && p.repo === repo && p.author === 'You' && p.memoryReceipt && (
+            <MemoryNotice receipt={p.memoryReceipt} />
+          )}
+          {checkout &&
+            !mirror &&
+            task?.job &&
+            p.id === 'discussion-' + task.handoff?.discussion + '-' + task.job &&
+            task.entries.map(
+              (e, i) =>
+                e.skill && (
+                  <SkillNotice
+                    key={i}
+                    scope={e.skill.scope}
+                    label={
+                      'Installed ' +
+                      e.skill.name +
+                      ' · ' +
+                      (e.skill.scope === 'project' ? 'Project' : 'Global') +
+                      ' skill'
+                    }
+                  />
+                ),
+            )}
+          {references && <WorkCards links={references.links} />}
+          {checkout && !mirror && p.boardReply && !references?.links.length && (
+            <Button size="xs" variant="outline" onClick={() => board.open()}>
+              Open board
+              <ArrowUpRight />
+            </Button>
           )}
           {checkout && !mirror && comparisons.has(p) && (
             <ComparisonLinks
@@ -2056,6 +2093,16 @@ export function Team({
               requestAnimationFrame(() => composer.current?.focus())
             }}
           />
+          {checkout && workbench.desk.data && (
+            <Button
+              size="sm"
+              variant="ghost"
+              disabled={workbench.desk.phase === 'writing'}
+              onClick={() => workbench.openMemory()}
+            >
+              <Brain /> Team memory
+            </Button>
+          )}
           <div className="channel-label">
             Channels
             <Button size="icon-xs" variant="ghost" title="New channel" onClick={() => add(true)}>
@@ -2807,6 +2854,7 @@ export function Team({
                   <ChatGoal goal={chatGoal} reply={respond} typed={typed} />
                 )}
                 <MessageBar
+                  workLinks={workLinks}
                   goalAction={
                     replying
                       ? {

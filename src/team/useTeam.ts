@@ -1,6 +1,7 @@
 import { silent } from './groupExchange'
 import { isGroup } from './groupChat'
 import { resolveFollowUp } from './pendingFollowUp'
+import { attachMemory } from './memoryReceipt'
 import { editPost, pendingReplies } from './replyStatus'
 import { replyQueue, type PendingReply } from './channelReply'
 import { ciPost, type CiBrief } from './ciDiscussion'
@@ -413,6 +414,10 @@ export function useTeam(store: ReturnType<typeof useTasks>) {
     ...drafts,
     posts,
     post,
+    recordMemory(root: TeamPost, receipt: NonNullable<TeamPost['memoryReceipt']>) {
+      const next = attachMemory(latest.current, root, receipt)
+      if (next !== latest.current) save(next)
+    },
     shareGitHub,
     shareCi,
     shareBranch,

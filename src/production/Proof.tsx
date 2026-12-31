@@ -1,3 +1,5 @@
+import { CopyGoalLink } from '../goals/CopyGoalLink'
+import { useProjectWork } from './ProjectWork'
 import { TicketMarkdown } from '../board/TicketMarkdown'
 import { QaBrowser } from './QaBrowser'
 import { ReviewEvidence, SignOff } from './SignOff'
@@ -518,6 +520,7 @@ function Claim({ ticket }: { ticket: Ticket }) {
 }
 
 export function TicketView(props: TicketProps) {
+  const { desk } = useProjectWork()
   const { ticket } = props
   const { phase, result, research } = ticket
   const Icon = phaseIcons[phase]
@@ -530,6 +533,7 @@ export function TicketView(props: TicketProps) {
             <Icon />
             {ticketLabel(ticket)}
           </span>
+          {desk.project && <CopyGoalLink repo={desk.project} id={ticket.id} />}
           {ticket.base && (
             <small title={ticket.base}>
               <GitCommitHorizontal />

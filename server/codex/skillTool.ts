@@ -29,7 +29,11 @@ export function skillCalls(cwd: string, agent: string, check: () => void) {
         return ''
       }
     },
-    call(id: string, raw: unknown) {
+    call(
+      id: string,
+      raw: unknown,
+      onInstall?: (skill: import('../../shared/production/training.ts').InstalledSkill) => void,
+    ) {
       try {
         check()
         const action = input.parse(raw)
@@ -55,12 +59,14 @@ export function skillCalls(cwd: string, agent: string, check: () => void) {
           const existing = skillsFor(cwd, agent).find(
             (s) => s.name.toLowerCase() === name.toLowerCase() && s.scope === action.scope,
           )
-          if (!existing)
+          if (!existing) {
             changeSkills(
               cwd,
               { type: 'training', agent, scope: action.scope, lessons: [{ name, guide }] },
               'agent',
             )
+            onInstall?.({ name, scope: action.scope })
+          }
           value = {
             scope: action.scope,
             name,

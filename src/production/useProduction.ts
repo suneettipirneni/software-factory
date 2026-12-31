@@ -97,6 +97,11 @@ export function useProduction(project?: string) {
   return {
     desk,
     run,
-    visit: (screen: Screen, trialId?: string) => dispatch({ type: 'visit', screen, trialId }),
+    visit: (screen: Screen, target?: string) =>
+      dispatch({
+        type: 'visit',
+        screen,
+        ...(screen === 'Trials' ? { trialId: target } : { memoryId: target }),
+      }),
   }
 }

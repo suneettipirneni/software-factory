@@ -24,6 +24,10 @@ createInterface({input:process.stdin}).on('line',line=>{
   if(result?.success)emit({method:'item/completed',params:{item:{type:'agentMessage',id:'response',text:'Attached the report.'}}})
   return emit({method:'turn/completed',params:{turn:{id:'fixture-live',status:result?.success?'completed':'failed'}}})
  }
+ if(id===193&&result){
+  emit({method:'item/completed',params:{item:{type:'agentMessage',id:'ready',text:result.success?'I can check the booking flow in a browser.':'Install failed.'}}})
+  return emit({method:'turn/completed',params:{turn:{id:'fixture-live',status:'completed'}}})
+ }
  if(id===93&&result?.success){
   const {revision}=JSON.parse(result.contentItems[0].text)
   const call={threadId:active,turnId:'fixture-live',callId:'file',tool:'factory_board',arguments:{revision,action:{type:'create',title:'Keep the booking',kind:'bug'}}}
@@ -84,6 +88,10 @@ createInterface({input:process.stdin}).on('line',line=>{
   emit({method:'turn/started',params:{threadId:params.threadId,turn:{id:'fixture-live'}}})
   if(text)emit({method:'item/completed',params:{item:{type:'agentMessage',id:'ready',text}}})
   return emit({method:'turn/completed',params:{turn:{id:'fixture-live',status:text?'completed':'failed'}}})
+ }
+ if(prompt.includes('Use the fixture browser skill for bookings')){
+  emit({method:'turn/started',params:{threadId:params.threadId,turn:{id:'fixture-live'}}})
+  return emit({method:'item/tool/call',id:193,params:{threadId:params.threadId,turnId:'fixture-live',callId:'learn',tool:'factory_skills',arguments:{action:'install',name:'Playwright',scope:'project'}}})
  }
  if(prompt==='Exercise local ticket tools'){
   active=params.threadId

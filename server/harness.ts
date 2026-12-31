@@ -324,7 +324,9 @@ export function launch(
         ) {
           if (p.tool === skillTool.name && options.skills) {
             heartbeat()
-            const { success, text } = options.skills.call(p.callId, p.arguments)
+            const { success, text } = options.skills.call(p.callId, p.arguments, (skill) =>
+              emit({ type: 'skill.installed', skill }),
+            )
             if (!job.done)
               send({ id, result: { success, contentItems: [{ type: 'inputText', text }] } })
             return

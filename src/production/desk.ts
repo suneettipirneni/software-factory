@@ -5,12 +5,14 @@ import type {
   Ticket,
 } from '../../shared/production/contracts.ts'
 
-export type Screen = 'Work' | 'Skills' | 'Landing' | 'Trials' | 'Experiment'
+export type Screen =
+  'Work' | 'ProjectMemory' | 'GlobalMemory' | 'Skills' | 'Landing' | 'Trials' | 'Experiment'
 export type Desk = {
   phase: 'idle' | 'loading' | 'ready' | 'writing' | 'refreshing' | 'error'
   token: number
   screen: Screen
   trialId?: string
+  memoryId?: string
   project?: string
   data?: ProductionState
   error?: string
@@ -18,7 +20,7 @@ export type Desk = {
 
 type Event =
   | { type: 'checkout'; project?: string }
-  | { type: 'visit'; screen: Screen; trialId?: string }
+  | { type: 'visit'; screen: Screen; trialId?: string; memoryId?: string }
   | { type: 'request'; token: number; read: boolean }
   | { type: 'success'; token: number; data: ProductionState; screen?: Screen }
   | { type: 'failure'; token: number; error: string }
@@ -34,6 +36,10 @@ export function deskTransition(state: Desk, event: Event): Desk {
       return {
         ...state,
         screen: event.screen,
+        memoryId:
+          event.screen === 'ProjectMemory' || event.screen === 'GlobalMemory'
+            ? event.memoryId
+            : undefined,
         trialId: event.screen === 'Trials' ? event.trialId : undefined,
       }
     case 'request':

@@ -314,6 +314,8 @@ export default function App() {
     open('Plan goal')
   }
   const projectWork = {
+    linkScope: (repo: string) =>
+      connection?.project === repo && connection.checkoutId ? connection.checkoutId : repo,
     ...work,
     openTicket,
     audit,
@@ -322,6 +324,10 @@ export default function App() {
     openLanding: () => {
       navigate('Goals')
       work.visit('Landing')
+    },
+    openMemory: (scope?: 'personal' | 'project', id?: string) => {
+      navigate('Knowledge')
+      work.visit(scope === 'personal' ? 'GlobalMemory' : 'ProjectMemory', id)
     },
     openSkills: () => {
       navigate('Knowledge')

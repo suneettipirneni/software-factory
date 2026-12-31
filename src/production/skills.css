@@ -1,7 +1,10 @@
 .knowledge-tabs {
   display: flex;
+  flex-wrap: wrap;
+  row-gap: 0;
+  flex-shrink: 0;
   border-bottom: 1px solid var(--border);
-  gap: clamp(12px, 3cqw, 26px);
+  column-gap: clamp(12px, 3cqw, 26px);
   font-size: 13px;
 }
 .knowledge-tabs button {
@@ -98,4 +101,19 @@
 .project-rules fieldset > article {
   padding-block: 20px;
   border-top: 1px solid var(--border);
+}
+.memory-page h3 {
+  font-size: 15px;
+  font-weight: 600;
+  letter-spacing: -0.015em;
+}
+.memory-page h3 span {
+  color: var(--muted-foreground);
+  margin-left: 4px;
+  font-size: 13px;
+  font-weight: 450;
+}
+.memory-page section {
+  min-width: 0;
+  grid-template-columns: minmax(0, 1fr);
 }

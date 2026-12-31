@@ -65,7 +65,7 @@ export function accept(state: Menu, current: Completion | undefined, item: strin
 
 // Keep backticks in the editable text so selection and copy use journal offsets.
 // An unfinished fence is still code while the author types.
-function codeSpans(body: string) {
+export function codeSpans(body: string) {
   const spans = []
   let opening: RegExpExecArray | undefined
   for (const run of body.matchAll(/`+/g)) {

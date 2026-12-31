@@ -54,6 +54,8 @@ const label = z
   .max(40)
   .regex(/^[\p{L}\d][\p{L}\d .+#_/@-]*$/u)
 const scope = z.enum(['global', 'project'])
+export const installedSkill = z.strictObject({ name: label, scope })
+export type InstalledSkill = z.infer<typeof installedSkill>
 const lesson = z
   .strictObject({
     name: label,

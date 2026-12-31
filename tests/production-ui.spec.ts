@@ -111,7 +111,11 @@ test.describe('Production on a temporary Git project', () => {
     await button('Discuss in Team').click()
     const field = page.getByLabel('Team message', { exact: true })
     await expect(field).toContainText('ISS-1')
+    expect(actions).toEqual([])
     await field.press('Enter')
+    await expect(page.locator('[data-work-link="ISS-1"]').first()).toContainText(
+      'Fix the default answer.',
+    )
     await button('Yes, go ahead').click({ timeout: 15000 })
     const approve = button('Approve & merge')
     await expect(approve).toBeEnabled({ timeout: 30000 })
@@ -189,6 +193,17 @@ test.describe('Production on a temporary Git project', () => {
     await expect(page.getByRole('button', { name: /Approve.*merge/i })).toBeVisible({
       timeout: 45000,
     })
+    expect(actions).toHaveLength(1)
+    await page.getByRole('button', { name: 'Link work', exact: true }).click()
+    const picker = page.getByRole('dialog', { name: 'Link work' })
+    await picker.getByLabel('Find work').fill('Goal')
+    await picker.getByRole('button').filter({ hasText: 'GOAL-' }).first().click()
+    await expect(field).toContainText('GOAL-')
+    await page.locator('.team-post').click()
+    const card = page.locator('[data-work-link^="GOAL-"]').last()
+    await expect(card).toBeVisible()
+    await card.getByRole('button').first().click()
+    await expect(page.getByRole('button', { name: 'Copy goal link' })).toBeVisible()
     expect(actions).toHaveLength(1)
   })
   for (const destination of ['channel', 'DM', 'thread'] as const)

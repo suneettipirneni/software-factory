@@ -1,4 +1,5 @@
 import { gapReason, verificationGap } from '../../shared/verificationGap.ts'
+import { installedSkill } from '../../shared/production/training.ts'
 import { artifact } from '../../shared/artifacts.ts'
 import type { Agent, Entry, Stage } from '../tasks/types.ts'
 import { teamUpdate } from '../../shared/teamUpdate.ts'
@@ -129,6 +130,16 @@ export function parseTranscript(input: string, patches = patchJournal()) {
     if (type === 'assistant' || type === 'user') {
       agent = 'Claude'
       message(object(event.message), time)
+    } else if (type === 'skill.installed') {
+      const skill = installedSkill.safeParse(event.skill)
+      if (skill.success)
+        entries.push({
+          kind: 'status',
+          time,
+          text: 'Installed ' + skill.data.name + ' · ' + skill.data.scope,
+          skill: skill.data,
+        })
+      else skipped++
     } else if (type === 'artifact.saved') {
       const file = artifact.safeParse(event.artifact)
       if (file.success)

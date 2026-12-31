@@ -1,3 +1,6 @@
+import { workLink } from '../team/workLinks'
+import { copy } from '../transcript/copy'
+import { Link2 } from 'lucide-react'
 import { useId, useState } from 'react'
 import { ArrowUpRight, MessageSquare, CircleCheck, Undo2 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
@@ -60,7 +63,7 @@ export function IssueDialog({
   createChild?: (parent: Issue) => void
 }) {
   const { submit, busy, agents, discuss, error, refresh } = useBoard()
-  const { openTicket, desk } = useProjectWork()
+  const { openTicket, desk, linkScope } = useProjectWork()
   const linked = issue?.ticket ? desk.data?.tickets.find((t) => t.id === issue.ticket) : undefined
   const [initial, reset] = useState(() => draft(issue ?? defaults ?? {}))
   const [fields, set] = useState(initial)
@@ -452,7 +455,25 @@ export function IssueDialog({
               </p>
             )}
             {commenting && dirty && <p>Finish your comment before saving.</p>}
+            {!issue && (
+              <p>
+                Creating an issue saves it to the board. Choose Discuss in Team on the saved issue
+                to start planning.
+              </p>
+            )}
             <div className="kb-buttons">
+              {issue && desk.project && (
+                <Button
+                  size="icon-sm"
+                  variant="ghost"
+                  type="button"
+                  aria-label="Copy issue link"
+                  title="Copy Team link"
+                  onClick={() => copy(workLink(linkScope(desk.project!), issue.id))}
+                >
+                  <Link2 />
+                </Button>
+              )}
               {issue && (
                 <>
                   <Button

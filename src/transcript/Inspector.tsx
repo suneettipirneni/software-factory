@@ -11,6 +11,8 @@ import { assignmentFor } from '../goals/assignment'
 import { ReviewBrief } from './ReviewBrief'
 import { useRepairChanges } from './useRepairChanges'
 import { scheduleAction, type ScheduleAction } from '../workspace/runHistory'
+import { workLink } from '../team/workLinks'
+import { Link2 } from 'lucide-react'
 import { sessionCode } from '../../shared/sessionCode.ts'
 import { taskName } from '../tasks/identity.ts'
 import { DependencyLinks } from '../workspace/Dependencies'
@@ -254,7 +256,7 @@ export function Inspector({
   const waiting = blockers(task, tasks)
   const blocked = waiting.length > 0
   const action = scheduleAction(task)
-  const { desk: work, openTicket } = useProjectWork()
+  const { desk: work, openTicket, linkScope } = useProjectWork()
   const brief = planGoal && checkoutProject ? sessionBrief(task, checkoutProject) : undefined
   const done = task.stage === 'Done',
     codex = task.source === 'Codex',
@@ -425,6 +427,14 @@ export function Inspector({
               <Search />
               Find in transcript
             </DropdownMenuItem>
+            {!task.side && !task.handoff?.channel.startsWith('@') && (
+              <DropdownMenuItem
+                onSelect={() => copy(workLink(linkScope(task.repo), sessionCode(task.id)))}
+              >
+                <Link2 />
+                Copy session link
+              </DropdownMenuItem>
+            )}
             <DropdownMenuItem onSelect={() => copy(log())}>
               <Copy />
               Copy transcript

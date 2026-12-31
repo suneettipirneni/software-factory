@@ -170,5 +170,5 @@ export function usePersonnel(
       saving.current = false
     }
   }
-  return { hint, label, apply, blocked }
+  return { hint, label, apply, blocked, trainingScope: action?.scope }
 }

@@ -10,6 +10,8 @@ type Work = ReturnType<typeof useProduction> & {
   openTicket: (id: string) => void
   openLanding: () => void
   openSkills: () => void
+  linkScope: (repo: string) => string
+  openMemory: (scope?: 'personal' | 'project', id?: string) => void
   openTrials: (id?: string) => void
   audit: () => void
 }

@@ -24,6 +24,9 @@ test('staffing and scoped training use saved people without starting agent work'
   await send('Please bring ' + name + ' back onto the team', 'Prioritize')
   await send('Train ' + name + ' on SQLite and React globally', 'All projects')
   await send('Teach ' + name + ' SQLite: test restart recovery before shipping', 'This project')
+  await expect(
+    page.getByRole('button', { name: 'Updated skills · ' + name + ' · SQLite · This project' }),
+  ).toBeVisible()
   await send('Hire another backend engineer', 'New backend engineer')
   await page.reload()
   await team.click()
