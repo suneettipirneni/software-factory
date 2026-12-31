@@ -1,5 +1,16 @@
 import { launch, type Access } from '../harness.ts'
 
+// Accept a single JSON response with or without a Markdown code fence.
+// Never extract a fragment from a conflicting or ambiguous response.
+export function decisionJSON(message: string): unknown {
+  const fenced = /^\s*\x60{3}(?:json)?\s*([\s\S]*?)\s*\x60{3}\s*$/i.exec(message)
+  try {
+    return JSON.parse(fenced?.[1] ?? message)
+  } catch {
+    return undefined
+  }
+}
+
 // Each role uses a new ephemeral session. The source checkout identifies
 // the Factory login only. Codex runs in the isolated directory.
 export async function isolatedTurn(
@@ -8,10 +19,12 @@ export async function isolatedTurn(
     binary,
     signal,
     browser,
+    observe,
   }: {
     cwd: string
     binary: string
     signal: AbortSignal
+    observe?: (line: string) => void
     browser?: ReturnType<import('../browser.ts').PreviewService['claim']>
   },
   directory: string,
@@ -24,6 +37,18 @@ export async function isolatedTurn(
     ephemeral: true,
     browser,
     profileCwd: cwd,
+    record: observe
+      ? (_, line) => {
+          if (signal.aborted) return
+          // Display-only activity must never interrupt a worker or replace
+          // verification of the original event stream.
+          try {
+            observe(line)
+          } catch {
+            return
+          }
+        }
+      : undefined,
   })
   const stop = () => job.stop()
   signal.addEventListener('abort', stop, { once: true })

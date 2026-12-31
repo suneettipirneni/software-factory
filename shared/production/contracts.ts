@@ -165,7 +165,20 @@ export type QaLayout = {
   width: 320
   warnings: ('viewport' | 'language' | 'overflow' | 'small-controls')[]
 }
+// Display-only updates. These never become Team prompts, commands or approval evidence.
+export type WorkUpdate = {
+  seq: number
+  at: number
+  stage: 'Research' | 'Build' | 'QA' | 'Product review'
+  agent: string
+  name: string
+  role: string
+  kind: 'started' | 'action' | 'finding' | 'handoff' | 'passed' | 'failed' | 'retry' | 'blocked'
+  text: string
+  to?: string
+}
 export type Ticket = Omit<z.infer<typeof intake>, 'type' | 'origin' | 'start'> & {
+  worklog?: WorkUpdate[]
   turn?: {
     kind: 'baseline' | 'building' | 'review' | 'acceptance' | 'browser' | 'adversary'
     agents: string[]
@@ -175,6 +188,7 @@ export type Ticket = Omit<z.infer<typeof intake>, 'type' | 'origin' | 'start'> &
     repeat?: string
     repeatNarrow?: boolean
     rechecks?: { summary: string; narrow: boolean }[]
+    failedChecks?: string[]
   }
   productReviewRequired?: true
   localApiRequired?: true

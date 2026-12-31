@@ -114,6 +114,77 @@ test.describe('Production on a temporary Git project', () => {
       await page.screenshot({ path: info.outputPath('first-review.png') })
     },
   )
+  test('Team streams individual findings and an evidence loop before the goal finishes', async ({
+    page,
+  }, info) => {
+    await page.goto('/')
+    const button = (name: string) => page.getByRole('button', { name, exact: true })
+    await page.getByTitle('Board', { exact: true }).click()
+    await button('New issue').click()
+    await page
+      .getByLabel('Issue title')
+      .fill('Live loop fixture · Fix the backend API default answer')
+    await button('Create issue').click()
+    await expect(page.locator('.kb-card')).toContainText('ISS-1')
+    await page.getByTitle('Team', { exact: true }).click()
+    await button('Yes, go ahead').click()
+    const activity = page.getByRole('region', { name: 'Goal activity' })
+    await expect(activity).toContainText('The existing answer is zero.', { timeout: 16000 })
+    await expect(activity).toContainText('I’ll run the full test suite')
+    await expect(activity).toContainText('The test caught the wrong default')
+    await expect(button('Stop work')).toBeEnabled()
+    await page.screenshot({ path: info.outputPath('loop.png') })
+    await page.route(
+      '**/api/production',
+      (route) =>
+        route.request().postDataJSON().action.type === 'read'
+          ? route.abort('failed')
+          : route.continue(),
+      { times: 1 },
+    )
+    const follow = page.getByLabel('Follow teammate')
+    await follow.selectOption({ index: 1 })
+    await expect(activity).toContainText('The existing answer is zero.')
+    await expect(activity).not.toContainText('The test caught the wrong default')
+    await follow.selectOption({ index: 0 })
+    await button('Show activity').click()
+    await page.setViewportSize({ width: 360, height: 780 })
+    await expect(activity).toBeInViewport()
+    const distance = () =>
+      activity.evaluate((el) => el.scrollHeight - el.clientHeight - el.scrollTop)
+    await expect.poll(distance).toBeLessThan(3)
+    expect(await activity.evaluate((el) => el.scrollWidth <= el.clientWidth + 1)).toBe(true)
+    await page.screenshot({ path: info.outputPath('loop-mobile.png') })
+    await activity.evaluate((el) => (el.scrollTop = 0))
+    await expect(button('Latest')).toBeVisible()
+    await expect(activity).toHaveAttribute('aria-live', 'off')
+    await button('Latest').click()
+    await expect.poll(distance).toBeLessThan(3)
+    await button('Show activity').click()
+    await expect(activity).not.toContainText('Tests passed')
+    await expect(activity).toContainText('The test caught the wrong default')
+    await expect(button('Reconnecting…')).toBeVisible()
+    await expect(activity).toHaveAttribute('aria-live', 'off')
+    await page.setViewportSize({ width: 1440, height: 900 })
+    await expect(button('Approve & merge')).toBeEnabled({ timeout: 35000 })
+    await expect(activity).toBeVisible()
+    await expect(activity).toContainText('Product review')
+    await page.reload()
+    await page.getByTitle('Team', { exact: true }).click()
+    await page
+      .getByRole('button', { name: /^Team updates/ })
+      .first()
+      .click()
+    await expect(activity).toContainText('Use the literal value.')
+    await expect(activity).toContainText('The test caught the wrong default')
+    await expect(activity).toContainText('Product review')
+    await page.screenshot({ path: info.outputPath('updates.png') })
+    await page
+      .getByRole('button', { name: /Resolve ISS-1.*Ready to merge/ })
+      .first()
+      .click()
+    await expect(page.getByRole('button', { name: /^Team updates/ }).first()).toBeVisible()
+  })
   test('specialists, personal ideas and project assignment survive a reload', async ({
     page,
   }, info) => {

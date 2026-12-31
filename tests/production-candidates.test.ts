@@ -56,10 +56,47 @@ createInterface({input:process.stdin}).on('line',line=>{
    const focus=text.split('\n').filter(line=>line.startsWith('Technical review focus:'))
    if(focus.length!==1||focus[0]!=='Technical review focus: '+expected||text.indexOf(focus[0])>text.indexOf('FOCUS'))process.exit(1)
  }
+ const recovering=text.includes('Evidence recovery.')
+ if(text.includes('RECOVER-LOOP')||text.includes('PARTIAL-RERUN')){
+   const mark=__filename+'.turns-'+params.model
+   const dirs=existsSync(mark)?JSON.parse(readFileSync(mark,'utf8')):[]
+   if(dirs.length&&!recovering)process.exit(2)
+   writeFileSync(mark,JSON.stringify([...dirs,process.cwd()]))
+   emit({type:'agentMessage',text:'TEAM: I found a boundary case.'})
+ }
  const run=dir=>{
+  if(text.includes('RECOVER-LOOP')&&params.model==='judge-a'&&dir==='B'&&!recovering)return
+  if(text.includes('RECOVER-LOOP')&&params.model==='first'){
+   const turns=JSON.parse(readFileSync(__filename+'.turns-first','utf8')).length
+   if(turns===1)return
+   if(turns===2){
+     emit({type:'commandExecution',command:'node --test example.test.cjs',status:'completed',exitCode:0,aggregatedOutput:'# pass 0'})
+     return
+   }
+  }
+
+  if(text.includes('FLAKY-REVIEW')&&params.model==='judge-a'&&!recovering&&!existsSync(__filename+'.red')){
+    if(dir==='B'){writeFileSync(__filename+'.red','');return}
+    emit({type:'commandExecution',command:'cd A && node --test example.test.cjs',status:'failed',exitCode:1,aggregatedOutput:'not ok 1 - answer\n# fail 1'})
+    return
+  }
   const result=spawnSync(process.execPath,['--test','example.test.cjs'],{cwd:dir||'.',encoding:'utf8'})
   const command=(dir?'cd '+dir+' && ':'')+'node --test example.test.cjs'
   let output=text.includes('EMPTY')?'# pass 0':result.stdout
+  if(text.includes('PARTIAL-RERUN')){
+    const turn=params.model==='first'?JSON.parse(readFileSync(__filename+'.turns-first','utf8')).length:3
+    if(turn===1){
+      emit({type:'commandExecution',command,status:'failed',exitCode:1,aggregatedOutput:'not ok 1 - one\nnot ok 2 - two\nnot ok 3 - three\n# fail 3'})
+      emit({type:'fileChange',status:'completed',changes:[]})
+    }
+    output=['one','two','three'].slice(0,turn).map((name,i)=>'ok '+(i+1)+' - '+name+'\n').join('')+output
+  }
+  if(text.includes('IN-FLIGHT')&&params.model==='first'&&!recovering){
+    send({method:'item/started',params:{item:{id:'inflight',type:'commandExecution',command}}})
+    emit({type:'fileChange',status:'completed',changes:[]})
+    emit({id:'inflight',type:'commandExecution',command,status:'completed',exitCode:0,aggregatedOutput:output})
+    return
+  }
   const code=readFileSync((dir?dir+'/':'')+'answer.cjs','utf8')
   if(text.includes('TIMED')){
     // Simulate the timing reporter separately from the real test run.
@@ -87,13 +124,17 @@ createInterface({input:process.stdin}).on('line',line=>{
   if(text.includes('COUNTEREXAMPLE') && text.includes('Investigate this independently'))writeFileSync('answer.cjs','module.exports=42 // fixed')
   if(text.includes('CHURN'))writeFileSync('answer.cjs','module.exports=42 // '+before.length)
   run('')
+  if(text.includes('RECOVER-LOOP')&&params.model==='first'&&JSON.parse(readFileSync(__filename+'.turns-first','utf8')).length===3)
+    emit({type:'fileChange',status:'completed',changes:[]})
   if(text.includes('REDIRECT'))writeFileSync('.git','gitdir: .')
   if(text.includes('REMOVE')&&(!text.includes('ONCE')||!text.includes('Your previous attempt removed test lines')))writeFileSync('example.test.cjs','')
   emit({type:'agentMessage',text:'Private builder notes'})
  }else if(access==='read-only'&&text.startsWith('Review')){
   if(/Private builder|SECOND-VARIANT/.test(text))process.exit(1)
+  const partial=text.includes('PARTIAL-DEFECT')&&params.model==='judge-a'&&!recovering&&!existsSync(__filename+'.defect')
   run('A')
-  run('B')
+  if(partial)writeFileSync(__filename+'.defect','')
+  else run('B')
   const vote=text.includes('TIE')?'A':readFileSync('A/answer.cjs','utf8').includes('42')?'A':'B'
   const repair=['A','B'].filter(label=>{
     const answer=readFileSync(label+'/answer.cjs','utf8')
@@ -101,6 +142,7 @@ createInterface({input:process.stdin}).on('line',line=>{
     if(text.includes('COUNTEREXAMPLE'))return answer==='module.exports=42'
     return text.includes('CHURN')
   })
+  if(partial)repair.push('A')
   const decision=text.includes('NO-ACCESS')?'blocked':repair.length||text.includes('BAD-DECISION')?'continue':'pass'
   emit({type:'agentMessage',text:JSON.stringify({vote,decision:text.includes('NO-DECISION')?undefined:decision,...(repair.length?{repair}:{}),reason:decision==='blocked'?'Missing local tool.':'Prefer the direct answer.'})})
  }else process.exit(1)
@@ -200,7 +242,7 @@ test('failure interrupts the other builder and releases both copies before rejec
   const options = setup(t)
   await assert.rejects(
     runCandidates({ ...options, task: 'BARRIER STALL' }),
-    /Missing executable trial evidence/,
+    /Couldn’t confirm a complete run of node --test example.test.cjs/,
   )
   for (const model of options.models.slice(0, 2)) {
     assert.ok(!existsSync(readFileSync(options.binary + '.' + model, 'utf8')))
@@ -282,6 +324,89 @@ test('a revision can retire only the unanimously rejected alternative', async (t
   }
 })
 
+test('evidence loops stay on the assigned copy and keep only a fresh complete proof', async (t) => {
+  const options = setup(t)
+  const notes: string[] = []
+  const result = await runCandidates({
+    ...options,
+    task: 'RECOVER-LOOP',
+    reportFor: (slot) => (kind, text) => notes.push(slot + ' ' + kind + ' ' + text),
+  })
+  assert.equal(result.verdict, 'winner')
+  assert.equal(result.rounds, 1)
+  assert.equal(result.evidence.length, 6)
+  for (const [slot, count] of [4, 1, 2, 1].entries()) {
+    const visits: string[] = JSON.parse(
+      readFileSync(options.binary + '.turns-' + options.models[slot], 'utf8'),
+    )
+    assert.equal(visits.length, count)
+    assert.equal(new Set(visits).size, 1)
+    assert.equal(notes.filter((note) => note.startsWith(slot + ' retry ')).length, count - 1)
+    assert.ok(notes.includes(slot + ' finding I found a boundary case.'))
+  }
+  assert.equal(result.evidence.filter((c) => c.model === 'judge-a').length, 2)
+  assert.ok(notes.some((n) => n.startsWith('2 retry') && n.includes('other version')))
+  assert.ok(notes.every((n) => !n.includes('Private builder notes')))
+})
+test('a failure before an edit survives and partial named reruns can keep improving', async (t) => {
+  const notes: string[] = []
+  const result = await runCandidates({
+    ...setup(t),
+    task: 'PARTIAL-RERUN',
+    reportFor: () => (kind, text) => {
+      if (kind === 'retry') notes.push(text)
+    },
+  })
+  assert.equal(result.verdict, 'winner')
+  assert.equal(notes.length, 2)
+  assert.ok(notes.every((note) => note.includes('failed earlier')))
+  for (const row of result.evidence.filter((c) => c.candidate === 0))
+    assert.deepEqual(row.replayed, ['one', 'two', 'three'])
+})
+test('a reviewer filling a missing check cannot retract a repair request on unchanged code', async (t) => {
+  const result = await runCandidates({ ...setup(t), task: 'PARTIAL-DEFECT' })
+  assert.equal(result.rounds, 2)
+  assert.equal(result.evidence.filter((e) => e.round === 2 && e.role === 'builder').length, 1)
+})
+test('a reviewer cannot overwrite a failure when filling a gap in the other copy', async (t) => {
+  const result = await runCandidates({ ...setup(t), task: 'FLAKY-REVIEW' })
+  assert.equal(result.rounds, 2)
+  const red = result.evidence.find((e) => e.exitCode !== 0)!
+  assert.equal(red.model, 'judge-a')
+  assert.deepEqual(red.failedCases, ['answer'])
+  for (const row of result.evidence.filter((c) => c.candidate === red.candidate && c.round === 2))
+    assert.deepEqual(row.replayed, ['answer'])
+})
+test('a suite that started before the last edit needs a fresh launch', async (t) => {
+  const notes: string[] = []
+  const result = await runCandidates({
+    ...setup(t),
+    task: 'IN-FLIGHT',
+    reportFor: () => (kind, text) => {
+      if (kind === 'retry') notes.push(text)
+    },
+  })
+  assert.equal(result.verdict, 'winner')
+  assert.equal(notes.length, 1)
+  assert.match(notes[0], /changed during/)
+})
+test('cancellation during a recovery prevents a follow-up launch', async (t) => {
+  const options = setup(t)
+  const stop = new AbortController()
+  await assert.rejects(
+    runCandidates({
+      ...options,
+      task: 'RECOVER-LOOP',
+      signal: stop.signal,
+      reportFor: () => (kind) => {
+        if (kind === 'retry') stop.abort()
+      },
+    }),
+    { name: 'AbortError' },
+  )
+  assert.equal(JSON.parse(readFileSync(options.binary + '.turns-first', 'utf8')).length, 1)
+})
+
 test('repeated identical unresolved evidence stops both candidates', async (t) => {
   const result = await runCandidates({ ...setup(t), task: 'BROKEN' })
   assert.equal(result.verdict, 'blocked')
@@ -292,7 +417,10 @@ test('repeated identical unresolved evidence stops both candidates', async (t) =
 
 test('reject empty suites, cancelled or duplicate roles, and stale transitions', async (t) => {
   const options = setup(t)
-  await assert.rejects(runCandidates({ ...options, task: 'EMPTY' }), /executable trial evidence/)
+  await assert.rejects(
+    runCandidates({ ...options, task: 'EMPTY' }),
+    /after retrying.*found no runnable tests/,
+  )
   await assert.rejects(runCandidates({ ...options, models: ['a', 'b', 'b', 'd'] }), /roster/)
   const controller = new AbortController()
   await assert.rejects(

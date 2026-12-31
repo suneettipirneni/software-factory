@@ -8,7 +8,8 @@ import type {
 export type Screen =
   'Work' | 'ProjectMemory' | 'GlobalMemory' | 'Skills' | 'Landing' | 'Trials' | 'Experiment'
 export type Desk = {
-  phase: 'idle' | 'loading' | 'ready' | 'writing' | 'refreshing' | 'error'
+  phase: 'idle' | 'loading' | 'ready' | 'writing' | 'refreshing' | 'reconnecting' | 'error'
+  missedReads?: number
   token: number
   screen: Screen
   trialId?: string
@@ -63,6 +64,8 @@ export function deskTransition(state: Desk, event: Event): Desk {
           event.refreshed && event.refreshed.revision >= (state.data?.revision ?? 0)
             ? event.refreshed
             : state.data
+        if (state.phase === 'refreshing' && data && hasActiveWork(data))
+          return { ...state, phase: 'reconnecting', missedReads: (state.missedReads ?? 0) + 1 }
         return { ...state, data, phase: 'error', error: event.error }
       }
       if (state.data && event.data.revision < state.data.revision)
@@ -71,8 +74,20 @@ export function deskTransition(state: Desk, event: Event): Desk {
           phase: 'error',
           error: 'Received an older project revision. Refresh before continuing.',
         }
-      return { ...state, phase: 'ready', data: event.data, screen: event.screen ?? state.screen }
+      return {
+        ...state,
+        phase: 'ready',
+        missedReads: undefined,
+        data: event.data,
+        screen: event.screen ?? state.screen,
+      }
   }
+}
+export function hasActiveWork(data: ProductionState) {
+  return (
+    data.tickets.some((t) => t.phase === 'researching' || t.phase === 'building') ||
+    data.trials.some((t) => t.phase === 'running')
+  )
 }
 export type Run = (action: ProductionAction, screen?: Screen) => void
 

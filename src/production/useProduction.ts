@@ -2,7 +2,7 @@ import { useCallback, useEffect, useReducer, useRef } from 'react'
 import { flushWrites, request } from '../workspace/storage'
 import type { ProductionAction, ProductionState } from '../../shared/production/contracts'
 import { originStatus } from '../../shared/production/intake'
-import { deskTransition, type Screen } from './desk'
+import { deskTransition, hasActiveWork, type Screen } from './desk'
 
 function download(script: string) {
   const url = URL.createObjectURL(new Blob([script], { type: 'text/javascript' }))
@@ -119,14 +119,23 @@ export function useProduction(project?: string) {
   )
   useEffect(() => {
     if (desk.phase === 'idle') void run({ type: 'read' })
-    if (desk.phase !== 'ready' || !data) return
-    // A comparison can finish while its owner is reading a session or browsing another pane.
-    const running =
-      data.tickets.some((t) => t.phase === 'researching' || t.phase === 'building') ||
-      data.trials.some((t) => t.phase === 'running')
-    if (!running) return
-    const timer = setTimeout(() => void run({ type: 'read' }), 1800)
-    return () => clearTimeout(timer)
+    const reconnect = desk.phase === 'reconnecting'
+    if ((!reconnect && desk.phase !== 'ready') || !data || !hasActiveWork(data)) return
+    // A lost update can be retried safely. Never replay a write or goal launch.
+    const refresh = () => void run({ type: 'read' })
+    const timer = setTimeout(
+      refresh,
+      reconnect ? Math.min(15000, 900 * 2 ** (desk.missedReads ?? 1)) : 1800,
+    )
+    if (reconnect) {
+      window.addEventListener('online', refresh)
+      window.addEventListener('focus', refresh)
+    }
+    return () => {
+      clearTimeout(timer)
+      window.removeEventListener('online', refresh)
+      window.removeEventListener('focus', refresh)
+    }
   }, [desk, run, data])
   return {
     desk,

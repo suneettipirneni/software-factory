@@ -1,3 +1,6 @@
+import { createHash } from 'node:crypto'
+import { reporter } from './activity.ts'
+import { parseIntent } from '../../shared/intent.ts'
 import { localApiEnabled } from './localApi.ts'
 import { reviewJourneys } from './productReview.ts'
 import type { checkJourney, BrowserRun } from './qaSession.ts'
@@ -52,6 +55,7 @@ async function compareRules(trial: Trial, run: Execution) {
       mode: 'instructions',
       cwd,
       binary,
+      check,
       signal,
       verify,
       commit: trial.base,
@@ -110,6 +114,15 @@ export async function execute(state: ProductionState, assignment: Assignment, ru
       ticket.error = result.message
       return
     }
+    const plan = parseIntent(result.plan)
+    if (plan.phase === 'ready')
+      reporter(
+        ticket,
+        signal,
+        'Research',
+        ticket.crew?.lead,
+        'Lead',
+      )('handoff', plan.risk, ticket.crew?.builders.map((p) => p.name).join(' & ') || 'Engineering')
     ticket.plan = result.plan
     ticket.observation = result.observation
     delete ticket.turn
@@ -146,6 +159,7 @@ export async function execute(state: ProductionState, assignment: Assignment, ru
     run.compare({
       cwd,
       binary,
+      check,
       signal,
       commit,
       task: finding
@@ -157,6 +171,17 @@ export async function execute(state: ProductionState, assignment: Assignment, ru
       models,
       seed: draft,
       requiredCases: [...requiredCases],
+      reportFor: (slot) => {
+        const builder = slot < 2
+        const person = builder ? ticket.crew?.builders[slot] : ticket.crew?.reviewers[slot - 2]
+        return reporter(
+          ticket,
+          signal,
+          mode === 'research' ? 'Research' : 'Build',
+          person,
+          builder ? 'Builder ' + (slot + 1) : 'Reviewer ' + (slot - 1),
+        )
+      },
       specialties:
         ticket.crew &&
         [
@@ -200,7 +225,7 @@ export async function execute(state: ProductionState, assignment: Assignment, ru
     const rechecks =
       pending?.rechecks?.slice() ??
       (pending?.repeat ? [{ summary: pending.repeat, narrow: !!pending.repeatNarrow }] : [])
-    const unresolved = new Set<string>()
+    const unresolved = new Set<string>(pending?.failedChecks)
     for (;;) {
       check()
       signal.throwIfAborted()
@@ -217,8 +242,13 @@ export async function execute(state: ProductionState, assignment: Assignment, ru
         resumed ?? (await assessAcceptance(ticket, result, run))
       resumed = undefined
       check()
+      reporter(ticket, signal, 'QA', ticket.crew.quality, 'QA')('finding', report.summary)
       if (html) {
-        ticket.pendingBrowser = { candidate: report.candidate, rechecks: rechecks.slice() }
+        ticket.pendingBrowser = {
+          candidate: report.candidate,
+          rechecks: rechecks.slice(),
+          failedChecks: [...unresolved],
+        }
         ticket.acceptance = report
         // Replay every previously observed interaction on the selected patch.
         // A later failure must not displace an earlier obligation.
@@ -255,6 +285,13 @@ export async function execute(state: ProductionState, assignment: Assignment, ru
         )
         const { report: challenged } = await assessAcceptance(ticket, result, run, report.candidate)
         check()
+        reporter(
+          ticket,
+          signal,
+          'Product review',
+          reviewer,
+          'Product reviewer',
+        )('finding', challenged.summary)
         ticket.productReview = {
           candidate: report.candidate,
           mode: 'inspection',
@@ -292,13 +329,31 @@ export async function execute(state: ProductionState, assignment: Assignment, ru
           : browser
             ? 'Browser QA'
             : 'Acceptance review'
-      const gap = JSON.stringify([stage, browser, report.summary.trim().toLowerCase()])
-      if (report.blocked || unresolved.has(gap)) {
+      // On resume the same patch and journey remain the same defect even
+      // if a new reviewer describes them differently.
+      const digest = createHash('sha256').update(patch).digest('hex')
+      const gap = JSON.stringify([stage, browser, digest])
+      // Conversely, changing unrelated bytes is not progress on the reported failure.
+      const defect = JSON.stringify([
+        stage,
+        browser,
+        'defect',
+        report.summary.trim().toLowerCase().replace(/\s+/g, ' '),
+      ])
+      if (report.blocked || unresolved.has(gap) || unresolved.has(defect)) {
         moveTicket(ticket, 'fail')
         ticket.error = report.summary
         return
       }
       unresolved.add(gap)
+      unresolved.add(defect)
+      reporter(
+        ticket,
+        signal,
+        'QA',
+        ticket.crew.quality,
+        'QA',
+      )('handoff', report.summary, 'Engineering')
       ;(ticket.attempts ??= []).push({
         stage,
         error: report.summary,

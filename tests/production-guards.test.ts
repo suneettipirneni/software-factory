@@ -1,4 +1,4 @@
-import { mutationCoverage, suiteVerdict } from '../server/production/evidence.ts'
+import { shellCommand, mutationCoverage, suiteVerdict } from '../server/production/evidence.ts'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import {
@@ -92,6 +92,37 @@ test('Enforce rejects prose, shell suffixes, traversal and empty commands', () =
     'node --test $(pwd)',
   ])
     assert.equal(verification.safeParse(command).success, false, command)
+})
+test('equivalent shell spellings retain the same check without relaxing scope or exit status', () => {
+  assert.equal(shellCommand('/usr/bin/bash -lc "cd ./B/&&npm run test;"'), 'cd B && npm test')
+  assert.equal(shellCommand("node   --test 'app.test.js'"), 'node --test app.test.js')
+  for (const command of [
+    'npm test || true',
+    'npm test | cat',
+    'npm test --skip',
+    'npm test; echo ok',
+    'npm test\ntrue',
+    'npm test &',
+    'npm test >out',
+    'npm test "$(echo)"',
+  ])
+    assert.notEqual(shellCommand(command), 'npm test')
+})
+test('Bun, Mix and .NET summaries distinguish passes, failures and skipped suites', () => {
+  for (const [good, bad, skipped] of [
+    ['2 pass\n0 fail', '1 pass\n1 fail', '0 pass\n1 skip\n0 fail'],
+    ['1 test, 0 failures', '2 tests, 1 failure', '2 tests, 0 failures, 1 skipped, 1 excluded'],
+    [
+      'Passed! - Failed: 0, Passed: 2, Skipped: 0, Total: 2',
+      'Failed! - Failed: 1, Passed: 1, Skipped: 0, Total: 2',
+      'Passed! - Failed: 0, Passed: 0, Skipped: 2, Total: 2',
+    ],
+  ]) {
+    assert.equal(suiteVerdict(good, 0, 'completed'), 'passed')
+    assert.equal(suiteVerdict(bad, 1, 'failed'), 'failed')
+    assert.equal(suiteVerdict(bad, 0, 'completed'), undefined)
+    assert.equal(suiteVerdict(skipped, 0, 'completed'), undefined)
+  }
 })
 test('Lead, comparisons and landing distinguish a reproduced failure from runner trouble', () => {
   assert.equal(suiteVerdict('# fail 1', 1, 'failed'), 'failed')

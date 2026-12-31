@@ -25,6 +25,7 @@ import {
   leadQuestion,
   productionRequest,
   type ProductionState,
+  type Ticket,
 } from '../../shared/production/contracts.ts'
 import { createLanding, exportLanding } from './lander.ts'
 import { dispatch, note, type Assignment } from './operations.ts'
@@ -45,7 +46,7 @@ function initial(): ProductionState {
   }
 }
 
-type Active = { startRevision: number; id: string; controller: AbortController }
+type Active = { ticket?: Ticket; startRevision: number; id: string; controller: AbortController }
 type Options = {
   cwd: string
   binary: string
@@ -86,6 +87,12 @@ export function productionService({
     if (closed) throw Error('Workspace closed.')
     check()
     const state = storage.readProduction(project) ?? initial()
+    // Stream display-only updates on the existing read cadence. Persist at each
+    // stage checkpoint instead of racing operator edits on every tool event.
+    if (active?.ticket?.worklog) {
+      const live = state.tickets.find((t) => t.id === active?.id)
+      if (live) live.worklog = active.ticket.worklog.slice()
+    }
     // An exclusive SQLite owner means no other service can own these jobs.
     // Do not restart a paid or writable assignment after a crash.
     if (!active) {
@@ -438,6 +445,7 @@ export function productionService({
       if (ticket.approval && !eligibleForApproval(state, ticket)) delete ticket.approval
     if (assignment) {
       if ('claim' in assignment.item) {
+        if (assignment.kind === 'research') delete assignment.item.worklog
         delete assignment.item.qaBrowser
         delete assignment.item.productReview
       }
@@ -462,6 +470,7 @@ export function productionService({
     for (const ticket of state.tickets) if (merging.includes(ticket.id)) learned(cwd, ticket)
     if (assignment) {
       active = {
+        ticket: 'claim' in assignment.item ? assignment.item : undefined,
         startRevision: state.revision,
         id: assignment.item.id,
         controller: new AbortController(),

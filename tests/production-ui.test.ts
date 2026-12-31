@@ -30,6 +30,31 @@ test('production request rejects stale updates, concurrent writes and navigation
   )
   assert.equal(deskTransition(recovering, { type: 'success', token: 4, data }).phase, 'ready')
 })
+test('active background reads reconnect with stale responses ignored and no write replay', () => {
+  const active = { ...data, tickets: [{ phase: 'researching' }] } as unknown as NonNullable<
+    Desk['data']
+  >
+  const reading: Desk = { phase: 'refreshing', data: active, token: 4, screen: 'Work' }
+  const dropped = deskTransition(reading, { type: 'failure', token: 4, error: 'offline' })
+  assert.equal(dropped.phase, 'reconnecting')
+  assert.equal(dropped.missedReads, 1)
+  const retry = deskTransition(dropped, { type: 'request', read: true, token: 5 })
+  assert.equal(deskTransition(retry, { type: 'success', token: 4, data }), retry)
+  assert.equal(
+    deskTransition(retry, { type: 'failure', token: 5, error: 'offline' }).missedReads,
+    2,
+  )
+  const fresh = deskTransition(retry, { type: 'success', token: 5, data })
+  assert.equal(fresh.missedReads, undefined)
+  assert.equal(fresh.phase, 'ready')
+  assert.equal(
+    deskTransition(
+      { ...reading, phase: 'writing' },
+      { type: 'failure', token: 4, error: 'offline' },
+    ).phase,
+    'error',
+  )
+})
 test('a rejected start can refresh the project without replacing newer data or hiding the error', () => {
   const saving: Desk = { phase: 'writing', token: 3, screen: 'Work', project: 'one', data }
   const failed = {

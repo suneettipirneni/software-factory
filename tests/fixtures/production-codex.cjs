@@ -57,13 +57,15 @@ createInterface({ input: process.stdin }).on('line', (line) => {
   const prompt = params.input[0].text
   let text
   if (prompt.startsWith('Assess the proposed work') && sandbox === 'read-only') {
+    const incomplete =
+      prompt.includes('Incomplete negative QA') && !prompt.includes('Review follow-up.')
     const offered = []
     for (const dir of ['A', 'B']) {
       const command = 'git -C ' + dir + ' diff --cached'
       if (!prompt.includes(command)) continue
       offered.push(dir === 'A' ? 0 : 1)
       const result = spawnSync('git', ['-C', dir, 'diff', '--cached'], { encoding: 'utf8' })
-      if (!prompt.includes('Missing QA inspection'))
+      if (!prompt.includes('Missing QA inspection') && !(incomplete && dir === 'A'))
         item({
           type: 'commandExecution',
           command,
@@ -73,6 +75,7 @@ createInterface({ input: process.stdin }).on('line', (line) => {
         })
     }
     const ready =
+      !incomplete &&
       !prompt.includes('Reject QA fixture') &&
       !(
         prompt.includes('independent adversarial product reviewer') &&
@@ -94,6 +97,10 @@ createInterface({ input: process.stdin }).on('line', (line) => {
         summary: 'The required input file is unavailable.',
       })
     if (prompt.includes('Malformed QA fixture')) text = 'Looks good'
+    if (prompt.includes('Recover QA format'))
+      text = prompt.includes('Review follow-up.')
+        ? '\x60\x60\x60json\n' + text + '\n\x60\x60\x60'
+        : 'Looks good'
   } else if (
     prompt.includes('Latest message from the operator:') &&
     prompt.includes('Want me to') &&
@@ -109,6 +116,11 @@ createInterface({ input: process.stdin }).on('line', (line) => {
           : 'The answer defaults to zero.\n\nWant me to fix the default answer and test it?'
   } else if (prompt.startsWith('Triage') && sandbox === 'read-only') {
     if (prompt.includes('FACTORY_MS')) suite()
+    if (prompt.includes('Live loop fixture'))
+      item({
+        type: 'agentMessage',
+        text: 'TEAM: The existing answer is zero. The expected value is 42.',
+      })
     const source = readFileSync('answer.cjs', 'utf8')
     item({
       type: 'commandExecution',
@@ -151,7 +163,24 @@ createInterface({ input: process.stdin }).on('line', (line) => {
   } else if (prompt.startsWith('Build') && sandbox === 'workspace-write') {
     const direct = prompt.includes('Use numeric literals.') || params.model === 'two'
     writeFileSync('answer.cjs', direct ? 'module.exports = 42\n' : 'module.exports = 6 * 7\n')
-    suite()
+    if (
+      prompt.includes('Live loop fixture') &&
+      params.model === 'one' &&
+      prompt.includes('Implement a runnable prototype.')
+    ) {
+      if (prompt.includes('Evidence recovery.')) {
+        item({
+          type: 'agentMessage',
+          text: 'TEAM: The test caught the wrong default. I’m checking whether it affects saved answers too.',
+        })
+        Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 5500)
+        suite()
+      } else
+        item({
+          type: 'agentMessage',
+          text: 'TEAM: The implementation now returns the correct value.',
+        })
+    } else suite()
     text = 'The answer is now 42.'
   } else if (prompt.startsWith('Review') && sandbox === 'read-only') {
     if (prompt.includes('Use numeric literals.') || prompt.includes('The answer is now 42.'))

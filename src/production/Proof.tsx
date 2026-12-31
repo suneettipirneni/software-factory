@@ -1,3 +1,4 @@
+import { WorkLog } from './WorkLog'
 import { CopyGoalLink } from '../goals/CopyGoalLink'
 import { useProjectWork } from './ProjectWork'
 import { TicketMarkdown } from '../board/TicketMarkdown'
@@ -520,7 +521,7 @@ function Claim({ ticket }: { ticket: Ticket }) {
 }
 
 export function TicketView(props: TicketProps) {
-  const { desk } = useProjectWork()
+  const { desk, run } = useProjectWork()
   const { ticket } = props
   const { phase, result, research } = ticket
   const Icon = phaseIcons[phase]
@@ -558,6 +559,12 @@ export function TicketView(props: TicketProps) {
           </p>
         )}
         {ticket.progress && <p role="status">{ticket.progress}</p>}
+        <WorkLog
+          key={ticket.id}
+          ticket={ticket}
+          disconnected={!!desk.missedReads}
+          refresh={desk.phase === 'error' ? () => run({ type: 'read' }) : undefined}
+        />
         {ticket.acceptance &&
           !ticket.handover &&
           !ticket.approval &&

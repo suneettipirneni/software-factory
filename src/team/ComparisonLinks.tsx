@@ -1,3 +1,4 @@
+import { WorkLog } from '../production/WorkLog'
 import { useBoard } from '../board/useBoard'
 import { QaBrowser } from '../production/QaBrowser'
 import { AssignedTeam } from './AssignedTeam'
@@ -116,6 +117,12 @@ export function ComparisonLinks({
                 </Button>
               )}
           </div>
+          <WorkLog
+            key={ticket.id}
+            ticket={ticket}
+            disconnected={!!desk.missedReads}
+            refresh={desk.phase === 'error' ? () => run({ type: 'read' }) : undefined}
+          />
           {ticket.qaBrowser && <QaBrowser ticket={ticket} inline />}
           {(ticket.approval || ticket.handover) && <SignOff ticket={ticket} />}
         </div>

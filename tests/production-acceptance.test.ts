@@ -155,6 +155,29 @@ test('repeated negative QA stops without progress and remains retryable, malform
   assert.equal(state.landing.queue.length, 0)
 })
 
+test('checking a missing diff cannot erase a defect in the already inspected alternative', async (t) => {
+  const { ticket, build, run, state } = fixture(t)
+  ticket.claim = 'Split QA fixture · Incomplete negative QA'
+  let comparison: CandidateResult | undefined
+  run.compare = async (options) => (comparison ??= await runCandidates(options))
+  await build()
+  assert.equal(ticket.phase, 'failed')
+  assert.equal(ticket.error, 'The requested answer is missing.')
+  assert.equal(state.landing.queue.length, 0)
+})
+test('QA can clarify its own handoff and return a fenced decision without a rebuild', async (t) => {
+  const { ticket, build, run } = fixture(t)
+  ticket.claim = 'Recover QA format'
+  let builds = 0
+  run.compare = (options) => {
+    builds++
+    return runCandidates(options)
+  }
+  await build()
+  assert.equal(builds, 1)
+  assert.equal(ticket.phase, 'queued')
+  assert.equal(ticket.worklog?.filter((row) => row.kind === 'retry').length, 2)
+})
 test('a QA decision must be plain, bounded, and cannot imply browser testing', () => {
   const valid = { ready: true, candidate: 1, summary: 'The correct answer is displayed.' }
   for (const invalid of [
@@ -395,6 +418,43 @@ test('full-stack sign-off requires successful reads and writes on both independe
   assert.equal(reviewPhase(ticket), 'stale')
 })
 
+test('unrelated patch changes cannot keep the same QA defect in a repair loop', async (t) => {
+  const { ticket, state, build, run, cwd, git } = fixture(t, '<button>Save</button>')
+  let builds = 0
+  run.compare = (options) => {
+    assert.ok(++builds <= 2)
+    writeFileSync(join(cwd, 'notes.txt'), 'Attempt ' + builds + '\n')
+    git('add', 'notes.txt')
+    return runCandidates({
+      ...options,
+      seed: git('diff', '--cached', '--full-index', '--binary') + '\n',
+    })
+  }
+  run.journey = async (item, candidate) => {
+    item.qaBrowser = { run: crypto.randomUUID(), candidate, live: false, actions: 2 }
+    return { verdict: 'failed', summary: '"Save" lost the record.' }
+  }
+  await build()
+  assert.equal(builds, 2)
+  assert.equal(ticket.phase, 'failed')
+  assert.equal(state.landing.queue.length, 0)
+})
+test('rewording a failed interaction on unchanged code cannot drive endless revisions', async (t) => {
+  const { ticket, state, build, run } = fixture(t, '<button>Save</button>')
+  let calls = 0
+  run.journey = async (item, candidate) => {
+    item.qaBrowser = { run: crypto.randomUUID(), candidate, live: false, actions: 2 }
+    assert.ok(++calls <= 2)
+    return {
+      verdict: 'failed',
+      summary: calls === 1 ? '"Save" lost the record.' : '"Save" didn’t store the change.',
+    }
+  }
+  await build()
+  assert.equal(calls, 2)
+  assert.equal(ticket.phase, 'failed')
+  assert.equal(state.landing.queue.length, 0)
+})
 test('distinct browser findings can drive further repairs, preserving both gestures and the selected candidate', async (t) => {
   const { ticket, state, build, run } = fixture(t, '<button>Save</button><button>Undo</button>')
   const first = '"Save" did not persist the change.'
