@@ -785,14 +785,15 @@ export async function startFactory(
   }, 10000)
   return {
     url: 'http://' + host,
-    hasCheckout(project: string) {
-      if (closed) return false
-      return [...contexts.values()].some((runtime) => {
+    checkoutPath(project: string, workspace?: string) {
+      if (closed) return
+      return [...contexts].find(([id, runtime]) => {
+        if (workspace && id !== workspace) return false
         const key = identity(runtime.cwd)
         if (!key || checkoutId(runtime.cwd, key) !== project) return false
         runtime.check()
         return true
-      })
+      })?.[1].cwd
     },
     busy: () =>
       [...contexts.values()].some(

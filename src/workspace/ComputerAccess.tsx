@@ -1,3 +1,4 @@
+import { DesktopControl } from './DesktopControl'
 import { useEffect, useRef, useState } from 'react'
 import { AppWindow, LoaderCircle, Plus, ShieldCheck } from 'lucide-react'
 import { Button } from '@/components/ui/button'
@@ -112,7 +113,7 @@ export function ComputerAccess({
             : pending?.type === 'choose'
               ? 'Choose an installed app in the macOS picker.'
               : state.phase === 'ready' && !state.apps.length
-                ? 'No apps allowed.'
+                ? 'No launch permissions.'
                 : null}
         </div>
         {!!state.apps?.length && (
@@ -139,9 +140,12 @@ export function ComputerAccess({
         )}
         <p className="mt-2 flex items-start gap-2 px-1 text-xs leading-5 text-muted-foreground">
           <ShieldCheck aria-hidden className="mt-0.5 size-4 shrink-0" />
-          Agents can only launch these apps. This grants no screen access, clicks, commands or file
+          These grants only launch apps. They give no screen access, clicks, commands or file
           access.
         </p>
+        {bridge.control && (
+          <DesktopControl control={bridge.control} project={project} checkoutId={checkoutId} />
+        )}
         <details className="mt-1 px-1 text-xs leading-5">
           <summary className="cursor-pointer rounded-sm font-medium text-foreground hover:underline">
             macOS permissions guide
@@ -154,8 +158,8 @@ export function ComputerAccess({
               <strong> Revoke</strong> to prevent future launches.
             </p>
             <p>
-              No extra macOS permissions are needed to launch apps. You can leave these controls off
-              for Factory under{' '}
+              No extra macOS permissions are needed to launch apps. For launch only, you can leave
+              these controls off for Factory under{' '}
               <strong>Apple menu → System Settings → Privacy &amp; Security</strong>. Each link
               opens Apple’s guide.
             </p>

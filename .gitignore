@@ -17,3 +17,5 @@ release/
 *.key
 .factory/
 coverage/
+
+desktop/input.node

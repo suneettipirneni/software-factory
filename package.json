@@ -13,7 +13,7 @@
     "test:e2e": "playwright test",
     "test:accessibility": "node --experimental-strip-types tests/accessibility.cjs",
     "factory": "pnpm run build && node --experimental-strip-types server/factory.ts",
-    "desktop:build": "pnpm run build && esbuild desktop/main.ts --bundle --platform=node --external:electron --outfile=desktop/main.cjs",
+    "desktop:build": "node desktop/buildInput.mjs && pnpm run build && esbuild desktop/main.ts --bundle --platform=node --external:electron --outfile=desktop/main.cjs",
     "desktop": "pnpm run desktop:build && electron .",
     "desktop:package": "pnpm run desktop:build && electron-builder --dir"
   },
@@ -108,6 +108,12 @@
     "npmRebuild": false,
     "electronDist": "node_modules/electron/dist",
     "mac": {
+      "extraResources": [
+        {
+          "from": "desktop/input.node",
+          "to": "input.node"
+        }
+      ],
       "icon": "desktop/icon.png",
       "identity": null,
       "category": "public.app-category.developer-tools"

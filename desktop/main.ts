@@ -1,3 +1,4 @@
+import { macControl } from './macControl.ts'
 import { appGrants } from './computer.ts'
 import { attachApps } from '../server/codex/computer.ts'
 import { desktopCodex } from '../shared/codexProfile.ts'
@@ -55,9 +56,11 @@ function folder(path: string) {
 async function prepare(target: Folder): Promise<Workspace> {
   const backend = await startFactory(target.path, 0, join(app.getAppPath(), 'dist'), codex)
   let candidate: BrowserWindow | undefined
+  let control: ReturnType<typeof macControl> | undefined
   let detachApps: (() => void) | undefined
   function dispose() {
     try {
+      control?.stop()
       detachApps?.()
       if (active?.window === candidate) active = undefined
       if (candidate && !candidate.isDestroyed()) candidate.destroy()
@@ -86,19 +89,63 @@ async function prepare(target: Folder): Promise<Workspace> {
     })
     candidate = window
     let generation = 0
-    const grants = appGrants(
-      (project) =>
-        active?.window === window &&
-        !window.isDestroyed() &&
-        isWorkspaceDocument(window.webContents.getURL(), backend.url) &&
-        backend.hasCheckout(project),
-      (path) => shell.openPath(path),
-    )
+    const current = (project: string) =>
+      active?.window === window &&
+      !window.isDestroyed() &&
+      isWorkspaceDocument(window.webContents.getURL(), backend.url) &&
+      !!backend.checkoutPath(project)
+    function selected(project: string) {
+      if (!current(project)) return
+      const address = new URL(window.webContents.getURL())
+      const workspace = new URLSearchParams(address.hash.slice(1)).get('workspace') || 'root'
+      return backend.checkoutPath(project, workspace)
+    }
+    if (mac) {
+      control = macControl(window, (project) => !!selected(project))
+      window.webContents.on('did-start-navigation', (details) => {
+        if (details.isMainFrame) {
+          generation++
+          control?.stop()
+        }
+      })
+      window.webContents.on('render-process-gone', () => control?.stop())
+    }
+    const grants = appGrants(current, (path) => shell.openPath(path), undefined, control)
     if (mac)
       window.webContents.ipc.handle('factory:computer', async (event, action, project, id) => {
         const frame = event.senderFrame
         if (!frame || frame !== window.webContents.mainFrame || typeof project !== 'string')
           throw Error('Inactive window.')
+        if (action === 'control' && control) {
+          if (id === 'stop') {
+            // Revocation must work even if checkout validation or status failed.
+            generation++
+            control.stop()
+          }
+          const cwd = selected(project)
+          if (!cwd) throw Error('Workspace changed.')
+          if (id === 'check' || id === 'stop') return control.status(project)
+          if (id !== 'start' || !window.isVisible() || !window.isFocused())
+            throw Error('Inactive window.')
+          const scope = ++generation
+          const choice = await dialog.showMessageBox(window, {
+            type: 'warning',
+            message: 'Allow full computer access for 10 minutes?',
+            detail:
+              cwd +
+              '\n\nNew workspace-write jobs in this project can send the entire main screen, including unrelated windows, to Codex. Approve each foreground app once for input. Agents can change files and accounts outside the checkout. Hide private content and keep oversight of permissions, merges and publishing. Click Stop Factory control in the menu bar to end access.',
+            buttons: ['Cancel', 'Start control'],
+            defaultId: 0,
+            cancelId: 0,
+          })
+          if (
+            scope !== generation ||
+            frame !== window.webContents.mainFrame ||
+            selected(project) !== cwd
+          )
+            throw Error('Workspace changed.')
+          return choice.response === 1 ? control.start(project) : control.status(project)
+        }
         const state = grants.status(project)
         if (action === 'status') return state
         if (action === 'revoke' && typeof id === 'string') return grants.revoke(project, id)
@@ -109,7 +156,7 @@ async function prepare(target: Folder): Promise<Workspace> {
         const selection = await dialog.showOpenDialog(window, {
           title: 'Allow agents to open an application',
           message:
-            'Agents in this project can open the selected app until the workspace closes. They cannot control its windows.',
+            'Agents in this project can open the selected app until the workspace closes. This selection only grants launch access.',
           buttonLabel: 'Allow opening',
           defaultPath: '/Applications',
           properties: ['openFile', 'noResolveAliases'],

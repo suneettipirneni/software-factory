@@ -62,7 +62,7 @@ test('desktop permissions come only from this checkout, including cancelled and 
   await tab.focus()
   await page.keyboard.press('Enter')
   const panel = page.getByRole('tabpanel', { name: 'Computer use' })
-  await expect(panel).toContainText('No apps allowed')
+  await expect(panel).toContainText('No launch permissions')
   await expect(panel).toContainText('no screen access')
   const guide = panel.getByText('macOS permissions guide')
   await guide.focus()
@@ -85,7 +85,7 @@ test('desktop permissions come only from this checkout, including cancelled and 
   await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')))
   await expect(panel.getByRole('button', { name: 'Choosing' })).toBeDisabled()
   await page.evaluate(() => window.dispatchEvent(new Event('cancel-picker')))
-  await expect(panel).toContainText('No apps allowed')
+  await expect(panel).toContainText('No launch permissions')
   await allow.click()
   const revoke = panel.getByRole('button', { name: 'Revoke access to Preview' })
   await expect(revoke).toBeEnabled()
@@ -106,7 +106,7 @@ test('desktop permissions come only from this checkout, including cancelled and 
   ).toBeLessThanOrEqual(1)
   await page.screenshot({ path: info.outputPath('computer-small.png') })
   await revoke.click()
-  await expect(panel).toContainText('No apps allowed')
+  await expect(panel).toContainText('No launch permissions')
   await expect(revoke).toHaveCount(0)
   await allow.click()
   await expect(revoke).toBeEnabled()
@@ -114,7 +114,7 @@ test('desktop permissions come only from this checkout, including cancelled and 
     window.dispatchEvent(new Event('clear-grants'))
     document.dispatchEvent(new Event('visibilitychange'))
   })
-  await expect(panel).toContainText('No apps allowed')
+  await expect(panel).toContainText('No launch permissions')
   await expect(revoke).toHaveCount(0)
 })
 
@@ -152,4 +152,119 @@ test('a late response from the previous checkout cannot replace the current list
   await page.evaluate(() => window.dispatchEvent(new Event('resolve-old')))
   await expect(panel).not.toContainText('Old app')
   await expect(panel).toContainText('New app')
+})
+
+test('control requires macOS access and explicit confirmation, then follows native stop', async ({
+  page,
+}, info) => {
+  await page.addInitScript(() => {
+    let permitted = false,
+      confirmed = false,
+      expiresAt: number | null = null
+    window.addEventListener('permissions', () => {
+      permitted = true
+    })
+    window.addEventListener('menu-stop', () => {
+      expiresAt = null
+    })
+    window.factoryComputer = {
+      status: async () => ({ apps: [] }),
+      choose: async () => ({ apps: [] }),
+      revoke: async () => ({ apps: [] }),
+      control: async (_, action) => {
+        if (action === 'start') {
+          if (!permitted) throw Error('Not allowed')
+          if (confirmed) expiresAt = Date.now() + 600000
+          confirmed = true
+        }
+        if (action === 'stop') expiresAt = null
+        return { screen: permitted, accessibility: permitted, expiresAt }
+      },
+    }
+  })
+  await page.goto('/')
+  await page.getByTitle('Settings', { exact: true }).click()
+  await page.getByRole('tab', { name: 'Computer use' }).click()
+  const panel = page.getByRole('region', { name: 'Full computer access' })
+  const start = panel.getByRole('button', { name: 'Allow for 10 minutes' })
+  await expect(start).toBeDisabled()
+  await start.scrollIntoViewIfNeeded()
+  await page.screenshot({ path: info.outputPath('missing.png') })
+  await page.evaluate(() => window.dispatchEvent(new Event('permissions')))
+  await panel.getByText('Recheck permissions').click()
+  await start.click()
+  await expect(panel.getByRole('status')).toHaveText('Off')
+  await start.click()
+  const stop = panel.getByRole('button', { name: 'Stop control' })
+  await expect(stop).toBeEnabled()
+  await page.screenshot({ path: info.outputPath('enabled.png') })
+  await page.evaluate(() => window.dispatchEvent(new Event('menu-stop')))
+  await expect(start).toBeEnabled()
+  await start.click()
+  await stop.click()
+  await expect(start).toBeEnabled()
+  await page.setViewportSize({ width: 360, height: 810 })
+  await start.scrollIntoViewIfNeeded()
+  expect(
+    await page.locator('.settings-body').evaluate((el) => el.scrollWidth - el.clientWidth),
+  ).toBeLessThanOrEqual(1)
+  await page.screenshot({ path: info.outputPath('small.png') })
+})
+
+test('stop supersedes a stale status poll and remains available if verification fails', async ({
+  page,
+}) => {
+  await page.addInitScript(() => {
+    let mode = 'ready',
+      stops = 0
+    window.addEventListener('hold', () => {
+      mode = 'hold'
+    })
+    window.addEventListener('fail', () => {
+      mode = 'fail'
+    })
+    window.factoryComputer = {
+      status: async () => ({ apps: [] }),
+      choose: async () => ({ apps: [] }),
+      revoke: async () => ({ apps: [] }),
+      control: async (_, action) => {
+        const status = { screen: true, accessibility: true }
+        if (action === 'stop') {
+          document.body.dataset.stops = String(++stops)
+          mode = 'ready'
+          return { ...status, expiresAt: null }
+        }
+        if (mode === 'hold') {
+          document.body.dataset.held = 'true'
+          await new Promise((done) => window.addEventListener('release', done, { once: true }))
+        }
+        if (mode === 'fail') throw Error('Cannot verify control')
+        return { ...status, expiresAt: Date.now() + 600000 }
+      },
+    }
+  })
+  await page.goto('/')
+  await page.getByTitle('Settings', { exact: true }).click()
+  await page.getByRole('tab', { name: 'Computer use' }).click()
+  const panel = page.getByRole('region', { name: 'Full computer access' })
+  const stop = panel.getByRole('button', { name: 'Stop control' })
+  const status = panel.getByRole('status')
+  await expect(status).toContainText('On until')
+  await page.evaluate(() => {
+    window.dispatchEvent(new Event('hold'))
+    window.dispatchEvent(new Event('focus'))
+  })
+  await expect(page.locator('body')).toHaveAttribute('data-held', 'true')
+  await stop.click()
+  await expect(status).toHaveText('Off')
+  await page.evaluate(() => window.dispatchEvent(new Event('release')))
+  await expect(status).toHaveText('Off')
+  await page.evaluate(() => {
+    window.dispatchEvent(new Event('fail'))
+    window.dispatchEvent(new Event('focus'))
+  })
+  await expect(status).toHaveText('Unknown')
+  await stop.click()
+  await expect(status).toHaveText('Off')
+  await expect(page.locator('body')).toHaveAttribute('data-stops', '2')
 })

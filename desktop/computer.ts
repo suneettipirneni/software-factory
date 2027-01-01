@@ -26,6 +26,7 @@ export function appGrants(
   current: (project: string) => boolean,
   launch: (path: string) => Promise<string>,
   locations = ['/Applications/', '/System/Applications/', join(homedir(), 'Applications') + '/'],
+  control?: ReturnType<typeof import('./control.ts').desktopControl>,
 ) {
   const projects = new Map<string, Map<string, App>>()
   function projectFor(cwd: string) {
@@ -53,7 +54,10 @@ export function appGrants(
   }
   return {
     status,
-    clear: () => projects.clear(),
+    clear: () => {
+      control?.stop()
+      projects.clear()
+    },
     choose(project: string, path: string) {
       const apps = grants(project)
       if (!locations.some((base) => path.startsWith(base)) || !path.endsWith('.app'))
@@ -71,6 +75,9 @@ export function appGrants(
       return status(project)
     },
     host: {
+      bind(cwd: string) {
+        return control?.bind(projectFor(cwd), cwd)
+      },
       status(cwd: string) {
         return status(projectFor(cwd))
       },

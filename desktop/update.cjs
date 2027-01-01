@@ -2,6 +2,8 @@ const { contextBridge, ipcRenderer } = require('electron')
 
 if (process.isMainFrame) {
   contextBridge.exposeInMainWorld('factoryComputer', {
+    control: (project, action) =>
+      ipcRenderer.invoke('factory:computer', 'control', project, action),
     status: (project) => ipcRenderer.invoke('factory:computer', 'status', project),
     choose: (project) => ipcRenderer.invoke('factory:computer', 'choose', project),
     revoke: (project, id) => ipcRenderer.invoke('factory:computer', 'revoke', project, id),
