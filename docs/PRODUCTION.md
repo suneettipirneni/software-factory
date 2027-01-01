@@ -11,11 +11,13 @@ New team discussions and goals default to automatic duration. The agents can fin
 
 ## Follow the work
 
-Open **Live updates** below the goal in Team or on the goal itself. You’ll see findings as the team investigates, along with handoffs and the latest activity from each person working. Choose a name to follow one person. **Show activity** includes file inspections, edits and test results. Scroll up to pause following, then choose **Latest** to catch up. After the run, reopen **Team updates** for the recent history.
+When you confirm work on an issue, the team opens a channel such as **#iss-7**. The original conversation gets a link. You can keep typing elsewhere without losing your draft if the work starts in the background. Open the channel from Team, Board or Sessions to follow or steer the same job.
+
+Findings and handoffs appear as messages from the people doing the work. **Show activity** includes file inspections, edits and test results. Choose a teammate to follow one person. **Search messages** includes everyone’s retained activity. Clearing the search restores your view. Scroll up to pause following, then choose **Latest message** to catch up. In an active issue channel, **Stop work** stays above the conversation.
 
 Factory reads active updates roughly every two seconds and reconnects after a missed read. The project keeps up to 160 updates per goal, favoring findings over routine tool activity. Updates are saved at checkpoints, so an abrupt shutdown can lose the latest entries.
 
-Confirming issue work in Team opens one shared session. Find it in **Sessions** by issue number, title, teammate or finding. The board and Team link to the same work. The session inspector follows live updates, source messages, checks and the approval decision. Opening it cannot start another job. Completed, cancelled and superseded sessions appear in **History**. The individual Codex turns remain isolated for independent review.
+Find a session in **Sessions** by issue number, title, teammate or finding. Opening it cannot start another job. Completed, cancelled and superseded sessions appear in **History**. The individual Codex turns remain isolated for independent review.
 
 A missing check goes back to the specialist in the same working copy. If a review ballot is incomplete, the reviewer can finish the decision with the recorded checks for those unchanged copies. Reported defects remain open. A stalled check or reported blocker goes to the assigned manager for read-only diagnosis and a concrete handoff. Managers cannot vote on behalf of a reviewer or approve changes. Runtime checks belong to browser QA after independent code review.
 
@@ -75,7 +77,7 @@ Choose **New goal → Compare builds** for changes that benefit from competing i
 
 Open a trusted Git project with a local commit. Sign in through **Settings → Factory profile**. Choose four distinct Codex model IDs available with medium reasoning. Factory checks availability before a comparison and checks the model and sandbox reported at startup. Trials and comparisons spend Codex turns. Saving decisions or adding a report starts no jobs.
 
-Use a standalone test that prints a recognizable runner summary, such as `node --test`. Start with a small, self-contained suite. Each role gets a fresh snapshot of committed files. Local edits, ignored dependencies and earlier sessions are absent. Builders can write in their workspace. Reviewers and the Lead run read-only. Agents can look up documentation and reach package registries by default. Set `FACTORY_AGENT_NETWORK=0` before starting Factory to disable agent shell networking and web search. Isolated preview testing always uses the private browser and local API bridge. Suites that need to install packages or write caches can still fail in read-only review. The snapshot and prompts help separate roles. They cannot guarantee anonymity if a patch identifies its author.
+Use a standalone test that prints a recognizable runner summary, such as `node --test`. Start with a small, self-contained suite. Each role gets a fresh snapshot of committed files. Local edits, ignored dependencies and earlier sessions are absent. Builders can write in their workspace and a private temporary directory for the turn. Tests should use the system temporary directory API so Factory can clean up the files when the turn ends. Reviewers and the Lead run read-only. Agents can look up documentation and reach package registries by default. Set `FACTORY_AGENT_NETWORK=0` before starting Factory to disable agent shell networking and web search. Isolated preview testing always uses the private browser and local API bridge. Suites that need to install packages or write caches can still fail in read-only review. The snapshot and prompts help separate roles. They cannot guarantee anonymity if a patch identifies its author.
 
 ## Decide once
 
