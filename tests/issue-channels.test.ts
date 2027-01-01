@@ -2,7 +2,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { comparisonThreads } from '../src/team/comparisonThreads.ts'
 import { channelHistory } from '../src/team/channelHistory.ts'
-import { channelTimeline, workMessages } from '../src/team/workMessages.ts'
+import { channelTimeline, workMessages, workLabel } from '../src/team/workMessages.ts'
 import { reviewItems } from '../src/production/reviews.ts'
 import { createLanding } from '../server/production/lander.ts'
 import type { ProductionState, Ticket, WorkUpdate } from '../shared/production/contracts.ts'
@@ -157,4 +157,21 @@ test('findings share the channel clock, commands stay optional and a stopped tur
     workMessages(ticket, anchor, { ticket: ticket.id, agent: '', details: true }).length,
     4,
   )
+})
+
+test('concurrent Team controls distinguish goals even when their titles match', () => {
+  const first = { title: 'Fix defaults', id: '11111111-a' }
+  const second = { ...first, id: '22222222-b' }
+  for (const action of [
+    'Stop work',
+    'Resume work',
+    'Retry work',
+    'Show activity',
+    'Follow teammate',
+    'Resume verification',
+  ]) {
+    assert.notEqual(workLabel(first, action), workLabel(second, action))
+    assert.ok(workLabel(first, action).includes(first.title))
+    assert.ok(workLabel({ ...first, boardIssue: 'ISS-1' }, action).includes('ISS-1'))
+  }
 })

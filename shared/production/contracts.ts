@@ -193,6 +193,8 @@ export type TicketDrafts = {
 }
 export type Ticket = Omit<z.infer<typeof intake>, 'type' | 'origin' | 'start'> & {
   drafts?: TicketDrafts
+  manualLanding?: boolean
+  startRevision?: number
   worklog?: WorkUpdate[]
   turn?: {
     kind: 'baseline' | 'building' | 'review' | 'acceptance' | 'browser' | 'adversary'
@@ -303,6 +305,8 @@ export type Activity = {
   failures?: string[]
 }
 export type ProductionState = {
+  // Response only. The workspace runner owns this live signal.
+  writerActive?: boolean
   staffing?: Staffing
   experience?: Learning
   suggestedCheck?: string
@@ -314,4 +318,18 @@ export type ProductionState = {
   trials: Trial[]
   landing: LandingState
   history: Activity[]
+}
+
+export function hasActiveWork(state: ProductionState) {
+  return (
+    state.tickets.some((t) => t.phase === 'researching' || t.phase === 'building') ||
+    state.trials.some((t) => t.phase === 'running')
+  )
+}
+
+export function landingPause(state: ProductionState, writer = state.writerActive) {
+  if (writer) return 'Wait for workspace edits to finish before merging.'
+  if (hasActiveWork(state)) return 'Landing is on hold until active work finishes.'
+  if (state.tickets.some((t) => leadQuestion(t)))
+    return 'Answer or stop the open Lead question before landing.'
 }

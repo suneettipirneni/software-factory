@@ -239,3 +239,19 @@ test('switching desks keeps the previous image and does not fabricate input', ()
   assert.equal(peer.image, 'desk2')
   assert.equal(latest.image, 'desk1')
 })
+
+test('a live viewer keeps its steps while a peer rotates journeys', () => {
+  const sessions = qaSessions(project)
+  sessions.publish(id, run, request)
+  const peer = crypto.randomUUID()
+  for (let i = 0; i < 8; i++) {
+    const next = crypto.randomUUID()
+    sessions.publish(peer, next, { ...request, image: 'peer' })
+    sessions.publish(peer, next, { ...request, image: 'finished', live: false })
+  }
+  sessions.publish(id, run, { ...request, image: 'next', actions: ['click'] })
+  assert.equal(sessions.read({ ...target, step: 0 }, () => ticket).image, 'start')
+  assert.equal(sessions.read(target, () => ticket).live, true)
+  sessions.release(id)
+  assert.throws(() => sessions.read(target, () => ticket), /no longer available/)
+})

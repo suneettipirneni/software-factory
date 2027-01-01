@@ -1,3 +1,4 @@
+import { reviewItems } from '../src/production/reviews.ts'
 import { test, type TestContext } from 'node:test'
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
@@ -390,7 +391,12 @@ for (const revised of [false, true]) {
 
 test('manual confirmation checks every passed issue before recording any delivery', (t) => {
   const { cwd, git, state, ticket } = fixture(t)
-  const second = { ...ticket, id: crypto.randomUUID(), title: 'Other draft' }
+  const second = {
+    ...ticket,
+    id: crypto.randomUUID(),
+    title: 'Other draft',
+    claim: 'Preserve edits in the other document.',
+  }
   state.tickets.push(second)
   state.landing = enqueueLanding(state.landing, {
     ...state.landing.queue[0],
@@ -471,4 +477,139 @@ test('approval follows the last builder and both independent reviewers across an
   assert.equal(eligibleForApproval(state, ticket), true)
   result.evidence = result.evidence.filter((c) => !(c.round === 3 && c.role === 'builder'))
   assert.equal(eligibleForApproval(state, ticket), false)
+})
+
+for (const ending of ['cancel', 'failure', 'writer', 'question'])
+  test('sole sign-off returns after ' + ending, async (t) => {
+    const { cwd, state, ticket, git, base } = fixture(t)
+    const project = 'local/' + basename(cwd)
+    const storage = openStore(cwd, ':memory:')
+    let writing = ending === 'writer'
+    const service = productionService({
+      cwd,
+      storage,
+      binary: 'unused',
+      check() {},
+      writing: () => writing,
+      catalog: async () => [],
+    })
+    t.after(() => {
+      service.close()
+      storage.close()
+    })
+    const peer = {
+      ...ticket,
+      id: crypto.randomUUID(),
+      phase: 'decision' as const,
+      error: 'Which format?',
+      result: undefined,
+      skills: state.skills,
+    }
+    if (ending !== 'writer') state.tickets.push(peer)
+    storage.saveProduction(project, state)
+    const read = () => storage.readProduction(project)!
+    const act = (action: unknown) =>
+      service.handle({ action, project, revision: read().revision }) as ProductionState
+    const current = () => act({ type: 'read' })
+    assert.equal(current().tickets[0].approval, undefined)
+    assert.ok(!reviewItems(current()).some((i) => i.kind === 'landing'))
+    assert.throws(() => act({ type: 'prepare' }), /Lead question|workspace edits/)
+    if (writing) {
+      assert.equal(current().writerActive, true)
+      writing = false
+    } else {
+      if (ending === 'question') {
+        const next = act({
+          type: 'answer',
+          id: peer.id,
+          question: peer.error,
+          answer: 'Use integers.',
+        })
+        assert.equal(next.tickets[1].clarifications?.length, 1)
+      } else {
+        act({ type: 'cancel', id: peer.id })
+        act({ type: 'retry', id: peer.id })
+      }
+      assert.equal(current().tickets[0].approval, undefined)
+      assert.equal(reviewItems(current()).length, 0)
+      if (ending === 'cancel') act({ type: 'cancel', id: peer.id })
+      await new Promise((resolve) => setImmediate(resolve))
+      assert.equal(read().tickets[1].phase, ending === 'cancel' ? 'cancelled' : 'failed')
+    }
+    const ready = current()
+    assert.ok(ready.tickets[0].approval)
+    assert.deepEqual(read().tickets[0].approval, ready.tickets[0].approval)
+    assert.equal(reviewItems(ready).filter((i) => i.action === 'Ready to merge').length, 1)
+    assert.equal(current().revision, ready.revision)
+    writing = true
+    assert.equal(current().tickets[0].approval, undefined)
+    assert.throws(
+      () => act({ type: 'approve', id: ticket.id, commit: ready.tickets[0].approval!.commit }),
+      /workspace edits/,
+    )
+    writing = false
+    assert.deepEqual(current().tickets[0].approval, ready.tickets[0].approval)
+    assert.equal(git('rev-parse', 'HEAD'), base)
+  })
+
+test('a revised issue retires the combined tip and keeps the other reviewed patch intact', (t) => {
+  const { cwd, state, ticket, base, git } = fixture(t)
+  const peer = {
+    ...ticket,
+    id: crypto.randomUUID(),
+    title: 'Other draft',
+    claim: 'Preserve edits in the other document.',
+  }
+  ticket.boardIssue = 'ISS-1'
+  ticket.boardSnapshot = { title: 'First draft', description: 'Original brief' }
+  state.tickets.push(peer)
+  const other = {
+    ...state.landing.queue[0],
+    id: peer.id,
+    title: peer.title,
+    patch: patch.replaceAll('change.txt', 'other.txt'),
+  }
+  state.landing = enqueueLanding(state.landing, other)
+  state.landing = prepareLanding(cwd, state.landing)
+  const batch = state.landing.active!
+  for (const platform of landingPlatforms)
+    state.landing = recordLanding(
+      cwd,
+      state.landing,
+      {
+        batchId: batch.id,
+        commit: batch.commit,
+        platform,
+        exitCode: 0,
+        command: JSON.stringify(['--', 'node', '--test']),
+        durationMs: 1,
+        output: '# pass 1',
+      },
+      true,
+    )
+  const { act, hold, read } = pendingRelease(t, cwd, state)
+  hold('ISS-1', null)
+  const before = read()
+  const revision = {
+    type: 'steer',
+    id: ticket.id,
+    commit: batch.commit,
+    changes: 'Check the updated brief.',
+    revisedBrief: { title: 'First draft', description: 'Planning notes' },
+  }
+  assert.throws(() => act({ type: 'confirm', commit: batch.commit }), /changed/)
+  assert.throws(() => act({ ...revision, commit: base }), /no longer available/)
+  assert.throws(() => act({ ...revision, revisedBrief: ticket.boardSnapshot }), /changed again/)
+  assert.deepEqual(read(), before)
+  act(revision)
+  const after = read()
+  assert.equal(after.tickets[0].previous, ticket.id)
+  assert.deepEqual(after.tickets[0].boardSnapshot, revision.revisedBrief)
+  assert.equal(after.tickets[1].phase, 'returned')
+  assert.deepEqual(after.tickets[2], before.tickets[1])
+  assert.deepEqual(after.landing.queue, [before.landing.queue[1]])
+  assert.deepEqual(after.landing.history, before.landing.history)
+  assert.equal(after.landing.tip, null)
+  assert.deepEqual(after.landing.passed, [])
+  assert.equal(git('rev-parse', 'HEAD'), base)
 })

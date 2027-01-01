@@ -175,7 +175,7 @@ export async function startFactory(
               ...t,
               active:
                 (contexts.get(t.id)?.runner.activeCount() || 0) +
-                Number(!!contexts.get(t.id)?.production.busy()),
+                (contexts.get(t.id)?.production.activeCount() || 0),
             })),
           }),
         )

@@ -1,6 +1,7 @@
+import { landingPause } from '../../shared/production/contracts'
 import { reviewPhase } from '../../shared/production/productReview'
 import { handoverSummary, layoutSummary, reviewSummary } from './handover'
-import { useId, useState } from 'react'
+import { useId } from 'react'
 import { AppPreview } from './AppPreview'
 import { Preview } from './Preview'
 import { GitMerge, Monitor, Smartphone, ChevronRight, ClipboardCheck } from 'lucide-react'
@@ -93,10 +94,14 @@ export function ReviewEvidence({ ticket }: { ticket: Ticket }) {
 }
 
 export function SignOff({ ticket }: { ticket: Ticket }) {
-  const { desk, run } = useProjectWork()
+  const { desk, run, requests, updateRequest } = useProjectWork()
   const { board, open, error, refresh, busy: savingBoard } = useBoard()
-  const [editing, setEditing] = useState<{ commit: string; brief?: Ticket['boardSnapshot'] }>()
-  const [changes, setChanges] = useState('')
+  const key = JSON.stringify([desk.project, ticket.id])
+  const draft = requests.get(key)
+  const { editing, changes = '' } = draft ?? {}
+  const setChanges = (changes: string) => updateRequest({ type: 'edit', key, changes })
+  const setEditing = (editing?: NonNullable<typeof draft>['editing']) =>
+    updateRequest({ type: 'review', key, editing })
   const description = useId()
   const { approval, handover, result, acceptance } = ticket
   const ref = approval ?? handover
@@ -122,7 +127,12 @@ export function SignOff({ ticket }: { ticket: Ticket }) {
     /^(?:This assessment is based on a read-only review[;,]\s*)?(?:I did not run the tests|The tests were not independently run during this read-only assessment)\.?$/i.test(
       caveat,
     )
-  const busy = desk.phase === 'writing' || savingBoard || !board || !!error
+  const busy =
+    (desk.data && !!landingPause(desk.data)) ||
+    desk.phase === 'writing' ||
+    savingBoard ||
+    !board ||
+    !!error
   const branch = ref.branch.replace(/^refs\/heads\//, '')
   return (
     <div className="grid min-w-0 gap-2 border-l-2 border-emerald-500/50 pl-3 text-[13px] wrap-anywhere">
@@ -192,12 +202,15 @@ export function SignOff({ ticket }: { ticket: Ticket }) {
                   commit: approval.commit,
                   changes: changes.trim(),
                   revisedBrief: editing.brief,
+                }).then((saved) => {
+                  if (saved && draft) updateRequest({ type: 'sent', key, draft })
                 })
             }}
           >
             {stale ? (
               <p role="alert">
-                The issue changed again. Go back and reopen Request changes to see the new brief.
+                The reviewed version changed. Go back and reopen Request changes to see the new
+                brief.
               </p>
             ) : (
               editing.brief && (
@@ -212,7 +225,7 @@ export function SignOff({ ticket }: { ticket: Ticket }) {
             <label>
               What should we change?
               <textarea
-                autoFocus
+                autoFocus={!changes}
                 required
                 maxLength={2000}
                 value={changes}

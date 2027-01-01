@@ -338,3 +338,46 @@ test('continuations reject conflicting destinations and malformed snapshots befo
     assert.equal(updateDrafts([], event, 1).phase, 'rejected')
   }
 })
+
+test('alternating conversations preserve steering versions through reload and require explicit retargeting', () => {
+  let rows: TeamDraft[] = []
+  for (const [target, goalTarget] of [
+    [channel, 'first'],
+    [thread, 'second'],
+  ] as const) {
+    const edit = updateDrafts(
+      rows,
+      { type: 'edit', target, body: 'Add tests for ' + goalTarget, goalTarget },
+      1,
+    )
+    assert.ok(edit.phase === 'changed')
+    rows = edit.rows
+  }
+  const wire = stateChange.parse({ key: 'teamDrafts', value: rows })
+  assert.ok(wire.key === 'teamDrafts')
+  const restored = loadDrafts(wire.value)
+  const changed = updateDrafts(
+    restored,
+    { type: 'edit', target: channel, body: 'Add mobile tests', goalTarget: 'replacement' },
+    2,
+  )
+  assert.ok(changed.phase === 'changed')
+  assert.deepEqual(
+    changed.rows.map((row) => row.goalTarget),
+    ['first', 'second'],
+  )
+  assert.equal(
+    updateDrafts(changed.rows, { type: 'target', draft: restored[1], goalTarget: 'replacement' }, 3)
+      .phase,
+    'rejected',
+  )
+  const confirmed = updateDrafts(
+    changed.rows,
+    { type: 'target', draft: changed.rows[0], goalTarget: 'replacement' },
+    4,
+  )
+  assert.ok(confirmed.phase === 'changed')
+  assert.equal(confirmed.rows[0].goalTarget, 'replacement')
+  assert.equal(confirmed.rows[0].body, 'Add mobile tests')
+  assert.deepEqual(confirmed.rows[1], restored[0])
+})

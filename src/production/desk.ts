@@ -1,3 +1,5 @@
+import { hasActiveWork } from '../../shared/production/contracts.ts'
+export { hasActiveWork }
 import { sharedPatch } from '../../shared/production/candidates.ts'
 import type {
   ProductionAction,
@@ -22,7 +24,7 @@ export type Desk = {
 type Event =
   | { type: 'checkout'; project?: string }
   | { type: 'visit'; screen: Screen; trialId?: string; memoryId?: string }
-  | { type: 'request'; token: number; read: boolean }
+  | { type: 'request'; token: number; read: boolean; background?: boolean }
   | { type: 'success'; token: number; data: ProductionState; screen?: Screen }
   | { type: 'failure'; token: number; error: string; refreshed?: ProductionState }
 
@@ -50,7 +52,7 @@ export function deskTransition(state: Desk, event: Event): Desk {
         ...state,
         phase: event.read ? (state.data ? 'refreshing' : 'loading') : 'writing',
         token: event.token,
-        error: undefined,
+        error: event.background ? state.error : undefined,
       }
     case 'success':
     case 'failure':
@@ -64,7 +66,7 @@ export function deskTransition(state: Desk, event: Event): Desk {
           event.refreshed && event.refreshed.revision >= (state.data?.revision ?? 0)
             ? event.refreshed
             : state.data
-        if (state.phase === 'refreshing' && data && hasActiveWork(data))
+        if (state.phase === 'refreshing' && data && needsRefresh(data))
           return { ...state, phase: 'reconnecting', missedReads: (state.missedReads ?? 0) + 1 }
         return { ...state, data, phase: 'error', error: event.error }
       }
@@ -83,11 +85,8 @@ export function deskTransition(state: Desk, event: Event): Desk {
       }
   }
 }
-export function hasActiveWork(data: ProductionState) {
-  return (
-    data.tickets.some((t) => t.phase === 'researching' || t.phase === 'building') ||
-    data.trials.some((t) => t.phase === 'running')
-  )
+export function needsRefresh(data: ProductionState) {
+  return data.landing.queue.length > 0 || hasActiveWork(data)
 }
 export type Run = (action: ProductionAction, screen?: Screen) => void
 

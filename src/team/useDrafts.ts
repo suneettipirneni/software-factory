@@ -49,9 +49,19 @@ export function useDrafts() {
     quoted?: TeamDraft['quoted'] | null,
     continuation?: TeamDraft['continuation'] | null,
     proposalId?: string,
+    goalTarget?: string,
   ) {
     if (sending.current.has(draftId(target))) return false
-    return commit({ type: 'edit', target, body, answerTo, quoted, continuation, proposalId })
+    return commit({
+      type: 'edit',
+      target,
+      body,
+      answerTo,
+      quoted,
+      continuation,
+      proposalId,
+      goalTarget,
+    })
   }
   function addressDraft(draft: TeamDraft, answerTo?: DraftAnswer) {
     if (sending.current.has(draft.id)) return false
@@ -117,6 +127,8 @@ export function useDrafts() {
     stageIssues,
     stageBrief,
     editDraft,
+    targetDraft: (draft: TeamDraft, goalTarget?: string) =>
+      !sending.current.has(draft.id) && commit({ type: 'target', draft, goalTarget }),
     addressDraft,
     posting,
     acknowledge,

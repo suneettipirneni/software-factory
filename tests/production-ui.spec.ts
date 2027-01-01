@@ -139,7 +139,7 @@ test.describe('Production on a temporary Git project', () => {
     await expect(session).toHaveCount(0)
     await go('Team')
     await button('Yes, go ahead').click()
-    await expect(button('Stop work')).toBeEnabled()
+    await expect(page.getByRole('button', { name: /^Stop work · / })).toBeEnabled()
     await go('Sessions')
     await expect(session).toHaveCount(1)
     await expect(page.getByText('No sessions yet')).toHaveCount(0)
@@ -156,7 +156,7 @@ test.describe('Production on a temporary Git project', () => {
       .filter({ hasText: /^general/ })
       .click()
     await expect(panel).toHaveCount(0)
-    await expect(button('Stop work')).toHaveCount(0)
+    await expect(page.getByRole('button', { name: /^Stop work · / })).toHaveCount(0)
     const handoff = button('#iss-1')
     await expect(handoff).toHaveCount(1)
     await page.screenshot({ path: info.outputPath('handoff.png') })
@@ -275,13 +275,16 @@ test.describe('Production on a temporary Git project', () => {
     await button('#iss-1').click()
     await expect(page.getByText(/owns verification.*Both drafts saved/).first()).toBeVisible()
     await expect(page.getByRole('region', { name: 'Waiting on you' })).toHaveCount(0)
-    await expect(button('Retry work')).toHaveCount(0)
-    await expect(button('Resume verification')).toBeEnabled()
+    await expect(page.getByRole('button', { name: /^Retry work · / })).toHaveCount(0)
+    await expect(page.getByRole('button', { name: /^Resume verification · / })).toBeEnabled()
     await expect(button('Approve & merge')).toHaveCount(0)
     const activity = page.getByRole('log').locator('.scroll-fade-y')
     await expect(activity).toContainText('The default now returns the expected answer.')
     await page.screenshot({ path: info.outputPath('manager.png') })
-    await button('Show activity').first().click()
+    await page
+      .getByRole('button', { name: /^Show activity · / })
+      .first()
+      .click()
     await expect(activity).toContainText('Tests passed')
     await page.setViewportSize({ width: 360, height: 790 })
     await expect(activity).toBeInViewport()
@@ -307,7 +310,7 @@ test.describe('Production on a temporary Git project', () => {
     await expect(activity).toContainText('The existing answer is zero.', { timeout: 16000 })
     await expect(activity).toContainText('I’ll run the full test suite')
     await expect(activity).toContainText('The test caught the wrong default')
-    await expect(button('Stop work')).toBeEnabled()
+    await expect(page.getByRole('button', { name: /^Stop work · / })).toBeEnabled()
     await page.screenshot({ path: info.outputPath('loop.png') })
     const follow = page.getByLabel('Follow teammate')
     await follow.selectOption({ index: 1 })
@@ -319,7 +322,7 @@ test.describe('Production on a temporary Git project', () => {
     await search.clear()
     await expect(activity).not.toContainText('The test caught the wrong default')
     await follow.selectOption({ index: 0 })
-    await button('Show activity').click()
+    await page.getByRole('button', { name: /^Show activity · / }).click()
     await page.setViewportSize({ width: 360, height: 780 })
     await expect(activity).toBeInViewport()
     const distance = () =>
@@ -328,11 +331,11 @@ test.describe('Production on a temporary Git project', () => {
     expect(await activity.evaluate((el) => el.scrollWidth <= el.clientWidth + 1)).toBe(true)
     await page.screenshot({ path: info.outputPath('loop-mobile.png') })
     await activity.evaluate((el) => (el.scrollTop = 0))
-    await expect(button('Stop work')).toBeInViewport()
+    await expect(page.getByRole('button', { name: /^Stop work · / })).toBeInViewport()
     await expect(button('Latest message')).toBeVisible()
     await button('Latest message').click()
     await expect.poll(distance).toBeLessThan(3)
-    await button('Hide activity').click()
+    await page.getByRole('button', { name: /^Hide activity · / }).click()
     await expect(activity).not.toContainText('Tests passed')
     await expect(activity).toContainText('The test caught the wrong default')
     await page.route('**/api/production', (route) =>
@@ -570,6 +573,166 @@ test.describe('Production on a temporary Git project', () => {
     ).toBeVisible()
     await expect(page.locator('.kb-card').filter({ hasText: 'ISS-1' })).toHaveCount(1)
   })
+  test('concurrent Team confirmations survive reload alongside a single writer', async ({
+    page,
+    request,
+    baseURL,
+  }, info) => {
+    const headers = { Origin: baseURL!, 'X-Factory': '1' }
+    const writer = { access: 'workspace-write', effort: 'medium', prompt: 'Hold fixture writer' }
+    const launch = () => request.post('/api/start', { headers, data: writer })
+    const held = await launch()
+    expect(held.ok()).toBe(true)
+    const { id } = await held.json()
+    const field = page.getByLabel('Team message', { exact: true })
+    const button = (name: string) => page.getByRole('button', { name, exact: true })
+    const team = () => page.getByTitle('Team', { exact: true }).click()
+    const send = async (message: string) => {
+      await field.fill(message)
+      await field.press('Enter')
+    }
+    const confirm = async (message: string) => {
+      await send(message)
+      const admission = page.waitForResponse(
+        (r) =>
+          r.url().endsWith('/api/production') &&
+          r.request().postDataJSON().action.type === 'intake',
+      )
+      await button('Yes, go ahead').click({ timeout: 15000 })
+      const response = await admission
+      if (!response.ok()) throw Error((await response.json()).error)
+      await expect(button('Retry start')).toHaveCount(0)
+      await expect(page.getByRole('button', { name: /^Stop work · / })).toBeEnabled()
+    }
+    let data: ProductionState | undefined
+    page.on('response', async (response) => {
+      if (response.url().endsWith('/api/production') && response.ok()) {
+        const next = await response.json()
+        if (!data || next.revision >= data.revision) data = next
+      }
+    })
+    await page.goto('/')
+    await team()
+    await confirm('Hang fixture. Fix the default value.')
+    await page.locator('[data-profile-id="build"]').click()
+    await confirm('Fix the answer in a second comparison.')
+    await expect.poll(() => data?.tickets.length).toBe(2)
+    await page.reload()
+    await team()
+    await page
+      .locator('.team-channels button')
+      .filter({ hasText: /^general/ })
+      .click()
+    await expect(page.getByRole('button', { name: /^Stop work · / })).toBeEnabled()
+    await expect.poll(() => data?.landing.queue.length, { timeout: 45000 }).toBe(1)
+    expect(data?.tickets.some((t) => t.approval)).toBe(false)
+    expect(await (await launch()).text()).toContain('Workspace is busy')
+    await page.setViewportSize({ width: 390, height: 800 })
+    await field.fill('Also add tests for the Resume fixture.')
+    await expect(button('Update brief')).toBeEnabled()
+    await page.screenshot({ path: info.outputPath('peer-running.png') })
+    await field.press('Enter')
+    await expect.poll(() => data?.landing.queue.length, { timeout: 45000 }).toBe(2)
+    expect(new Set(data?.landing.queue.map((entry) => entry.id)).size).toBe(2)
+    expect(
+      data?.tickets.every(
+        (t) => t.phase === 'queued' && !t.approval && t.productReview?.verdict === 'passed',
+      ),
+    ).toBe(true)
+    await expect(button('Approve & merge')).toHaveCount(0)
+    await page.setViewportSize({ width: 1440, height: 900 })
+    await page.screenshot({ path: info.outputPath('queued.png') })
+    expect((await request.post('/api/stop', { headers, data: { id } })).ok()).toBe(true)
+  })
+
+  test('steering drafts follow repeated switches and keyboard controls stay on their own goal', async ({
+    page,
+  }) => {
+    const field = page.getByLabel('Team message', { exact: true })
+    const stop = page.getByRole('button', { name: /^Stop work · / })
+    const resume = page.getByRole('button', { name: /^Resume work · / })
+    const update = page.getByRole('button', { name: 'Update brief', exact: true })
+    const general = page.locator('.team-channels button').filter({ hasText: /^general/ })
+    const dm = page.locator('[data-profile-id="build"]')
+    async function start(message: string) {
+      await field.fill(message)
+      await field.press('Enter')
+      await page
+        .getByRole('button', { name: 'Yes, go ahead', exact: true })
+        .click({ timeout: 15000 })
+      await expect(stop).toBeEnabled()
+    }
+    await page.goto('/')
+    await page.getByTitle('Team', { exact: true }).click()
+    await start('Hang fixture. Fix the default value.')
+    const first = await stop.getAttribute('aria-label')
+    const a = 'Add regression tests for the API.'
+    const b = 'Keep the frontend behavior unchanged.'
+    await field.fill(a)
+    await expect(update).toBeEnabled()
+    await dm.click()
+    await start('Hang fixture. Fix the answer in another comparison.')
+    await expect(stop).not.toHaveAttribute('aria-label', first!)
+    await field.fill(b)
+    await expect(update).toBeEnabled()
+    await general.click()
+    await expect(field).toHaveText(a)
+    await expect(update).toBeEnabled()
+    await expect(stop).toHaveAttribute('aria-label', first!)
+    await dm.click()
+    await expect(field).toHaveText(b)
+    await expect(update).toBeEnabled()
+    await stop.press('Enter')
+    await expect(resume).toBeFocused()
+    await resume.press('Enter')
+    await expect(stop).toBeFocused()
+    await expect(page.getByText(/This goal changed/)).toBeVisible()
+    await field.press('Enter')
+    await expect(field).toHaveText(b)
+    await page.getByRole('button', { name: /^Use for / }).click()
+    await expect(update).toBeEnabled()
+    await general.click()
+    await expect(field).toHaveText(a)
+    await expect(update).toBeEnabled()
+  })
+
+  test('a peer window temporarily withdraws sign-off without losing the request for changes', async ({
+    page,
+    context,
+    baseURL,
+  }) => {
+    async function launch(client: typeof page, message: string, dm = false) {
+      await client.goto(baseURL!)
+      await client.getByTitle('Team', { exact: true }).click()
+      if (dm) await client.locator('[data-profile-id="build"]').click()
+      const field = client.getByLabel('Team message', { exact: true })
+      await field.fill(message)
+      await field.press('Enter')
+      await client
+        .getByRole('button', { name: 'Yes, go ahead', exact: true })
+        .click({ timeout: 15000 })
+    }
+    await launch(page, 'Fix the default answer.')
+    await page
+      .getByRole('button', { name: 'Request changes', exact: true })
+      .click({ timeout: 45000 })
+    const draft = page.getByLabel('What should we change?')
+    const body = 'Include the empty response in the regression.'
+    await draft.fill(body)
+    const peer = await context.newPage()
+    await launch(peer, 'Hang fixture. Fix the default in a second comparison.', true)
+    const stop = peer.getByRole('button', { name: /^Stop work · / })
+    await expect(stop).toBeEnabled()
+    await page.bringToFront()
+    await expect(draft).toHaveCount(0)
+    await expect(page.getByRole('button', { name: 'Approve & merge' })).toHaveCount(0)
+    await peer.bringToFront()
+    await stop.click()
+    await expect(peer.getByRole('button', { name: /^Resume work · / })).toBeEnabled()
+    await page.bringToFront()
+    await expect(draft).toHaveValue(body)
+  })
+
   test('turn a channel conversation into a scoped goal only after confirming the work', async ({
     page,
   }) => {
@@ -774,7 +937,7 @@ test.describe('Production on a temporary Git project', () => {
       await field.press('Enter')
       await button('Yes, go ahead').click({ timeout: 15000 })
       if (step === 'steer') {
-        await expect(button('Stop work')).toBeVisible()
+        await expect(page.getByRole('button', { name: /^Stop work · / })).toBeVisible()
         await field.fill('Also add tests for the Resume fixture.')
         await expect(button('Update brief')).toBeEnabled()
         await field.press('Enter')
@@ -1208,6 +1371,14 @@ test('simulated comparisons preserve cancel, retry, review and queue choices on 
   await page.evaluate(() => window.dispatchEvent(new Event('focus')))
   await expect(page.getByText(/git merge --ff-only/)).toBeVisible()
   await expect(button('Verify manual merge')).toBeEnabled()
+  state.writerActive = true
+  await page.evaluate(() => window.dispatchEvent(new Event('focus')))
+  await expect(page.getByText(/Wait for workspace edits/)).toBeVisible()
+  await expect(page.getByText(/git merge --ff-only/)).toHaveCount(0)
+  await expect(button('Verify manual merge')).toHaveCount(0)
+  state.writerActive = false
+  await page.evaluate(() => window.dispatchEvent(new Event('focus')))
+  await expect(page.getByText(/git merge --ff-only/)).toBeVisible()
   await button('Cancel batch').click()
   await expect(button('Retry batch')).toBeVisible()
   await view.getByText('Discard queued changes').click()

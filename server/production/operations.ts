@@ -1,3 +1,4 @@
+import { requireHead } from './landerGit.ts'
 import { reviewPhase } from '../../shared/production/productReview.ts'
 import { stopRequest } from '../../shared/production/confirmation.ts'
 import { eligibleForApproval } from './approval.ts'
@@ -309,14 +310,34 @@ export function dispatch(
         throw Error('Refresh the current goal before changing the brief.')
       let item = current
       if (current.phase === 'queued') {
-        if (
-          !current.approval ||
-          current.approval.commit !== action.commit ||
-          !eligibleForApproval(state, current)
-        )
+        const { landing } = state
+        const direct =
+          current.approval &&
+          current.approval.commit === action.commit &&
+          eligibleForApproval(state, current)
+        const batch =
+          !current.approval &&
+          current.boardSnapshot &&
+          action.revisedBrief &&
+          landing.phase === 'ready' &&
+          landing.tip &&
+          landing.tip === action.commit &&
+          landing.passed.includes(current.id)
+        const candidate = landing.queue.find((c) => c.id === current.id)
+        if ((!direct && !batch) || !candidate)
           throw Error('This version is no longer available to revise.')
-        const { history, returned, queue } = state.landing
-        state.landing = { ...createLanding(), history, returned: [...returned, ...queue] }
+        if (batch) requireHead(cwd, landing.base, landing.branch)
+        // Retire the combined commit and its checks. Only the changed issue
+        // returns to research. Peers keep their reviewed patches in FIFO order.
+        const queue = landing.queue.filter((c) => c.id !== current.id)
+        state.landing = {
+          ...createLanding(),
+          history: landing.history,
+          returned: [...landing.returned, candidate],
+          queue,
+          base: queue.length ? landing.base : '',
+          branch: queue.length ? landing.branch : null,
+        }
         moveTicket(current, 'return')
         delete current.approval
         const next = dispatch(state, { type: 'retry', id: current.id }, cwd, head)
@@ -364,6 +385,8 @@ export function dispatch(
       if (action.type === 'retry' && item.phase === 'returned') {
         if (state.tickets.some((t) => t.previous === item.id))
           throw Error('This correction already has a ticket.')
+        if (activeClaim(state.tickets, item.claim))
+          throw Error('This claim already has an active comparison. Open the existing goal.')
         const {
           title,
           claim,

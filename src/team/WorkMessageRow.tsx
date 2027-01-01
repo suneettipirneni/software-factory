@@ -1,3 +1,4 @@
+import { workLabel } from './workMessages'
 import { ArrowRight } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { teamMembers } from '../../shared/production/staffing'
@@ -83,7 +84,12 @@ export function ActivityControls({
       {active && (
         <span role="status" className="mr-auto flex items-center gap-2">
           {failed ? (
-            <Button size="xs" variant="ghost" onClick={() => run({ type: 'read' })}>
+            <Button
+              size="xs"
+              variant="ghost"
+              aria-label={workLabel(ticket, 'Refresh updates')}
+              onClick={() => run({ type: 'read' })}
+            >
               Refresh updates
             </Button>
           ) : desk.missedReads ? (
@@ -100,6 +106,7 @@ export function ActivityControls({
         <Button
           size="xs"
           variant="ghost"
+          aria-label={workLabel(ticket, current.details ? 'Hide activity' : 'Show activity')}
           aria-pressed={current.details}
           onClick={() => change({ ...current, details: !current.details })}
         >
@@ -108,7 +115,7 @@ export function ActivityControls({
       )}
       {speakers.size > 1 && (
         <select
-          aria-label="Follow teammate"
+          aria-label={workLabel(ticket, 'Follow teammate')}
           className="min-h-7 max-w-32 truncate bg-transparent"
           value={speakers.has(current.agent) ? current.agent : ''}
           onChange={(e) => change({ ...current, agent: e.target.value })}
@@ -127,6 +134,8 @@ export function ActivityControls({
           variant="ghost"
           size="xs"
           disabled={desk.phase === 'writing'}
+          data-work-command={ticket.id}
+          aria-label={workLabel(ticket, 'Stop work')}
           onClick={() => run({ type: 'cancel', id: ticket.id })}
         >
           Stop work

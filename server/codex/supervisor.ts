@@ -19,6 +19,8 @@ export function supervisor(
   board?: Pick<ReturnType<typeof import('../board.ts').boardService>, 'agentFor' | 'agentAction'>,
 ) {
   const active = new Map<string, Job>()
+  const conversations = new WeakMap<Job, string>()
+  const writing = () => [...active.values()].some((job) => job.access === 'workspace-write')
   // Failed writes release the worker immediately. Retain at most the admitted
   // turns until their terminal errors can be committed, never rerun the work.
   const pending = new Map<string, Job>()
@@ -154,13 +156,36 @@ export function supervisor(
     for (const failed of pending.values()) repair(failed)
     if (pending.size)
       throw Error('Local event storage failed. Check disk space before starting another turn.')
+    // Team turns use a fresh ephemeral thread and the local discussion journal.
+    // Never extend this exemption to a resume, browser grant or queued delivery.
+    const session = admission?.session
+    const handoff = session?.handoff
+    const conversation =
+      input.access === 'read-only' &&
+      !input.thread &&
+      !input.browser &&
+      !input.side &&
+      admission?.access === 'read-only' &&
+      !admission.id &&
+      !admission.browser &&
+      admission.queueId === undefined &&
+      !session?.automation &&
+      !session?.delegation &&
+      !session?.investigation &&
+      input.origin &&
+      admission.origin?.repo === input.origin.repo &&
+      admission.origin.source === input.origin.source &&
+      handoff?.attempt &&
+      handoff.channel &&
+      handoff.discussion
     if (
       active.size >= 4 ||
-      (active.size && input.access === 'workspace-write') ||
       [...active.values()].some(
-        (j) =>
-          (j.access === 'workspace-write' && !input.side) ||
-          (input.thread && j.thread === input.thread),
+        (job) =>
+          (input.access === 'workspace-write' && !conversations.has(job)) ||
+          (job.access === 'workspace-write' && !input.side && !conversation) ||
+          (conversation && conversations.get(job) === conversation) ||
+          (input.thread && job.thread === input.thread),
       )
     )
       throw Error('Workspace is busy. Wait for the current run to finish.')
@@ -267,6 +292,7 @@ export function supervisor(
       }
       return failed
     }
+    if (conversation) conversations.set(job, conversation)
     active.set(id, job)
     job.updates.on('update', () => {
       if (job.done) {
@@ -282,7 +308,15 @@ export function supervisor(
     for (const job of active.values()) job.stop()
     for (const failed of pending.values()) repair(failed)
   }
-  return { start, find, close, journalStatus, retryJournal, activeCount: () => active.size }
+  return {
+    start,
+    find,
+    close,
+    writing,
+    journalStatus,
+    retryJournal,
+    activeCount: () => active.size,
+  }
 }
 export type Supervisor = ReturnType<typeof supervisor>
 export function streamEvents(job: Job, offset: number, res: ServerResponse) {

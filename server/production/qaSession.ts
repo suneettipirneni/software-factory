@@ -22,9 +22,20 @@ type Session = { id: string; frame: Frame; steps: Step[] }
 // should never copy a screenshot to the journal or to every open tab.
 export function qaSessions(project: string) {
   const sessions = new Map<string, Session>()
+  function trim() {
+    // One current journey per ticket. Bound the replay cache separately
+    // from live viewers so a busy reviewer cannot evict another goal.
+    const completed = [...sessions].filter(([, session]) => !session.frame.live)
+    for (const [key] of completed.slice(0, -4)) sessions.delete(key)
+  }
   return {
+    release(id: string) {
+      for (const [key, session] of sessions)
+        if (session.id === id && session.frame.live) sessions.delete(key)
+    },
     publish(id: string, run: string, frame: Frame) {
-      if (!sessions.has(run) && sessions.size >= 4) sessions.delete(sessions.keys().next().value!)
+      if (!sessions.has(run))
+        for (const [key, session] of sessions) if (session.id === id) sessions.delete(key)
       const steps = sessions.get(run)?.steps ?? []
       const count = frame.actionCount ?? frame.actions.length
       const previous = steps.at(-1)
@@ -43,6 +54,7 @@ export function qaSessions(project: string) {
       // Retain a rolling screenshot window without capping the journey.
       if (steps.length > 33) steps.shift()
       sessions.set(run, { id, frame, steps })
+      if (!frame.live) trim()
     },
     read(raw: unknown, ticketFor: (id: string) => Ticket | undefined) {
       const input = viewer.parse(raw)

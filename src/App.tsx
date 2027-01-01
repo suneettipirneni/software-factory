@@ -216,7 +216,14 @@ export default function App() {
   const project = store.tasks.filter((t) => repo === 'All projects' || t.repo === repo)
   const scopedConnection = available && connection?.project === target ? connection : undefined
   const goalConnection = connection?.project === target ? connection : undefined
-  const work = useProduction(goalConnection?.project)
+  const localWriter = store.tasks.some(
+    (task) =>
+      task.repo === target &&
+      task.source === 'Codex' &&
+      task.following &&
+      task.access === 'workspace-write',
+  )
+  const work = useProduction(goalConnection?.project, localWriter)
   const comparisons = work.desk.data?.tickets ?? []
   const teamRows = useMemo(
     () =>

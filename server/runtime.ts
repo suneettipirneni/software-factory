@@ -51,6 +51,7 @@ export function workspaceRuntime(
       storage,
       check,
       catalog,
+      writing: runner.writing,
       boardIssue: board.issue,
     })
     let backups = workspaceBackups(storage.file, checkoutOwner(cwd, key), check)

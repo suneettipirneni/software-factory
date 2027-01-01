@@ -27,10 +27,7 @@ export function useLeadReply(ticket?: Ticket) {
   const { desk, run } = useProjectWork()
   const question = ticket && leadQuestion(ticket)
   if (!ticket || !question) return
-  const busy =
-    desk.phase === 'writing' ||
-    desk.data?.tickets.some((t) => t.phase === 'researching' || t.phase === 'building') ||
-    desk.data?.trials.some((t) => t.phase === 'running')
+  const busy = desk.phase === 'writing' || desk.data?.trials.some((t) => t.phase === 'running')
   const limited = (ticket.clarifications?.length ?? 0) >= 8
   return {
     question,

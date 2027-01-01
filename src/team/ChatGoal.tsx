@@ -108,15 +108,12 @@ export function useChatGoal(project: string, agents: RecordItem[], offer?: GoalO
           }
       : undefined
   if (setup) problem = setup.message
-  const awaiting = data.tickets.find((t) => t.approval)
   const noBuilder = team.builders.length === 0
   const busy =
     checkout.state.phase !== 'ready' ||
     !!problem ||
     noBuilder ||
-    !!awaiting ||
     desk.phase === 'writing' ||
-    data.tickets.some((t) => t.phase === 'researching' || t.phase === 'building') ||
     data.trials.some((t) => t.phase === 'running')
   return {
     offer,
@@ -127,7 +124,6 @@ export function useChatGoal(project: string, agents: RecordItem[], offer?: GoalO
     openBoard,
     team,
     noBuilder,
-    awaiting,
     checkout,
     loading: load || checkout.state.phase === 'checking',
     busy,
@@ -203,10 +199,8 @@ export function ChatGoal({
                 goal.problem
               ) : goal.noBuilder ? (
                 'Bring an engineer onto this project in Project team.'
-              ) : goal.awaiting ? (
-                'Finish reviewing the current change first.'
               ) : goal.busy ? (
-                'Another goal is running. You can keep chatting.'
+                'Waiting for the current operation to finish.'
               ) : goal.loading ? (
                 'Checking availability…'
               ) : goal.verify ? (

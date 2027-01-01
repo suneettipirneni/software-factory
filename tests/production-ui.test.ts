@@ -1,3 +1,4 @@
+import { changeDrafts } from '../src/production/changeDrafts.ts'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { deskTransition, ticketActions, type Desk } from '../src/production/desk.ts'
@@ -108,4 +109,28 @@ test('only trial navigation retains the selected edit and changing checkouts inv
   const other = deskTransition(writing, { type: 'checkout', project: 'two' })
   assert.deepEqual(other, { phase: 'idle', token: 2, screen: 'Work', project: 'two' })
   assert.equal(deskTransition(other, { type: 'success', token: 2, data }), other)
+})
+
+test('polling across peer progress preserves a rejected command until explicit refresh', () => {
+  const pending: Desk = { phase: 'writing', screen: 'Work', token: 3, data }
+  const failed = deskTransition(pending, { type: 'failure', token: 3, error: 'Review your reply.' })
+  const poll = deskTransition(failed, { type: 'request', token: 4, read: true, background: true })
+  const ready = deskTransition(poll, { type: 'success', token: 4, data: { ...data, revision: 5 } })
+  assert.equal(ready.error, failed.error)
+  assert.equal(ready.data?.revision, 5)
+  assert.equal(deskTransition(ready, { type: 'request', token: 5, read: true }).error, undefined)
+})
+
+test('sign-off holds preserve unsent text and the reviewed version across goals and delayed saves', () => {
+  let rows = changeDrafts(new Map(), { type: 'review', key: 'A', editing: { commit: 'old' } })
+  rows = changeDrafts(rows, { type: 'edit', key: 'A', changes: 'Add coverage' })
+  const sent = rows.get('A')!
+  rows = changeDrafts(rows, { type: 'edit', key: 'B', changes: 'Keep this too' })
+  assert.deepEqual(rows.get('A'), { changes: 'Add coverage', editing: { commit: 'old' } })
+  rows = changeDrafts(rows, { type: 'edit', key: 'A', changes: 'More details' })
+  rows = changeDrafts(rows, { type: 'sent', key: 'A', draft: sent })
+  assert.equal(rows.get('A')?.changes, 'More details')
+  rows = changeDrafts(rows, { type: 'sent', key: 'A', draft: rows.get('A')! })
+  assert.equal(rows.has('A'), false)
+  assert.equal(rows.get('B')?.changes, 'Keep this too')
 })

@@ -1,3 +1,6 @@
+import { openLibrary } from '../src/workspace/agentProfiles.ts'
+import { staffProject } from '../shared/production/staffing.ts'
+import type { Execution } from '../server/production/run.ts'
 import { test, type TestContext } from 'node:test'
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
@@ -34,6 +37,7 @@ function setup(t: TestContext) {
     '-qm',
     'base',
   )
+  const workers: Parameters<Execution['compare']>[0][] = []
   const comparisons: ((result: CandidateResult) => void)[] = []
   const service = productionService({
     cwd,
@@ -46,7 +50,10 @@ function setup(t: TestContext) {
       plan: 'Regression',
       observation: { command: 'ls', exit: 0 },
     }),
-    compare: () => new Promise((resolve) => comparisons.push(resolve)),
+    compare: (options) => {
+      workers.push(options)
+      return new Promise((resolve) => comparisons.push(resolve))
+    },
   })
   t.after(() => {
     service.close()
@@ -59,7 +66,7 @@ function setup(t: TestContext) {
     return read()
   }
   act({ type: 'skills', skills })
-  return { db, project, comparisons, act, read, service }
+  return { db, project, comparisons, act, read, service, workers, git }
 }
 
 test('A delayed unanimous result cannot launch a build after cancellation and retry', async (t) => {
@@ -363,4 +370,233 @@ test('steering supersedes only the current run, accepting progress updates and r
   await tick()
   assert.equal(read().tickets[0].phase, 'cancelled')
   assert.equal(read().landing.queue.length, 0)
+})
+
+test('interleaved drafts, activity, cancellation and retry stay with their generation', async (t) => {
+  const { service, project, read, workers, comparisons, act } = setup(t)
+  const first = act(request)
+  const a = first.tickets[0].id
+  const second = act({ ...request, claim: 'Restore edits after offline use.' })
+  const b = second.tickets[0].id
+  const ticket = (id: string) => read().tickets.find((t) => t.id === id)!
+  await tick()
+  assert.throws(() => act(request), /already running/)
+  assert.throws(() => act({ type: 'retry', id: a }), /current comparison/)
+  assert.throws(
+    () => act({ type: 'approve', id: b, commit: second.tickets[0].base }),
+    /current comparison/,
+  )
+  const draft = { patch: 'draft A', feedback: [], requiredCases: [] }
+  workers[0].onDraft!(0, draft)
+  workers[0].reportFor!(0)('finding', 'First report')
+  workers[1].onDraft!(1, { ...draft, patch: 'draft B' })
+  workers[1].reportFor!(1)('finding', 'Second report')
+  const view = service.handle({ project, action: { type: 'read' } })
+  assert.ok('tickets' in view)
+  assert.deepEqual(
+    view.tickets.map((t) => t.worklog?.at(-1)?.text),
+    ['Second report', 'First report'],
+  )
+  assert.equal(ticket(a).worklog, undefined)
+  workers[1].onProgress!('B checkpoint')
+  const peer = ticket(b)
+  assert.equal(peer.drafts?.copies[1]?.patch, 'draft B')
+  service.handle({ project, revision: first.revision, action: { type: 'cancel', id: a } })
+  assert.equal(ticket(a).worklog?.at(-1)?.text, 'First report')
+  act({ type: 'retry', id: a })
+  await tick()
+  assert.deepEqual(ticket(b), peer)
+  assert.equal(workers[2].drafts?.[0]?.patch, 'draft A')
+  assert.throws(() => workers[0].onDraft!(0, draft))
+  assert.throws(
+    () => service.handle({ project, revision: second.revision, action: { type: 'cancel', id: a } }),
+    /changed/,
+  )
+  comparisons[0](tied)
+  comparisons[1](tied)
+  await tick()
+  assert.equal(ticket(b).phase, 'building')
+  assert.equal(ticket(a).phase, 'researching')
+  const frozen = ticket(a)
+  comparisons[3]({ ...tied, alternatives: ['B', 'B'] })
+  await tick()
+  assert.deepEqual(ticket(a), frozen)
+  assert.equal(service.busy(), true)
+  assert.throws(() => act({ type: 'prepare' }), /current comparison/)
+  comparisons[2](tied)
+  await tick()
+  assert.equal(ticket(a).phase, 'decision')
+  assert.equal(read().history.filter((h) => h.message === 'B checkpoint' && h.id === b).length, 1)
+  assert.deepEqual(
+    read().landing.queue.map((c) => c.id),
+    [b],
+  )
+  assert.equal(service.busy(), false)
+})
+
+test('HEAD drift fails only the old base and closing aborts every remaining owner', async (t) => {
+  const { git, act, read, workers, comparisons, service } = setup(t)
+  const a = act(request).tickets[0]
+  await tick()
+  git(
+    '-c',
+    'user.name=Test',
+    '-c',
+    'user.email=test@localhost',
+    'commit',
+    '--allow-empty',
+    '-qm',
+    'new base',
+  )
+  const b = act({ ...request, claim: 'Restore edits after offline use.' }).tickets[0]
+  await tick()
+  comparisons[0](tied)
+  await tick()
+  assert.match(read().tickets[1].error!, /HEAD changed/)
+  assert.equal(read().tickets[0].id, b.id)
+  assert.equal(read().tickets[0].phase, 'researching')
+  act({ type: 'retry', id: a.id })
+  await tick()
+  service.close()
+  const stopped = read()
+  assert.ok(workers.slice(1).every((w) => w.signal?.aborted))
+  comparisons[1](tied)
+  comparisons[2](tied)
+  await tick()
+  assert.deepEqual(read(), stopped)
+})
+
+test('three builds finishing out of order append once and a failed checkpoint rolls back only its owner', async (t) => {
+  const { act, read, comparisons, service, db } = setup(t)
+  const ids = ['first', 'second', 'third'].map(
+    (name) => act({ ...request, claim: 'Restore the ' + name + ' draft.' }).tickets[0].id,
+  )
+  await tick()
+  assert.equal(service.activeCount(), 3)
+  for (const i of [1, 2, 0]) {
+    comparisons[i](tied)
+    await tick()
+  }
+  assert.ok(read().tickets.every((ticket) => ticket.phase === 'building'))
+  const finish = async (slot: number, patch: string) => {
+    comparisons[slot]({ ...tied, alternatives: [patch, patch] })
+    await tick()
+  }
+  await finish(4, 'third')
+  const frozen = read()
+  const save = db.saveProduction
+  db.saveProduction = (project, state) => {
+    if (state.landing.queue.length === 2) throw Error('Checkpoint failed')
+    save(project, state)
+  }
+  await finish(3, 'second')
+  db.saveProduction = save
+  assert.equal(read().tickets[1].phase, 'failed')
+  assert.deepEqual(read().landing, frozen.landing)
+  assert.equal(service.activeCount(), 1)
+  await finish(5, 'first')
+  const done = read()
+  assert.deepEqual(
+    done.landing.queue.map((c) => [c.id, c.patch]),
+    [
+      [ids[2], 'third'],
+      [ids[0], 'first'],
+    ],
+  )
+  assert.deepEqual(done.tickets[0], frozen.tickets[0])
+  assert.deepEqual(done.history.slice(-frozen.history.length), frozen.history)
+  assert.equal(service.busy(), false)
+})
+
+for (const type of ['retry', 'answer'] as const)
+  test(type + ' accepts only unrelated checkpoints and rejects stale replay', async (t) => {
+    const { act, read, db, project, service, workers } = setup(t)
+    const state = act({ ...request, start: undefined })
+    const item = state.tickets[0]
+    item.phase = type === 'retry' ? 'failed' : 'decision'
+    item.skills = skills
+    item.error = 'Which format?'
+    item.conversational = true
+    db.saveProduction(project, state)
+    const peer = act({ ...request, claim: 'Retain changes on disconnect.' })
+    await tick()
+    const command = {
+      project,
+      revision: peer.revision,
+      action:
+        type === 'retry'
+          ? { type, id: item.id }
+          : { type, id: item.id, question: item.error, answer: 'Use plain text.' },
+    }
+    workers[0].onProgress!('peer progress')
+    const frozen = read().tickets[0]
+    if (type === 'answer')
+      assert.throws(
+        () =>
+          service.handle({ ...command, action: { ...command.action, question: 'Old question?' } }),
+        /no longer open/,
+      )
+    service.handle(command)
+    assert.throws(() => service.handle(command), /changed/)
+    await tick()
+    assert.equal(workers.length, 2)
+    assert.deepEqual(read().tickets[0], frozen)
+    assert.equal(read().tickets[1].phase, 'researching')
+    if (type === 'answer') assert.equal(read().tickets[1].clarifications?.length, 1)
+  })
+
+test('discarded goal cannot be retried over a new active or queued copy of its claim', async (t) => {
+  const { act, read, comparisons, workers } = setup(t)
+  const original = act(request).tickets[0]
+  async function finish(offset: number) {
+    await tick()
+    comparisons[offset](tied)
+    await tick()
+    comparisons[offset + 1]({ ...tied, alternatives: ['same', 'same'] })
+    await tick()
+  }
+  await finish(0)
+  act({ type: 'cancelLanding' })
+  act({ type: 'cancelLanding' })
+  assert.equal(read().tickets[0].phase, 'returned')
+  act(request)
+  const reject = () => {
+    const before = read()
+    assert.throws(() => act({ type: 'retry', id: original.id }), /active comparison/)
+    assert.deepEqual(read(), before)
+  }
+  reject()
+  await finish(2)
+  reject()
+  assert.equal(workers.length, 4)
+  assert.equal(read().landing.queue.length, 1)
+})
+
+test('steering cannot drop the assigned backend engineer even when a different specialty scores higher', async (t) => {
+  const { act, read, project, db, workers } = setup(t)
+  const library = openLibrary()
+  db.save({ key: 'library', value: library })
+  const agents = db.profiles()
+  const state = act({ ...request, start: undefined })
+  const item = state.tickets[0]
+  const changes = 'Add mobile and frontend tests.'
+  const assigned = staffProject(agents, changes, [], undefined, undefined, 'build-api')
+  const other = staffProject(agents, changes, [])
+  assert.notEqual(other.builders[0].id, 'build-api')
+  item.boardIssue = 'ISS-1'
+  item.conversational = true
+  item.boardSnapshot = { title: item.title, description: item.claim, assignee: 'build-api' }
+  item.crew = assigned
+  db.saveProduction(project, state)
+  act({ type: 'research', id: item.id })
+  await tick()
+  const before = read()
+  const steer = { type: 'steer', id: item.id, changes } as const
+  assert.throws(() => act({ ...steer, crew: other }), /assigned teammate/)
+  assert.deepEqual(read(), before)
+  assert.equal(workers.length, 1)
+  act({ ...steer, crew: assigned })
+  await tick()
+  assert.equal(workers.length, 2)
+  assert.equal(read().tickets[0].crew?.builders[0].id, 'build-api')
 })

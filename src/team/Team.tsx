@@ -19,6 +19,7 @@ import { confirmation, stopRequest } from '../../shared/production/confirmation'
 import { confirmedGoal, goalOffer, retryOffer } from './goalRequest'
 import { ActivityControls, WorkMessageRow } from './WorkMessageRow'
 import {
+  workLabel,
   channelTimeline,
   type ActivityFilter,
   type WorkMessage as ActivityMessage,
@@ -271,10 +272,7 @@ export function Team({
   const askButton = useRef<HTMLButtonElement>(null)
   // Freeze the conversation target on the first keystroke. A question that
   // arrives while a draft is being written must never consume that draft.
-  const replyTarget = useRef<string | undefined>(undefined)
   function set(message: string) {
-    if (!message.trim()) setOrdinary(undefined)
-    if (!draft.trim() && message.trim()) replyTarget.current = proposal?.answer.id ?? leadTarget
     const link =
       !parent && !privateChat && !draft.trim() && message.trim()
         ? captureContinuation({
@@ -308,6 +306,7 @@ export function Team({
       replyingTo,
       link,
       proposal?.answer.id,
+      scopedTarget,
     )
   }
   const channelsRef = useRef<HTMLElement>(null)
@@ -603,25 +602,32 @@ export function Team({
       ? undefined
       : direction(draft, leadTicket)
   const redirection = intent === 'ask' ? undefined : intent
-  const [ordinary, setOrdinary] = useState<string>()
   const leadTarget = leadTicket && steeringTarget(leadTicket)
   const respondingToGoal =
     latestMessage?.author === 'You' &&
     leadTicket?.origins?.some(
       (origin) => origin.kind === 'team' && origin.thread.messages.at(-1)?.id === latestMessage.id,
     )
+  const scopedTarget =
+    (open || issueRoom || respondingToGoal) && !replyingTo ? leadTarget : undefined
+  const staleTarget = !!rowDraft?.goalTarget && rowDraft.goalTarget !== scopedTarget
+  const heldTarget =
+    staleTarget || (!!rowDraft?.goalTarget && !available && !!(redirection || leadReply))
+  function targetDraft(target?: string) {
+    if (rowDraft && team.targetDraft(rowDraft, target)) composer.current?.focus()
+  }
   const replying =
     available &&
     !replyingTo &&
-    (leadReply || (redirection && ordinary !== leadTarget)) &&
+    (leadReply || redirection) &&
     (open || issueRoom || respondingToGoal) &&
-    (!draft.trim() || replyTarget.current === leadTarget)
+    (!draft.trim() || rowDraft?.goalTarget === leadTarget)
   const suggestEdit =
     available &&
     intent === 'ask' &&
     !replyingTo &&
     (open || issueRoom || respondingToGoal) &&
-    replyTarget.current === leadTarget
+    rowDraft?.goalTarget === leadTarget
   const manager = redirection ? leadTicket?.crew?.delivery : leadTicket?.crew?.lead
   const leadName = manager?.name.split(/\s+/)[0]
   const stopping = replying && stopRequest(draft)
@@ -657,6 +663,8 @@ export function Team({
       desk.data?.experience?.stack ?? [],
       desk.data?.staffing,
       desk.data?.experience?.skills,
+      board.board?.issues.find((issue) => issue.id === leadTicket.boardIssue)?.assignee ??
+        leadTicket.boardSnapshot?.assignee,
     )
     const result = await run(
       stopping
@@ -697,7 +705,7 @@ export function Team({
       : undefined
   const chatGoal = useChatGoal(repo, agents, proposal)
   const typed = chatGoal && confirmation(draft)
-  const showOffer = chatGoal && (!draft.trim() || typed)
+  const showOffer = !staleTarget && chatGoal && (!draft.trim() || typed)
   const adHocQuestion =
     available &&
     !draft.trim() &&
@@ -954,6 +962,7 @@ export function Team({
   }, [key, visible, revision, filtered, threadGoal])
   const missingMention = ask?.phase === 'local' && draft.trimStart().startsWith('@') && !broadcast
   const holdSend = !!(
+    heldTarget ||
     missingMention ||
     ask?.phase === 'blocked' ||
     automatic?.phase === 'unavailable' ||
@@ -1043,7 +1052,7 @@ export function Team({
     if (choice === 'accept') void startGoal(chatGoal, post)
   }
   function send(run?: Plan, channelSend = false) {
-    if (localMemory.blocked) return
+    if (heldTarget || localMemory.blocked) return
     if (personnel && rowDraft && !run) {
       void personnel.apply().then((result) => {
         if (!result) return
@@ -2964,6 +2973,19 @@ export function Team({
                 {adHocQuestion && latestMessage && (
                   <AgentQuestion question={latestMessage.body} hideTitle onPick={pickAnswer} />
                 )}
+                {staleTarget && (
+                  <div role="alert" className="flex flex-wrap items-center gap-2 p-2 text-sm">
+                    This goal changed. Review your draft before sending.
+                    {scopedTarget && leadTicket && (
+                      <Button size="sm" onClick={() => targetDraft(scopedTarget)}>
+                        Use for {leadTicket.title}
+                      </Button>
+                    )}
+                    <Button variant="ghost" size="sm" onClick={() => targetDraft()}>
+                      Just chat
+                    </Button>
+                  </div>
+                )}
                 {replying && redirection && leadTicket && (
                   <div className="flex min-w-0 flex-wrap items-center gap-2 p-2 text-[13px]">
                     <div className="min-w-36 flex-1 wrap-anywhere" role="status">
@@ -2981,10 +3003,17 @@ export function Team({
                               ' You can stop at any time.'}
                       </p>
                     </div>
-                    <Button size="sm" variant="ghost" onClick={() => setOrdinary(leadTarget)}>
+                    <Button size="sm" variant="ghost" onClick={() => targetDraft()}>
                       Just chat
                     </Button>
-                    <Button size="sm" onClick={answerLead} disabled={!canAnswer}>
+                    <Button
+                      size="sm"
+                      aria-label={
+                        stopping && leadTicket ? workLabel(leadTicket, 'Stop work') : undefined
+                      }
+                      onClick={answerLead}
+                      disabled={!canAnswer}
+                    >
                       {stopping
                         ? 'Stop work'
                         : redirection === 'revise'
@@ -3017,7 +3046,14 @@ export function Team({
                             : leadReply.hint}
                       </p>
                     </div>
-                    <Button size="sm" onClick={answerLead} disabled={!canAnswer}>
+                    <Button
+                      size="sm"
+                      aria-label={
+                        stopping && leadTicket ? workLabel(leadTicket, 'Stop work') : undefined
+                      }
+                      onClick={answerLead}
+                      disabled={!canAnswer}
+                    >
                       {stopping ? 'Stop work' : 'Reply & resume'}
                     </Button>
                   </div>
@@ -3076,6 +3112,7 @@ export function Team({
                   teamAction={personnel?.label}
                   memoryList={memory?.type === 'list'}
                   blocked={
+                    heldTarget ||
                     personnel?.blocked ||
                     localMemory.blocked ||
                     (!memoryOnly && privateChat && (dm.phase !== 'ready' || interrupted))

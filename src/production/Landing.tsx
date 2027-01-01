@@ -1,4 +1,4 @@
-import { landingHold, type Board } from '../../shared/board'
+import { issueSnapshot, landingHold, type Board } from '../../shared/board'
 import { useBoard } from '../board/useBoard'
 import { useProjectWork } from './ProjectWork'
 import { useEffect, useState } from 'react'
@@ -25,6 +25,7 @@ import {
   type LandingState,
   type LandingBatch,
 } from '../../shared/production/lander'
+import { landingPause, type ProductionState } from '../../shared/production/contracts'
 import type { Run } from './desk'
 import { AuditRequirements } from './Forms'
 import { Reading, TimingInstructions } from './Timing'
@@ -225,8 +226,26 @@ function useMergeCheck(project?: string, tip?: string, revision?: number) {
     const controller = new AbortController()
     const { signal } = controller
     void request<{ board: Board }>('board', { project, action: { type: 'read' } }, signal)
-      .then(({ board }) => {
-        if (!signal.aborted) setResult({ key, phase: 'ready', board })
+      .then(async ({ board }) => {
+        if (signal.aborted) return
+        // The board read may have stalled while a different window started
+        // work. Check the exact batch and live writer after it resolves.
+        const current = await request<ProductionState>(
+          'production',
+          { project, action: { type: 'read' } },
+          signal,
+        )
+        if (signal.aborted) return
+        if (
+          current.revision !== revision ||
+          current.landing.phase !== 'ready' ||
+          current.landing.tip !== tip ||
+          landingPause(current)
+        ) {
+          setResult({ key, phase: 'failed' })
+          return
+        }
+        setResult({ key, phase: 'ready', board })
       })
       .catch(() => {
         if (!signal.aborted) setResult({ key, phase: 'failed' })
@@ -248,16 +267,21 @@ export function Landing({ state, run }: { state: LandingState; run: Run }) {
   const { active, phase, queue, tip, branch } = state
   const { board, error, refresh, open, busy } = useBoard()
   const { desk } = useProjectWork()
+  const working = desk.data && landingPause(desk.data)
   const { check, recheck } = useMergeCheck(
     desk.project,
-    phase === 'ready' && !busy ? (tip ?? undefined) : undefined,
+    phase === 'ready' && !working && !busy ? (tip ?? undefined) : undefined,
     desk.data?.revision,
   )
   const verified = check?.phase === 'ready' ? check.board : undefined
   const latest = board && verified && board.revision > verified.revision ? board : verified
   const failed = !!error || check?.phase === 'failed' || desk.phase === 'error'
-  const checking = failed || !latest || !board || !desk.data || desk.phase !== 'ready'
+  const checking = working || failed || !latest || !board || !desk.data || desk.phase !== 'ready'
   const hold = phase === 'ready' && landingHold(latest, desk.data?.tickets ?? [], state.passed)
+  const revised = hold && hold.kind === 'revised' ? hold.current : undefined
+  const affected =
+    revised &&
+    desk.data?.tickets.find((t) => t.boardIssue === revised.id && state.passed.includes(t.id))
   const retry = phase === 'cancelled' || phase === 'failed'
   return (
     <article className="land">
@@ -279,7 +303,7 @@ export function Landing({ state, run }: { state: LandingState; run: Run }) {
             </p>
           )}
         </div>
-        {!!queue.length && !active && phase !== 'ready' && (
+        {!!queue.length && !working && !active && phase !== 'ready' && (
           <Button size="sm" onClick={() => run({ type: 'prepare' })}>
             {retry ? <RotateCcw /> : <GitCommitHorizontal />}
             {retry ? 'Retry batch' : 'Prepare batch'}
@@ -312,14 +336,15 @@ export function Landing({ state, run }: { state: LandingState; run: Run }) {
           {phase === 'landed' ? 'Local fast-forward verified. ' : ''}No changes waiting to land.
         </p>
       )}
-      {!!queue.length && !active && phase !== 'ready' && (
+      {!!queue.length && !working && !active && phase !== 'ready' && (
         <p>
           Group up to three consecutive changes with the same test. Failed batches split
           automatically. You control the merge.
         </p>
       )}
-      {active && <RunChecks batch={active} command={state.command} run={run} />}
-      {phase === 'ready' && (checking || hold) && (
+      {working && <p role="status">{working}</p>}
+      {!working && active && <RunChecks batch={active} command={state.command} run={run} />}
+      {!working && phase === 'ready' && (checking || hold) && (
         <div className="land-panel" role="status">
           {checking ? (
             <>
@@ -346,6 +371,30 @@ export function Landing({ state, run }: { state: LandingState; run: Run }) {
                 <Button size="sm" onClick={() => open(hold.id)}>
                   View {hold.id}
                 </Button>
+                {affected && revised && tip && (
+                  <section>
+                    <strong>Updated brief · {revised.title}</strong>
+                    <p className="whitespace-pre-wrap">{revised.description}</p>
+                    <p>
+                      Recheck this issue in a new comparison. The other patches stay queued and the
+                      batch will need fresh checks.
+                    </p>
+                    <Button
+                      size="sm"
+                      onClick={() =>
+                        run({
+                          type: 'steer',
+                          id: affected.id,
+                          commit: tip,
+                          revisedBrief: issueSnapshot(revised),
+                          changes: 'Recheck the updated issue brief and verify all requirements.',
+                        })
+                      }
+                    >
+                      Request changes for {revised.id}
+                    </Button>
+                  </section>
+                )}
               </>
             )
           )}
@@ -366,6 +415,7 @@ export function Landing({ state, run }: { state: LandingState; run: Run }) {
         </div>
       )}
       {!!queue.length &&
+        !working &&
         (phase === 'cancelled' ? (
           <details>
             <summary>

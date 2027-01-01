@@ -50,7 +50,9 @@ type Action =
       quoted?: TeamDraft['quoted'] | null
       continuation?: TeamDraft['continuation'] | null
       proposalId?: string
+      goalTarget?: string
     }
+  | { type: 'target'; draft: TeamDraft; goalTarget?: string }
   | { type: 'address'; draft: TeamDraft; answerTo?: DraftAnswer }
   | { type: 'discard' | 'posted' | 'move'; draft: TeamDraft }
 export type DraftResult =
@@ -64,6 +66,16 @@ export function updateDrafts(rows: TeamDraft[], event: Action, now: number): Dra
   const current = rows.find((row) => row.id === id)
   if (event.type !== 'edit' && current !== event.draft)
     return { phase: 'rejected', reason: 'This draft has changed. Open the latest version.' }
+  if (event.type === 'target') {
+    const row = {
+      ...event.draft,
+      goalTarget: event.goalTarget,
+      updated: Math.max(now, event.draft.updated + 1),
+    }
+    if (!teamDraft.safeParse(row).success)
+      return { phase: 'rejected', reason: 'Reopen the goal before continuing.' }
+    return { phase: 'changed', rows: [row, ...rows.filter((other) => other.id !== id)] }
+  }
   const rest = rows.filter((row) => row.id !== id)
   if (
     event.type === 'discard' ||
@@ -123,7 +135,14 @@ export function updateDrafts(rows: TeamDraft[], event: Action, now: number): Dra
         ? current.proposalId
         : event.proposalId
       : undefined
+  const goalTarget =
+    event.type === 'edit' && !answerTo && !quoted && !proposalId
+      ? current
+        ? current.goalTarget
+        : event.goalTarget
+      : undefined
   const row: TeamDraft = {
+    ...(goalTarget ? { goalTarget } : {}),
     ...(proposalId ? { proposalId } : {}),
     ...(continuation !== undefined ? { continuation } : {}),
     ...(quoted ? { quoted } : {}),
@@ -136,7 +155,7 @@ export function updateDrafts(rows: TeamDraft[], event: Action, now: number): Dra
     locations,
     updated: Math.max(now, (current?.updated ?? -1) + 1),
   }
-  if ((continuation !== undefined || proposalId) && !teamDraft.safeParse(row).success)
+  if ((continuation !== undefined || proposalId || goalTarget) && !teamDraft.safeParse(row).success)
     return { phase: 'rejected', reason: 'Reopen the channel to continue this conversation.' }
   return { phase: 'changed', rows: [row, ...rest] }
 }

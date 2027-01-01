@@ -1,3 +1,6 @@
+import { chatComparison, confirmedGoal } from '../src/team/goalRequest.ts'
+import { legacyLibrary } from '../src/workspace/agentProfiles.ts'
+import { staffProject } from '../shared/production/staffing.ts'
 import { test, type TestContext } from 'node:test'
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
@@ -82,7 +85,7 @@ async function setup(t: TestContext, timed = false) {
     return post({ type: 'read' })
   }
   await post({ type: 'skills', skills })
-  return { post, wait, restart, home, cwd, git }
+  return { post, wait, restart, home, cwd, git, url: app.url }
 }
 
 test('Production route persists evidence, tests a real pinned patch, requires manual landing, and evaluates a skill edit', async (t) => {
@@ -237,4 +240,149 @@ test('Automatic handoff spends a build only after unanimous verification. An aud
   assert.ok(partial.every((c) => c.role === 'builder' && c.round === 1))
   assert.equal(new Set(partial.map((c) => c.candidate)).size, partial.length)
   assert.equal(state.landing.queue.length, 1)
+})
+
+test('two confirmed Team goals and an engineering question coexist with one writer', async (t) => {
+  const { post, restart, url, git } = await setup(t)
+  const repo = 'local/project'
+  const api = async (path: string, body: unknown) => {
+    const response = await fetch(url + '/api/' + path, {
+      method: 'POST',
+      headers: { Origin: url, 'X-Factory': '1', 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+    })
+    const text = await response.text()
+    if (!response.ok) throw Error(text)
+    return text
+  }
+  const library = legacyLibrary()
+  await api('state', { key: 'library', value: library })
+  const proposal = (root: string, channel: string, body: string) => {
+    const action = 'fix the default answer and test it'
+    const request = {
+      repo,
+      channel,
+      id: root,
+      author: 'You',
+      created: 1,
+      body,
+    }
+    const answer = {
+      ...request,
+      parent: root,
+      id: 'discussion-' + root + '-offer',
+      author: 'Builder',
+      created: 2,
+      body: 'Want me to ' + action + '?',
+      task: 1,
+    }
+    const yes = {
+      ...request,
+      parent: root,
+      id: root + '-yes',
+      created: 3,
+      body: 'Yes, go ahead.',
+      quoted: { id: answer.id, created: 2, body: answer.body, author: answer.author },
+    }
+    const brief = confirmedGoal({ request, answer, action, root, history: [] }, yes)
+    const goal = chatComparison(
+      brief,
+      { goal: intake.goal, principle: intake.principle, verify: intake.verify },
+      models,
+    )
+    return {
+      posts: [request, answer, yes],
+      action: { ...goal, crew: staffProject(library, action, []) },
+    }
+  }
+  const first = proposal('one', 'general', 'Hang fixture. Fix the default value.')
+  const second = proposal('two', '@build', 'Fix the answer in a second comparison.')
+  await api('state', { key: 'team', value: [...first.posts, ...second.posts] })
+  const writer = { access: 'workspace-write', prompt: 'Hold fixture writer', effort: 'medium' }
+  const held = JSON.parse(await api('start', writer))
+  const admitted = await post(first.action)
+  const a = admitted.tickets[0]
+  // The DM tab still has the first admission while the Lead checkpoints.
+  let latest = admitted
+  for (let i = 0; i < 100 && latest.revision === admitted.revision; i++) {
+    await delay(50)
+    latest = await post({ type: 'read' })
+  }
+  assert.ok(latest.revision > admitted.revision)
+  await assert.rejects(post(first.action), /already been used/)
+  const both = await post(second.action, admitted.revision)
+  await assert.rejects(post(second.action, admitted.revision), /changed/)
+  const b = both.tickets[0]
+  assert.deepEqual(
+    both.tickets.map((t) => t.phase),
+    ['researching', 'researching'],
+  )
+  const question = {
+    access: 'read-only',
+    effort: 'medium',
+    requestId: crypto.randomUUID(),
+    origin: { repo, reporter: 'Builder', source: 149 },
+    prompt: 'Want me to help? Latest message from the operator: What changed?',
+    session: {
+      title: 'Question',
+      handoff: {
+        discussion: 'topic',
+        attempt: 'ask',
+        from: 'You',
+        channel: 'engineering',
+        topic: 'What changed?',
+        turn: 1,
+        limit: 1,
+      },
+    },
+  }
+  const reply = JSON.parse(await api('start', question))
+  assert.equal(JSON.parse(await api('start', question)).id, reply.id)
+  assert.match(await api('events', reply), /turn.completed/)
+  await assert.rejects(api('start', writer), /Workspace is busy/)
+  await assert.rejects(api('start', { ...writer, access: 'read-only' }), /Workspace is busy/)
+  await assert.rejects(
+    api('start', {
+      ...question,
+      requestId: crypto.randomUUID(),
+      browser: { id: crypto.randomUUID(), controlId: crypto.randomUUID() },
+    }),
+    /Workspace is busy/,
+  )
+  await assert.rejects(
+    api('start', {
+      ...question,
+      requestId: crypto.randomUUID(),
+      origin: { ...question.origin, repo: 'local/other' },
+    }),
+    /matching checkout/,
+  )
+  const untilQueued = async (count: number) => {
+    for (let i = 0; i < 300; i++) {
+      const state = await post({ type: 'read' })
+      assert.ok(!state.tickets.some((t) => t.approval))
+      for (const ticket of state.tickets) assert.notEqual(ticket.phase, 'failed', ticket.error)
+      if (state.landing.queue.length === count) return state
+      await delay(100)
+    }
+    throw Error('Timed out waiting for reviewed changes')
+  }
+  const partial = await untilQueued(1)
+  assert.equal(partial.landing.queue[0].id, b.id)
+  await assert.rejects(post({ type: 'prepare' }), /current comparison/)
+  await post({ type: 'steer', id: a.id, changes: 'Add tests for Resume fixture.' })
+  const done = await untilQueued(2)
+  assert.deepEqual(
+    done.landing.queue.map((c) => c.id),
+    [b.id, a.id],
+  )
+  assert.deepEqual(done.tickets[0], partial.tickets[0])
+  assert.ok(done.tickets.every((t) => t.productReview?.verdict === 'passed' && t.worklog?.length))
+  await assert.rejects(post({ type: 'confirm', commit: a.base }), /workspace edits/)
+  await api('stop', held)
+  const reopened = await restart()
+  assert.deepEqual(reopened.tickets, done.tickets)
+  assert.deepEqual(reopened.landing, done.landing)
+  assert.deepEqual(reopened.history, done.history)
+  assert.equal(git('rev-parse', 'HEAD'), a.base)
 })

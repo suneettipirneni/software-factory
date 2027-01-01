@@ -1,7 +1,7 @@
 import { pausedGuidance } from '../../shared/production/runnerGuidance'
 import { hasTeamSession } from '../tasks/teamSessions'
 import { ActivityControls } from './WorkMessageRow'
-import type { ActivityFilter } from './workMessages'
+import { workLabel, type ActivityFilter } from './workMessages'
 import { useBoard } from '../board/useBoard'
 import { QaBrowser } from '../production/QaBrowser'
 import { AssignedTeam } from './AssignedTeam'
@@ -13,6 +13,14 @@ import type { TeamPost } from '../../shared/contracts'
 import { ArrowUpRight, GitCompareArrows } from 'lucide-react'
 import { useProjectWork } from '../production/ProjectWork'
 import type { ComparisonLink } from './comparisonThreads'
+
+function resumeLabel(ticket: ComparisonLink['ticket']) {
+  return ticket.pendingBrowser
+    ? 'Recheck browser'
+    : ticket.phase === 'failed'
+      ? 'Retry work'
+      : 'Resume work'
+}
 
 export function ComparisonLinks({
   links,
@@ -118,20 +126,19 @@ export function ComparisonLinks({
 
             {ticket.conversational &&
               !managerReview &&
-              (ticket.phase === 'failed' || ticket.phase === 'cancelled') &&
-              !desk.data?.tickets.some((t) => t.approval) && (
+              (ticket.phase === 'failed' || ticket.phase === 'cancelled') && (
                 <Button
                   type="button"
                   variant="outline"
                   size="xs"
-                  disabled={desk.phase === 'writing'}
+                  disabled={
+                    desk.phase === 'writing' || desk.data?.trials.some((t) => t.phase === 'running')
+                  }
+                  data-work-command={ticket.id}
+                  aria-label={workLabel(ticket, resumeLabel(ticket))}
                   onClick={() => run({ type: 'retry', id: ticket.id })}
                 >
-                  {ticket.pendingBrowser
-                    ? 'Recheck browser'
-                    : ticket.phase === 'failed'
-                      ? 'Retry work'
-                      : 'Resume work'}
+                  {resumeLabel(ticket)}
                 </Button>
               )}
           </div>
@@ -145,11 +152,10 @@ export function ComparisonLinks({
                 size="xs"
                 variant="outline"
                 disabled={
-                  desk.phase === 'writing' ||
-                  desk.data?.tickets.some(
-                    (t) => t.approval || t.phase === 'researching' || t.phase === 'building',
-                  )
+                  desk.phase === 'writing' || desk.data?.trials.some((t) => t.phase === 'running')
                 }
+                data-work-command={ticket.id}
+                aria-label={workLabel(ticket, 'Resume verification')}
                 onClick={() => run({ type: 'retry', id: ticket.id })}
               >
                 Resume verification

@@ -61,6 +61,7 @@ createInterface({ input: process.stdin }).on('line', (line) => {
   emit({ method: 'turn/started', params: { turn: { id: 'turn' } } })
   if (prompt.includes('Duplicate start response fixture'))
     emit({ id, error: { message: 'Usage limit reached' } })
+  if (sandbox === 'workspace-write' && prompt.endsWith('Hold fixture writer')) return
   let text
   if (prompt.startsWith('Assess the proposed work') && sandbox === 'read-only') {
     const incomplete =

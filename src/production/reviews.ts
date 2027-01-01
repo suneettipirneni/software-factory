@@ -1,3 +1,4 @@
+import { landingPause } from '../../shared/production/contracts.ts'
 import { sharedPatch } from '../../shared/production/candidates.ts'
 import { ticketLabel } from './desk.ts'
 import type { ProductionState, Ticket } from '../../shared/production/contracts.ts'
@@ -50,7 +51,7 @@ export function reviewItems(data?: ProductionState): ReviewItem[] {
   for (const ticket of tickets) {
     const { id, title, phase, verify, claim, sources, error } = ticket
     const action =
-      phase === 'queued' && ticket.approval
+      phase === 'queued' && ticket.approval && !landingPause(data)
         ? 'Ready to merge'
         : phase === 'choice'
           ? ticketLabel(ticket)
@@ -92,6 +93,7 @@ export function reviewItems(data?: ProductionState): ReviewItem[] {
   }
   const { active, phase, queue, tip, branch } = landing
   if (
+    !landingPause(data) &&
     queue.length &&
     !(
       queue.length === 1 &&

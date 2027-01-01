@@ -32,6 +32,7 @@ export function direction(text: string, ticket?: Ticket) {
 export function steeringTarget(ticket: Ticket) {
   return JSON.stringify([
     ticket.id,
+    ticket.startRevision,
     ticket.approval?.commit,
     ticket.error,
     ticket.clarifications?.length,

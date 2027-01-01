@@ -81,3 +81,7 @@ export function channelTimeline(
     (a, b) => time(a) - time(b) || Number(index.has(a)) - Number(index.has(b)),
   )
 }
+
+export function workLabel(ticket: Pick<Ticket, 'title' | 'id' | 'boardIssue'>, action: string) {
+  return [action, ticket.boardIssue ?? ticket.title, ticket.id.slice(0, 8)].join(' · ')
+}

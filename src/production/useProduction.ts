@@ -1,8 +1,9 @@
-import { useCallback, useEffect, useReducer, useRef } from 'react'
+import { changeDrafts } from './changeDrafts'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useReducer, useRef } from 'react'
 import { flushWrites, request } from '../workspace/storage'
 import type { ProductionAction, ProductionState } from '../../shared/production/contracts'
 import { originStatus } from '../../shared/production/intake'
-import { deskTransition, hasActiveWork, type Screen } from './desk'
+import { deskTransition, needsRefresh, type Screen } from './desk'
 
 function download(script: string) {
   const url = URL.createObjectURL(new Blob([script], { type: 'text/javascript' }))
@@ -13,7 +14,8 @@ function download(script: string) {
   setTimeout(() => URL.revokeObjectURL(url), 30_000)
 }
 
-export function useProduction(project?: string) {
+export function useProduction(project?: string, localWriter = false) {
+  const [requests, updateRequest] = useReducer(changeDrafts, new Map())
   const [desk, dispatch] = useReducer(deskTransition, {
     phase: 'idle',
     token: 0,
@@ -21,11 +23,28 @@ export function useProduction(project?: string) {
     project,
   })
   if (project !== desk.project) dispatch({ type: 'checkout', project })
+  // Stop and resume swap buttons. Restore keyboard focus only for the
+  // originating command, never over a new selection in another conversation.
+  const focus = useRef<{ token: number; id: string; button: Element } | undefined>(undefined)
+  useLayoutEffect(() => {
+    const prior = focus.current
+    if (!prior || desk.phase === 'writing') return
+    focus.current = undefined
+    if (
+      prior.token !== desk.token ||
+      (document.activeElement !== document.body && document.activeElement !== prior.button)
+    )
+      return
+    const controls = document.querySelectorAll<HTMLButtonElement>('[data-work-command]')
+    Array.from(controls)
+      .find((button) => button.dataset.workCommand === prior.id && button.getClientRects().length)
+      ?.focus()
+  }, [desk])
   const sequence = useRef(0)
   const pending = useRef<{ abort: AbortController; read: boolean } | undefined>(undefined)
   const data = desk.data
   const run = useCallback(
-    async (action: ProductionAction, next?: Screen) => {
+    async (action: ProductionAction, next?: Screen, background = false) => {
       if (!project) return
       const read = action.type === 'read'
       if (pending.current && (!pending.current.read || read)) return
@@ -35,7 +54,13 @@ export function useProduction(project?: string) {
       const abort = new AbortController()
       pending.current = { abort, read }
       const token = ++sequence.current
-      dispatch({ type: 'request', token, read })
+      const button = document.activeElement
+      if (
+        (action.type === 'cancel' || action.type === 'retry') &&
+        button?.getAttribute('data-work-command') === action.id
+      )
+        focus.current = { token, id: action.id, button }
+      dispatch({ type: 'request', token, read, background })
       try {
         // A new message can still be queued locally when its goal is submitted.
         if (
@@ -120,14 +145,20 @@ export function useProduction(project?: string) {
   useEffect(() => {
     if (desk.phase === 'idle') void run({ type: 'read' })
     const reconnect = desk.phase === 'reconnecting'
-    if ((!reconnect && desk.phase !== 'ready') || !data || !hasActiveWork(data)) return
+    // A rejected command for one ticket must not stop peer updates.
+    if (
+      (!reconnect && desk.phase !== 'ready' && desk.phase !== 'error') ||
+      !data ||
+      !needsRefresh(data)
+    )
+      return
     // A lost update can be retried safely. Never replay a write or goal launch.
-    const refresh = () => void run({ type: 'read' })
+    const refresh = () => void run({ type: 'read' }, undefined, true)
     const timer = setTimeout(
       refresh,
       reconnect ? Math.min(15000, 900 * 2 ** (desk.missedReads ?? 1)) : 1800,
     )
-    if (reconnect) {
+    if (reconnect || data.landing.queue.length) {
       window.addEventListener('online', refresh)
       window.addEventListener('focus', refresh)
     }
@@ -137,8 +168,19 @@ export function useProduction(project?: string) {
       window.removeEventListener('focus', refresh)
     }
   }, [desk, run, data])
+  // The local session list can report a newly started writer before the
+  // next service poll. Only the service can release its own hold.
+  const visible = useMemo(
+    () =>
+      localWriter && desk.data && !desk.data.writerActive
+        ? { ...desk, data: { ...desk.data, writerActive: true } }
+        : desk,
+    [desk, localWriter],
+  )
   return {
-    desk,
+    requests,
+    updateRequest,
+    desk: visible,
     run,
     visit: (screen: Screen, target?: string) =>
       dispatch({

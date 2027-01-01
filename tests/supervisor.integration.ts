@@ -241,3 +241,55 @@ test(
     }
   },
 )
+
+test('an ephemeral Team conversation can precede a writer without admitting another session or thread', async (t) => {
+  const db = openStore('.', ':memory:')
+  const runner = supervisor('.', binary, db)
+  t.after(() => {
+    runner.close()
+    db.close()
+  })
+  const input = {
+    ...base,
+    prompt: 'Hold this run',
+    origin: { source: 148, repo: 'local/project', reporter: 'Builder' },
+  }
+  const session = {
+    title: 'Question',
+    handoff: {
+      discussion: 'topic',
+      attempt: 'one',
+      from: 'You',
+      channel: 'engineering',
+      topic: 'Question',
+      turn: 1,
+      limit: 1,
+    },
+  }
+  const question = runner.start(input, randomUUID(), { ...input, session })
+  const writer = runner.start({ ...base, prompt: 'Hold this run', access: 'workspace-write' })
+  const next = { ...input, origin: { ...input.origin, source: 149 } }
+  const another = { ...session, handoff: { ...session.handoff, discussion: 'other' } }
+  assert.throws(() => runner.start(next, randomUUID(), { ...next, session }), /busy/)
+  assert.throws(
+    () => runner.start({ ...next, thread: 'old' }, randomUUID(), { ...next, session: another }),
+    /busy/,
+  )
+  assert.throws(
+    () => runner.start(next, randomUUID(), { ...next, session: another, queueId: 1 }),
+    /busy/,
+  )
+  assert.throws(
+    () => runner.start(next, randomUUID(), { ...next, session: another, id: randomUUID() }),
+    /busy/,
+  )
+  assert.throws(() => runner.start({ ...next, access: 'workspace-write' }), /busy/)
+  const peer = runner.start(next, randomUUID(), { ...next, session: another })
+  assert.equal(runner.activeCount(), 3)
+  question.stop()
+  await wait(question)
+  assert.equal(writer.done, false)
+  assert.equal(peer.done, false)
+  assert.equal(db.find(peer.id)?.access, 'read-only')
+  assert.equal(db.find(writer.id)?.access, 'workspace-write')
+})
