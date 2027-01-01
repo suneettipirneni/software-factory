@@ -1,6 +1,8 @@
 export type Candidate = 0 | 1
+// Older checkpoints and manager guidance have no blind assignment.
+export type RepairFeedback = string | { copy: 'A' | 'B'; reason: string }
 // An unverified checkpoint is never a candidate or a source of passing evidence.
-export type TrialDraft = { patch: string; requiredCases: string[]; feedback: string[] }
+export type TrialDraft = { patch: string; requiredCases: string[]; feedback: RepairFeedback[] }
 export type CandidateEvidence = {
   role: 'builder' | 'reviewer'
   model: string

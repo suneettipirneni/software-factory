@@ -244,7 +244,7 @@ export function reviewLabels(text: string, checks: Check[]) {
       label(letter),
     )
     .replace(
-      /\b([AB])\b(?= (?:is|was|has|had|does|fails?|passes?|wins?|fixes?|handles?)\b|[,:.]|$)/g,
+      /\b([AB])\b(?= (?:is|was|has|had|does|fails?|passes?|wins?|fixes?|handles?|hides|offers|shows|loses|drops|rejects|accepts)\b|[,:.]|$)/g,
       (_, letter) => label(letter),
     )
 }

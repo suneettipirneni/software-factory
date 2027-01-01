@@ -9,6 +9,12 @@ export type Report = (kind: WorkUpdate['kind'], text: string, to?: string) => vo
 export const teamUpdates =
   'You’re working in a team chat. When you learn something a teammate would want to know, send a separate commentary message beginning TEAM: in your own words. Explain what happened with a concrete example, what you’ll try next, or how a teammate’s observation changed your approach. Keep it brief, like a note to a colleague. Lead with the outcome. Skip generic status updates, repeated findings and filler. Never invent a conversation. Keep private notes, code, paths, secrets and raw tool output out of chat. Keep the final report in its required format.'
 
+// Compare whole labeled sections without rearranging the prose shown to readers.
+function reportKey(text: string) {
+  const [intro, ...sections] = (' ' + text).split(/(?=\b(?:version [12]|candidate):)/)
+  return [intro, ...sections.map((s) => s.trim()).sort()].join(' ')
+}
+
 export function publicText(raw: string) {
   const text = raw.replace(/\s+/g, ' ').trim()
   if (
@@ -45,14 +51,16 @@ export function reporter(
     const agent = member?.id ?? role
     const rows = (ticket.worklog ??= [])
     const last = rows.at(-1)
-    if (
-      last?.agent === agent &&
-      last.stage === stage &&
-      last.kind === kind &&
-      last.text === text &&
-      last.to === to
-    )
-      return
+    const delegation = kind === 'handoff' && role === 'Engineering manager'
+    const key = delegation ? reportKey(text) : text
+    const matches = (row: WorkUpdate) =>
+      row.agent === agent &&
+      row.stage === stage &&
+      row.kind === kind &&
+      (delegation ? reportKey(row.text) : row.text) === key &&
+      row.to === to
+    // A manager can repeat a delegation across retries and restored sessions.
+    if (delegation ? rows.some(matches) : last && matches(last)) return
     rows.push({
       seq: (last?.seq ?? 0) + 1,
       at: Date.now(),
