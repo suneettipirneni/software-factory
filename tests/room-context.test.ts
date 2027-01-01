@@ -250,3 +250,74 @@ test('a manager answering a new handoff sees the older cross-thread evidence', a
   assert.deepEqual(trace.earlier, [1])
   room.close()
 })
+
+test('an explicit QA handoff outranks an incidental mention and survives a busy room and pause', async () => {
+  const { room, ticket, post, stop } = setup(async () => undefined)
+  const qa = { id: 'qa', name: 'Uma', role: 'Tester' as const, expertise: [] }
+  ticket.crew!.reviewers = [qa]
+  ticket.plan = 'PRIVATE_BALLOT'
+  post('handoff', 'Can you check the keyboard fix from @Lou?', 'Uma')
+  for (let i = 0; i < 12; i++) post('finding', 'Unrelated update ' + i)
+  ticket.channelActivity = room.snapshot()
+  room.close()
+  let raw = ''
+  const next = roomContext(
+    ticket,
+    stop.signal,
+    () => [],
+    async (ctx) => {
+      raw = ctx
+      return { target: 'a/1', message: 'Does that include the cancel button?' }
+    },
+  )
+  await next.drain()
+  assert.equal(ticket.worklog!.at(-1)?.agent, 'qa')
+  assert.equal(ticket.worklog!.at(-1)?.replyTo, 1)
+  assert.match(raw, /keyboard fix/)
+  assert.doesNotMatch(raw, /PRIVATE_BALLOT/)
+  assert.equal(workConversation(ticket, stop.signal, 'QA', qa), undefined)
+  next.close()
+})
+test('a named human question stays addressable outside the last eight messages', async () => {
+  const { room, ticket, posts } = setup(async (raw) => {
+    const ctx = JSON.parse(raw)
+    return { target: ctx.newTargets[0], message: '👍' }
+  })
+  ticket.crew!.reviewers = [{ id: 'qa', name: 'Uma', role: 'Tester', expertise: [] }]
+  for (let i = 0; i < 11; i++)
+    posts.push({
+      repo: 'local/p',
+      id: crypto.randomUUID(),
+      author: 'You',
+      channel: 'iss-1',
+      created: i + 1,
+      body: i ? 'Update ' + i : '@Uma, the escape key works now!',
+    })
+  room.human()
+  await room.drain()
+  assert.equal(ticket.worklog!.at(-1)?.agent, 'qa')
+  assert.equal(ticket.worklog!.at(-1)?.humanReaction?.post, posts[0].id)
+  room.close()
+})
+
+test('a human editing their post while the named public reader thinks invalidates the reaction', async () => {
+  const { room, posts, ticket } = setup(async (raw) => {
+    const target = JSON.parse(raw).newTargets[0]
+    posts[0].body = 'Actually this still fails.'
+    return { target, message: '👍' }
+  })
+  ticket.crew!.reviewers = [{ id: 'qa', name: 'Uma', role: 'Tester', expertise: [] }]
+  posts.push({
+    repo: 'local/p',
+    id: crypto.randomUUID(),
+    author: 'You',
+    channel: 'iss-1',
+    created: 1,
+    body: '@Uma, all good.',
+  })
+  room.human()
+  await room.drain()
+  assert.equal(room.stats.stale, 1)
+  assert.equal(ticket.worklog?.length, 0)
+  room.close()
+})

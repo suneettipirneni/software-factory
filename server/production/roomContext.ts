@@ -1,5 +1,6 @@
+import { teamMembers } from '../../shared/production/staffing.ts'
 import { directTurn } from './directTurn.ts'
-import { workConversation, publicText } from './activity.ts'
+import { publicConversation, publicText } from './activity.ts'
 import { subscribe } from './roomEvents.ts'
 import type { RoomDecision } from './roomDecision.ts'
 import { earlierContext } from './roomHistory.ts'
@@ -33,7 +34,7 @@ export function roomContext(
   for (const row of history) if (row.outcome === 'reading') row.outcome = 'cancelled'
   function snapshot() {
     const pendingReplies = [...pending.values()].flatMap(({ row }) =>
-      row?.kind === 'reply' && rows.includes(row) ? [row.seq] : [],
+      row && rows.includes(row) && (row.kind === 'reply' || recipient({ row })) ? [row.seq] : [],
     )
     return structuredClone({ ...stats, pendingReplies })
   }
@@ -74,7 +75,16 @@ export function roomContext(
   stats.pendingReplies = []
   const latest = rows.findLast((r) => ['reply', 'finding', 'handoff'].includes(r.kind))
   for (const reply of rows) {
-    if (reply.kind !== 'reply' || (!queued.has(reply.seq) && reply !== latest)) continue
+    if (reply.kind !== 'reply') {
+      if (
+        queued.has(reply.seq) &&
+        !history.some((h) => h.outcome !== 'cancelled' && h.triggers.includes(reply.seq)) &&
+        recipient({ row: reply })
+      )
+        enqueue(ticket.id + '/' + reply.seq, { row: reply })
+      continue
+    }
+    if (!queued.has(reply.seq) && reply !== latest) continue
     if (
       !history.some(
         (h) =>
@@ -100,7 +110,12 @@ export function roomContext(
   const interrupted = new Set(
     history.filter((r) => r.outcome === 'cancelled').flatMap((r) => r.triggers),
   )
-  if (last && !decided.has(last.seq) && (last.kind === 'handoff' || interrupted.has(last.seq))) {
+  if (
+    last &&
+    !pending.has(ticket.id + '/' + last.seq) &&
+    !decided.has(last.seq) &&
+    (last.kind === 'handoff' || interrupted.has(last.seq))
+  ) {
     const pair = recent.slice(
       last.kind === 'handoff' && recent.at(-2)?.kind === 'finding' ? -2 : -1,
     )
@@ -120,14 +135,13 @@ export function roomContext(
   function recipient(event: Wake) {
     const crew = ticket.crew
     if (!crew || event.row?.kind === 'reply') return
-    const text = event.row?.text ?? people(true).find((p) => p.id === event.post)?.body ?? ''
+    const candidates = teamMembers(crew).filter((m) => m.id !== event.row?.agent)
+    const to = event.row?.to?.toLowerCase()
+    const named = to ? candidates.filter((m) => m.name.toLowerCase() === to) : []
+    if (named.length) return named.length === 1 ? named[0] : undefined
+    const text = event.row?.text ?? people(false).find((p) => p.id === event.post)?.body ?? ''
     const mentions = new Set(text.toLowerCase().split(/[\s,.:!?]+/u))
-    const direct = [...crew.builders, crew.lead, crew.quality, crew.delivery].filter(
-      (m) =>
-        m &&
-        m.id !== event.row?.agent &&
-        (m.name === event.row?.to || mentions.has('@' + m.name.toLowerCase())),
-    )
+    const direct = candidates.filter((m) => mentions.has('@' + m.name.toLowerCase()))
     return direct.length === 1 ? direct[0] : undefined
   }
   async function drain() {
@@ -199,8 +213,8 @@ export function roomContext(
         return finish(isReactionEmoji(choice.message) ? 'reaction' : 'reply')
       }
       const qa = crew.reviewers.some((m) => m.id === source?.agent)
-      // Follow direct handoffs and ongoing conversations first. Keep review
-      // ballots private, even if a reviewer is mentioned by name.
+      // Reviewers participate publicly when addressed. Never send this
+      // conversation to the independent evaluation worker.
       const seats = [...crew.builders, crew.lead, crew.quality, crew.delivery].filter(
         (m) => !!m && m.id !== source?.agent,
       )
@@ -216,82 +230,76 @@ export function roomContext(
         )
       if (!member) return finish('stale', 'No other eligible teammate')
       trace.agent = member.name
-      const room = workConversation(
+      const room = publicConversation(
         ticket,
         life.signal,
         source?.stage ?? (ticket.phase === 'researching' ? 'Research' : 'Build'),
         member,
-        false,
-        undefined,
-        (fresh) => people(fresh).slice(-8),
+        people,
+        addressed ? (source?.seq ?? event.post) : undefined,
       )
-      if (!room?.chat) return finish('stale', 'Session changed')
-      try {
-        const messages = room.initial.messages
-        const targets = messages.flatMap((m) => (m.target && batch.has(m.target) ? [m.target] : []))
-        trace.context = [...room.included]
-        if (!targets.length) return finish('stale', 'No current reply target')
-        const earlier = earlierContext(
-          [...visible.values()],
-          room.included,
-          messages
-            .filter((m) => m.target && targets.includes(m.target))
-            .map((m) => m.message)
-            .join(' '),
-          member.name,
+      if (!room) return finish('stale', 'Session changed')
+      const messages = room.initial.messages
+      const targets = messages.flatMap((m) => (m.target && batch.has(m.target) ? [m.target] : []))
+      trace.context = [...room.included]
+      if (!targets.length) return finish('stale', 'No current reply target')
+      const earlier = earlierContext(
+        [...visible.values()],
+        room.included,
+        messages
+          .filter((m) => m.target && targets.includes(m.target))
+          .map((m) => m.message)
+          .join(' '),
+        member.name,
+      )
+      trace.earlier = earlier.map((r) => r.seq)
+      const previous = rows
+        .filter(
+          (r) =>
+            r.agent === member.id &&
+            r.kind === 'finding' &&
+            !room.included.has(r.seq) &&
+            !trace.earlier.includes(r.seq),
         )
-        trace.earlier = earlier.map((r) => r.seq)
-        const previous = rows
-          .filter(
-            (r) =>
-              r.agent === member.id &&
-              r.kind === 'finding' &&
-              !room.included.has(r.seq) &&
-              !trace.earlier.includes(r.seq),
-          )
-          .slice(-2)
-        trace.earlier.push(...previous.map((r) => r.seq))
-        const context = JSON.stringify({
-          issue: publicText(ticket.title),
-          teammate: {
-            name: member.name,
-            role: member.jobTitle ?? member.role,
-            expertise: member.expertise,
-          },
-          previous: previous.map((r) => r.text),
-          earlier: earlier.map((r) => ({ from: r.name, message: r.text, to: r.to })),
-          messages,
-          newTargets: targets,
-        })
-        stats.considered++
-        const choice = await decide(context, life.signal, member)
-        if (life.signal.aborted) return finish('cancelled')
-        if (!choice) return finish('failed', 'Unreadable response')
-        if (!choice.target && !choice.message) return finish('quiet')
-        if (!targets.includes(choice.target) || !choice.message)
-          return finish('failed', 'Invalid reply target or empty message')
-        trace.target = batch.get(choice.target)?.row?.seq
-        if (
-          ticket.crew !== crew ||
-          (!isReactionEmoji(choice.message) &&
-            (!publicText(choice.message) || rows.some((r) => r.text === choice.message))) ||
-          rows.some(
-            (r) =>
-              r.agent === member.id &&
-              r.replyTo === batch.get(choice.target)?.row?.seq &&
-              r.replyTo !== undefined,
-          )
-        ) {
-          return finish('stale', 'Team changed, duplicate or unsafe response')
-        }
-        const receipt = room.chat('response', { to: choice.target, message: choice.message })
-        if ('sent' in receipt && receipt.sent) {
-          trace.response = rows.at(-1)?.seq
-          finish(isReactionEmoji(choice.message) ? 'reaction' : 'reply')
-        } else finish('stale', 'Original changed or already answered')
-      } finally {
-        room.close()
+        .slice(-2)
+      trace.earlier.push(...previous.map((r) => r.seq))
+      const context = JSON.stringify({
+        issue: publicText(ticket.title),
+        teammate: {
+          name: member.name,
+          role: member.jobTitle ?? member.role,
+          expertise: member.expertise,
+        },
+        previous: previous.map((r) => r.text),
+        earlier: earlier.map((r) => ({ from: r.name, message: r.text, to: r.to })),
+        messages,
+        newTargets: targets,
+      })
+      stats.considered++
+      const choice = await decide(context, life.signal, member)
+      if (life.signal.aborted) return finish('cancelled')
+      if (!choice) return finish('failed', 'Unreadable response')
+      if (!choice.target && !choice.message) return finish('quiet')
+      if (!targets.includes(choice.target) || !choice.message)
+        return finish('failed', 'Invalid reply target or empty message')
+      trace.target = batch.get(choice.target)?.row?.seq
+      if (
+        ticket.crew !== crew ||
+        (!isReactionEmoji(choice.message) &&
+          (!publicText(choice.message) || rows.some((r) => r.text === choice.message))) ||
+        rows.some(
+          (r) =>
+            r.agent === member.id &&
+            r.replyTo === batch.get(choice.target)?.row?.seq &&
+            r.replyTo !== undefined,
+        )
+      ) {
+        return finish('stale', 'Team changed, duplicate or unsafe response')
       }
+      if (room.answer(choice.target, choice.message)) {
+        trace.response = rows.at(-1)?.seq
+        finish(isReactionEmoji(choice.message) ? 'reaction' : 'reply')
+      } else finish('stale', 'Original changed or already answered')
     } catch {
       finish(
         life.signal.aborted ? 'cancelled' : 'failed',

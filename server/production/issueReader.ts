@@ -11,6 +11,7 @@ export function issueReader(
   blind: boolean,
   lead?: string,
   mailbox?: ReturnType<typeof import('./issuePeople.ts').operatorMailbox>,
+  focus?: number,
 ) {
   const offered = new Map<string, WorkUpdate>()
   let through = 0
@@ -39,6 +40,10 @@ export function issueReader(
     // brings along its parent even if it was outside the initial window.
     const batch = direction === 'new' ? updates.slice(0, 8) : updates.slice(-8)
     const more = direction === 'new' && updates.length > batch.length
+    if (direction === 'initial' && focus !== undefined && !blind) {
+      const target = updates.find((r) => r.seq === focus)
+      if (target && !batch.includes(target)) batch.unshift(target)
+    }
     if (!earlier) through = (more ? batch : rows).at(-1)?.seq ?? through
     // History moves backwards independently of the unread cursor. Do not
     // expose even the existence of peer messages to blind reviewers.

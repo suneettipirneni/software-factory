@@ -63,6 +63,7 @@ export function operatorMailbox(
   agent: string,
   source: IssuePeople,
   clean: (text: string) => string | undefined,
+  focus?: string,
 ) {
   const offered = new Map<string, HumanTarget>()
   let latest: string | undefined
@@ -78,9 +79,10 @@ export function operatorMailbox(
     })
   function read() {
     alerted = false
-    const rows = unseen()
-      .sort((a, b) => a.created - b.created)
-      .slice(-8)
+    const available = unseen().sort((a, b) => a.created - b.created)
+    const rows = available.slice(-8)
+    const addressed = focus && available.find((p) => p.id === focus)
+    if (addressed && !rows.includes(addressed)) rows.unshift(addressed)
     return rows.map((p) => {
       offered.set(p.id, { agent, channel: p.channel, body: p.body, created: p.created })
       if (!latest || offered.get(latest)!.created <= p.created) latest = p.id

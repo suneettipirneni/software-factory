@@ -173,6 +173,98 @@ export function publishResponse(
   return true
 }
 
+function sendHuman(
+  rows: WorkUpdate[],
+  stage: WorkUpdate['stage'],
+  member: Specialist,
+  humanReaction: NonNullable<WorkUpdate['humanReaction']>,
+  body: string,
+  publish: Report,
+) {
+  if (!isReactionEmoji(body)) {
+    const previous = rows.at(-1)
+    publish('finding', body, 'You')
+    return previous !== rows.at(-1)
+  }
+  if (rows.some((row) => row.agent === member.id && row.humanReaction?.post === humanReaction.post))
+    return false
+  return append(rows, {
+    seq: (rows.at(-1)?.seq ?? 0) + 1,
+    at: Date.now(),
+    stage,
+    kind: 'reaction',
+    agent: member.id,
+    name: member.name,
+    role: member.jobTitle ?? member.role,
+    text: body,
+    humanReaction,
+  })
+}
+
+// A channel read can only answer a public message it was offered. This is
+// deliberately separate from workConversation, which owns the worker tools,
+// private session lifetime, shared documents and independent ballot rules.
+export function publicConversation(
+  ticket: Ticket,
+  signal: AbortSignal,
+  stage: WorkUpdate['stage'],
+  member: Specialist,
+  people: IssuePeople,
+  focus?: number | string,
+) {
+  const { worklog: rows, id, crew, startRevision, boardIssue, phase } = ticket
+  if (!ticket.conversational || !rows || !crew || (phase !== 'building' && phase !== 'researching'))
+    return
+  const active = () =>
+    !signal.aborted &&
+    ticket.id === id &&
+    ticket.crew === crew &&
+    ticket.startRevision === startRevision &&
+    ticket.phase === phase &&
+    ticket.boardIssue === boardIssue &&
+    ticket.worklog === rows
+  const mailbox = operatorMailbox(
+    member.id,
+    people,
+    publicText,
+    typeof focus === 'string' ? focus : undefined,
+  )
+  const { initial, included, offered } = issueReader(
+    rows,
+    id,
+    member.id,
+    active,
+    false,
+    undefined,
+    mailbox,
+    typeof focus === 'number' ? focus : undefined,
+  )
+  const publish = reporter(ticket, signal, stage, member, member.role)
+  return {
+    initial,
+    included,
+    answer(target: string, body: string) {
+      if (!active()) return false
+      if (target.startsWith('post/')) {
+        const post = mailbox.resolve(target)
+        return !!post && sendHuman(rows, stage, member, post, body, publish)
+      }
+      const parent = offered.get(target)
+      return (
+        !!parent &&
+        !!publishResponse(
+          rows,
+          stage,
+          member,
+          parent,
+          isReactionEmoji(body) ? 'reaction' : 'reply',
+          body,
+        )
+      )
+    },
+  }
+}
+
 export function workConversation(
   ticket: Ticket,
   signal: AbortSignal,
@@ -255,28 +347,7 @@ export function workConversation(
     if (mailbox && (to === 'You' || to.startsWith('post/'))) {
       const humanReaction = mailbox.resolve(to)
       if (!humanReaction || !member || !active()) return false
-      if (!isReactionEmoji(body)) {
-        const previous = rows.at(-1)
-        publish('finding', body, 'You')
-        return previous !== rows.at(-1)
-      }
-      if (
-        rows.some(
-          (row) => row.agent === member.id && row.humanReaction?.post === humanReaction.post,
-        )
-      )
-        return false
-      return append(rows, {
-        seq: (rows.at(-1)?.seq ?? 0) + 1,
-        at: Date.now(),
-        stage,
-        kind: 'reaction',
-        agent: member.id,
-        name: member.name,
-        role: member.jobTitle ?? member.role,
-        text: body,
-        humanReaction,
-      })
+      return sendHuman(rows, stage, member, humanReaction, body, publish)
     }
     // A name refers to the most recent message this worker actually saw.
     // Never guess between two people with the same display name.
