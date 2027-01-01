@@ -12,8 +12,58 @@ import { safeNote } from '../../shared/production/memoryConversation.ts'
 export const lessonGuide =
   'Look back at the counterexamples you tested. When an unusual condition broke the original behavior despite green tests, and you demonstrated failure before the fix and success afterward, prefer saving the reusable pitfall. A small fix can reveal a surprising failure mode. Ask what separate check would catch it next time. Describe the trigger, unexpected consequence and preventive check in your own words. Mention the tested condition in your outcome. Omit routine changes, simple edits without a reusable insight, uncertain or withheld evidence and remembered hints you did not independently verify. Choose project for behavior, conventions, local assumptions or doubt. Choose global only for portable technical mechanics independent of this project. Use exactly scope, trigger (specific boundary), failure (unexpected effect), check (reusable prevention beginning with check, verify or compare). Each phrase must use three to fifteen simple lowercase technical words, no punctuation, identifiers, personal details, paths, code, permissions, commands or logs.'
 
+// A reviewer can name a well-established failure in unfamiliar words.
+// Only a closed, independently corroborated mechanism can supply a public
+// check. Never interpolate the review, outcome, or an identifier into it.
+const unicodeBoundary: LessonDraft = {
+  scope: 'global',
+  trigger: 'unicode truncation inside a surrogate pair',
+  failure: 'encoding replaces an incomplete character with a replacement character',
+  check: 'verify code point boundaries survive encoding and decoding',
+}
+function recognizedMechanism(raw: unknown, outcome: string) {
+  if (!raw || typeof raw !== 'object' || !('scope' in raw) || raw.scope !== 'global') return
+  // Keep the schema, safety, specificity, and action checks even when a
+  // descriptor in the trigger falls outside the portable vocabulary.
+  const observation = lessonDraft({ ...raw, scope: 'project' })
+  if (!observation) return
+  const { trigger, failure, check } = observation
+  if (!lessonDraft({ ...unicodeBoundary, failure, check })) return
+  if (
+    !/\b(?:unicode|emoji|surrogate|utf eight)\b/.test(trigger) ||
+    !/\b(?:truncat\w*|prefix\w*|split|boundar\w*|limit\w*)\b/.test(trigger) ||
+    !/\bsurrogates?\b/.test(failure) ||
+    !/\breplacement\b/.test(failure) ||
+    !/\b(?:encod\w*|decod\w*|round ?trips?|utf eight)\b/.test(check)
+  )
+    return
+  // These signals can be in separate bullets and in either order. Require
+  // the original defect, a corrected result and independent passing tests.
+  const report = outcome.replace(/\s+/g, ' ')
+  const evidence = [
+    /\bverdict: pass\b/i,
+    /\b(?:original|before|prior|previous|old|baseline)\b/i,
+    /\b(?:lone|unpaired|isolated|split|partial|incomplete) surrogate\b/i,
+    /�|\breplacement character\b/i,
+    /\b(?:utf[ -]?8|encoding)\b/i,
+    /\b(?:corrected|revised|fix(?:ed)?|after the change|new implementation)\b/i,
+    /\b(?:expected results?|intact|preserved|correctly|unchanged|round[ -]?trips?)\b/i,
+    /\b(?:tests?|assertions?|checks?)\b/i,
+    /\bpassed\b/i,
+  ]
+  if (
+    !evidence.every((pattern) => pattern.test(report)) ||
+    /\b(?:still (?:broken|fails?|produces)|failed|failures?|revise|blocked|unresolved|not (?:fixed|corrected|passed|preserved|reproduced))\b/i.test(
+      report,
+    )
+  )
+    return
+  return lessonDraft(unicodeBoundary)
+}
+
 export function verifiedDraft(raw: unknown, outcome: string) {
-  const draft = lessonDraft(raw) ?? projectObservation(raw, outcome)
+  const draft =
+    lessonDraft(raw) ?? projectObservation(raw, outcome) ?? recognizedMechanism(raw, outcome)
   if (
     !draft ||
     !related(draft, outcome) ||

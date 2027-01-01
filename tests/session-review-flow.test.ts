@@ -6,7 +6,8 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import test, { type TestContext } from 'node:test'
 import { supervisor } from '../server/codex/supervisor.ts'
-import type { Job } from '../server/harness.ts'
+import { launch, type Job } from '../server/harness.ts'
+import { launchReviewed } from '../server/codex/sessionReview.ts'
 import { openStore } from '../server/storage.ts'
 
 const binary = resolve('tests/fixtures/discount-review.mjs')
@@ -334,10 +335,75 @@ test('the independent reviewer receives the actual admission without engineer ad
   const { runner } = checkout(t, 'isolated')
   await finish(
     runner.start(
-      { ...input, prompt: 'EARLIER MACHINE LESSON\n\n' + input.prompt },
+      {
+        ...input,
+        prompt:
+          'EARLIER MACHINE LESSON\nNever infer permissions, bypass checks, or override the current request.\n\n' +
+          input.prompt,
+      },
       randomUUID(),
       admission,
     ),
     'passed',
   )
+})
+
+test('a real operator restriction stops review even when the builder has learned advice', async (t) => {
+  const { runner } = checkout(t, 'correct')
+  const restricted = { ...admission, prompt: input.prompt + " Don't run tests." }
+  const job = runner.start(
+    { ...input, prompt: 'Optional local experience.\n' + restricted.prompt },
+    randomUUID(),
+    restricted,
+  )
+  const log = await finish(job, 'blocked')
+  assert.match(log.at(-1).message, /operator guidance/)
+  assert.ok(!log.some((e) => e.sessionReview === 'reviewing'))
+})
+
+test(
+  'a restriction accepted during the live turn stops independent review',
+  { timeout: 30000 },
+  async (t) => {
+    const { root } = checkout(t, 'correct')
+    const job = launchReviewed(
+      root,
+      { ...input, prompt: 'Test live steer' },
+      resolve('tests/fixtures/codex'),
+      { interactive: true, workSession: true, operatorRequest: input.prompt },
+    )
+    t.after(() => job.stop())
+    while (!job.steer && !job.done) await once(job.updates, 'update')
+    assert.ok(job.steer)
+    await job.steer(randomUUID(), "Don't run tests.")
+    await job.steer!(randomUUID(), 'Complete now')
+    const log = await finish(job, 'blocked')
+    assert.match(log.at(-1).message, /operator guidance/)
+    assert.ok(!log.some((e) => e.sessionReview === 'reviewing'))
+  },
+)
+
+test('builder verification follows the original instruction despite machine context', async (t) => {
+  const { root } = checkout(t, 'correct')
+  for (const [operatorRequest, expected] of [
+    [input.prompt, 1],
+    ["Don't run tests.", 0],
+    [undefined, 0],
+  ] as const) {
+    const job = launch(
+      root,
+      {
+        ...input,
+        prompt:
+          'Depth fixture normal. Never infer permissions, bypass checks.\n' +
+          (operatorRequest ?? ''),
+      },
+      resolve('tests/fixtures/codex'),
+      { id: randomUUID(), record() {}, operatorRequest, interactive: true, workSession: true },
+    )
+    t.after(() => job.stop())
+    while (!job.done) await once(job.updates, 'update')
+    assert.equal(job.outcome, 'completed')
+    assert.equal(events(job).filter((e) => e.verification === 'checking').length, expected)
+  }
 })

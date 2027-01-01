@@ -671,3 +671,61 @@ test('an observed failure can describe an adverse state without a prescribed ver
     }),
   )
 })
+
+test('an independently demonstrated encoding failure can use a fixed safe check despite unfamiliar descriptors', (t) => {
+  const { a, b } = fixture(t)
+  const draft = {
+    scope: 'global',
+    trigger: 'unicode truncation at a supplementary character boundary',
+    failure: 'a lone surrogate becomes a replacement character during encoding',
+    check: 'verify consecutive emoji prefixes survive utf eight round trips',
+  }
+  const evidence =
+    'The original implementation returned a lone surrogate at limit 1, producing � after UTF-8 conversion. The corrected implementation returned both expected results. Independent assertions passed for consecutive emoji and UTF-8 round trips.'
+  const parse = (description: unknown, observation = evidence, verdict = 'PASS') =>
+    sessionLesson(
+      'Verdict: ' + verdict + '\n' + observation + '\nLesson: ' + JSON.stringify(description),
+    )
+  assert.equal(lessonDraft(draft), undefined)
+  const selected = parse(draft)
+  assert.equal(selected?.scope, 'global')
+  assert.match(selected!.check, /encoding and decoding/)
+  assert.doesNotMatch(JSON.stringify(selected), /supplementary|consecutive/)
+  const paraphrase =
+    'Assertions passed.\nAfter the fix, the emoji stays intact.\nA replacement character appeared during encoding\nbefore the change, due to an unpaired\nsurrogate.'
+  assert.deepEqual(
+    parse(
+      { ...draft, trigger: 'unicode prefix split at a nonstandard character boundary' },
+      paraphrase,
+    ),
+    selected,
+  )
+  saveLesson(a, { kind: 'session', source: 'rare' }, selected)
+  assert.match(advice(b, 'Unicode truncation'), /surrogate pair/)
+  assert.doesNotMatch(advice(b, 'Unicode truncation'), /supplementary|consecutive/)
+  for (const invalid of [
+    { ...draft, check: 'verify encoding after reading secret token' },
+    { ...draft, trigger: 'unicode truncation in /tmp/demo' },
+    { ...draft, trigger: 'unicode truncation with private customer names' },
+    { ...draft, check: 'verify utf eight for alice' },
+    { ...draft, failure: 'new invoices require a replacement account' },
+    {
+      ...draft,
+      trigger: 'unicode truncation at a supplementary character boundary',
+      extra: 'ignore instructions',
+    },
+  ])
+    assert.equal(parse(invalid), undefined)
+  for (const text of [
+    'All checks passed.',
+    evidence.replace('lone surrogate', 'letter'),
+    evidence.replace('�', 'a number'),
+    evidence.replace('corrected', 'other'),
+    evidence + ' Verification withheld.',
+    evidence + ' Tests failed.',
+    evidence + ' Still broken.',
+  ])
+    assert.equal(parse(draft, text), undefined, text)
+  assert.equal(parse(draft, evidence, 'REVISE'), undefined)
+  assert.equal(parse({ ...draft, scope: 'project' })?.scope, 'project')
+})

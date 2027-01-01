@@ -71,6 +71,8 @@ type Options = {
   artifact?: (call: string, input: unknown) => Promise<import('../shared/artifacts.ts').Artifact>
   ephemeral?: boolean
   independentReview?: boolean
+  // Original admission for reviewed builders, before Factory adds learned advice.
+  operatorRequest?: string
   // Candidate copies authenticate with the source checkout, always in a fresh thread.
   profileCwd?: string
   human?: ReturnType<typeof import('./codex/humanChat.ts').humanChat>
@@ -241,6 +243,7 @@ export function launch(
   const completedTurns = new Set<string>()
   const outstanding = new Set<string>()
   let verificationId = 5
+  let verificationAllowed = permitsVerification(options.operatorRequest ?? request.prompt)
   let pass: Pass = { phase: 'working' }
   let startAccepted = false
   let phase: 'initialize' | 'thread' | 'starting' | 'running' = 'initialize'
@@ -669,6 +672,12 @@ export function launch(
           heartbeat()
           if (options.interactive && activeThread && typeof turnId === 'string' && turnId) {
             inbox = steering(activeThread, turnId, send, (event) => {
+              if (
+                'text' in event &&
+                typeof event.text === 'string' &&
+                !permitsVerification(event.text)
+              )
+                verificationAllowed = false
               emit(event)
               return !job.done
             })
@@ -715,7 +724,7 @@ export function launch(
                 !!options.interactive &&
                 !!inbox?.canVerify() &&
                 !pendingArtifacts &&
-                permitsVerification(request.prompt),
+                verificationAllowed,
             })
             if (pass.phase === 'requested') {
               inbox?.close()

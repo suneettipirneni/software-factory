@@ -50,7 +50,6 @@ const correction = [
 
 type Options = NonNullable<Parameters<typeof launch>[3]> & {
   conversationRequest?: string
-  operatorRequest?: string
 }
 type Retry = {
   reviewOnly: true
@@ -350,7 +349,7 @@ export function launchReviewed(
           blocked ||
           /^\s*(?:\*\*)?(?:blocked|stopped)\b/im.test(answer) ||
           !job.thread ||
-          !permitsVerification(input.prompt) ||
+          !permitsVerification(operatorRequest) ||
           events.some((event) => event.type === 'turn.steered' && !permitsVerification(event.text))
         )
           return finish('block', 'Independent review requires operator guidance.')
