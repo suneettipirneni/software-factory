@@ -193,7 +193,7 @@ createInterface({ input: process.stdin }).on('line', (line) => {
       action: 'delegate',
       reason: 'Keep the comparison and include a clear ballot.',
     })
-  } else if (prompt.startsWith('Review') && sandbox === 'read-only') {
+  } else if (prompt.startsWith('Review') && sandbox === 'workspace-write') {
     if (prompt.includes('Use numeric literals.') || prompt.includes('The answer is now 42.'))
       process.exit(1)
     suite('A')

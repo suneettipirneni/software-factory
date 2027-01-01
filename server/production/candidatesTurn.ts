@@ -291,7 +291,7 @@ export async function trialTurn(
     const events = await isolatedTurn(
       { ...options, observe: share && observeWork(share, options.verify) },
       directory,
-      reviewer ? 'read-only' : 'workspace-write',
+      'workspace-write',
       options.models[slot],
       request,
     )
@@ -415,7 +415,7 @@ export async function trialTurn(
         detail +
         '.',
       reviewer
-        ? 'Keep both copies read-only and independent. Review both, complete missing checks and return the required JSON. Existing failures go to engineering for repair.'
+        ? 'Use each copy independently. Install missing dependencies and prepare fixtures without altering either patch. Review both, complete missing checks and return the required JSON. Existing failures go to engineering for repair.'
         : 'Your edits are still here. Inspect the current files first. Preserve the fix and existing tests. If no tests ran, add meaningful discoverable regression coverage for this task. Fix local test setup if necessary, without weakening checks.',
       'Diagnose the gap using the project configuration and runner output. Use any useful local diagnostic or focused test within your permissions before the agreed check. Never simulate results or weaken coverage. If a required resource or permission is unavailable, return only BLOCKED: and a concrete reason.',
       required.length

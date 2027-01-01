@@ -34,7 +34,7 @@ export async function isolatedTurn(
   worker.signal.throwIfAborted()
   if (access === 'read-only') return execute()
   // Git-aware tests need temporary repos outside the checkout. Grant exactly
-  // one empty directory per builder turn, never the host's shared temp root.
+  // one empty directory per verification or builder turn, never the host's shared temp root.
   const scratch = await mkdtemp(join(await realpath(tmpdir()), 'factory-scratch-'))
   try {
     return await execute(scratch)

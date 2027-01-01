@@ -41,6 +41,7 @@ export async function isolatedTurn(
   prompt: string,
 ) {
   const slot = options.models.indexOf(worker)
-  if (access === 'workspace-write') copies.set(dir, (copies.get(dir) || String(slot)) + '+')
+  if (access === 'workspace-write' && slot < 2)
+    copies.set(dir, (copies.get(dir) || String(slot)) + '+')
   return trial.turn(slot, prompt)
 }

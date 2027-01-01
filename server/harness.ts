@@ -181,7 +181,7 @@ export function launch(
   const limits = { ...defaults, ...options.limits }
   const scratch = options.trialScratch
   if (scratch && (!options.profileCwd || request.access !== 'workspace-write' || options.browser))
-    throw Error('Temporary storage requires an isolated builder.')
+    throw Error('Temporary storage requires an isolated workspace.')
   if (options.profileCwd) {
     if (!ephemeral) throw Error('A temporary checkout requires an ephemeral thread.')
     Object.assign(params.config, {

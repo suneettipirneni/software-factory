@@ -2,7 +2,7 @@ import { gitEnvironment } from '../gitRuntime.ts'
 import { execFile } from 'node:child_process'
 import { lstat, readFile, mkdtemp, mkdir, rm, writeFile, unlink } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { dirname, join } from 'node:path'
 import { promisify } from 'node:util'
 
 const execute = promisify(execFile)
@@ -32,10 +32,16 @@ function git(cwd: string, signal: AbortSignal, ...args: string[]) {
 
 type Source = { cwd: string; commit: string; signal: AbortSignal }
 
-export async function checkout({ cwd, commit, signal }: Source, dir: string, patch: string) {
+export async function checkout(
+  { cwd, commit, signal }: Source,
+  dir: string,
+  patch: string,
+  metadata = dir + '.metadata',
+) {
+  // A reviewer has a writable parent containing both checkouts. Keep the Git
+  // objects and indexes outside the granted root, just as for builders.
+  await mkdir(dirname(dir), { recursive: true })
   await mkdir(dir)
-  // Keep the object store, config and index outside the writable builder root.
-  const metadata = dir + '.metadata'
   await git(
     dir,
     signal,

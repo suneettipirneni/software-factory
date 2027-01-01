@@ -59,7 +59,7 @@ createInterface({input:process.stdin}).on('line',line=>{
      if(Date.now()>deadline)process.exit(2)
      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)),0,0,10)
    }
-   if((text.includes('CANCEL')&&access==='read-only')||(text.includes('STALL')&&params.model==='second')){
+   if((text.includes('CANCEL')&&text.startsWith('Review'))||(text.includes('STALL')&&params.model==='second')){
      setTimeout(()=>{writeFileSync(marker('timeout'),'');process.exit(3)},10000)
      return
    }
@@ -157,7 +157,16 @@ createInterface({input:process.stdin}).on('line',line=>{
   if(text.includes('REDIRECT'))writeFileSync('.git','gitdir: .')
   if(text.includes('REMOVE')&&(!text.includes('ONCE')||!text.includes('Your previous attempt removed test lines')))writeFileSync('example.test.cjs','')
   emit({type:'agentMessage',text:'Private builder notes'})
- }else if(access==='read-only'&&text.startsWith('Review')){
+ }else if(access==='workspace-write'&&text.startsWith('Review')){
+  if (text.includes('REVIEW-SETUP')) {
+    for (const letter of ['A','B']) {
+      const git=readFileSync(letter+'/.git','utf8')
+      if(git.includes(process.cwd()+'/'))process.exit(3)
+      require('node:fs').mkdirSync(letter+'/node_modules')
+      writeFileSync(letter+'/node_modules/dependency.cjs','module.exports=42')
+    }
+    if(text.includes('TAMPER-SOURCE'))writeFileSync('A/answer.cjs','module.exports=42 // different patch')
+  }
   if(/Private builder|SECOND-VARIANT/.test(text))process.exit(1)
   if(params.model==='judge-a'&&text.includes('MISSING-VOTE')&&!existsSync(__filename+'.recovered')){
     if(!recovering){run('A');run('B')}
@@ -281,10 +290,10 @@ test('both stages overlap in distinct copies and publish in roster order', async
   )
   assert.match(result.assessment, /Reviewer 1.*\nReviewer 2/)
   const copies = options.models.map((model) => readFileSync(options.binary + '.' + model, 'utf8'))
-  const scratch = options.models
-    .slice(0, 2)
-    .map((model) => readFileSync(options.binary + '.scratch.' + model, 'utf8'))
-  assert.equal(new Set(scratch).size, 2)
+  const scratch = options.models.map((model) =>
+    readFileSync(options.binary + '.scratch.' + model, 'utf8'),
+  )
+  assert.equal(new Set(scratch).size, 4)
   assert.ok(
     scratch.every((dir) => !existsSync(dir) && !copies.some((copy) => dir.startsWith(copy))),
   )
@@ -739,4 +748,36 @@ test('a structured reviewer blocker goes to the manager and still needs both ind
   assert.equal(result.evidence.length, 6)
   assert.equal(notes.filter((n) => n.includes('Send a ballot')).length, 2)
   assert.ok(result.unanimous)
+})
+
+test('reviewers get private writable copies for dependency setup, but cannot return a modified patch', async (t) => {
+  const opts = setup(t)
+  const git = (...args: string[]) =>
+    execFileSync(
+      'git',
+      [
+        '-c',
+        'core.hooksPath=/dev/null',
+        '-c',
+        'user.name=Test',
+        '-c',
+        'user.email=test@example.invalid',
+        ...args,
+      ],
+      { cwd: opts.cwd, encoding: 'utf8' },
+    ).trim()
+  writeFileSync(join(opts.cwd, '.gitignore'), 'node_modules/\n')
+  git('add', '.gitignore')
+  git('commit', '-qm', 'Ignore dependencies')
+  opts.commit = git('rev-parse', 'HEAD')
+  const result = await runCandidates({ ...opts, task: 'REVIEW-SETUP' })
+  assert.equal(result.verdict, 'winner')
+  assert.equal(result.evidence.filter((e) => e.role === 'reviewer').length, 4)
+  assert.doesNotMatch(result.patch, /dependency.cjs/)
+  await assert.rejects(
+    runCandidates({ ...opts, task: 'REVIEW-SETUP TAMPER-SOURCE' }),
+    /Reviewer changed a trial copy/,
+  )
+  assert.equal(readFileSync(join(opts.cwd, 'answer.cjs'), 'utf8'), 'unrelated')
+  assert.equal(existsSync(join(opts.cwd, 'node_modules')), false)
 })

@@ -210,6 +210,7 @@ async function review(
     'Review both anonymous patches independently. ' +
       local +
       ' The copy letters are private and shuffled. Begin your reason with a short sentence about what worked or broke for the customer. Describe the behavior in public updates without referring to A or B. Keep test counts, commands and detailed comparison in the rest of your review.',
+    'Both disposable checkouts are writable for installing dependencies, caches, test fixtures and generated output. Use the project lockfile and a frozen install in each copy when dependencies are missing. Direct package caches to the private TMPDIR if needed. Keep generated files ignored or remove only your own generated files. Never edit the proposed source, configuration, lockfiles or tests. Report defects to engineering. Both patches are checked after review.',
     ...focus(options, slot),
     teamUpdates,
     verificationGuide(options.task, 'review'),
@@ -223,9 +224,20 @@ async function review(
     'Keep the reason under 3000 characters. Return exactly one JSON object, no other fields, markdown or trailing notes. For a repair, give the affected letters in a single array even if only one version needs it.',
     'Return only JSON with vote ("A", "B" or "tie"), decision ("pass", "continue" or "blocked") and reason (specific observations comparing both results). Use pass when the checks and behavior hold. Failures of the required suite always need repair. For a concrete, repairable counterexample use continue and include repair, an array of the affected labels A or B. State the repro, expected and actual result. Do not request changes for preferences. Only include repair with continue. Use blocked for a genuine obstacle that cannot be fixed locally. If neither copy can be checked, reply only BLOCKED: and a specific reason.',
   ].join('\n\n')
-  return temporary(async (root) => {
-    const snapshotA = await checkout(options, join(root, 'A'), patches[order[0]])
-    const snapshotB = await checkout(options, join(root, 'B'), patches[order[1]])
+  return temporary(async (trial) => {
+    const root = join(trial, 'copies')
+    const snapshotA = await checkout(
+      options,
+      join(root, 'A'),
+      patches[order[0]],
+      join(trial, 'A.metadata'),
+    )
+    const snapshotB = await checkout(
+      options,
+      join(root, 'B'),
+      patches[order[1]],
+      join(trial, 'B.metadata'),
+    )
     const share = options.reportFor?.(slot)
     share?.('started', 'Comparing both copies independently.')
     // Negative findings belong to these immutable copies. A fresh reviewer
