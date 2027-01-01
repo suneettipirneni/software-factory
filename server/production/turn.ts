@@ -1,3 +1,6 @@
+import { mkdtemp, realpath, rm } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { launch, type Access } from '../harness.ts'
 
 // Accept a single JSON response with or without a Markdown code fence.
@@ -13,68 +16,78 @@ export function decisionJSON(message: string): unknown {
 
 // Each role uses a new ephemeral session. The source checkout identifies
 // the Factory login only. Codex runs in the isolated directory.
+type Worker = {
+  cwd: string
+  binary: string
+  signal: AbortSignal
+  observe?: (line: string) => void
+  browser?: ReturnType<import('../browser.ts').PreviewService['claim']>
+}
 export async function isolatedTurn(
-  {
-    cwd,
-    binary,
-    signal,
-    browser,
-    observe,
-  }: {
-    cwd: string
-    binary: string
-    signal: AbortSignal
-    observe?: (line: string) => void
-    browser?: ReturnType<import('../browser.ts').PreviewService['claim']>
-  },
+  worker: Worker,
   directory: string,
   access: Access,
   model: string,
   prompt: string,
 ) {
-  signal.throwIfAborted()
-  const job = launch(directory, { access, model, prompt, effort: 'medium' }, binary, {
-    ephemeral: true,
-    browser,
-    profileCwd: cwd,
-    record: observe
-      ? (_, line) => {
-          if (signal.aborted) return
-          // Display-only activity must never interrupt a worker or replace
-          // verification of the original event stream.
-          try {
-            observe(line)
-          } catch {
-            return
-          }
-        }
-      : undefined,
-  })
-  const stop = () => job.stop()
-  signal.addEventListener('abort', stop, { once: true })
+  worker.signal.throwIfAborted()
+  if (access === 'read-only') return execute()
+  // Git-aware tests need temporary repos outside the checkout. Grant exactly
+  // one empty directory per builder turn, never the host's shared temp root.
+  const scratch = await mkdtemp(join(await realpath(tmpdir()), 'factory-scratch-'))
   try {
-    await new Promise<void>((resolve) => {
-      function update() {
-        if (!job.done) return
-        job.updates.off('update', update)
-        resolve()
-      }
-      job.updates.on('update', update)
-      update()
-    })
+    return await execute(scratch)
   } finally {
-    signal.removeEventListener('abort', stop)
+    await rm(scratch, { recursive: true, force: true, maxRetries: 3 })
   }
-  signal.throwIfAborted()
-  if (job.outcome !== 'completed') {
-    const reason = JSON.parse(job.events.at(-1) ?? '{}').message
-    // Keep raw CLI diagnostics and paths out of the production journal.
-    const policy = 'Codex did not confirm the requested trial model and sandbox.'
-    throw Error(
-      reason === policy
-        ? policy
-        : 'The isolated Codex turn failed. Check the Factory login and model selection.',
-    )
+
+  async function execute(trialScratch?: string) {
+    const { cwd, binary, signal, browser, observe } = worker
+    signal.throwIfAborted()
+    const job = launch(directory, { access, model, prompt, effort: 'medium' }, binary, {
+      ephemeral: true,
+      browser,
+      profileCwd: cwd,
+      trialScratch,
+      record: observe
+        ? (_, line) => {
+            if (signal.aborted) return
+            // Display-only activity must never interrupt a worker or replace
+            // verification of the original event stream.
+            try {
+              observe(line)
+            } catch {
+              return
+            }
+          }
+        : undefined,
+    })
+    const stop = () => job.stop()
+    signal.addEventListener('abort', stop, { once: true })
+    try {
+      await new Promise<void>((resolve) => {
+        function update() {
+          if (!job.done) return
+          job.updates.off('update', update)
+          resolve()
+        }
+        job.updates.on('update', update)
+        update()
+      })
+    } finally {
+      signal.removeEventListener('abort', stop)
+    }
+    signal.throwIfAborted()
+    if (job.outcome !== 'completed') {
+      const reason = JSON.parse(job.events.at(-1) ?? '{}').message
+      // Keep raw CLI diagnostics and paths out of the production journal.
+      const policy = 'Codex did not confirm the requested trial model and sandbox.'
+      throw Error(
+        reason === policy
+          ? policy
+          : 'The isolated Codex turn failed. Check the Factory login and model selection.',
+      )
+    }
+    return job.events
   }
-  return job.events
 }

@@ -27,7 +27,15 @@ createInterface({input:process.stdin}).on('line',line=>{
  if(method==='thread/start'){
   if(!params.ephemeral||params.config['features.memories']!==false||params.approvalPolicy!=='never')process.exit(1)
   access=params.sandbox
-  const sandbox=access==='workspace-write'?{type:'workspaceWrite',networkAccess:params.model==='mismatch'?!params.config['sandbox_workspace_write.network_access']:params.config['sandbox_workspace_write.network_access'],writableRoots:[],excludeTmpdirEnvVar:true,excludeSlashTmp:true}:{type:'readOnly',networkAccess:false}
+  const roots=params.config['sandbox_workspace_write.writable_roots']
+  if(access==='workspace-write'){
+    if(roots.length!==1||roots[0]!==process.env.TMPDIR||params.config['shell_environment_policy.set'].TMPDIR!==roots[0])process.exit(3)
+    writeFileSync(__filename+'.scratch.'+params.model,roots[0])
+    writeFileSync(roots[0]+'/temporary','scratch')
+    if(params.model==='extra-root')roots.push('/tmp')
+    if(params.model==='wrong-root')roots[0]='/tmp'
+  }else if(roots.length)process.exit(4)
+  const sandbox=access==='workspace-write'?{type:'workspaceWrite',networkAccess:params.model==='mismatch'?!params.config['sandbox_workspace_write.network_access']:params.config['sandbox_workspace_write.network_access'],writableRoots:params.config['sandbox_workspace_write.writable_roots'],excludeTmpdirEnvVar:true,excludeSlashTmp:true}:{type:'readOnly',networkAccess:false}
   send({id,result:{model:params.model==='silent-fallback'?'first':params.model,approvalPolicy:'never',sandbox,thread:{ephemeral:true,id:crypto.randomUUID()}}})
  }
  if(method!=='turn/start')return
@@ -273,6 +281,13 @@ test('both stages overlap in distinct copies and publish in roster order', async
   )
   assert.match(result.assessment, /Reviewer 1.*\nReviewer 2/)
   const copies = options.models.map((model) => readFileSync(options.binary + '.' + model, 'utf8'))
+  const scratch = options.models
+    .slice(0, 2)
+    .map((model) => readFileSync(options.binary + '.scratch.' + model, 'utf8'))
+  assert.equal(new Set(scratch).size, 2)
+  assert.ok(
+    scratch.every((dir) => !existsSync(dir) && !copies.some((copy) => dir.startsWith(copy))),
+  )
   assert.equal(new Set(copies).size, 4)
   assert.ok(copies.every((dir) => !existsSync(dir)))
 })
@@ -503,13 +518,14 @@ test('Git redirection and removed tests invalidate the trial and retain earlier 
 
 test('an invalid sandbox or model blocks that turn and prevents review', async (t) => {
   const options = setup(t)
-  for (const bad of ['mismatch', 'silent-fallback']) {
+  for (const bad of ['mismatch', 'silent-fallback', 'extra-root', 'wrong-root']) {
     await assert.rejects(
       runCandidates({ ...options, models: [bad, ...options.models.slice(1)] }),
       (error) => {
         assert.ok(error instanceof CandidateError)
         assert.ok(error.partial.evidence.every((e) => e.model === 'second'))
         assert.match(error.message, /model and sandbox/)
+        assert.equal(existsSync(readFileSync(options.binary + '.scratch.' + bad, 'utf8')), false)
         return true
       },
     )

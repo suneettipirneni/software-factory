@@ -43,7 +43,7 @@ createInterface({ input: process.stdin }).on('line', (line) => {
             ? {
                 type: 'workspaceWrite',
                 networkAccess: params.config['sandbox_workspace_write.network_access'],
-                writableRoots: [],
+                writableRoots: params.config['sandbox_workspace_write.writable_roots'],
                 excludeTmpdirEnvVar: true,
                 excludeSlashTmp: true,
               }

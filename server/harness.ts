@@ -65,6 +65,7 @@ type Options = {
   ephemeral?: boolean
   // Candidate copies authenticate with the source checkout, always in a fresh thread.
   profileCwd?: string
+  trialScratch?: string
   history?: import('./codex/verificationHistory.ts').VerificationHistory
   tickets?: ReturnType<typeof boardCalls>
   skills?: ReturnType<typeof skillCalls>
@@ -171,6 +172,9 @@ export function launch(
   ]
   let pendingArtifacts = 0
   const limits = { ...defaults, ...options.limits }
+  const scratch = options.trialScratch
+  if (scratch && (!options.profileCwd || request.access !== 'workspace-write' || options.browser))
+    throw Error('Temporary storage requires an isolated builder.')
   if (options.profileCwd) {
     if (!ephemeral) throw Error('A temporary checkout requires an ephemeral thread.')
     Object.assign(params.config, {
@@ -180,12 +184,16 @@ export function launch(
       'features.hooks': false,
       'sandbox_workspace_write.exclude_tmpdir_env_var': true,
       'sandbox_workspace_write.exclude_slash_tmp': true,
+      'sandbox_workspace_write.writable_roots': scratch ? [scratch] : [],
+      ...(scratch
+        ? { 'shell_environment_policy.set': { TMPDIR: scratch, TMP: scratch, TEMP: scratch } }
+        : {}),
     })
   }
   const profile = codexProfile(options.profileCwd ?? cwd)
   const shared = profile.id.startsWith('app-')
   const child = spawn(binary, ['app-server', '--listen', 'stdio://'], {
-    env: profile.env,
+    env: scratch ? { ...profile.env, TMPDIR: scratch, TMP: scratch, TEMP: scratch } : profile.env,
     cwd,
     stdio: 'pipe',
     detached: process.platform !== 'win32',
@@ -556,7 +564,8 @@ export function launch(
                 (sandbox.excludeTmpdirEnvVar !== true ||
                   sandbox.excludeSlashTmp !== true ||
                   !Array.isArray(sandbox.writableRoots) ||
-                  sandbox.writableRoots.length !== 0))
+                  sandbox.writableRoots.length !== (scratch ? 1 : 0) ||
+                  (scratch && sandbox.writableRoots[0] !== scratch)))
             )
               return finish(
                 'failed',
