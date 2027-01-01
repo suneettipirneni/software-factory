@@ -41,6 +41,20 @@ test('private pnpm copies execute tests independently and reject mismatches or e
     writeFileSync(join(modules, state), original)
     writeFileSync(join(modules, manifest), JSON.stringify({ virtualStoreDir: '.pnpm' }))
     const provision = (dir: string) => privateDependencies(source, dir, AbortSignal.timeout(15000))
+    writeFileSync(
+      join(b, 'package.json'),
+      JSON.stringify({
+        scripts: { install: 'exit 1', 'test:integration': 'vite build && node --test' },
+      }),
+    )
+    writeFileSync(join(c, 'package.json'), JSON.stringify({ scripts: { install: 'exit 2' } }))
+    assert.equal(await provision(c), false)
+    writeFileSync(
+      join(c, 'package.json'),
+      JSON.stringify({ scripts: { install: 'exit 1' }, dependencies: { added: '1' } }),
+    )
+    assert.equal(await provision(c), false)
+    writeFileSync(join(c, 'package.json'), readFileSync(join(source, 'package.json')))
     const env = { ...process.env }
     delete env.NODE_TEST_CONTEXT
     for (const cwd of [a, b]) {

@@ -46,6 +46,22 @@ async function copyInstallState(source: string, target: string) {
   await writeFile(join(target, '.modules.yaml'), manifest, { flag: 'wx' })
 }
 
+// A different test command does not change the installation. Keep lifecycle
+// hooks, dependencies and all other manifest fields part of the comparison.
+function installationManifest(raw: string) {
+  const manifest = JSON.parse(raw)
+  if (
+    manifest?.scripts &&
+    typeof manifest.scripts === 'object' &&
+    !Array.isArray(manifest.scripts)
+  ) {
+    for (const key of Object.keys(manifest.scripts)) {
+      if (key === 'test' || key.startsWith('test:')) delete manifest.scripts[key]
+    }
+  }
+  return JSON.stringify(manifest)
+}
+
 // pnpm uses a machine-wide operation lock even with a private store and TMPDIR.
 // Copy only a provisioned, matching single-package installation. No hooks,
 // package manager, hard links or links back to the original project.
@@ -58,9 +74,16 @@ export async function privateDependencies(cwd: string, dir: string, signal: Abor
       return false
     for (const file of ['package.json', 'pnpm-workspace.yaml', 'pnpm-lock.yaml']) {
       const contents = await regular(join(cwd, file))
+      const trial = await regular(join(dir, file))
+      if (!contents && file !== 'pnpm-workspace.yaml') return false
       if (
-        (!contents && file !== 'pnpm-workspace.yaml') ||
-        contents !== (await regular(join(dir, file)))
+        contents !== trial &&
+        !(
+          file === 'package.json' &&
+          contents &&
+          trial &&
+          installationManifest(contents) === installationManifest(trial)
+        )
       )
         return false
       if (file === 'pnpm-lock.yaml') {

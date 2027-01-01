@@ -256,6 +256,7 @@ export type Ticket = Omit<z.infer<typeof intake>, 'type' | 'origin' | 'start'> &
   teamUpdate?: { revision: number; request: string }
   worklog?: WorkUpdate[]
   channelActivity?: {
+    pendingReplies?: number[]
     history?: ChannelRead[]
     received: number
     considered: number

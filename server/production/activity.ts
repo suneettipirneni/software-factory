@@ -90,9 +90,9 @@ export function reporter(
   }
 }
 
-function append(rows: WorkUpdate[], entry: WorkUpdate) {
+function append(rows: WorkUpdate[], entry: WorkUpdate, notify = true) {
   rows.push(entry)
-  published(rows, entry)
+  if (notify) published(rows, entry)
   if (rows.length <= 160) return true
   const tool = rows.findIndex((row, i) => i < rows.length - 1 && row.kind === 'action')
   if (tool >= 0) {
@@ -117,6 +117,60 @@ function append(rows: WorkUpdate[], entry: WorkUpdate) {
     } else i++
   }
   return !expired.has(entry.seq)
+}
+
+export function publishResponse(
+  rows: WorkUpdate[],
+  stage: WorkUpdate['stage'],
+  member: Specialist,
+  parent: WorkUpdate,
+  kind: ExchangeKind,
+  body: string,
+  format = (text: string) => text,
+  notify = true,
+) {
+  if (parent.agent === member.id || /[\r\n]/.test(body)) return
+  const current = issueExchanges(rows).messages.get(parent.seq)
+  if (
+    !current ||
+    current.replyTo !== parent.replyTo ||
+    current.kind !== parent.kind ||
+    current.agent !== parent.agent ||
+    current.name !== parent.name ||
+    current.text !== parent.text
+  )
+    return
+  const text = kind === 'reaction' ? isReactionEmoji(body) && body : publicText(format(body))
+  if (!text || (kind === 'social' && text.length > 160)) return
+  if (
+    rows.some(
+      (row) =>
+        row.agent === member.id &&
+        row.kind === kind &&
+        row.replyTo === parent.seq &&
+        (kind === 'reaction' || row.text === text),
+    )
+  )
+    return
+  const retained = append(
+    rows,
+    {
+      seq: rows.at(-1)!.seq + 1,
+      at: Date.now(),
+      stage,
+      kind,
+      agent: member.id,
+      name: member.name,
+      role: member.jobTitle ?? member.role,
+      replyTo: parent.seq,
+      text,
+      ...(kind === 'reply' && { to: parent.name }),
+    },
+    notify,
+  )
+  if (!retained) return
+
+  return true
 }
 
 export function workConversation(
@@ -195,43 +249,7 @@ export function workConversation(
     if (!active() || !member || /[\r\n]/.test(body)) return
     const parent = offered.get(key)
     if (!parent) return
-    const current = issueExchanges(rows).messages.get(parent.seq)
-    if (
-      !current ||
-      current.replyTo !== parent.replyTo ||
-      current.kind !== parent.kind ||
-      current.agent !== parent.agent ||
-      current.name !== parent.name ||
-      current.text !== parent.text
-    )
-      return
-    const text = kind === 'reaction' ? isReactionEmoji(body) && body : publicText(format(body))
-    if (!text || (kind === 'social' && text.length > 160)) return
-    if (
-      rows.some(
-        (row) =>
-          row.agent === member.id &&
-          row.kind === kind &&
-          row.replyTo === parent.seq &&
-          (kind === 'reaction' || row.text === text),
-      )
-    )
-      return
-    const retained = append(rows, {
-      seq: rows.at(-1)!.seq + 1,
-      at: Date.now(),
-      stage,
-      kind,
-      agent: member.id,
-      name: member.name,
-      role: member.jobTitle ?? member.role,
-      replyTo: parent.seq,
-      text,
-      ...(kind === 'reply' && { to: parent.name }),
-    })
-    if (!retained) return
-
-    return true
+    return publishResponse(rows, stage, member, parent, kind, body, format)
   }
   function respond(to: string, body: string) {
     if (mailbox && (to === 'You' || to.startsWith('post/'))) {

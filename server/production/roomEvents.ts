@@ -9,5 +9,6 @@ export function subscribe(rows: WorkUpdate[], listener: (row: WorkUpdate) => voi
   }
 }
 export function published(rows: WorkUpdate[], row: WorkUpdate) {
-  if (row.kind === 'finding' || row.kind === 'handoff') rooms.get(rows)?.(row)
+  if (row.kind === 'finding' || row.kind === 'handoff' || row.kind === 'reply')
+    rooms.get(rows)?.(row)
 }

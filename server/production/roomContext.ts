@@ -1,3 +1,4 @@
+import { directTurn } from './directTurn.ts'
 import { workConversation, publicText } from './activity.ts'
 import { subscribe } from './roomEvents.ts'
 import type { RoomDecision } from './roomDecision.ts'
@@ -31,7 +32,10 @@ export function roomContext(
   const history = (stats.history ??= [])
   for (const row of history) if (row.outcome === 'reading') row.outcome = 'cancelled'
   function snapshot() {
-    return structuredClone(stats)
+    const pendingReplies = [...pending.values()].flatMap(({ row }) =>
+      row?.kind === 'reply' && rows.includes(row) ? [row.seq] : [],
+    )
+    return structuredClone({ ...stats, pendingReplies })
   }
   function schedule() {
     if (busy || timer || life.signal.aborted || !pending.size) return
@@ -51,6 +55,43 @@ export function roomContext(
   })
   // Restore an unanswered handoff and the finding it refers to. Never
   // replay a completed decision (including silence) or a settled exchange.
+  // A reply written just before a pause may still be waiting for its
+  // addressee. A completed answer is terminal for this background read.
+  // A later status message must not displace a queued or in-flight question.
+  // Persist only sequence numbers, never a second copy of the message.
+  const queued = new Set([
+    ...(stats.pendingReplies ?? []),
+    ...history.filter((h) => h.outcome === 'cancelled').flatMap((h) => h.triggers),
+  ])
+  // Older builds recorded the sender but had no recipient queue. Recover
+  // public questions from the current stage only, once, on upgrade.
+  if (!stats.pendingReplies) {
+    const start = rows.findLast((r) => r.kind === 'started')?.seq ?? 0
+    for (const h of history) {
+      if (h.outcome === 'reply' && h.response && h.response > start) queued.add(h.response)
+    }
+  }
+  stats.pendingReplies = []
+  const latest = rows.findLast((r) => ['reply', 'finding', 'handoff'].includes(r.kind))
+  for (const reply of rows) {
+    if (reply.kind !== 'reply' || (!queued.has(reply.seq) && reply !== latest)) continue
+    if (
+      !history.some(
+        (h) =>
+          (h.outcome !== 'cancelled' && h.triggers.includes(reply.seq)) ||
+          (h.response === reply.seq &&
+            h.target !== undefined &&
+            rows.find((r) => r.seq === h.target)?.kind === 'reply'),
+      ) &&
+      !rows.some(
+        (r) =>
+          r.replyTo === reply.seq &&
+          r.kind === 'reply' &&
+          r.agent === rows.find((p) => p.seq === reply.replyTo)?.agent,
+      )
+    )
+      enqueue(ticket.id + '/' + reply.seq, { row: reply })
+  }
   const recent = rows.filter((r) => r.kind === 'finding' || r.kind === 'handoff')
   const last = recent.at(-1)
   const decided = new Set(
@@ -76,13 +117,44 @@ export function roomContext(
       enqueue('post/' + post.id, { post: post.id })
     }
   }
+  function recipient(event: Wake) {
+    const crew = ticket.crew
+    if (!crew || event.row?.kind === 'reply') return
+    const text = event.row?.text ?? people(true).find((p) => p.id === event.post)?.body ?? ''
+    const mentions = new Set(text.toLowerCase().split(/[\s,.:!?]+/u))
+    const direct = [...crew.builders, crew.lead, crew.quality, crew.delivery].filter(
+      (m) =>
+        m &&
+        m.id !== event.row?.agent &&
+        (m.name === event.row?.to || mentions.has('@' + m.name.toLowerCase())),
+    )
+    return direct.length === 1 ? direct[0] : undefined
+  }
   async function drain() {
     if (busy || !pending.size || life.signal.aborted) return
     clearTimeout(timer)
     timer = undefined
     busy = true
-    const batch = new Map(pending)
-    pending.clear()
+    // An addressed reply owns its turn. An unrelated burst must not
+    // redirect it to whichever specialist posted most recently.
+    const entries = [...pending]
+    const directEntry =
+      entries.find(([, e]) => e.row?.kind === 'reply') ?? entries.find(([, e]) => !!recipient(e))
+    const batch = new Map(directEntry ? [] : entries)
+    if (directEntry) {
+      const row = directEntry[1].row
+      const prior = entries[entries.indexOf(directEntry) - 1]
+      if (
+        row?.kind === 'handoff' &&
+        prior?.[1].row?.kind === 'finding' &&
+        prior[1].row.agent === row.agent &&
+        !recipient(prior[1])
+      ) {
+        batch.set(...prior)
+      }
+      batch.set(...directEntry)
+    }
+    for (const key of batch.keys()) pending.delete(key)
     const trace: ChannelRead = {
       at: Date.now(),
       triggers: [...batch.values()].flatMap((e) => (e.row ? [e.row.seq] : [])),
@@ -111,23 +183,28 @@ export function roomContext(
       if (!changed) return finish('stale', 'Original message unavailable')
       const [, event] = changed
       const source = event.row
+      if (source?.kind === 'reply') {
+        const read = directTurn(ticket, source, visible, trace)
+        if (!read) return finish('stale', 'Recipient unavailable or already answered')
+        stats.considered++
+        const choice = await decide(read.context, life.signal, read.member)
+        if (life.signal.aborted) return finish('cancelled')
+        if (!choice) return finish('failed', 'Unreadable response')
+        if (!choice.target && !choice.message) return finish('quiet')
+        if (choice.target !== read.target || !choice.message)
+          return finish('failed', 'Invalid reply target or empty message')
+        if (!read.deliver(choice.message))
+          return finish('stale', 'Conversation changed or already answered')
+        trace.response = rows.at(-1)?.seq
+        return finish(isReactionEmoji(choice.message) ? 'reaction' : 'reply')
+      }
       const qa = crew.reviewers.some((m) => m.id === source?.agent)
       // Follow direct handoffs and ongoing conversations first. Keep review
       // ballots private, even if a reviewer is mentioned by name.
       const seats = [...crew.builders, crew.lead, crew.quality, crew.delivery].filter(
         (m) => !!m && m.id !== source?.agent,
       )
-      const text = source?.text ?? people(true).find((p) => p.id === event.post)?.body ?? ''
-      const direct = seats.filter(
-        (m) =>
-          m &&
-          (m.name === source?.to ||
-            text
-              .toLowerCase()
-              .split(/[\s,.:!?]+/u)
-              .includes('@' + m.name.toLowerCase())),
-      )
-      const addressed = direct.length === 1 ? direct[0] : undefined
+      const addressed = recipient(event)
       const participant = rows.findLast(
         (r) => r.kind === 'finding' && seats.some((m) => m?.id === r.agent),
       )

@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { roomContext } from '../server/production/roomContext.ts'
-import { reporter } from '../server/production/activity.ts'
+import { reporter, workConversation } from '../server/production/activity.ts'
 import type { RoomDecision } from '../server/production/roomDecision.ts'
 import type { Ticket } from '../shared/production/contracts.ts'
 import type { TeamPost } from '../shared/contracts.ts'
@@ -130,4 +130,98 @@ test('unread handoff and finding survive a pause but a quiet read is final', asy
   assert.deepEqual(records[0].triggers, [1, 2])
   assert.equal(records[0].agent, 'Lou')
   assert.equal(records[0].outcome, 'quiet')
+})
+
+test('a design question reaches the author of the QA finding even after another teammate speaks', async () => {
+  const recipients: string[] = []
+  const { room, ticket, stop } = setup(async (raw, _signal, who) => {
+    recipients.push(who!.name)
+    const context = JSON.parse(raw)
+    const target = context.newTargets[0]
+    if (target === 'a/1')
+      return { target, message: 'Can we keep the editor open while freeing a slot?' }
+    if (target === 'a/2') {
+      assert.equal(who?.name, 'Mei')
+      assert.deepEqual(
+        context.messages.map((m: { from: string }) => m.from),
+        ['Mei', 'Mira'],
+      )
+      assert.doesNotMatch(raw, /PRIVATE_BALLOT|separate task/)
+      return { target, message: 'Yes. Keep focus on the original draft when the list closes.' }
+    }
+    return { target: '', message: '' }
+  })
+  const mei = { id: 'qa', role: 'Reviewer' as const, name: 'Mei', expertise: [] }
+  ticket.crew!.reviewers = [mei]
+  ticket.plan = 'PRIVATE_BALLOT'
+  const qa = reporter(ticket, stop.signal, 'QA', mei, 'Reviewer')
+  qa('finding', 'A full draft list loses edits.')
+  await room.drain()
+  assert.equal(ticket.worklog?.at(-1)?.replyTo, 1)
+  reporter(
+    ticket,
+    stop.signal,
+    'Build',
+    ticket.crew!.builders[0],
+    'Builder',
+  )('finding', 'A separate task')
+  await room.drain()
+  const response = ticket.worklog!.at(-1)!
+  assert.equal(response.replyTo, 2)
+  assert.equal(response.agent, 'qa')
+  assert.equal(response.kind, 'reply')
+  assert.equal(workConversation(ticket, stop.signal, 'QA', mei)?.chat, undefined)
+  await room.drain()
+  await room.drain()
+  assert.equal(room.stats.considered, 3)
+  assert.deepEqual(recipients.slice(0, 2), ['Mira', 'Mei'])
+  room.close()
+})
+
+test('a competing worker answer invalidates the pending read without a second answer', async () => {
+  let finish!: (choice: { target: string; message: string }) => void
+  const { room, ticket, post, stop } = setup(async (raw) => {
+    const target = JSON.parse(raw).newTargets[0]
+    if (target === 'a/1') return { target, message: 'Where did you see it?' }
+    return new Promise((resolve) => (finish = resolve))
+  })
+  post('finding', 'The pickup time disappeared.')
+  await room.drain()
+  const active = room.drain()
+  const worker = workConversation(ticket, stop.signal, 'Build', ticket.crew!.builders[0])!
+  worker.chat!('live', { to: 'a/2', message: 'In the order summary.' })
+  finish({ target: 'a/2', message: 'In the checkout.' })
+  await active
+  assert.equal(ticket.worklog!.filter((r) => r.replyTo === 2).length, 1)
+  assert.equal(room.stats.history?.at(-1)?.outcome, 'stale')
+  room.close()
+})
+
+test('an intervening finding cannot swallow a named handoff or its queued reply across pause', async () => {
+  const { room, ticket, post, stop } = setup(async (raw) => {
+    const ctx = JSON.parse(raw)
+    return { target: ctx.newTargets[0], message: 'Which dialog?' }
+  })
+  post('handoff', 'Can you check the button?', 'Lou')
+  const lead = reporter(ticket, stop.signal, 'Build', ticket.crew!.lead, 'Lead')
+  lead('finding', 'The billing tab works.')
+  await room.drain()
+  assert.equal(ticket.worklog!.at(-1)?.replyTo, 1)
+  assert.equal(ticket.worklog!.at(-1)?.agent, 'l')
+  lead('finding', 'The footer works too.')
+  ticket.channelActivity = room.snapshot()
+  room.close()
+  const resumed = roomContext(
+    ticket,
+    stop.signal,
+    () => [],
+    async (raw) => {
+      const ctx = JSON.parse(raw)
+      return { target: ctx.newTargets[0], message: 'The inventory editor.' }
+    },
+  )
+  await resumed.drain()
+  assert.equal(ticket.worklog!.at(-1)?.replyTo, 3)
+  assert.equal(ticket.worklog!.at(-1)?.agent, 'm')
+  resumed.close()
 })
