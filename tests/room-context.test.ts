@@ -225,3 +225,28 @@ test('an intervening finding cannot swallow a named handoff or its queued reply 
   assert.equal(ticket.worklog!.at(-1)?.agent, 'm')
   resumed.close()
 })
+
+test('a manager answering a new handoff sees the older cross-thread evidence', async () => {
+  const { ticket, room, stop, post } = setup(async (raw) => {
+    const ctx = JSON.parse(raw)
+    if (ctx.newTargets.includes('a/2'))
+      return { target: 'a/2', message: 'Can we include the draft conflict in the runtime handoff?' }
+    return { target: '', message: '' }
+  })
+  post('finding', 'The draft conflict loses both edits at capacity.')
+  await room.drain()
+  reporter(
+    ticket,
+    stop.signal,
+    'Build',
+    ticket.crew!.lead,
+    'Lead',
+  )('handoff', 'Please check both versions.', 'Mira')
+  await room.drain()
+  await room.drain()
+  const trace = room.stats.history!.at(-1)!
+  assert.equal(trace.agent, 'Lou')
+  assert.deepEqual(trace.context, [2, 3])
+  assert.deepEqual(trace.earlier, [1])
+  room.close()
+})
