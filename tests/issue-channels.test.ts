@@ -144,6 +144,12 @@ test('findings share the channel clock, commands stay optional and a stopped tur
   assert.equal(workMessages(ticket, anchor, { ticket: 'old', agent: 'B', details: true }).length, 3)
   ticket.phase = 'cancelled'
   assert.deepEqual(
+    channelTimeline(original, state.timeline, 'search')
+      .filter((row) => 'activity' in row)
+      .map((row) => row.body),
+    ['Before', 'After', 'Before', 'Running'],
+  )
+  assert.deepEqual(
     channelTimeline(original, state.timeline).map((r) => r.body),
     ['Before', 'Please clarify', 'After', anchor.body],
   )

@@ -260,6 +260,14 @@ test('stop supersedes a stale status poll and remains available if verification 
   await page.evaluate(() => window.dispatchEvent(new Event('release')))
   await expect(status).toHaveText('Off')
   await page.evaluate(() => {
+    window.dispatchEvent(new Event('hold'))
+    window.dispatchEvent(new Event('focus'))
+  })
+  await expect(status).toHaveText('Checking…')
+  await expect(panel.getByRole('button', { name: 'Allow for 10 minutes' })).toBeDisabled()
+  await page.evaluate(() => window.dispatchEvent(new Event('release')))
+  await expect(status).toContainText('On until')
+  await page.evaluate(() => {
     window.dispatchEvent(new Event('fail'))
     window.dispatchEvent(new Event('focus'))
   })

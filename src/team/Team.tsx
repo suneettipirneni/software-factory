@@ -784,7 +784,9 @@ export function Team({
   const comparisons = open || pinned ? inbox.comparisons.byMessage : inbox.comparisons.timeline
   const [activityFilter, filterActivity] = useState<ActivityFilter>()
   const messages: (Update | ActivityMessage)[] =
-    !checkout || pinned ? timeline : channelTimeline(timeline, comparisons, activityFilter)
+    !checkout || pinned
+      ? timeline
+      : channelTimeline(timeline, comparisons, search ? 'search' : activityFilter)
   const visible = messages.filter(
     (p) =>
       (search || pinned || !handoffs.receipts.has(p)) &&

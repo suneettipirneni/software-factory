@@ -133,18 +133,6 @@ export function ComparisonLinks({
                       : 'Resume work'}
                 </Button>
               )}
-            {ticket.conversational &&
-              (ticket.phase === 'researching' || ticket.phase === 'building') && (
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="xs"
-                  disabled={desk.phase === 'writing'}
-                  onClick={() => run({ type: 'cancel', id: ticket.id })}
-                >
-                  Stop work
-                </Button>
-              )}
           </div>
           {managerReview && (
             <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">

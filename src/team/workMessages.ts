@@ -52,7 +52,7 @@ export function workMessages(
 export function channelTimeline(
   rows: Update[],
   index: Map<TeamPost, ComparisonLink[]>,
-  filter?: ActivityFilter,
+  filter?: ActivityFilter | 'search',
 ): (Update | WorkMessage)[] {
   const activity: WorkMessage[] = []
   const seen = new Set<string>()
@@ -61,7 +61,11 @@ export function channelTimeline(
     for (const { ticket } of index.get(source) ?? []) {
       if (seen.has(ticket.id)) continue
       seen.add(ticket.id)
-      const events = workMessages(ticket, source, filter)
+      const events = workMessages(
+        ticket,
+        source,
+        filter === 'search' ? { ticket: ticket.id, agent: '', details: true } : filter,
+      )
       activity.push(...events)
     }
   }

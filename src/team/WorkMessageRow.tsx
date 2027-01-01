@@ -121,6 +121,17 @@ export function ActivityControls({
           ))}
         </select>
       )}
+      {ticket.conversational && active && (
+        <Button
+          type="button"
+          variant="ghost"
+          size="xs"
+          disabled={desk.phase === 'writing'}
+          onClick={() => run({ type: 'cancel', id: ticket.id })}
+        >
+          Stop work
+        </Button>
+      )}
     </div>
   )
 }

@@ -5,9 +5,10 @@ import type { DesktopComputer, DesktopStatus } from '../../shared/computer'
 
 type Action = 'check' | 'start' | 'stop'
 type State =
-  | { phase: 'checking' | 'stopping' }
+  | { phase: 'checking'; status?: DesktopStatus }
+  | { phase: 'stopping' }
   | { phase: 'ready'; status: DesktopStatus }
-  | { phase: 'requesting'; action: Action; status: DesktopStatus }
+  | { phase: 'requesting'; action: 'start' | 'stop'; status: DesktopStatus }
   | { phase: 'failed'; message: string }
 
 export function DesktopControl({
@@ -28,6 +29,11 @@ export function DesktopControl({
     if (action === 'start' && state.phase !== 'ready') return
     const token = { action }
     active.current = token
+    if (action === 'check')
+      set((previous) => ({
+        phase: 'checking',
+        status: 'status' in previous ? previous.status : undefined,
+      }))
     if (action === 'stop' && !status) set({ phase: 'stopping' })
     if (status && action !== 'check') set({ phase: 'requesting', action, status })
     try {
@@ -77,11 +83,13 @@ export function DesktopControl({
                 minute: '2-digit',
                 second: '2-digit',
               })
-            : status
-              ? 'Off'
-              : state.phase === 'failed'
-                ? 'Unknown'
-                : 'Checking…'}
+            : state.phase === 'checking'
+              ? 'Checking…'
+              : status
+                ? 'Off'
+                : state.phase === 'failed'
+                  ? 'Unknown'
+                  : 'Checking…'}
         </span>
       </div>
       <p className="wrap-anywhere text-muted-foreground">
@@ -120,7 +128,8 @@ export function DesktopControl({
               size="sm"
               variant={expires ? 'destructive' : 'default'}
               disabled={
-                state.phase !== 'ready' || (!expires && (!status.screen || !status.accessibility))
+                state.phase === 'requesting' ||
+                (!expires && (state.phase !== 'ready' || !status.screen || !status.accessibility))
               }
               onClick={() => send(expires ? 'stop' : 'start')}
             >
