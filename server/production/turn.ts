@@ -1,3 +1,4 @@
+import { runnerMessage } from '../../shared/production/runnerGuidance.ts'
 import { mkdtemp, realpath, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -78,16 +79,7 @@ export async function isolatedTurn(
       signal.removeEventListener('abort', stop)
     }
     signal.throwIfAborted()
-    if (job.outcome !== 'completed') {
-      const reason = JSON.parse(job.events.at(-1) ?? '{}').message
-      // Keep raw CLI diagnostics and paths out of the production journal.
-      const policy = 'Codex did not confirm the requested trial model and sandbox.'
-      throw Error(
-        reason === policy
-          ? policy
-          : 'The isolated Codex turn failed. Check the Factory login and model selection.',
-      )
-    }
+    if (job.outcome !== 'completed') throw Error(runnerMessage(job.runnerCause ?? 'unknown', model))
     return job.events
   }
 }

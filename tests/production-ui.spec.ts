@@ -229,6 +229,30 @@ test.describe('Production on a temporary Git project', () => {
     await button('engineering Draft').click()
     await expect(field).toHaveText('Keep this private draft')
   })
+  test('a runner limit explains what to do beside saved drafts in Team', async ({ page }, info) => {
+    const button = (name: string) => page.getByRole('button', { name, exact: true })
+    await page.goto('/')
+    await page.getByTitle('Board', { exact: true }).click()
+    await button('New issue').click()
+    await page
+      .getByLabel('Issue title')
+      .fill('Runner limit fixture · Fix the backend API default answer')
+    await button('Create issue').click()
+    await expect(page.locator('.kb-card')).toContainText('ISS-1')
+    await page.getByTitle('Team', { exact: true }).click()
+    await button('Yes, go ahead').click()
+    const panel = page.getByRole('article', { name: 'Issue work · ISS-1' })
+    await expect(panel).toContainText('Wait for capacity to become available', { timeout: 35000 })
+    await page.reload()
+    await page.getByTitle('Team', { exact: true }).click()
+    await button('#iss-1').click()
+    await expect(panel).toContainText('Both drafts saved')
+    await expect(panel).toContainText('Wait for capacity to become available')
+    await expect(button('Resume verification')).toBeEnabled()
+    await expect(button('Approve & merge')).toHaveCount(0)
+    await expect(page.locator('body')).not.toContainText('synthetic-private-diagnostic')
+    await page.screenshot({ path: info.outputPath('runner.png') })
+  })
   test('a stalled ballot keeps saved work with the manager across reloads', async ({
     page,
   }, info) => {

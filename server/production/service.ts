@@ -1,3 +1,4 @@
+import { unavailableModel } from '../../shared/production/runnerGuidance.ts'
 import { landingHold, sameBrief } from '../../shared/board.ts'
 import type { boardService, BoardJournal } from '../board.ts'
 import { qaSessions } from './qaSession.ts'
@@ -151,16 +152,13 @@ export function productionService({
     try {
       const available = await catalog()
       current()
-      if (
-        !item.models.every((model) =>
-          available.some(
+      const missing = item.models.find(
+        (model) =>
+          !available.some(
             (m) => m.id === model && (!m.efforts.length || m.efforts.includes('medium')),
           ),
-        )
       )
-        throw Error(
-          'The selected models are unavailable with medium reasoning. Check the Codex profile.',
-        )
+      if (missing) throw Error(unavailableModel(missing))
       const run = {
         cwd,
         binary,

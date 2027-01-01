@@ -53,8 +53,14 @@ createInterface({ input: process.stdin }).on('line', (line) => {
     })
   }
   if (method !== 'turn/start') return
-  emit({ method: 'turn/started', params: { turn: { id: 'turn' } } })
   const prompt = params.input[0].text
+  if (prompt.includes('Duplicate start response fixture')) {
+    emit({ id, result: { turn: { id: 'turn' } } })
+    emit({ id, error: { message: 'Authentication required' } })
+  }
+  emit({ method: 'turn/started', params: { turn: { id: 'turn' } } })
+  if (prompt.includes('Duplicate start response fixture'))
+    emit({ id, error: { message: 'Usage limit reached' } })
   let text
   if (prompt.startsWith('Assess the proposed work') && sandbox === 'read-only') {
     const incomplete =
@@ -198,6 +204,16 @@ createInterface({ input: process.stdin }).on('line', (line) => {
       vote: prompt.includes('Split QA fixture') ? 'A' : direct ? 'A' : 'B',
       reason: 'Use the literal value.',
     })
+    if (prompt.includes('Runner limit fixture')) {
+      emit({
+        method: 'error',
+        params: {
+          willRetry: false,
+          error: { codexErrorInfo: 'usageLimitExceeded', message: 'synthetic-private-diagnostic' },
+        },
+      })
+      return
+    }
     if (prompt.includes('Stalled ballot fixture')) {
       item({ type: 'agentMessage', text: 'TEAM: The default now returns the expected answer.' })
       text = 'Stalled ballot fixture. No decision.'

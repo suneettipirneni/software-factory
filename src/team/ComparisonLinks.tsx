@@ -1,3 +1,4 @@
+import { pausedGuidance } from '../../shared/production/runnerGuidance'
 import { hasTeamSession } from '../tasks/teamSessions'
 import { ActivityControls } from './WorkMessageRow'
 import type { ActivityFilter } from './workMessages'
@@ -137,11 +138,7 @@ export function ComparisonLinks({
           {managerReview && (
             <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
               <span className="min-w-40 flex-1">
-                Work stopped.{' '}
-                {ticket.error ===
-                'The isolated Codex turn failed. Check the Factory login and model selection.'
-                  ? 'The agent stopped before verification finished. The cause is unknown.'
-                  : 'Verification is incomplete.'}
+                Work stopped. {pausedGuidance(ticket.error, ticket.models)}
               </span>
               <Button
                 type="button"

@@ -29,6 +29,12 @@ import {
   type Request,
   type Access,
 } from './codex/protocol.ts'
+import { reportedFailure } from './codex/runnerFailure.ts'
+import {
+  runnerGuidance,
+  runnerMessage,
+  type RunnerCause,
+} from '../shared/production/runnerGuidance.ts'
 import { readLines } from './codex/lines.ts'
 export {
   sessionParams,
@@ -46,6 +52,7 @@ export type Job = {
   done: boolean
   updates: EventEmitter
   outcome: string
+  runnerCause?: RunnerCause
   journal?: 'failure-pending' | 'failure-recorded' | 'commit-verified'
   steer?: ReturnType<typeof steering>['submit']
   stop: () => void
@@ -213,6 +220,7 @@ export function launch(
   const outstanding = new Set<string>()
   let verificationId = 5
   let pass: Pass = { phase: 'working' }
+  let startAccepted = false
   let phase: 'initialize' | 'thread' | 'starting' | 'running' = 'initialize'
   let size = 0,
     turnId: string | undefined,
@@ -291,12 +299,15 @@ export function launch(
     job.events.push(line)
     job.updates.emit('update')
   }
-  function finish(outcome: string, message?: string) {
+  function finish(outcome: string, message?: string, cause: RunnerCause = 'unknown') {
     if (job.done) return
     pass = passTransition(pass, { type: 'stop' })
     job.done = true
     job.outcome = outcome
-    if (
+    if (outcome === 'failed' && options.profileCwd) {
+      job.runnerCause = cause === 'login' && !shared ? 'checkoutLogin' : cause
+      message = runnerMessage(job.runnerCause, request.model)
+    } else if (
       outcome === 'failed' &&
       message &&
       /not logged in|sign in to codex|authentication required|missing bearer|missing api key|please run .?codex login/i.test(
@@ -329,9 +340,13 @@ export function launch(
   child.on('error', () => finish('failed', 'Could not launch the local Codex process.'))
   child.on('close', (code, signal) => {
     exited = true
-    finish('failed', 'Codex disconnected before completing the turn (' + (signal ?? code) + ').')
+    finish(
+      'failed',
+      'Codex disconnected before completing the turn (' + (signal ?? code) + ').',
+      'connection',
+    )
   })
-  child.stdin.on('error', () => finish('failed', 'Lost the connection to Codex.'))
+  child.stdin.on('error', () => finish('failed', 'Lost the connection to Codex.', 'connection'))
   child.stderr.on('error', () => {})
   child.stderr.resume()
   const output = new Map<string, string>()
@@ -520,7 +535,17 @@ export function launch(
           inbox?.reply(id, result?.turnId, error)
           return
         }
+        if (options.profileCwd && phase === 'starting' && id === 3 && result) {
+          startAccepted = true
+          return
+        }
         if (error) {
+          // Isolated workers issue just initialize, thread/start, and turn/start.
+          // An RPC reply belongs to its request, even if it arrives in a later phase.
+          if (options.profileCwd) {
+            const expected = phase === 'initialize' ? 1 : phase === 'thread' ? 2 : 3
+            if (id !== expected || phase === 'running' || startAccepted) return
+          }
           const message = String(error.message || 'Codex protocol error').slice(0, 2000)
           if (
             phase === 'thread' &&
@@ -533,7 +558,7 @@ export function launch(
                 (shared ? 'Factory profile' : 'isolated checkout profile') +
                 '. Start a new session. Earlier transcripts remain in Factory.',
             )
-          } else finish('failed', message)
+          } else finish('failed', message, reportedFailure({ error }))
           return
         }
         if (id === 1 && phase === 'initialize') {
@@ -567,10 +592,7 @@ export function launch(
                   sandbox.writableRoots.length !== (scratch ? 1 : 0) ||
                   (scratch && sandbox.writableRoots[0] !== scratch)))
             )
-              return finish(
-                'failed',
-                'Codex did not confirm the requested trial model and sandbox.',
-              )
+              return finish('failed', runnerGuidance.policy, 'policy')
           }
           const thread = result.thread.id
           if (
@@ -679,12 +701,15 @@ export function launch(
               return
             }
           }
-          if (p.turn.status === 'completed') finish('completed')
-          else finish('failed', p.turn.error?.message || 'Codex turn ' + p.turn.status)
-          return
+          if (p.turn.status === 'completed') return finish('completed')
         }
-        if (method === 'error' && !p.willRetry) {
-          finish('failed', p.error?.message || 'Codex turn failed.')
+        const cause = reportedFailure({ method, params: p })
+        if (cause) {
+          const message =
+            method === 'turn/completed'
+              ? p.turn.error?.message || 'Codex turn ' + p.turn.status
+              : p.error?.message || 'Codex turn failed.'
+          finish('failed', message, cause)
           return
         }
         if (method === 'turn/plan/updated') {
