@@ -11,7 +11,7 @@ import { direction, steeringTarget, sessionIntent } from './steering'
 import { staffProject, teamMembers } from '../../shared/production/staffing'
 import { AgentQuestion } from './AgentQuestion'
 import { parseQuestion } from '../../shared/production/questions'
-import { teamBrief } from './teamBrief'
+import { resolveTeamBrief, teamBrief } from './teamBrief'
 import { ProjectPeople } from './ProjectPeople'
 import { leadQuestion } from '../../shared/production/contracts'
 import { useLeadReply } from '../production/Clarifications'
@@ -1246,9 +1246,10 @@ export function Team({
     if (heldTarget || localMemory.blocked) return
     if (brief !== undefined && rowDraft && !run) {
       if (!team.posting(rowDraft)) return
+      const requirements = resolveTeamBrief(brief, team.posts, repo, channel, parent)
       const post = team.post({ author: 'You', channel, repo, body: rowDraft.body.trim(), parent })
       sentHere.current = { key, id: post.id }
-      requestTeam({ repo, id: post.id, brief })
+      requestTeam({ repo, id: post.id, brief: requirements })
       void team.acknowledge(rowDraft)
       return
     }

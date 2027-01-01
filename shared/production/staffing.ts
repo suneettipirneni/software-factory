@@ -54,6 +54,24 @@ export function changeStaffing(
 export function staffingTerms(input: string) {
   const words = new Set(input.toLowerCase().match(/[a-z0-9]+/g) ?? [])
   const add = (labels: string) => labels.split(' ').forEach((word) => words.add(word))
+  // Browser access from a phone does not imply a native app. Pair the
+  // customer experience with the transaction and availability constraints.
+  const customerScreen =
+    /\b(?:on|from|using|via)\s+(?:(?:my|a|their|our|your)\s+)?(?:smart)?phones?\b|\b(?:dashboard|customer portal|online store|booking form|order form)\b/i.test(
+      input,
+    )
+  const payments =
+    /\b(?:payments?|refunds?|invoices?|billing|stripe|(?:pay|paid|paying)\s+(?:online|(?:by|with|via)\s+(?:a\s+)?(?:(?:credit|debit)\s+)?cards?)|accept (?:credit |debit )?cards?)\b/i.test(
+      input,
+    )
+  const reservations =
+    /\b(?:double[- ]book(?:ing|ed)?|bookings?|reservations?|(?:book|reserve|schedule)\s+(?:(?:a|an|their|the)\s+)?(?:pickup|pick-up|appointment|table|slot|session|time)|(?:available|pickup|time|remaining) slots?)\b/i.test(
+      input,
+    )
+  if (customerScreen) add('react css browser accessibility playwright ux web')
+  if (payments || reservations) add('node sql api integration architecture contracts')
+  if (payments) add('security')
+  if (reservations) add('concurrency')
   if (/\b(app|website|web|browser|frontend|ui|page|html)\b/i.test(input))
     add('react css browser accessibility playwright ux web')
   if (/\b(api|database|backend|endpoint|service)\b/i.test(input))

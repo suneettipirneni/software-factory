@@ -177,3 +177,22 @@ test('an existing team can add a desktop engineer alongside its frontend enginee
   assert.equal(available.hires.length, 0)
   assert.ok(available.crew.builders.some((b) => b.id === 'build-desktop'))
 })
+
+test('customer journeys select complementary specialists without technical vocabulary', () => {
+  const rows = openLibrary()
+  const request =
+    'I run a bakery and want customers to order cakes from their phones, pay by card and book a pickup time. My staff need to see which orders are paid and how many slots are left.'
+  const { crew } = selection(planTeam(rows, project, request, { revision }))
+  assert.deepEqual(crew.builders.map((p) => p.jobTitle).sort(), [
+    'Backend engineer',
+    'Frontend engineer',
+  ])
+  assert.ok(crew.reviewers.some((p) => p.jobTitle === 'Security reviewer'))
+  assert.deepEqual(staffProject(rows, request, []).builders, crew.builders)
+  for (const need of [
+    'Customers can reserve a table without double booking.',
+    'Let clients pay online and get refunds.',
+  ]) {
+    assert.ok(staffProject(rows, need, []).builders.some((p) => p.jobTitle === 'Backend engineer'))
+  }
+})
