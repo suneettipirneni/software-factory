@@ -2,10 +2,18 @@ import { caseLimit, type SuiteResult } from '../../shared/rechecks.ts'
 
 // Match the named case in the runner output. A nonzero exit or a file
 // reported as failed by a test loader is insufficient evidence for Red.
-export function cases(output: string, failed: boolean) {
+export function cases(output: string, failed: boolean, command = '') {
   const names = new Set<string>()
   const skipped = new Set<string>()
-  for (const line of output.replace(/\u001b\[[0-9;]*m/g, '').split(/\r?\n/)) {
+  const lines = output.replace(/\u001b\[[0-9;]*m/g, '').split(/\r?\n/)
+  // pnpm 12 can emit a failed provisioning spinner and still run the test
+  // script. Only interpret this as setup before the first script banner.
+  // Never discard a same-named assertion inside the suite.
+  const script = /^(?:cd [AB] && )?pnpm (?:run )?test(?: |$)/.test(command)
+    ? lines.findIndex((line) => /^\$ \S/.test(line))
+    : -1
+  for (const [index, line] of lines.entries()) {
+    if (index < script && /^[✖✔×✓] installing dependencies$/.test(line.trim())) continue
     if (!failed) {
       const skip = line.trim().match(/^(?:﹣|✔|✓|(?:not )?ok \d+ -) (.+?)\s+# (?:SKIP|TODO)\b/i)
       const pytestSkip = line.trim().match(/^(\S+::.+?) (?:SKIPPED|XFAIL|XPASS)\b/)
@@ -33,11 +41,11 @@ export function suiteResult(
 ): SuiteResult {
   if (!failed) {
     // Keep evidence only for outstanding obligations, never every passing name.
-    const names = expected && cases(output, false)
+    const names = expected && cases(output, false, command)
     const matched = expected?.filter((name) => names?.has(name))
     return { command, state: 'passed', ...(matched?.length ? { cases: matched } : {}) }
   }
-  const names = cases(output, true)
+  const names = cases(output, true, command)
   return {
     command,
     state: 'failed',

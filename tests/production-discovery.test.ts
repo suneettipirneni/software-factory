@@ -4,6 +4,7 @@ import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { spawnSync } from 'node:child_process'
+import { suiteResult } from '../server/codex/testCases.ts'
 import { failures, focusedCases, focusedCommand } from '../server/production/nodeDiscovery.ts'
 
 test('Node import failure becomes a file check and the recovered suite runs named tests', (t) => {
@@ -70,4 +71,27 @@ test('file-like assertions remain owed and untrusted diagnostics cannot supply a
     focusedCases('ℹ pass 1\n✔ shared desk (2ms)', 1, 'failed', 'node --test ' + name).size,
     0,
   )
+})
+
+test('pnpm preflight is not a named test, but real regressions still require reruns', () => {
+  const setup = '\u001b[31m✖ installing dependencies\u001b[0m\r\n$ node --test\r\n'
+  const output = setup + '✖ desk 0 (2ms)\n✖ desk 1 (3ms)\nℹ fail 2'
+  assert.deepEqual([...failures(output, 'pnpm test')], ['desk 0', 'desk 1'])
+  assert.deepEqual(
+    [...failures(setup + '✖ installing dependencies (2ms)', 'pnpm test')],
+    ['installing dependencies'],
+  )
+  assert.deepEqual(
+    [...failures('✖ installing dependencies', 'pnpm test')],
+    ['installing dependencies'],
+  )
+  assert.equal(failures(output, 'npm test').has('installing dependencies'), true)
+})
+
+test('a successful pnpm installation cannot satisfy named reviewer evidence', () => {
+  const setup = '✔ installing dependencies\n$ node --test\n'
+  const owed = ['installing dependencies', 'desk']
+  const check = (log: string) => suiteResult('cd B && pnpm test', setup + log, false, '', owed)
+  assert.deepEqual(check('✔ desk (3ms)').cases, ['desk'])
+  assert.deepEqual(check('✔ desk (3ms)\n✔ installing dependencies (2ms)').cases, owed)
 })

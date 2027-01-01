@@ -8,7 +8,7 @@ function safeFile(path: string) {
   return /^[\w][\w./-]*\.[cm]?[jt]s$/.test(path) && !path.includes('..')
 }
 export function failures(output: string, verify: string) {
-  const names = cases(output, true)
+  const names = cases(output, true, verify)
   if (verify !== 'node --test') return names
   const plain = output.replace(/\u001b\[[0-9;]*m/g, '').replace(/\r/g, '')
   if (!/\b(?:ERR_MODULE_NOT_FOUND|MODULE_NOT_FOUND|SyntaxError:)/.test(plain)) return names

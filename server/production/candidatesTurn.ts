@@ -195,7 +195,7 @@ function assess(
         detail: 'The audit needs five different passing mutation cases in each test summary.',
       })
     if (required.size) {
-      const passed = cases(fullOutput, false)
+      const passed = cases(fullOutput, false, record.command)
       const outstanding = [...required].filter((name) => {
         const command = focusedCommand(record.command, name)
         if (!command) return !passed.has(name)

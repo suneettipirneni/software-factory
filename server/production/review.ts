@@ -8,13 +8,13 @@ export const week = 7 * 24 * 60 * 60 * 1000
 // Keep only failures attributable to a particular ticket. A reviewer vote or
 // an infrastructure failure is not evidence that a defect recurred.
 export function failureNames(
-  checks: Pick<CandidateEvidence, 'exitCode' | 'output'>[],
+  checks: (Pick<CandidateEvidence, 'exitCode' | 'output'> & { command?: string })[],
   budget?: TimeBudget,
 ) {
   const names = new Set<string>()
   for (const check of checks) {
     if (check.exitCode !== 0) {
-      for (const name of cases(check.output, true)) names.add(name)
+      for (const name of cases(check.output, true, check.command)) names.add(name)
     } else if (budget) {
       const median = medianMs(check.output, budget.name)
       if (median !== undefined && median > budget.maxMs) names.add('Time budget · ' + budget.name)
