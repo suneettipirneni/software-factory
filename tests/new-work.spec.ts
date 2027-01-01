@@ -73,7 +73,7 @@ test('toolbar, shortcut and search can start a team delivery', async ({ page }) 
   expect((await request).postDataJSON().input).toMatchObject({
     write: false,
     factoryFlow: 'automatic-v1',
-    budget: 2,
+    budget: null,
   })
   await expect(page.getByText('Automatically approved locally', { exact: true })).toBeVisible({
     timeout: 32000,

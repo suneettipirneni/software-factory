@@ -1,3 +1,4 @@
+import { WorkOption } from './WorkCards'
 import { useId, useLayoutEffect, useReducer, useState } from 'react'
 import {
   createEditor,
@@ -119,6 +120,10 @@ export function useMessageEditor({
     }))
   }
   const active = state.phase === 'choosing' && !locked ? state : undefined
+  useLayoutEffect(() => {
+    if (active)
+      document.getElementById(list + '-' + active.index)?.scrollIntoView({ block: 'nearest' })
+  }, [active, list])
   const input = (
     <div className="team-editor">
       <Slate
@@ -255,7 +260,13 @@ export function useMessageEditor({
         />
       </Slate>
       {active && (
-        <div className="team-suggestions" id={list} role="listbox" aria-label="Message suggestions">
+        <div
+          className="team-suggestions"
+          data-work={!!active.query.work}
+          id={list}
+          role="listbox"
+          aria-label="Message suggestions"
+        >
           {active.query.items.map((item, index) => (
             <button
               key={item}
@@ -267,8 +278,14 @@ export function useMessageEditor({
               onMouseDown={(event) => event.preventDefault()}
               onClick={() => choose(item)}
             >
-              {item.startsWith('@') ? <Portrait name={item.slice(1)} /> : <Hash size={15} />}
-              <span className="truncate">{item}</span>
+              {active.query.work ? (
+                <WorkOption item={active.query.work[index]} />
+              ) : (
+                <>
+                  {item.startsWith('@') ? <Portrait name={item.slice(1)} /> : <Hash size={15} />}
+                  <span className="truncate">{item}</span>
+                </>
+              )}
             </button>
           ))}
         </div>

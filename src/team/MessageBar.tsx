@@ -1,5 +1,5 @@
-import { WorkPicker } from './WorkCards'
-import type { WorkIndex } from './workLinks'
+import { WorkPicker, WorkMessage } from './WorkCards'
+import { resolveLinks, type WorkIndex } from './workLinks'
 import { EmojiPicker } from './EmojiPicker'
 import { RecipientPicker } from './RecipientPicker'
 import type { RecordItem } from '../../shared/contracts'
@@ -33,7 +33,6 @@ import {
   DropdownMenuSeparator,
 } from '@/components/ui/dropdown-menu'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
-import { MessageResponse } from '@/components/ai-elements/message'
 
 const options = [
   ['bold', 'Bold', Bold, 'B'],
@@ -45,7 +44,6 @@ const options = [
   ['block', 'Code block', SquareCode, ''],
   ['quote', 'Quote', Quote, ''],
 ] as const
-const preview = { img: () => null }
 type Props = {
   workLinks: WorkIndex
   recipients?: { repo: string; agents: RecordItem[] }
@@ -119,7 +117,7 @@ export function MessageBar({
   })
   const { input, format, replace, selection } = useMessageEditor({
     composer,
-    catalog,
+    catalog: { ...catalog, work: workLinks },
     draft,
     edit,
     send: () => {
@@ -266,9 +264,12 @@ export function MessageBar({
             className="w-[min(32rem,calc(100vw-16px))] max-h-[min(45dvh,var(--radix-popover-content-available-height))] overflow-auto wrap-anywhere"
           >
             <div tabIndex={0}>
-              <MessageResponse components={preview} mode="static">
+              <WorkMessage
+                references={resolveLinks(workLinks, draft.trim(), [], 'markdown')}
+                mode="static"
+              >
                 {draft.trim()}
-              </MessageResponse>
+              </WorkMessage>
             </div>
           </PopoverContent>
         </Popover>
@@ -338,7 +339,8 @@ export function MessageBar({
       )}
       {!goalAction && automatic && (
         <Button
-          size={compact ? 'icon-sm' : 'sm'}
+          size="sm"
+          className="team-auto-send"
           aria-label={(automatic.queued ? 'Queue for ' : 'Send to ') + automatic.name}
           title={
             (automatic.queued ? 'Queue for ' : 'Send to ') +
@@ -349,12 +351,10 @@ export function MessageBar({
           onClick={automatic.send}
         >
           <Send />
-          {!compact && (
-            <span className="max-w-32 truncate">
-              {automatic.queued ? 'Queue for ' : 'Send to '}
-              {automatic.name}
-            </span>
-          )}
+          <span className="max-w-32 truncate">
+            {automatic.queued ? 'Queue for ' : 'Send to '}
+            {automatic.name}
+          </span>
         </Button>
       )}
     </div>

@@ -56,6 +56,9 @@ export function useInbox(
   const latestRead = useRef(read)
   const [place, select] = useState<{ repo: string; location: Location } | undefined>(initial)
   const rows = buildFeed(repo, posts, tasks, goals, issues)
+  for (const { anchor } of comparisons.rooms.values()) {
+    if (anchor.repo === repo) rows.unshift(anchor)
+  }
   const relays = discussionLinks(repo, rows, tasks)
   const updates = notices(rows).filter((p) => !relays.echoes.has(p))
   const actions = attentionQueue(repo, rows, tasks, goals)
@@ -202,6 +205,7 @@ function ProjectInbox({ inbox, openTeam, viewFixes }: InboxProps) {
   function openSignal(signal: Signal) {
     alerts.dismiss(signal.key)
     const { request, post } = signal
+    if (inbox.comparisons.rooms.get(post.channel)?.anchor === post) return jump(post)
     if (request && !request.question) {
       toggle(false)
       openItem(request.decision)
@@ -213,6 +217,12 @@ function ProjectInbox({ inbox, openTeam, viewFixes }: InboxProps) {
     } else jump(post)
   }
   function jump(p: Update) {
+    if (inbox.comparisons.rooms.get(p.channel)?.anchor === p) {
+      visit({ channel: p.channel })
+      toggle(false)
+      openTeam()
+      return
+    }
     const target = threadOf(p)
     const root = inbox.rows.find((row) => row.channel === p.channel && row.id === target.parent)
     visit(
@@ -300,7 +310,12 @@ function ProjectInbox({ inbox, openTeam, viewFixes }: InboxProps) {
                 key={comparison ? 'comparison-' + comparison.id : p.id}
                 data-unread={!comparison && unseen.has(p)}
                 onClick={() => {
-                  if (!comparison || comparison.question) return jump(p)
+                  if (
+                    !comparison ||
+                    comparison.question ||
+                    inbox.comparisons.rooms.get(p.channel)?.anchor === p
+                  )
+                    return jump(p)
                   toggle(false)
                   openItem(comparison.decision)
                 }}

@@ -156,3 +156,11 @@
     transform: translateY(3px);
   }
 }
+
+.team-page .team-conversation .team-timeline > .team-message[data-continuation] {
+  padding-top: 0;
+}
+.team-timeline > .team-message[data-continuation] > .portrait {
+  visibility: hidden;
+  height: 0;
+}

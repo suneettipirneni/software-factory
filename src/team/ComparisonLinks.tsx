@@ -1,5 +1,6 @@
 import { hasTeamSession } from '../tasks/teamSessions'
-import { WorkLog } from '../production/WorkLog'
+import { ActivityControls } from './WorkMessageRow'
+import type { ActivityFilter } from './workMessages'
 import { useBoard } from '../board/useBoard'
 import { QaBrowser } from '../production/QaBrowser'
 import { AssignedTeam } from './AssignedTeam'
@@ -15,17 +16,25 @@ import type { ComparisonLink } from './comparisonThreads'
 export function ComparisonLinks({
   links,
   replying,
+  issueRoom,
+  filter,
+  change,
   openThread,
 }: {
   links?: ComparisonLink[]
   replying?: string
+  issueRoom?: boolean
+  filter?: ActivityFilter
+  change: (filter: ActivityFilter) => void
   openThread?: (post: TeamPost) => void
 }) {
   const { openSession, openTicket, openLanding, desk, run } = useProjectWork()
   const planning = useBoard()
   if (!links?.length) return null
   return (
-    <div className="my-2 grid grid-cols-1 max-w-lg min-w-0 gap-1">
+    <div
+      className={'my-2 grid grid-cols-1 min-w-0 gap-1 ' + (issueRoom ? 'max-w-3xl' : 'max-w-lg')}
+    >
       {links.map(({ ticket, label, detail, decision, post, managerReview }) => (
         <div key={ticket.id} className="grid grid-cols-1 min-w-0 gap-2">
           <Clarifications ticket={ticket} />
@@ -93,7 +102,7 @@ export function ComparisonLinks({
                     {i.id}
                   </Button>
                 ))}
-              {hasTeamSession(ticket) && (
+              {!issueRoom && hasTeamSession(ticket) && (
                 <Button
                   type="button"
                   variant="link"
@@ -137,12 +146,32 @@ export function ComparisonLinks({
                 </Button>
               )}
           </div>
-          <WorkLog
-            key={ticket.id}
-            ticket={ticket}
-            disconnected={!!desk.missedReads}
-            refresh={desk.phase === 'error' ? () => run({ type: 'read' }) : undefined}
-          />
+          {managerReview && (
+            <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
+              <span className="min-w-40 flex-1">
+                Work stopped.{' '}
+                {ticket.error ===
+                'The isolated Codex turn failed. Check the Factory login and model selection.'
+                  ? 'The agent stopped before verification finished. The cause is unknown.'
+                  : 'Verification is incomplete.'}
+              </span>
+              <Button
+                type="button"
+                size="xs"
+                variant="outline"
+                disabled={
+                  desk.phase === 'writing' ||
+                  desk.data?.tickets.some(
+                    (t) => t.approval || t.phase === 'researching' || t.phase === 'building',
+                  )
+                }
+                onClick={() => run({ type: 'retry', id: ticket.id })}
+              >
+                Resume verification
+              </Button>
+            </div>
+          )}
+          {!issueRoom && <ActivityControls ticket={ticket} filter={filter} change={change} />}
           {ticket.qaBrowser && <QaBrowser ticket={ticket} inline />}
           {(ticket.approval || ticket.handover) && <SignOff ticket={ticket} />}
         </div>

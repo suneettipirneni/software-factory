@@ -1,3 +1,4 @@
+import type { IssueChannel } from './issueChannels.ts'
 import { verifiedTriage } from '../../shared/issueTriage.ts'
 import type { Board } from '../../shared/board.ts'
 import type { Update } from './feed.ts'
@@ -16,6 +17,7 @@ export function channelHistory(
   links: Links,
   beforeThread?: string,
   board?: Board,
+  room?: IssueChannel,
 ) {
   if (channel.startsWith('@')) return
   const scope = rows.filter((p) => p.repo === repo && p.channel === channel)
@@ -24,7 +26,19 @@ export function channelHistory(
   const eligible = new Set(scope.slice(0, end))
   const included = new Set<Update>()
   const lines: string[] = []
-  let remaining = 12000
+  // Conversations in an issue room get the admitted board topic, never the
+  // private source conversation or executable output from verification.
+  const topic =
+    room && room.anchor.repo === repo && room.anchor.channel === channel
+      ? JSON.stringify([
+          {
+            issue: room.issue,
+            title: room.ticket.boardSnapshot?.title ?? room.ticket.title,
+            status: room.ticket.phase,
+          },
+        ])
+      : undefined
+  let remaining = 12000 - (topic ? topic.length + 1 : 0)
   for (let i = end - 1; i >= 0; i--) {
     const answer = scope[i]
     // Carry the same verified manager note and card title the room saw.
@@ -74,5 +88,6 @@ export function channelHistory(
     remaining -= line.length + 1
     for (const row of chain) included.add(row)
   }
+  if (topic) lines.unshift(topic)
   return lines.length ? lines.join('\n') : undefined
 }

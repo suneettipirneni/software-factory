@@ -1,3 +1,4 @@
+import { issueChannels } from './issueChannels.ts'
 import { leadQuestion } from '../../shared/production/contracts.ts'
 import { sharedPatch } from '../../shared/production/candidates.ts'
 import type { ProductionState, Ticket } from '../../shared/production/contracts.ts'
@@ -116,6 +117,9 @@ export function comparisonThreads(
   const timeline = new Map<TeamPost, ComparisonLink[]>()
   const byRoot = new Map<TeamPost, ComparisonLink[]>()
   const requests: ComparisonRequest[] = []
+  const rooms = issueChannels(project, posts, data?.tickets ?? [])
+  const roomByTicket = new Map([...rooms.values()].map((room) => [room.ticket.id, room]))
+  const handoffs = new Map<TeamPost, string>()
   const roots = new Map(posts.filter((p) => p.repo === project && !p.parent).map((p) => [p.id, p]))
   const reviews = new Map(decisions.filter((d) => d.kind === 'ticket').map((d) => [d.id, d]))
   const landing = decisions.find((d) => d.kind === 'landing')
@@ -136,8 +140,14 @@ export function comparisonThreads(
       ? undefined
       : (reviews.get(ticket.id) ??
         (ticket.phase === 'queued' && pending.has(ticket.id) ? landing : undefined))
-    for (const post of sourcePosts(ticket, posts, project)) {
-      const root = roots.get(post.parent ?? post.id)
+    const sources = sourcePosts(ticket, posts, project)
+    const room = roomByTicket.get(ticket.id)
+    if (room) {
+      for (const source of sources)
+        if (source.channel !== room.anchor.channel) handoffs.set(source, room.anchor.channel)
+    }
+    for (const post of room ? [room.anchor] : sources) {
+      const root = room ? room.anchor : roots.get(post.parent ?? post.id)
       if (!root) continue
       const link = {
         ticket,
@@ -170,5 +180,5 @@ export function comparisonThreads(
       }
     }
   }
-  return { byMessage, byRoot, timeline, requests }
+  return { byMessage, byRoot, timeline, requests, rooms, roomByTicket, handoffs }
 }

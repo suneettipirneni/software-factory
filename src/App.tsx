@@ -332,6 +332,12 @@ export default function App() {
   function openSession(ticket: string) {
     const row = teamRows.find((row) => row.ticket.id === ticket)
     if (!row) return openTicket(ticket)
+    const room = linkedComparisons.roomByTicket.get(ticket)
+    if (room && room.anchor.repo === target) {
+      inbox.visit({ channel: room.anchor.channel })
+      navigate('Team')
+      return
+    }
     const page = onPage(row, 'History') ? 'History' : 'Sessions'
     if (view !== page) navigate(page)
     setWide(false)
@@ -1321,6 +1327,7 @@ export default function App() {
         openBoard={() => navigate('Board')}
         discuss={(issue) => {
           const ticket = comparisons.find((t) => t.id === issue.ticket)
+          if (ticket && linkedComparisons.roomByTicket.has(ticket.id)) return openSession(ticket.id)
           const source = ticket?.origins?.find((o) => o.kind === 'team')
           if (
             source?.kind === 'team' &&

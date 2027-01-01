@@ -610,7 +610,9 @@
   line-height: 24px;
   padding-block: 3px;
 }
-.team-editable :is([data-item='profile'], [data-item='channel'], [data-item='source']) {
+.team-work-code,
+.team-editable
+  :is([data-item='profile'], [data-item='channel'], [data-item='source'], [data-item='work']) {
   padding: 2px 6px;
   border-radius: 6px;
   box-decoration-break: clone;
@@ -632,6 +634,22 @@
   font: 12px var(--font-mono);
   color: #a8e3ca;
   background: #14322b;
+}
+.team-work-code,
+.team-editable [data-item='work'] {
+  color: var(--primary);
+  background: color-mix(in srgb, var(--primary) 12%, transparent);
+  font-family: var(--font-mono);
+  overflow-wrap: anywhere;
+}
+.team-work-code {
+  display: inline;
+  max-width: 100%;
+  line-height: inherit;
+  cursor: pointer;
+}
+.team-work-code:is(:hover, :focus-visible) {
+  text-decoration: underline;
 }
 .team-source-icon {
   display: inline-flex;
@@ -678,6 +696,12 @@
   border-radius: 5px;
   font-size: 13px;
   color: var(--foreground);
+}
+.team-suggestions[data-work='true'] {
+  width: min(100%, 360px);
+}
+.team-suggestions[data-work='true'] button {
+  height: 48px;
 }
 .team-suggestions button:is([aria-selected='true'], :hover) {
   background: var(--accent);
@@ -850,6 +874,20 @@
   .team-write button.team-post {
     min-width: 58px;
     max-width: none;
+  }
+}
+/* Keep the recipient beside Post when the tools need a row of their own. */
+@container compose (max-width: 460px) {
+  .team-write:has(.team-auto-send) .team-write-space {
+    flex-basis: 100%;
+  }
+  .team-write:has(.team-auto-send) .team-post {
+    margin-left: auto;
+  }
+  .team-write button.team-auto-send {
+    min-width: 0;
+    max-width: 65%;
+    padding-inline: 9px;
   }
 }
 .team-row-actions[data-compact] .team-quick-actions {

@@ -126,7 +126,7 @@ test.describe('Production on a temporary Git project', () => {
     const go = (name: string) => page.getByTitle(name, { exact: true }).click()
     const button = (name: string) => page.getByRole('button', { name, exact: true })
     const session = page.getByRole('button', { name: /Open team session · ISS-1/ })
-    const panel = page.getByRole('region', { name: 'Team session', exact: true })
+    const panel = page.getByRole('article', { name: 'Issue work · ISS-1' })
     await page.goto('/')
     await go('Board')
     await button('New issue').click()
@@ -145,9 +145,24 @@ test.describe('Production on a temporary Git project', () => {
     await expect(page.getByText('No sessions yet')).toHaveCount(0)
     await page.getByLabel('Search sessions', { exact: true }).fill('ISS-1')
     await session.click()
-    await expect(panel).toContainText('The existing answer is zero.', { timeout: 16000 })
+    await expect(
+      page
+        .locator('.team-timeline > .team-message[data-work-event]')
+        .filter({ hasText: 'The existing answer is zero.' }),
+    ).toHaveCount(1, { timeout: 16000 })
     await page.screenshot({ path: info.outputPath('session-live.png') })
-    await button('Close team session').click()
+    await page
+      .locator('.team-channels button')
+      .filter({ hasText: /^general/ })
+      .click()
+    await expect(panel).toHaveCount(0)
+    await expect(button('Stop work')).toHaveCount(0)
+    const handoff = button('#iss-1')
+    await expect(handoff).toHaveCount(1)
+    await page.screenshot({ path: info.outputPath('handoff.png') })
+    await handoff.click()
+    await expect(panel).toBeVisible()
+    await go('Sessions')
     await page.getByRole('radio', { name: 'Board view' }).click()
     await expect(session).toHaveCount(1)
     await session.click()
@@ -163,9 +178,56 @@ test.describe('Production on a temporary Git project', () => {
     await page.setViewportSize({ width: 390, height: 844 })
     await expect(panel).toBeInViewport()
     await page.screenshot({ path: info.outputPath('session-mobile.png') })
-    await panel.getByRole('button', { name: 'Team chat' }).click()
+    await expect(page.locator('.team-channels [aria-current="page"]')).toContainText('iss-1')
+    await expect(panel.getByRole('button', { name: 'Open session' })).toHaveCount(0)
     await expect(button('Approve & merge')).toBeVisible()
     expect(actions).toEqual(['intake'])
+  })
+  test('a late admission leaves a handoff without taking over the new channel or draft', async ({
+    page,
+  }) => {
+    const button = (name: string) => page.getByRole('button', { name, exact: true })
+    await page.goto('/')
+    await page.getByTitle('Board', { exact: true }).click()
+    await button('New issue').click()
+    await page
+      .getByLabel('Issue title')
+      .fill('Live loop fixture · Fix the backend API default answer')
+    await button('Create issue').click()
+    await expect(page.locator('.kb-card')).toContainText('ISS-1')
+    await page.getByTitle('Team', { exact: true }).click()
+    let release!: () => void
+    const gate = new Promise<void>((resolve) => {
+      release = resolve
+    })
+    const started = page.waitForRequest(
+      (r) => r.url().endsWith('/api/production') && r.postDataJSON().action.type === 'intake',
+    )
+    await page.route('**/api/production', async (route) => {
+      if (route.request().postDataJSON().action.type === 'intake') {
+        await gate
+      }
+      await route.continue()
+    })
+    const field = page.getByLabel('Team message', { exact: true })
+    try {
+      await button('Yes, go ahead').click()
+      await started
+      await button('engineering').click()
+      await field.fill('Keep this private draft')
+    } finally {
+      release()
+    }
+    await expect(button('iss-1')).toBeVisible()
+    await expect(field).toHaveText('Keep this private draft')
+    await expect(button('engineering Draft')).toHaveAttribute('aria-current', 'page')
+    await expect(page.locator('[data-work-event]')).toHaveCount(0)
+    await button('iss-1').click()
+    await field.fill('Also include empty results')
+    await expect(button('Update brief')).toBeEnabled()
+    await field.fill('')
+    await button('engineering Draft').click()
+    await expect(field).toHaveText('Keep this private draft')
   })
   test('a stalled ballot keeps saved work with the manager across reloads', async ({
     page,
@@ -186,11 +248,13 @@ test.describe('Production on a temporary Git project', () => {
     })
     await page.reload()
     await page.getByTitle('Team', { exact: true }).click()
+    await button('#iss-1').click()
     await expect(page.getByText(/owns verification.*Both drafts saved/).first()).toBeVisible()
     await expect(page.getByRole('region', { name: 'Waiting on you' })).toHaveCount(0)
     await expect(button('Retry work')).toHaveCount(0)
+    await expect(button('Resume verification')).toBeEnabled()
     await expect(button('Approve & merge')).toHaveCount(0)
-    const activity = page.getByRole('region', { name: 'Goal activity' }).first()
+    const activity = page.getByRole('log').locator('.scroll-fade-y')
     await expect(activity).toContainText('The default now returns the expected answer.')
     await page.screenshot({ path: info.outputPath('manager.png') })
     await button('Show activity').first().click()
@@ -214,20 +278,13 @@ test.describe('Production on a temporary Git project', () => {
     await expect(page.locator('.kb-card')).toContainText('ISS-1')
     await page.getByTitle('Team', { exact: true }).click()
     await button('Yes, go ahead').click()
-    const activity = page.getByRole('region', { name: 'Goal activity' })
+    const activity = page.getByRole('log').locator('.scroll-fade-y')
+    await expect(page.getByRole('region', { name: 'Goal activity' })).toHaveCount(0)
     await expect(activity).toContainText('The existing answer is zero.', { timeout: 16000 })
     await expect(activity).toContainText('I’ll run the full test suite')
     await expect(activity).toContainText('The test caught the wrong default')
     await expect(button('Stop work')).toBeEnabled()
     await page.screenshot({ path: info.outputPath('loop.png') })
-    await page.route(
-      '**/api/production',
-      (route) =>
-        route.request().postDataJSON().action.type === 'read'
-          ? route.abort('failed')
-          : route.continue(),
-      { times: 1 },
-    )
     const follow = page.getByLabel('Follow teammate')
     await follow.selectOption({ index: 1 })
     await expect(activity).toContainText('The existing answer is zero.')
@@ -242,28 +299,29 @@ test.describe('Production on a temporary Git project', () => {
     expect(await activity.evaluate((el) => el.scrollWidth <= el.clientWidth + 1)).toBe(true)
     await page.screenshot({ path: info.outputPath('loop-mobile.png') })
     await activity.evaluate((el) => (el.scrollTop = 0))
-    await expect(button('Latest')).toBeVisible()
-    await expect(activity).toHaveAttribute('aria-live', 'off')
-    await button('Latest').click()
+    await expect(button('Latest message')).toBeVisible()
+    await button('Latest message').click()
     await expect.poll(distance).toBeLessThan(3)
-    await button('Show activity').click()
+    await button('Hide activity').click()
     await expect(activity).not.toContainText('Tests passed')
     await expect(activity).toContainText('The test caught the wrong default')
-    await expect(button('Reconnecting…')).toBeVisible()
-    await expect(activity).toHaveAttribute('aria-live', 'off')
+    await page.route('**/api/production', (route) =>
+      route.request().postDataJSON().action.type === 'read'
+        ? route.abort('failed')
+        : route.continue(),
+    )
+    await expect(page.getByText('Reconnecting…', { exact: true }).first()).toBeVisible()
+    await page.unroute('**/api/production')
     await page.setViewportSize({ width: 1440, height: 900 })
     await expect(button('Approve & merge')).toBeEnabled({ timeout: 35000 })
     await expect(activity).toBeVisible()
-    await expect(activity).toContainText('Product review')
+    await expect(activity).toContainText('Code inspection')
     await page.reload()
     await page.getByTitle('Team', { exact: true }).click()
-    await page
-      .getByRole('button', { name: /^Team updates/ })
-      .first()
-      .click()
+    await button('#iss-1').click()
     await expect(activity).toContainText('Use the literal value.')
     await expect(activity).toContainText('The test caught the wrong default')
-    await expect(activity).toContainText('Product review')
+    await expect(activity).toContainText('Code inspection')
     await page.screenshot({ path: info.outputPath('updates.png') })
     await page
       .getByRole('button', { name: /Resolve ISS-1.*Ready to merge/ })

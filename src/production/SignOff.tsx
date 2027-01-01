@@ -23,7 +23,7 @@ export function ReviewEvidence({ ticket }: { ticket: Ticket }) {
   const desktop = review?.desktop
   const inspection = review?.mode === 'inspection'
   const Icon = inspection ? ClipboardCheck : session?.narrow ? Smartphone : Monitor
-  const label = inspection ? 'Product review' : session?.narrow ? 'Phone layout' : 'Desktop'
+  const label = inspection ? 'Code inspection' : session?.narrow ? 'Phone layout' : 'Desktop'
   const rows = [
     ...(desktop
       ? [
@@ -234,7 +234,7 @@ export function SignOff({ ticket }: { ticket: Ticket }) {
             </div>
           </form>
         ) : (
-          <div className="flex flex-wrap gap-2">
+          <div className="flex flex-wrap gap-2 pointer-coarse:[&_button]:min-h-11">
             <Button
               type="button"
               size="sm"

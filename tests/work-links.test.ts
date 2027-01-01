@@ -1,3 +1,4 @@
+import { accept, completion, menu, richItems } from '../src/team/completions.ts'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import type { Goal } from '../shared/loops.ts'
@@ -98,4 +99,101 @@ test('a blocked issue follows the status of its dependencies and copied URLs bel
   first.column = 'done'
   assert.equal(resolveLinks(index(), copied).links[0].status, 'In progress')
   assert.equal(resolveLinks(workIndex({ ...sources, scope: 'checkout-b' }), copied).links.length, 0)
+})
+
+test('typed entity prefixes complete by title or code and decorate exactly the inserted text', () => {
+  const { index } = fixture()
+  const catalog = { work: index, locations: [], profiles: [], channels: [] }
+  for (const [token, code] of [
+    ['issue:cap', 'ISS-1'],
+    ['ISS-', 'ISS-1'],
+    ['sprint:jan', 'SP-1'],
+    ['sp-', 'SP-1'],
+    ['goal:book', 'GOAL-4f780dae'],
+    ['GOAL-4f', 'GOAL-4f780dae'],
+    ['session:24', 'SF-S24'],
+    ['SF-S', 'SF-S24'],
+    ['epic:', 'EP-1'],
+    ['EP-', 'EP-1'],
+  ]) {
+    const body = 'See (' + token + '), please.'
+    const query = completion(body, 5 + token.length, catalog)!
+    assert.deepEqual(query.items, [code])
+    const open = menu({ phase: 'closed' }, { type: 'observe', query })
+    const next = accept(open, query, code)!
+    assert.equal(next.body, 'See (' + code + '), please.')
+    assert.equal(next.start, next.body.indexOf(')'))
+    assert.deepEqual(richItems(next.body, catalog), [
+      { kind: 'work', start: 5, end: 5 + code.length },
+    ])
+    assert.equal(completion(next.body, next.start, catalog), undefined)
+    assert.equal(resolveLinks(index, next.body).links[0].link, query.work![0].link)
+  }
+  for (const body of [
+    '`issue:',
+    'https://example.com/goal:',
+    'reissue:',
+    'session:33',
+    'session:34',
+    'an issue',
+    'SF-S24',
+    'issue:missing',
+  ])
+    assert.equal(completion(body, body.length, catalog), undefined)
+})
+
+test('suggestions reject stale destinations even with identical visible codes', () => {
+  const { sources, index, goal } = fixture()
+  const query = (work: typeof index) =>
+    completion('goal:', 5, { work, locations: [], profiles: [], channels: [] })
+  const open = menu({ phase: 'closed' }, { type: 'observe', query: query(index) })
+  for (const changed of [
+    workIndex({ ...sources, scope: 'another-checkout' }),
+    workIndex({ ...sources, goals: [{ ...goal, id: goal.id.slice(0, -1) + '2' }] }),
+    workIndex({ ...sources, goals: [] }),
+  ])
+    assert.equal(accept(open, query(changed), 'GOAL-4f780dae'), undefined)
+})
+
+test('inline links preserve Markdown links, URLs, paths and code while cards deduplicate', () => {
+  const { index } = fixture()
+  const ignored =
+    '[ISS-1](https://example.com/EP-1) <https://example.com/SF-S24> https://example.com/(ISS-1) ISS-1.ts @ISS-1 #ISS-1 `ISS-1`'
+  const result = resolveLinks(
+    index,
+    ignored + ' **ISS-1** (' + workLink(repo, 'ISS-1') + ').',
+    [],
+    'markdown',
+  )
+  assert.equal(
+    result.display,
+    ignored + ' **[ISS-1](#factory-work-ISS-1)** ([ISS-1](#factory-work-ISS-1)).',
+  )
+  assert.equal(result.links.length, 1)
+})
+
+test('session autocomplete resolves admitted issue work back to the same channel, never the goal inspector', () => {
+  const { sources, goal, opened } = fixture()
+  const ticket = {
+    id: goal.id,
+    title: 'Check refunds',
+    phase: 'building',
+    boardIssue: 'ISS-1',
+  } as import('../shared/production/contracts.ts').Ticket
+  const index = workIndex({
+    ...sources,
+    tickets: [ticket],
+    openSession: (id) => opened.push('room:' + id),
+  })
+  const items = completion('session:refunds', 15, {
+    profiles: [],
+    channels: [],
+    locations: [],
+    work: index,
+  })
+  assert.deepEqual(items?.items, ['SF-T4f780dae'])
+  const item = resolveLinks(index, 'SF-T4f780dae').links[0]
+  item.open()
+  assert.deepEqual(opened, ['room:' + ticket.id])
+  assert.equal(resolveLinks(index, item.link).links[0], item)
 })

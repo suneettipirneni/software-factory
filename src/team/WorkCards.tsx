@@ -1,4 +1,6 @@
-import { useState } from 'react'
+import { defaultComponents } from 'streamdown'
+import { MessageResponse } from '@/components/ai-elements/message'
+import { createContext, useContext, useState, type ComponentProps } from 'react'
 import {
   ArrowUpRight,
   CalendarDays,
@@ -12,7 +14,13 @@ import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
 import { copy } from '../transcript/copy'
-import { insertLink, shortCode, type WorkIndex, type WorkLink } from './workLinks'
+import {
+  insertLink,
+  resolveLinks,
+  type Suggestion,
+  type WorkIndex,
+  type WorkLink,
+} from './workLinks'
 import type { Selection } from './formatDraft'
 
 const icons = {
@@ -23,13 +31,66 @@ const icons = {
   Sprint: CalendarDays,
 }
 
+// MessageResponse memoizes Markdown by text. Read live destinations through
+// context so a refresh cannot leave a link pointing at an old session.
+const References = createContext<WorkLink[]>([])
+function WorkAnchor(props: ComponentProps<typeof defaultComponents.a>) {
+  const links = useContext(References)
+  const item = links.find(
+    (link) => props.href === '#factory-work-' + link.code && props.children === link.label,
+  )
+  if (!item) return <defaultComponents.a {...props} />
+  return (
+    <button
+      type="button"
+      data-work-code={item.code}
+      title={item.kind + ' · ' + item.title + ' · ' + item.status}
+      className="team-work-code"
+      onClick={item.open}
+    >
+      {props.children}
+    </button>
+  )
+}
+const components = { img: () => null, a: WorkAnchor }
+
+export function WorkMessage({
+  references,
+  ...props
+}: ComponentProps<typeof MessageResponse> & {
+  references?: ReturnType<typeof resolveLinks>
+}) {
+  return (
+    <References.Provider value={references?.links ?? []}>
+      <MessageResponse {...props} components={components}>
+        {references?.display ?? props.children}
+      </MessageResponse>
+    </References.Provider>
+  )
+}
+
+export function WorkOption({ item }: { item: Suggestion }) {
+  const Icon = icons[item.kind]
+  return (
+    <>
+      <Icon className="size-4 shrink-0 text-primary" />
+      <span className="grid min-w-0 text-left">
+        <span className="truncate text-sm font-medium">{item.title}</span>
+        <span className="truncate text-xs text-muted-foreground">
+          {item.kind} · {item.code} · {item.status}
+        </span>
+      </span>
+    </>
+  )
+}
+
 export function WorkCards({ links }: { links: WorkLink[] }) {
   if (!links.length) return null
   return (
     <div className="mt-2 grid w-full max-w-md min-w-0 gap-1.5">
       {links.map((item) => {
         const Icon = icons[item.kind]
-        const label = shortCode(item)
+        const label = item.label
         return (
           <div
             key={item.code}
@@ -45,7 +106,7 @@ export function WorkCards({ links }: { links: WorkLink[] }) {
               <span className="grid min-w-0 flex-1 gap-0.5">
                 <span className="flex flex-wrap items-center gap-x-2 text-xs text-muted-foreground">
                   <span>{item.kind}</span>
-                  <span className="font-mono">{label}</span>
+                  <span className="font-mono wrap-anywhere">{label}</span>
                   <span className="ml-auto capitalize">{item.status}</span>
                   <ArrowUpRight className="size-3.5" />
                 </span>
@@ -113,7 +174,7 @@ export function WorkPicker({
         <Button
           variant="ghost"
           size="icon-sm"
-          title="Link work"
+          title="Link work · Try issue:, session:, goal:, epic: or sprint:"
           aria-label="Link work"
           onMouseDown={(e) => e.preventDefault()}
         >
@@ -144,12 +205,15 @@ export function WorkPicker({
             }
           }}
         />
+        <p className="px-1 text-xs text-muted-foreground">
+          In a message, type <code>issue:</code>, <code>session:</code>, <code>goal:</code>,{' '}
+          <code>epic:</code> or <code>sprint:</code> to search by title or code.
+        </p>
         <div className="max-h-[min(300px,40vh)] overflow-y-auto">
           {!matches.length && (
             <p className="p-3 text-sm text-muted-foreground">No matches in this project.</p>
           )}
           {matches.map((item) => {
-            const Icon = icons[item.kind]
             return (
               <button
                 type="button"
@@ -157,13 +221,7 @@ export function WorkPicker({
                 key={item.code}
                 onClick={() => pick(item)}
               >
-                <Icon className="size-4 shrink-0 text-muted-foreground" />
-                <span className="grid min-w-0">
-                  <span className="truncate text-sm">{item.title}</span>
-                  <span className="truncate text-xs text-muted-foreground">
-                    {item.kind} · {shortCode(item)} · {item.status}
-                  </span>
-                </span>
+                <WorkOption item={{ ...item, code: item.label }} />
               </button>
             )
           })}

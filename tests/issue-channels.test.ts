@@ -1,0 +1,154 @@
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import { comparisonThreads } from '../src/team/comparisonThreads.ts'
+import { channelHistory } from '../src/team/channelHistory.ts'
+import { channelTimeline, workMessages } from '../src/team/workMessages.ts'
+import { reviewItems } from '../src/production/reviews.ts'
+import { createLanding } from '../server/production/lander.ts'
+import type { ProductionState, Ticket, WorkUpdate } from '../shared/production/contracts.ts'
+
+const project = 'local/one'
+const source = {
+  id: 'origin',
+  created: 1,
+  body: 'Private request',
+  author: 'You',
+  channel: '@manager',
+  repo: project,
+}
+function fixture(phase: Ticket['phase'] = 'researching') {
+  const ticket: Ticket = {
+    id: 'one',
+    title: 'Fix payment',
+    source: 'Chat',
+    sources: ['Chat'],
+    verify: 'node --test',
+    claim: 'No double charge',
+    goal: 'Reliable',
+    principle: 'Correct',
+    models: ['a', 'b', 'c', 'd'],
+    base: '0'.repeat(40),
+    phase,
+    conversational: true,
+    boardIssue: 'ISS-7',
+    boardSnapshot: { title: 'Refund once', description: 'Private details' },
+    origins: [
+      {
+        kind: 'team',
+        thread: {
+          root: source.id,
+          selected: source.id,
+          channel: source.channel,
+          messages: [{ id: source.id, created: source.created, author: 'You', body: source.body }],
+        },
+      },
+    ],
+  }
+  const data: ProductionState = {
+    revision: 1,
+    tickets: [ticket],
+    landing: createLanding(),
+    skills: { 'design-principles': 'A', 'project-goals': 'B', 'empirical-research': 'C' },
+    history: [],
+    trials: [],
+  }
+  const links = (posts = [source]) => comparisonThreads(posts, project, data, reviewItems(data))
+  return { data, ticket, links }
+}
+test('the admitted issue gets one room, one handoff and a channel-local decision even after correction', () => {
+  const { data, ticket, links } = fixture('backlog')
+  assert.equal(links().rooms.size, 0)
+  ticket.phase = 'researching'
+  const first = links()
+  assert.equal(first.handoffs.get(source), 'iss-7')
+  assert.equal(first.byRoot.has(source), false)
+  assert.equal(first.timeline.has(source), false)
+  const room = first.rooms.get('iss-7')!
+  assert.equal(first.byRoot.get(room.anchor)?.[0].ticket, ticket)
+  assert.equal(first.timeline.get(room.anchor)?.length, 1)
+  const context = channelHistory(
+    project,
+    room.anchor.channel,
+    [room.anchor],
+    { parents: new Map(), finalReplies: new Map() },
+    undefined,
+    undefined,
+    room,
+  )!
+  assert.match(context, /Refund once/)
+  assert.doesNotMatch(context, /Private/)
+  ticket.phase = 'returned'
+  data.tickets.push({
+    ...ticket,
+    id: 'two',
+    previous: 'one',
+    phase: 'decision',
+    error: 'Which method?',
+  })
+  const corrected = links()
+  assert.equal(corrected.rooms.size, 1)
+  assert.equal(corrected.roomByTicket.has('one'), false)
+  assert.equal(corrected.requests.length, 1)
+  assert.equal(corrected.requests[0].post, corrected.rooms.get('iss-7')?.anchor)
+  assert.equal(corrected.requests[0].question, true)
+  assert.equal(links([{ ...source, body: 'edited' }]).handoffs.size, 0)
+  assert.equal(links([]).rooms.size, 1)
+})
+test('an existing user channel cannot become a steering target and another project cannot reserve its name', () => {
+  const { links } = fixture()
+  const existing = {
+    ...source,
+    id: 'created',
+    author: 'Factory',
+    body: 'Channel created',
+    channel: 'iss-7',
+  }
+  assert.deepEqual([...links([existing, source]).rooms.keys()], ['iss-7-work'])
+  assert.deepEqual([...links([{ ...existing, repo: 'two' }, source]).rooms.keys()], ['iss-7'])
+})
+test('findings share the channel clock, commands stay optional and a stopped turn stops broadcasting activity', () => {
+  const { links, ticket } = fixture()
+  const event = (seq: number, kind: WorkUpdate['kind'], text: string, agent = 'A'): WorkUpdate => ({
+    seq,
+    at: seq + 1,
+    agent,
+    name: agent,
+    role: 'Engineer',
+    stage: 'Research',
+    text,
+    kind,
+  })
+  ticket.turn = { kind: 'building', agents: ['A'] }
+  ticket.worklog = [
+    event(1, 'finding', 'Before'),
+    event(3, 'handoff', 'After', 'B'),
+    event(4, 'finding', 'Before'),
+    event(5, 'action', 'Running'),
+  ]
+  const state = links()
+  const anchor = state.rooms.get('iss-7')!.anchor
+  const message = { ...anchor, id: 'user', author: 'You', body: 'Please clarify', created: 3 }
+  const original = [anchor, message]
+  const rows = channelTimeline(original, state.timeline)
+  assert.deepEqual(
+    rows.map((r) => r.body),
+    [anchor.body, 'Before', 'Please clarify', 'After', 'Running'],
+  )
+  assert.deepEqual(original, [anchor, message])
+  assert.deepEqual(
+    workMessages(ticket, anchor, { ticket: ticket.id, agent: 'B', details: false }).map(
+      (x) => x.author,
+    ),
+    ['B'],
+  )
+  assert.equal(workMessages(ticket, anchor, { ticket: 'old', agent: 'B', details: true }).length, 3)
+  ticket.phase = 'cancelled'
+  assert.deepEqual(
+    channelTimeline(original, state.timeline).map((r) => r.body),
+    ['Before', 'Please clarify', 'After', anchor.body],
+  )
+  assert.equal(
+    workMessages(ticket, anchor, { ticket: ticket.id, agent: '', details: true }).length,
+    4,
+  )
+})

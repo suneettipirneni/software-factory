@@ -1,14 +1,41 @@
-export type Catalog = { profiles: string[]; channels: string[]; locations: string[] }
-export type Completion = { body: string; start: number; end: number; items: string[] }
+import { codeSpans, linkSpans } from './messageSpans.ts'
+import { workSpans, workSuggestions, type WorkIndex, type Suggestion } from './workLinks.ts'
+export type Catalog = {
+  profiles: string[]
+  channels: string[]
+  locations: string[]
+  work?: WorkIndex
+}
+export type Completion = {
+  body: string
+  start: number
+  end: number
+  items: string[]
+  work?: Suggestion[]
+}
 export type Menu =
   | { phase: 'closed' }
   | { phase: 'choosing'; query: Completion; index: number }
   | { phase: 'dismissed'; query: Completion }
 
 export function completion(body: string, end: number, catalog: Catalog): Completion | undefined {
-  const match = /(?:^|\s)([@#][^\s@#]*)$/u.exec(body.slice(0, end))
-  if (!match || end > body.length || /[\p{L}\p{N}_-]/u.test(body.charAt(end))) return
-  if (codeSpans(body).some((span) => span.start <= end - match[1].length && span.end >= end)) return
+  if (end < 0 || end > body.length || /[\p{L}\p{N}_-]/u.test(body.charAt(end))) return
+  const match =
+    /(?:^|\s|[({])([@#][^\s@#]*|(?:issue:|session:|goal:|epic:|sprint:|ISS-|SF-|GOAL-|EP-|SP-)[\p{L}\p{N}_.-]*)$/iu.exec(
+      body.slice(0, end),
+    )
+  if (!match) return
+  const token = match[1]
+  const start = end - token.length
+  if (
+    [...codeSpans(body), ...linkSpans(body)].some((span) => span.start <= start && span.end >= end)
+  )
+    return
+  if (!token.startsWith('@') && !token.startsWith('#')) {
+    const work = catalog.work && workSuggestions(catalog.work, token)
+    if (work?.length) return { body, start, end, items: work.map((item) => item.code), work }
+    return
+  }
   const [prefix, ...letters] = match[1]
   const names = prefix === '@' ? catalog.profiles : catalog.channels
   const filter = letters.join('').toLowerCase()
@@ -33,7 +60,13 @@ export function menu(state: Menu, event: Event): Menu {
       state.query.body === query.body &&
       state.query.end === query.end &&
       state.query.items.length === query.items.length &&
-      query.items.every((item, i) => state.query.items[i] === item)
+      query.items.every(
+        (item, i) =>
+          state.query.items[i] === item &&
+          query.work?.[i].link === state.query.work?.[i].link &&
+          query.work?.[i].title === state.query.work?.[i].title &&
+          query.work?.[i].status === state.query.work?.[i].status,
+      )
     )
       return state
     return { phase: 'choosing', query, index: 0 }
@@ -55,32 +88,14 @@ export function accept(state: Menu, current: Completion | undefined, item: strin
   )
     return
   const { body, start, end } = current
-  const value = item + (body[end] === ' ' ? '' : ' ')
+  const punctuation = /[.,!?:;)\]}\n]/.test(body.charAt(end))
+  const value = item + (body[end] === ' ' || punctuation ? '' : ' ')
+  const caret = start + item.length + (punctuation ? 0 : 1)
   return {
     body: body.slice(0, start) + value + body.slice(end),
-    start: start + item.length + 1,
-    end: start + item.length + 1,
+    start: caret,
+    end: caret,
   }
-}
-
-// Keep backticks in the editable text so selection and copy use journal offsets.
-// An unfinished fence is still code while the author types.
-export function codeSpans(body: string) {
-  const spans = []
-  let opening: RegExpExecArray | undefined
-  for (const run of body.matchAll(/`+/g)) {
-    if (!opening) opening = run
-    else if (opening[0].length === run[0].length) {
-      spans.push({ start: opening.index, end: run.index + run[0].length, kind: 'code' })
-      opening = undefined
-    }
-  }
-  if (opening) {
-    const newline = body.indexOf('\n', opening.index)
-    const end = opening[0].length < 3 && newline >= 0 ? newline : body.length
-    spans.push({ start: opening.index, end, kind: 'code' })
-  }
-  return spans
 }
 
 export function richItems(body: string, catalog: Catalog) {
@@ -112,5 +127,8 @@ export function richItems(body: string, catalog: Catalog) {
     result.push({ start, end: start + token.length, kind })
     start += token.length - 1
   }
+  if (catalog.work)
+    for (const { start, end } of workSpans(catalog.work, body, code))
+      result.push({ start, end, kind: 'work' })
   return result
 }

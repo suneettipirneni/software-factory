@@ -1,5 +1,5 @@
 import { usePersonnel } from './Personnel'
-import { WorkCards } from './WorkCards'
+import { WorkCards, WorkMessage } from './WorkCards'
 import { workIndex, resolveLinks } from './workLinks'
 import { useBoard } from '../board/useBoard'
 import { boardIntent } from '../../shared/boardIntent'
@@ -17,6 +17,12 @@ import { ProjectError, useProjectWork } from '../production/ProjectWork'
 import { ChatGoal, useChatGoal } from './ChatGoal'
 import { confirmation, stopRequest } from '../../shared/production/confirmation'
 import { confirmedGoal, goalOffer, retryOffer } from './goalRequest'
+import { ActivityControls, WorkMessageRow } from './WorkMessageRow'
+import {
+  channelTimeline,
+  type ActivityFilter,
+  type WorkMessage as ActivityMessage,
+} from './workMessages'
 import { ComparisonLinks } from './ComparisonLinks'
 import { FollowReplies } from './FollowReplies'
 import { channelReplies, goalMessages } from './goalMessages'
@@ -228,6 +234,8 @@ export function Team({
   const pendingRequest = inbox.comparisons.requests[0]
   const channel = inbox.location?.channel ?? live?.root.channel ?? 'general'
   const parent = inbox.location?.parent
+  const currentRoom = inbox.comparisons.rooms.get(channel)
+  const issueRoom = currentRoom?.anchor.repo === repo ? currentRoom : undefined
   const [reference, curate] = useState<ReferenceDraft>()
   const [delivery, propose] = useState<ThreadSelection>()
   const [confirmed, configure] = useState<ReturnType<typeof confirmedGoal>>()
@@ -409,6 +417,7 @@ export function Team({
     goals: control.goals,
     tickets: checkout ? workbench.desk.data?.tickets : undefined,
     openBoard: board.open,
+    openSession: workbench.openSession,
     openGoal,
     show,
   })
@@ -575,7 +584,8 @@ export function Team({
     !draft.trimStart().startsWith('@') &&
     !waitingForAnswer &&
     !team.live
-  const links = conversationRoot && inbox.comparisons.byRoot.get(conversationRoot)
+  const workRoot = !parent && issueRoom ? issueRoom.anchor : conversationRoot
+  const links = workRoot && inbox.comparisons.byRoot.get(workRoot)
   const questions = links?.filter(
     ({ ticket }) =>
       leadQuestion(ticket) ||
@@ -604,13 +614,13 @@ export function Team({
     available &&
     !replyingTo &&
     (leadReply || (redirection && ordinary !== leadTarget)) &&
-    (open || respondingToGoal) &&
+    (open || issueRoom || respondingToGoal) &&
     (!draft.trim() || replyTarget.current === leadTarget)
   const suggestEdit =
     available &&
     intent === 'ask' &&
     !replyingTo &&
-    (open || respondingToGoal) &&
+    (open || issueRoom || respondingToGoal) &&
     replyTarget.current === leadTarget
   const manager = redirection ? leadTicket?.crew?.delivery : leadTicket?.crew?.lead
   const leadName = manager?.name.split(/\s+/)[0]
@@ -772,7 +782,10 @@ export function Team({
   }
   // Confirmed goals belong after the operator's reply in the conversation.
   const comparisons = open || pinned ? inbox.comparisons.byMessage : inbox.comparisons.timeline
-  const visible = timeline.filter(
+  const [activityFilter, filterActivity] = useState<ActivityFilter>()
+  const messages: (Update | ActivityMessage)[] =
+    !checkout || pinned ? timeline : channelTimeline(timeline, comparisons, activityFilter)
+  const visible = messages.filter(
     (p) =>
       (search || pinned || !handoffs.receipts.has(p)) &&
       ((search && !relays.echoes.has(p)) ||
@@ -785,6 +798,7 @@ export function Team({
       [
         p.body,
         p.sessionResult,
+        ...('activity' in p ? [p.activity.role, p.activity.stage] : []),
         ...(comparisons.get(p)?.map((link) => link.ticket.title + ' ' + link.label) ?? []),
         p.author,
         p.ci?.name,
@@ -944,6 +958,41 @@ export function Team({
     (ask?.phase === 'ready' && context?.phase === 'unavailable')
   )
   const confirming = useRef<string | undefined>(undefined)
+  // Follow the admission only from the conversation that confirmed it. A
+  // late response must never take the operator out of a new conversation.
+  const [admission, setAdmission] = useState<
+    | { phase: 'idle' }
+    | { phase: 'starting'; key: string; post: string; project: string; follow: boolean }
+  >({ phase: 'idle' })
+  useLayoutEffect(() => {
+    if (admission.phase === 'idle') return
+    if (admission.project !== repo) {
+      setAdmission({ phase: 'idle' })
+      return
+    }
+    const follow = admission.follow && key === admission.key && !filtered
+    const destination = [...inbox.comparisons.handoffs].find(
+      ([source]) => source.repo === repo && source.id === admission.post,
+    )?.[1]
+    if (!destination) {
+      if (admission.follow && !follow) setAdmission({ ...admission, follow: false })
+      return
+    }
+    setAdmission({ phase: 'idle' })
+    if (follow) navigate(destination)
+    toast.success('Work started in #' + destination, { position: 'top-right', duration: 2600 })
+  })
+  function startGoal(goal: NonNullable<typeof chatGoal>, post: TeamPost) {
+    if (goal.issue)
+      setAdmission({ phase: 'starting', key, project: repo, post: post.id, follow: true })
+    return goal.start(confirmedGoal(goal.offer, post), configure).then((id) => {
+      if (!id && goal.issue)
+        setAdmission((current) =>
+          current.phase === 'starting' && current.post === post.id ? { phase: 'idle' } : current,
+        )
+      return id
+    })
+  }
   function respond(choice: 'accept' | 'decline') {
     // Enter can open a review. Only the dialog can authorize a local commit.
     if (choice === 'accept' && chatGoal && !chatGoal.starting) {
@@ -962,8 +1011,7 @@ export function Team({
     if (choice === 'accept' && retry) {
       if (confirming.current === retry.yes.id) return
       confirming.current = retry.yes.id
-      void chatGoal
-        .start(confirmedGoal(chatGoal.offer, retry.yes), configure)
+      void startGoal(chatGoal, retry.yes)
         .then((id) => {
           if (id && rowDraft) team.discardDraft(rowDraft)
         })
@@ -990,7 +1038,7 @@ export function Team({
     sentHere.current = { key, id: post.id }
     selectReply(undefined)
     if (rowDraft) void team.acknowledge(rowDraft)
-    if (choice === 'accept') void chatGoal.start(confirmedGoal(chatGoal.offer, post), configure)
+    if (choice === 'accept') void startGoal(chatGoal, post)
   }
   function send(run?: Plan, channelSend = false) {
     if (localMemory.blocked) return
@@ -1096,6 +1144,7 @@ export function Team({
               relays,
               run.thread?.parent,
               board.board,
+              issueRoom,
             ),
           }
         if (!team.channelSend(root, run)) toast.error('Message posted. The agent could not start.')
@@ -1131,7 +1180,38 @@ export function Team({
     void team.acknowledge(rowDraft)
     return root
   }
-  function row(p: Update, index: number) {
+  function row(p: Update | ActivityMessage, index: number) {
+    if ('activity' in p) {
+      const prior = visible[index - 1]
+      const consecutive =
+        !!prior &&
+        'activity' in prior &&
+        prior.ticket.id === p.ticket.id &&
+        prior.activity.agent === p.activity.agent &&
+        prior.activity.stage === p.activity.stage &&
+        !p.activity.to &&
+        p.created - prior.created < 60000
+      return <WorkMessageRow key={p.id} message={p} links={workLinks} consecutive={consecutive} />
+    }
+    if (p === issueRoom?.anchor)
+      return (
+        <article
+          ref={inbox.location?.focus === p.id ? target : undefined}
+          key={p.id}
+          data-message-id={p.id}
+          aria-label={'Issue work · ' + issueRoom.issue}
+          className="min-w-0 px-3"
+        >
+          <ComparisonLinks
+            issueRoom
+            filter={activityFilter}
+            change={filterActivity}
+            links={comparisons.get(p)}
+            replying={replying ? leadTicket?.id : undefined}
+          />
+        </article>
+      )
+    const handoff = inbox.comparisons.handoffs.get(p)
     const task = p.issue
       ? linkedTask(tasks, repo, p.task)
       : tasks.find((t) => t.id === p.task && t.repo === repo)
@@ -1383,7 +1463,7 @@ export function Team({
     const body = p.guidance?.displayText ?? p.guidance?.text ?? p.body
     const references =
       !mirror && p.repo === repo && !p.github && !p.branch && !p.ci
-        ? resolveLinks(workLinks, body, p.boardLinks)
+        ? resolveLinks(workLinks, body, p.boardLinks, 'markdown')
         : undefined
     const message = (
       <article
@@ -1798,14 +1878,14 @@ export function Team({
           ) : p.github ? (
             <GitHubSource topic={p.github} body={p.body} inspect={inspectGitHub} />
           ) : (
-            <MessageResponse
-              components={components}
+            <WorkMessage
+              references={references}
               mode={work?.following ? 'streaming' : 'static'}
               isAnimating={!!work?.following}
               animated={!reducedMotion && !!work?.following}
             >
-              {references?.display ?? body}
-            </MessageResponse>
+              {body}
+            </WorkMessage>
           )}
           {checkout && !mirror && p.repo === repo && p.author === 'You' && p.skillReceipt && (
             <SkillNotice {...p.skillReceipt} />
@@ -1840,8 +1920,18 @@ export function Team({
               <ArrowUpRight />
             </Button>
           )}
+          {checkout && !mirror && handoff && (
+            <div className="mt-1 flex flex-wrap items-center gap-1 text-xs text-muted-foreground">
+              Follow the team in
+              <Button size="xs" variant="link" className="px-0" onClick={() => navigate(handoff)}>
+                #{handoff} <ArrowUpRight />
+              </Button>
+            </div>
+          )}
           {checkout && !mirror && comparisons.has(p) && (
             <ComparisonLinks
+              filter={activityFilter}
+              change={filterActivity}
               links={comparisons.get(p)}
               replying={replying ? leadTicket?.id : undefined}
               openThread={open ? undefined : jump}
@@ -2161,6 +2251,7 @@ export function Team({
           {channels.map((name) => (
             <Button
               key={name}
+              title={inbox.comparisons.rooms.get(name)?.anchor.body}
               aria-current={name === channel ? 'page' : undefined}
               variant={name === channel ? 'secondary' : 'ghost'}
               onClick={() => navigate(name)}
@@ -2168,7 +2259,10 @@ export function Team({
               <Hash />
               <span className="truncate">{name}</span>
               <ChannelUnread inbox={inbox} channel={name} />
-              {live?.root.channel === name ? (
+              {live?.root.channel === name ||
+              ['researching', 'building'].includes(
+                inbox.comparisons.rooms.get(name)?.ticket.phase ?? '',
+              ) ? (
                 <i />
               ) : team.drafts.some((d) => d.repo === repo && d.channel === name) ? (
                 <small>Draft</small>
@@ -2313,13 +2407,31 @@ export function Team({
                         </PopoverContent>
                       </Popover>
                     ) : (
-                      <ChangingText>{'#' + channel}</ChangingText>
+                      <>
+                        <ChangingText>{'#' + channel}</ChangingText>
+                        {issueRoom && (
+                          <span className="ml-2 text-xs font-normal text-muted-foreground">
+                            {repo.split('/').at(-1)}
+                          </span>
+                        )}
+                      </>
                     )}
                   </h3>
-                  <small title={repo}>
-                    {privateChat && person?.jobTitle ? person.jobTitle + ' · ' : ''}
-                    {repo}
-                  </small>
+                  {issueRoom && !open ? (
+                    <button
+                      type="button"
+                      className="block max-w-full truncate text-left text-xs text-muted-foreground hover:text-foreground hover:underline"
+                      title={'Jump to work · ' + issueRoom.anchor.body}
+                      onClick={() => inbox.visit({ channel, focus: issueRoom.anchor.id })}
+                    >
+                      {issueRoom.ticket.boardSnapshot?.title ?? issueRoom.ticket.title}
+                    </button>
+                  ) : (
+                    <small title={repo}>
+                      {privateChat && person?.jobTitle ? person.jobTitle + ' · ' : ''}
+                      {repo}
+                    </small>
+                  )}
                 </div>
                 {!parent && !privateChat && (
                   <RecentAnswers
@@ -2370,12 +2482,21 @@ export function Team({
                 </label>
               </header>
               {checkout && !(retry && showOffer) && <ProjectError />}
+              {issueRoom && !parent && !filtered && (
+                <div className="border-b px-3 py-1">
+                  <ActivityControls
+                    ticket={issueRoom.ticket}
+                    filter={activityFilter}
+                    change={filterActivity}
+                  />
+                </div>
+              )}
               {board.managing && (
                 <p className="team-banner text-xs" role="status">
                   Checking the board…
                 </p>
               )}
-              {!privateChat && !filtered && !parent && (
+              {!privateChat && !issueRoom && !filtered && !parent && (
                 <OnShift rows={shift.rows} messages={shift.messages} open={jump} />
               )}
               {origin && threadGoal && (
@@ -2980,7 +3101,9 @@ export function Team({
                           ? 'Write a decision or post a thread reply…'
                           : open
                             ? 'Reply or @mention an agent…'
-                            : 'Message #' + channel + ' or @mention an agent…'
+                            : issueRoom && leadTicket
+                              ? 'Ask the team or steer ' + issueRoom.issue + '…'
+                              : 'Message #' + channel + ' or @mention an agent…'
                   }
                   discuss={
                     replying ||
