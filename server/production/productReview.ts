@@ -18,9 +18,10 @@ export async function reviewJourneys(
   const runs = new Set<string>()
   async function inspect(narrow: boolean) {
     let prior: { run: string; summary: string } | undefined
-    let actions = 0
+    let actions = -1
     const incompleteSteps = new Set<string>()
     for (;;) {
+      run.signal.throwIfAborted()
       run.check()
       delete ticket.qaBrowser
       const finding = await journey(
@@ -32,6 +33,7 @@ export async function reviewJourneys(
         narrow,
       )
       run.check()
+      run.signal.throwIfAborted()
       const session = currentSession(ticket)
       if (
         !session ||

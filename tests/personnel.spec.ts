@@ -40,6 +40,7 @@ test('staffing and scoped training use saved people without starting agent work'
   await expect(field).toHaveText('')
   await send('Add ' + name + ' to the project', 'Prioritize')
   await page.getByTitle('Project team').click()
+  await page.getByRole('radio', { name: 'Directory' }).click()
   await expect(page.getByLabel('Assignment for ' + name, { exact: true })).toHaveValue('include')
   await page.getByText('SQLite · Project', { exact: true }).click()
   await expect(
@@ -55,6 +56,7 @@ test('import a personal Markdown skill, find its owner and revoke it', async ({ 
   await page.getByTitle('Team', { exact: true }).click()
   const name = (await page.locator('[data-profile-id="build-api"]').getAttribute('title'))!.slice(8)
   await page.getByTitle('Project team').click()
+  await page.getByRole('radio', { name: 'Directory' }).click()
   const search = page.getByLabel('Find a specialist')
   await search.fill(name + ' Backend engineer')
   await page.getByText('Add skill', { exact: true }).filter({ visible: true }).click()

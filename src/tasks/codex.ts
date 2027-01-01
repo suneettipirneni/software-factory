@@ -103,6 +103,7 @@ export async function run(
   const entries: Entry[] = [...(previous?.entries || []), sessionPrompt(payload.prompt, previous)]
   return {
     job: id,
+    resumedFrom: undefined,
     startedAt: Date.now(),
     lastEvent: Date.now(),
     outcome: 'running' as const,

@@ -116,6 +116,7 @@ test('handoff a team message and prepare an open-ended verification goal', async
   await button(page, 'Performance investigation').click()
   await expect(page.getByLabel('Success criteria')).toHaveValue(/output parity/)
   const dialog = page.getByRole('dialog')
+  await page.getByRole('button', { name: 'Delivery options' }).click()
   const edits = dialog.getByRole('switch', { name: 'Allow Builder to edit this workspace' })
   await expect(edits).not.toBeChecked()
   await expect(dialog.getByText(/Read only · No maximum/)).toBeVisible()
@@ -463,6 +464,7 @@ test('expanding a dialog preserves edits and keyboard dismissal', async ({ page 
 
 test('settings retain nested workspace edits and restore focus', async ({ page }) => {
   await go(page, 'Settings')
+  await page.getByText('Runner & diagnostics', { exact: true }).click()
   const settings = page.getByRole('dialog', { name: 'Settings', exact: true })
   await expect(settings.getByText(/codex-cli test-fixture/)).toBeVisible()
   await settings.getByRole('tab', { name: 'Layout' }).click()

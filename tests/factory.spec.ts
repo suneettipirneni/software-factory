@@ -272,6 +272,7 @@ test('second environment preserves selection and supports motion and transcript 
 })
 test('Codex-only local runner streams through AI SDK, resumes and stops', async ({ page }) => {
   await page.getByTitle('Settings', { exact: true }).click()
+  await page.getByText('Runner & diagnostics', { exact: true }).click()
   await expect(page.getByText(/codex-cli test-fixture/)).toBeVisible()
   await page.keyboard.press('Escape')
   await page.getByLabel('New session').click()
@@ -558,6 +559,7 @@ test('goal revisions create independent sessions and a reviewable audit trail', 
 }) => {
   await page.getByTitle('Goals', { exact: true }).click()
   await page.getByText('New goal', { exact: true }).click()
+  await page.getByRole('button', { name: 'Delivery options' }).click()
   await page.getByRole('button', { name: 'Use standard delivery' }).click()
   await page.getByLabel('Goal title').fill('Verify round trip')
   await page.getByLabel('Desired result').fill('Verify loading')

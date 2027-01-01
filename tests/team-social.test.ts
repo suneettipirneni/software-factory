@@ -189,7 +189,7 @@ test('unassigned, stale, self, foreign or malformed responses preserve work capa
   assert.equal(turn.send('b', { ...reaction, replyTo }).success, false)
   assert.equal(turn.send('a', { ...social, body: 'Changed', replyTo }).success, false)
   for (let i = 0; i < 4; i++)
-    assert.equal(turn.send('work-' + i, { kind: 'progress', body: 'Case ' + i }).success, i < 3)
+    assert.equal(turn.send('work-' + i, { kind: 'progress', body: 'Case ' + i }).success, true)
   assert.ok(turn.send('retry', { ...social, replyTo }).success)
   turn.finish()
 })
@@ -266,4 +266,20 @@ test('Team handoffs offer only journaled notes from the preceding speaker in thi
   assert.deepEqual(discussionParents({ ...next, prompt: 'Nothing' }, store)?.work, [])
   next.session.handoff.channel = 'product'
   assert.equal(discussionParents(next, store), undefined)
+})
+
+test('separate findings can each receive a reaction during one turn without consuming work capacity', () => {
+  const g = goal()
+  const author = assignment(g, 1, 'Lee')
+  for (const body of ['First observation', 'Second observation'])
+    assert.ok(author.send(body, { kind: 'finding', body }).success)
+  author.finish()
+  g.next = 'Tester'
+  const turn = assignment(g, 2, 'Jo')
+  for (const { id } of author.journal)
+    assert.ok(turn.send(id, { ...reaction, replyTo: id }).success)
+  for (let i = 0; i < 6; i++)
+    assert.ok(turn.send('work-' + i, { kind: 'progress', body: 'Case ' + i }).success)
+  turn.finish()
+  assert.equal(turn.journal.length, 8)
 })

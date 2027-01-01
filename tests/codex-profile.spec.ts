@@ -8,6 +8,7 @@ test('settings shows the isolated checkout login command, then clears it after r
   )
   await page.goto('/')
   await page.getByTitle('Settings', { exact: true }).click()
+  await page.getByText('Runner & diagnostics', { exact: true }).click()
   const profile = page.getByLabel('Isolated Codex profile')
   await expect(profile).toContainText('Sign in required')
   await expect(profile.locator('code')).toHaveText(
@@ -28,6 +29,7 @@ test('browser sign-in can be canceled, retried and confirmed without showing CLI
 }) => {
   await page.goto('/')
   await page.getByTitle('Settings', { exact: true }).click()
+  await page.getByText('Runner & diagnostics', { exact: true }).click()
   const profile = page.getByLabel('Isolated Codex profile')
   const login = profile.getByRole('button', { name: 'Sign in with Codex' })
   let calls = 0
@@ -65,6 +67,7 @@ test('Settings identifies shared history and targets only the Factory home', asy
   })
   await page.goto('/')
   await page.getByTitle('Settings', { exact: true }).click()
+  await page.getByText('Runner & diagnostics', { exact: true }).click()
   const section = page.getByLabel('Isolated Codex profile')
   await expect(section).toContainText('Factory profile')
   await expect(section).toContainText('Projects share Codex history')
@@ -98,6 +101,7 @@ test('closing Settings keeps the same callback alive until sign-in finishes', as
   const settings = page.getByTitle('Settings', { exact: true })
   await page.goto('/')
   await settings.click()
+  await page.getByText('Runner & diagnostics', { exact: true }).click()
   const profile = page.getByLabel('Isolated Codex profile')
   try {
     await profile.getByRole('button', { name: 'Sign in with Codex' }).click()
@@ -105,6 +109,7 @@ test('closing Settings keeps the same callback alive until sign-in finishes', as
     await page.keyboard.press('Escape')
     await expect(profile).toHaveCount(0)
     await settings.click()
+    await page.getByText('Runner & diagnostics', { exact: true }).click()
     await expect(profile).toContainText('Finish sign-in')
     expect(attempts).toBe(1)
     await page.keyboard.press('Escape')
@@ -112,6 +117,7 @@ test('closing Settings keeps the same callback alive until sign-in finishes', as
     finish()
     await expect(page.getByText('Signed in to Codex', { exact: true })).toBeVisible()
     await settings.click()
+    await page.getByText('Runner & diagnostics', { exact: true }).click()
     await expect(profile).toContainText('Signed in')
     expect(attempts).toBe(1)
   } finally {
@@ -131,6 +137,7 @@ test('a failed localhost callback can switch to the bundled CLI device flow', as
   )
   await page.goto('/')
   await page.getByTitle('Settings', { exact: true }).click()
+  await page.getByText('Runner & diagnostics', { exact: true }).click()
   const profile = page.getByLabel('Isolated Codex profile')
   await profile.getByRole('button', { name: 'Sign in with Codex' }).click()
   await expect(profile).toContainText('Sign-in not confirmed')

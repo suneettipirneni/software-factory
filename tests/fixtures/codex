@@ -65,6 +65,7 @@ createInterface({input:process.stdin}).on('line',line=>{
  if(method==='model/list')emit({id,result:{data:[{model:'fixture-codex',isDefault:true,supportedReasoningEfforts:[{reasoningEffort:'medium'},{reasoningEffort:'high'},{reasoningEffort:'xhigh'}],defaultReasoningEffort:'medium'}]}})
  if(method==='initialize')emit({id,result:{}})
  if(method==='thread/start'||method==='thread/resume'){
+ if(params.dynamicTools?.some(tool=>tool.type!=='function'))throw Error('Expected canonical function tools')
  boardTool=params.dynamicTools?.some(t=>t.name==="factory_board")
  planTool=params.dynamicTools?.some(t=>t.name==="factory_plan")
  artifacts=params.dynamicTools?.some(t=>t.name==="factory_artifact")

@@ -1,7 +1,9 @@
 .knowledge-tabs {
   display: flex;
-  flex-wrap: wrap;
-  row-gap: 0;
+  overflow-x: auto;
+  min-width: 0;
+  scrollbar-width: thin;
+  white-space: nowrap;
   flex-shrink: 0;
   border-bottom: 1px solid var(--border);
   column-gap: clamp(12px, 3cqw, 26px);
@@ -11,7 +13,8 @@
   padding: 6px 0 12px;
   color: var(--muted-foreground);
   border-bottom: 2px solid transparent;
-  margin-bottom: -1px;
+  flex: none;
+  outline-offset: -2px;
 }
 .knowledge-tabs button:hover,
 .knowledge-tabs [aria-current] {

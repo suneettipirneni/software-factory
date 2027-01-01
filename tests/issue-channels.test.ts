@@ -175,3 +175,60 @@ test('concurrent Team controls distinguish goals even when their titles match', 
     assert.ok(workLabel({ ...first, boardIssue: 'ISS-1' }, action).includes('ISS-1'))
   }
 })
+
+test('issue discussion knows public findings, without private intake or command output', () => {
+  const { ticket, links } = fixture()
+  ticket.worklog = [
+    {
+      seq: 1,
+      at: 1,
+      kind: 'finding',
+      stage: 'Build',
+      name: 'Ben',
+      agent: 'ben',
+      role: 'Builder',
+      text: 'A timeout duplicates drafts.',
+    },
+    {
+      seq: 2,
+      at: 2,
+      kind: 'action',
+      stage: 'Build',
+      name: 'Ben',
+      agent: 'ben',
+      role: 'Builder',
+      text: 'LOCAL_OUTPUT',
+    },
+  ]
+  const room = links().rooms.get('iss-7')!
+  const context = channelHistory(
+    project,
+    room.anchor.channel,
+    [room.anchor],
+    { parents: new Map(), finalReplies: new Map() },
+    undefined,
+    undefined,
+    room,
+  )!
+  assert.match(context, /timeout duplicates drafts/)
+  assert.doesNotMatch(context, /Private request|LOCAL_OUTPUT/)
+})
+
+test('a public chat goal follows its exact board ticket, without rewriting the brief or publishing DMs', () => {
+  const { ticket, data } = fixture()
+  delete ticket.boardIssue
+  delete ticket.boardSnapshot
+  const links = [{ ticket: ticket.id, id: 'ISS-1' }]
+  const lookup = (rows = links, repo = project) =>
+    comparisonThreads([], project, data, [], { project: repo, links: rows }).rooms
+  assert.equal(lookup().size, 0)
+  const origin = ticket.origins![0]
+  if (origin.kind !== 'team') throw Error('Team origin required')
+  origin.thread.channel = 'general'
+  assert.equal(lookup().get('iss-1')?.ticket, ticket)
+  assert.equal(ticket.boardIssue, undefined)
+  assert.equal(lookup(links, 'another').size, 0)
+  assert.equal(lookup([{ id: 'ISS-1', ticket: 'different' }]).size, 0)
+  assert.equal(lookup([...links, { id: 'ISS-2', ticket: ticket.id }]).size, 0)
+  assert.equal(lookup([]).size, 0)
+})

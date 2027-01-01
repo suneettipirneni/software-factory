@@ -1,3 +1,4 @@
+import { projectRoster } from './projectRoster.ts'
 import { specialistProfiles } from './specialistProfiles.ts'
 import type { RecordItem } from '../../shared/contracts.ts'
 import { firstName } from '../../shared/personnel.ts'
@@ -99,15 +100,15 @@ export function colleague(
   }
 }
 
-export function openLibrary(saved?: RecordItem[], workspace?: string): RecordItem[] {
-  if (saved) {
-    if (
-      saved.some((item) => item.kind === 'Agents' && (item.id === 'lead' || item.name === 'Lead'))
-    )
-      return saved
-    return [...saved, { ...lead }]
-  }
-  const agents = addSpecialists([], workspace)
+export function openLibrary(
+  saved?: RecordItem[],
+  workspace?: string,
+  overview?: string[],
+): RecordItem[] {
+  // Even an empty library is an operator decision. Never recreate a retired
+  // lead, or rename an identity referenced by messages, jobs or playbooks.
+  if (saved) return saved
+  const agents = addProfiles([], overview ? projectRoster(overview) : specialistProfiles, workspace)
   const resources = legacyLibrary().filter((item) => item.kind !== 'Agents')
   for (const book of resources) {
     if (book.kind === 'Playbooks' && book.profile)
@@ -118,12 +119,20 @@ export function openLibrary(saved?: RecordItem[], workspace?: string): RecordIte
 
 export function missingSpecialists(rows: RecordItem[]) {
   const used = new Set(rows.map((item) => item.id))
-  return specialistProfiles.filter((profile) => !used.has(profile.id))
+  return specialistProfiles.filter(
+    (profile) =>
+      !used.has(profile.id) &&
+      !rows.some((row) => row.kind === 'Agents' && !row.repo && row.jobTitle === profile.jobTitle),
+  )
 }
 
 export function addSpecialists(rows: RecordItem[], workspace?: string): RecordItem[] {
+  return addProfiles(rows, missingSpecialists(rows), workspace)
+}
+
+function addProfiles(rows: RecordItem[], profiles: typeof specialistProfiles, workspace?: string) {
   const next = [...rows]
-  for (const profile of missingSpecialists(rows)) {
+  for (const profile of profiles) {
     // Simultaneous first opens must propose identical names before either
     // window saves the library. Later hires still get a fresh random name.
     let draw: number | undefined

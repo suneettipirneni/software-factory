@@ -406,6 +406,28 @@ export function openStore(
         .all()
         .map((g) => g.body),
     find,
+    // A desktop can close before the renderer acknowledges the admission.
+    // Materialize only this row. Other pending launches keep their receipts.
+    acknowledgePaused(id: string) {
+      const pending = receipts().find((row) => row.job === id)
+      if (!pending) return
+      if (find(id)?.outcome !== 'paused') throw Error('Session is no longer paused.')
+      const current = (collection('tasks') as LocalState['tasks'] | undefined) ?? []
+      save({ key: 'tasks', value: includeAdmissions(current, [pending]) }, [id])
+    },
+    holdPaused(id: string) {
+      const saved = find(id)
+      if (saved?.outcome !== 'paused' || !saved.owner || saved.owner.supersededBy)
+        throw Error('Session is no longer paused.')
+      db.update(jobs)
+        .set({ owner: { ...saved.owner, manualHold: true } })
+        .where(eq(jobs.id, id))
+        .run()
+    },
+    stopPaused(id: string) {
+      if (find(id)?.outcome === 'paused')
+        db.update(jobs).set({ outcome: 'stopped' }).where(eq(jobs.id, id)).run()
+    },
     start,
     append,
     recover,

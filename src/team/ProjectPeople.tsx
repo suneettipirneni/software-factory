@@ -1,6 +1,15 @@
+import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select'
+import { OrgChart } from './OrgChart'
+import { Input } from '@/components/ui/input'
+import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group'
+import { ProfileRuntime, Profile, ProfileExit } from './Profile'
 import { installed } from '../../shared/production/training'
 import { PersonSkills } from './PersonSkills'
-import { useState } from 'react'
+import { TeamPlanner } from './TeamPlanner'
+import { planTeam, planTransition, startPlan } from './projectTeam'
+import type { Library } from '../workspace/library'
+import { hasActiveWork } from '../../shared/production/contracts'
+import { useLayoutEffect, useRef, useReducer, useState } from 'react'
 import { Users } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { agentRole } from '../../shared/pipelines'
@@ -9,18 +18,61 @@ import { useProjectWork } from '../production/ProjectWork'
 import { Dialog } from '../ui'
 import { Portrait } from '../workspace/Crew'
 
-export function ProjectPeople({ agents }: { agents: RecordItem[] }) {
+type Props = {
+  agents: RecordItem[]
+  library: Library
+  repo: string
+  label?: string
+  request?: { id: string; brief: string }
+  onRequestHandled?: () => void
+}
+export function ProjectPeople(props: Props) {
+  return <People key={props.repo} {...props} />
+}
+
+function People({ agents, library, repo, label, request, onRequestHandled }: Props) {
+  const [state, send] = useReducer(planTransition, startPlan)
+  const [view, changeView] = useState<'chart' | 'directory' | 'generate'>('chart')
   const [open, setOpen] = useState(false)
   const [query, find] = useState('')
   const { desk, run } = useProjectWork()
   const staffing = desk.data?.staffing
-  if (!desk.data) return null
+  const handled = useRef<string | undefined>(undefined)
+  const [replacement, ask] = useState<string>()
+  function preview(brief: string) {
+    if (!desk.data || state.phase === 'saving') return
+    send({ type: 'edit', brief })
+    if (brief.trim())
+      send({ type: 'generate', plan: planTeam(library.data, repo, brief, desk.data) })
+    ask(undefined)
+  }
+  useLayoutEffect(() => {
+    if (
+      !request ||
+      request.id === handled.current ||
+      !desk.data ||
+      desk.project !== repo ||
+      state.phase === 'saving'
+    )
+      return
+    changeView('generate')
+    handled.current = request.id
+    const brief = request.brief.trim()
+    if (brief && state.brief.trim() && brief !== state.brief.trim()) ask(brief)
+    else if (brief && state.phase === 'brief') preview(brief)
+    setOpen(true)
+    onRequestHandled?.()
+    void run({ type: 'read' })
+  })
+  if (!desk.data || desk.project !== repo) return null
   const matching = new Set(
     agents
       .filter((a) =>
         [
           a.name,
           a.jobTitle,
+          a.model ?? 'Codex default',
+          a.effort ?? 'medium',
           agentRole(a),
           ...(a.expertise ?? []),
           ...installed(desk.data?.experience?.skills, a.id).map((skill) => skill.name),
@@ -31,95 +83,187 @@ export function ProjectPeople({ agents }: { agents: RecordItem[] }) {
       )
       .map((a) => a.id),
   )
-  const working =
-    desk.data.tickets.some((t) => t.phase === 'researching' || t.phase === 'building') ||
-    desk.data.trials.some((t) => t.phase === 'running')
+  const priority = (id: string) =>
+    staffing?.included.includes(id) ? 1 : staffing?.excluded.includes(id) ? -1 : 0
+  const people = [...agents].sort((a, b) => priority(b.id) - priority(a.id))
+  const working = hasActiveWork(desk.data)
   return (
     <>
       <Button
         variant="ghost"
-        size="icon-xs"
+        size={label ? 'sm' : 'icon-xs'}
         title="Project team"
-        aria-label="Project team"
+        aria-label={label ?? 'Project team'}
         onClick={() => {
           setOpen(true)
           void run({ type: 'read' })
         }}
       >
         <Users />
+        {label}
       </Button>
       {open && (
-        <Dialog
-          title="Project team"
-          close={() => setOpen(false)}
-          description="Factory matches each goal to available specialists. Prioritize people for this project or leave them off future assignments. You can still message anyone directly."
-        >
-          <input
-            type="search"
-            value={query}
-            onChange={(e) => find(e.target.value)}
-            aria-label="Find a specialist"
-            placeholder="Search by name, job or expertise"
-            className="w-full rounded-md border px-3 py-2 text-sm"
-          />
-          {desk.error && (
-            <p className="text-xs text-warning" role="alert">
-              {desk.error}
-            </p>
-          )}
-          <div className="grid min-h-0 gap-2 overflow-y-auto pr-1">
-            {working && (
-              <p role="status" className="text-xs text-muted-foreground">
-                The current team is working. Change assignments after this run.
-              </p>
-            )}
-            {matching.size === 0 && (
-              <p role="status" className="text-sm text-muted-foreground">
-                No specialists match this search.
-              </p>
-            )}
-            {agents.map((a) => (
-              <div
-                style={matching.has(a.id) ? undefined : { display: 'none' }}
-                key={a.id}
-                className="flex min-w-0 flex-wrap items-center gap-3 border-b py-3 last:border-0"
-              >
-                <Portrait name={agentRole(a)} />
-                <div className="min-w-32 flex-1 text-sm wrap-anywhere">
-                  <strong className="font-medium">{a.name}</strong>{' '}
-                  <span className="text-muted-foreground">· {a.jobTitle ?? agentRole(a)}</span>
-                  <p className="text-xs text-muted-foreground">
-                    {a.expertise?.join(' · ') || 'Generalist'}
+        <ProfileExit.Provider value={() => setOpen(false)}>
+          <Dialog
+            wide
+            title="Project team"
+            close={() => {
+              if (state.phase !== 'saving') {
+                setOpen(false)
+                ask(undefined)
+              }
+            }}
+          >
+            <div className="people-screen min-w-0 min-h-0 overflow-y-auto -mx-1 px-1 pb-1">
+              {desk.error && (
+                <p className="text-xs text-warning" role="alert">
+                  {desk.error}
+                </p>
+              )}
+
+              {working && (view === 'generate' || state.phase !== 'brief') && (
+                <p role="status" className="text-xs text-muted-foreground">
+                  {desk.data.trials.some((t) => t.phase === 'running')
+                    ? 'Preview your team now. Save after the trial ends.'
+                    : 'Saving a team won’t change work already in progress.'}
+                </p>
+              )}
+              {replacement && (
+                <div className="mb-3 grid gap-2 border-b pb-3 text-sm">
+                  <p role="alert">Replace your draft with this chat request?</p>
+                  <p className="max-h-24 overflow-y-auto text-muted-foreground wrap-anywhere">
+                    {replacement}
                   </p>
-                  <PersonSkills person={a} />
+                  <div className="flex flex-wrap gap-2">
+                    <Button size="sm" onClick={() => preview(replacement)}>
+                      Use chat request
+                    </Button>
+                    <Button size="sm" variant="outline" onClick={() => ask(undefined)}>
+                      Keep draft
+                    </Button>
+                  </div>
                 </div>
-                <select
-                  className="rounded-md border bg-background px-2 py-1.5 text-xs"
-                  aria-label={'Assignment for ' + a.name}
-                  value={
-                    staffing?.excluded.includes(a.id)
-                      ? 'exclude'
-                      : staffing?.included.includes(a.id)
-                        ? 'include'
-                        : 'auto'
-                  }
-                  disabled={working || desk.phase === 'writing'}
-                  onChange={(e) =>
-                    void run({
-                      type: 'staff',
-                      id: a.id,
-                      mode: e.currentTarget.value as 'auto' | 'include' | 'exclude',
-                    })
-                  }
-                >
-                  <option value="auto">Auto assign</option>
-                  <option value="include">Prioritize</option>
-                  <option value="exclude">Off project</option>
-                </select>
+              )}
+              <div hidden={!!replacement}>
+                {state.phase === 'brief' && (
+                  <div className="directory-controls">
+                    <ToggleGroup
+                      type="single"
+                      aria-label="Personnel view"
+                      value={view}
+                      onValueChange={(v) => {
+                        if (v === 'chart' || v === 'directory' || v === 'generate') changeView(v)
+                      }}
+                      size="sm"
+                    >
+                      <ToggleGroupItem value="chart">Org chart</ToggleGroupItem>
+                      <ToggleGroupItem value="directory">Directory</ToggleGroupItem>
+                      <ToggleGroupItem value="generate">Build team</ToggleGroupItem>
+                    </ToggleGroup>
+                    {view !== 'generate' && (
+                      <Input
+                        type="search"
+                        value={query}
+                        onChange={(e) => find(e.target.value)}
+                        aria-label="Find a specialist"
+                        placeholder="Name, role, skill or model"
+                      />
+                    )}
+                  </div>
+                )}
+                <div hidden={view !== 'generate' && state.phase === 'brief'}>
+                  <TeamPlanner state={state} send={send} library={library} project={repo} />
+                </div>
+                {state.phase === 'brief' && view !== 'generate' && (
+                  <div className="flex flex-wrap gap-2 justify-between text-xs text-muted-foreground mb-3">
+                    <span>
+                      {query ? matching.size + ' of ' : ''}
+                      {agents.length} people
+                    </span>
+                    <span>
+                      {view === 'directory' && people.some((p) => priority(p.id) === 1)
+                        ? people.filter((p) => priority(p.id) === 1).length + ' prioritized · '
+                        : ''}
+                      {working ? 'Edit individuals after this run' : 'Changes save immediately'}
+                    </span>
+                  </div>
+                )}
+                {state.phase === 'brief' &&
+                  view === 'chart' &&
+                  (matching.size ? (
+                    <OrgChart
+                      people={people.filter((a) => matching.has(a.id))}
+                      tickets={desk.data.tickets}
+                      priority={staffing?.included ?? []}
+                      skills={desk.data.experience?.skills}
+                      excluded={staffing?.excluded ?? []}
+                      manage={(a) => {
+                        find(a.name)
+                        changeView('directory')
+                      }}
+                    />
+                  ) : (
+                    <p>No specialists match this search.</p>
+                  ))}
+                <div hidden={state.phase !== 'brief' || view !== 'directory'} className="mt-4">
+                  {matching.size === 0 && (
+                    <p role="status" className="text-sm text-muted-foreground">
+                      No specialists match this search.
+                    </p>
+                  )}
+                  {people.map((a) => (
+                    <div
+                      style={matching.has(a.id) ? undefined : { display: 'none' }}
+                      key={a.id}
+                      className="flex min-w-0 flex-wrap items-center gap-2 border-b py-3 last:border-0 [&>.agent-face]:size-8"
+                    >
+                      <Profile id={a.id}>
+                        <Portrait name={agentRole(a)} />
+                      </Profile>
+                      <div className="min-w-32 flex-1 text-sm wrap-anywhere">
+                        <strong className="font-medium">{a.name}</strong>{' '}
+                        {a.name !== (a.jobTitle ?? agentRole(a)) && (
+                          <span className="text-muted-foreground">
+                            · {a.jobTitle ?? agentRole(a)}
+                          </span>
+                        )}
+                        <p className="text-xs text-muted-foreground">
+                          {a.expertise?.join(' · ') || 'Generalist'}
+                        </p>
+                        <PersonSkills person={a} />
+                        <ProfileRuntime person={a} />
+                      </div>
+                      <NativeSelect
+                        size="sm"
+                        className="max-w-full"
+                        aria-label={'Assignment for ' + a.name}
+                        value={
+                          staffing?.excluded.includes(a.id)
+                            ? 'exclude'
+                            : staffing?.included.includes(a.id)
+                              ? 'include'
+                              : 'auto'
+                        }
+                        disabled={working || desk.phase === 'writing'}
+                        onChange={(e) =>
+                          void run({
+                            type: 'staff',
+                            id: a.id,
+                            mode: e.currentTarget.value as 'auto' | 'include' | 'exclude',
+                          })
+                        }
+                      >
+                        <NativeSelectOption value="auto">Auto assign</NativeSelectOption>
+                        <NativeSelectOption value="include">Prioritize</NativeSelectOption>
+                        <NativeSelectOption value="exclude">Off project</NativeSelectOption>
+                      </NativeSelect>
+                    </div>
+                  ))}
+                </div>
               </div>
-            ))}
-          </div>
-        </Dialog>
+            </div>
+          </Dialog>
+        </ProfileExit.Provider>
       )}
     </>
   )

@@ -238,6 +238,7 @@ test('Explore every production ticket transition from each reachable phase', () 
     'cancel',
     'fail',
     'restart',
+    'pause',
     'resume',
   ] as const
   const pending = [ticket()]
@@ -262,7 +263,7 @@ test('Explore every production ticket transition from each reachable phase', () 
       pending.push(next)
     }
   }
-  assert.equal(visited.size, 11)
+  assert.equal(visited.size, 12)
 })
 
 test('Audit requires five different runnable mutation cases', () => {

@@ -7,6 +7,7 @@ const { readFileSync, writeFileSync } = require('node:fs')
 const { join } = require('node:path')
 module.exports = async function fix({
   reviewer,
+  builder,
   page,
   button,
   audit,
@@ -35,7 +36,10 @@ module.exports = async function fix({
         ? 'Only discount.mjs and the new discount.md change.'
         : 'Only discount.mjs changes.'),
   )
-  await page.getByRole('checkbox', { name: 'Include reply from ' + reviewer }).click()
+  const selectedReply = page.getByRole('checkbox', { name: 'Include reply from ' + reviewer + ',' })
+  await expect(selectedReply).not.toBeChecked()
+  await selectedReply.click()
+  await expect(selectedReply).toBeChecked()
   await page.locator('.repair-quote').last().scrollIntoViewIfNeeded()
   await audit()
   await shot('08-brief', 'One selected reviewer reply and two acceptance checks')
@@ -138,6 +142,7 @@ module.exports = async function fix({
   await expect(label('Repair context')).not.toContainText('Builder ready')
   await shot('11-context', 'Quoted findings remain separate from the editable goal')
   await context.click()
+  await page.getByRole('button', { name: 'Delivery options' }).click()
   await page.getByRole('combobox', { name: 'Team pipeline' }).click()
   await page.getByRole('option', { name: 'Standard delivery' }).click()
   const edit = page.getByRole('switch', { name: /Allow Builder to edit/ })
@@ -172,6 +177,7 @@ module.exports = async function fix({
     draft.input.repair.replies.map((r) => r.author),
     [reviewer],
   )
+  assert.ok(!draft.input.repair.replies.some((reply) => reply.author === builder))
   assert.deepEqual(await list(), [])
   const choices = await api('projects', { action: 'list' })
   assert.equal(choices.selected, receipt.target)
@@ -509,7 +515,7 @@ module.exports = async function fix({
       ].join('\n'),
     )
     // Enter requests an agent response. This keyboard fixture only posts a code sample.
-    await button('Post').click()
+    await page.getByRole('button', { name: /^Post( only)?$/ }).click()
     const code = page.getByRole('region', { name: 'Code block' }).last()
     await expect(code).toContainText('An oversized rebate')
     await code.focus()

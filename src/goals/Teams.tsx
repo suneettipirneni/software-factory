@@ -200,20 +200,25 @@ function ProjectTeams({ library, launch }: Props) {
         )
       })}
       {remove && (
-        <Dialog title={'Remove ' + remove.name + '?'} close={close}>
+        <Dialog decision title={'Remove ' + remove.name + '?'} close={close}>
           <p>
             {remove.repo === undefined && 'This removes the team from all projects. '}Existing goals
             keep their saved pipeline.
           </p>
           {editor.mode === 'remove' && editor.error && <p role="alert">{editor.error}</p>}
-          <Button
-            variant="destructive"
-            onClick={() => {
-              save(pipelines.filter((t) => t.id !== remove.id))
-            }}
-          >
-            Remove team
-          </Button>
+          <div className="flex justify-end gap-2">
+            <Button variant="outline" onClick={close}>
+              Cancel
+            </Button>
+            <Button
+              variant="destructive"
+              onClick={() => {
+                save(pipelines.filter((t) => t.id !== remove.id))
+              }}
+            >
+              Remove team
+            </Button>
+          </div>
         </Dialog>
       )}
       {draft && (

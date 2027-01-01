@@ -184,6 +184,7 @@ export function MarkdownEditor({
   id,
   limit = 6000,
   preview = false,
+  toolsVisible = true,
   compact = false,
   placeholder = 'Describe the work and how to verify it…',
 }: {
@@ -193,10 +194,12 @@ export function MarkdownEditor({
   id?: string
   limit?: number
   preview?: boolean
+  toolsVisible?: boolean
   compact?: boolean
   placeholder?: string
 }) {
-  const [mode, set] = useState<'write' | 'preview'>(preview && value ? 'preview' : 'write')
+  const [selectedMode, set] = useState<'write' | 'preview'>(preview && value ? 'preview' : 'write')
+  const mode = toolsVisible ? selectedMode : 'write'
   const ref = useRef<HTMLTextAreaElement>(null)
   const [warning, warn] = useState(false)
   function format(tool: (typeof tools)[number]) {
@@ -229,32 +232,34 @@ export function MarkdownEditor({
   }
   return (
     <div className="ticket-editor" data-compact={compact || undefined}>
-      <div className="ticket-tools">
-        <div role="group" aria-label={id ? 'Markdown mode' : label + ' mode'}>
-          <button type="button" aria-pressed={mode === 'write'} onClick={() => set('write')}>
-            Write
-          </button>
-          <button type="button" aria-pressed={mode === 'preview'} onClick={() => set('preview')}>
-            Preview
-          </button>
-        </div>
-        {mode === 'write' && (
-          <div role="group" aria-label={id ? 'Markdown formatting' : label + ' formatting'}>
-            {tools.map((tool) => (
-              <button
-                type="button"
-                key={tool.title}
-                aria-label={tool.title}
-                title={tool.title}
-                onMouseDown={(e) => e.preventDefault()}
-                onClick={() => format(tool)}
-              >
-                <tool.icon size={15} />
-              </button>
-            ))}
+      {toolsVisible && (
+        <div className="ticket-tools">
+          <div role="group" aria-label={id ? 'Markdown mode' : label + ' mode'}>
+            <button type="button" aria-pressed={mode === 'write'} onClick={() => set('write')}>
+              Write
+            </button>
+            <button type="button" aria-pressed={mode === 'preview'} onClick={() => set('preview')}>
+              Preview
+            </button>
           </div>
-        )}
-      </div>
+          {mode === 'write' && (
+            <div role="group" aria-label={id ? 'Markdown formatting' : label + ' formatting'}>
+              {tools.map((tool) => (
+                <button
+                  type="button"
+                  key={tool.title}
+                  aria-label={tool.title}
+                  title={tool.title}
+                  onMouseDown={(e) => e.preventDefault()}
+                  onClick={() => format(tool)}
+                >
+                  <tool.icon size={15} />
+                </button>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
       {mode === 'write' ? (
         <Textarea
           ref={ref}

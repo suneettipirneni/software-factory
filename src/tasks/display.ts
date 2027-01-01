@@ -1,6 +1,7 @@
 import type { Task } from './types'
 export function outcome(t: Task) {
   if (t.stage === 'Done') return t.decision || 'Completed'
+  if (t.outcome === 'paused') return 'Paused'
   const review = t.entries.at(-1)?.sessionReview
   if (review === 'blocked' && !t.following) return 'Blocked'
   if (review === 'stalled' && !t.following) return 'Stalled'

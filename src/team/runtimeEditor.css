@@ -1,0 +1,53 @@
+.person-runtime {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  grid-column: 1 / -1;
+  justify-self: start;
+  width: fit-content;
+  max-width: 100%;
+  min-width: 0;
+  padding: 4px 6px;
+  font-size: 12px;
+  line-height: 16px;
+  white-space: nowrap;
+  border-radius: 5px;
+  color: var(--muted-foreground);
+}
+.person-runtime svg {
+  width: 12px;
+  height: 12px;
+  flex: none;
+}
+.person-runtime:is(:hover, :focus-visible) {
+  background: var(--accent);
+  color: var(--foreground);
+}
+.team-conversation > header .person-runtime {
+  max-width: 32%;
+}
+.profile-runtime-editor {
+  container-type: inline-size;
+  overflow-wrap: anywhere;
+}
+@container (max-width: 350px) {
+  .profile-runtime-editor .runtime-fields {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@container (max-width: 760px) {
+  .team-conversation > header .person-runtime {
+    flex: none;
+    justify-content: center;
+    width: 28px;
+    height: 28px;
+  }
+  .team-conversation > header .person-runtime :is(span, svg:last-child) {
+    display: none;
+  }
+  .team-conversation > header .person-runtime svg {
+    width: 16px;
+    height: 16px;
+  }
+}

@@ -1,3 +1,4 @@
+import './components/ui/formSurface.css'
 import { cn } from 'cn'
 import { type ReactNode, useState } from 'react'
 import { ChevronDown, CodeXml, FileText, Maximize2, Minimize2, X } from 'lucide-react'
@@ -33,16 +34,27 @@ export function Dialog({
   title,
   description,
   wide,
+  initialFocus,
+  decision,
   close,
   children,
 }: {
   title: string
   description?: string
   wide?: boolean
+  initialFocus?: string
+  decision?: boolean
   close: () => void
   children: ReactNode
 }) {
   const [size, resize] = useState<'default' | 'expanded'>('default')
+  const [opener] = useState(() => {
+    if (typeof document === 'undefined') return null
+    const active = document.activeElement
+    // A menu item unmounts as its dialog opens. Return to its persistent trigger.
+    const trigger = active?.closest('[role="menu"]')?.getAttribute('aria-labelledby')
+    return trigger ? document.getElementById(trigger) : active
+  })
   const expanded = size === 'expanded'
   const label = expanded ? 'Restore dialog size' : 'Expand dialog'
   return (
@@ -54,6 +66,24 @@ export function Dialog({
     >
       <DialogContent
         showCloseButton={false}
+        data-decision={decision || undefined}
+        onCloseAutoFocus={(event) => {
+          if (
+            opener instanceof HTMLElement &&
+            opener.isConnected &&
+            document.activeElement === document.body
+          ) {
+            event.preventDefault()
+            opener.focus()
+          }
+        }}
+        onOpenAutoFocus={(event) => {
+          const target = initialFocus && document.getElementById(initialFocus)
+          if (target) {
+            event.preventDefault()
+            target.focus()
+          }
+        }}
         data-workspace-dialog={size}
         {...(description ? {} : { 'aria-describedby': undefined })}
         className={cn(
@@ -68,17 +98,20 @@ export function Dialog({
         {children}
         {/* Keep the first field ahead of the window controls in the focus order. */}
         <div className="dialog-window-actions">
-          <Button
-            type="button"
-            variant="ghost"
-            size="icon-sm"
-            title={label}
-            aria-label={label}
-            onClick={() => resize(expanded ? 'default' : 'expanded')}
-          >
-            {expanded ? <Minimize2 /> : <Maximize2 />}
-          </Button>
-          <DialogClose asChild>
+          {!decision && (
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon-sm"
+              title={label}
+              aria-label={label}
+              onClick={() => resize(expanded ? 'default' : 'expanded')}
+            >
+              {expanded ? <Minimize2 /> : <Maximize2 />}
+            </Button>
+          )}
+          {/* Retire the old press target so DialogContent can block a repeat across decisions. */}
+          <DialogClose key={decision ? 'decision' : 'dialog'} asChild>
             <Button type="button" variant="ghost" size="icon-sm" title="Close" aria-label="Close">
               <X />
             </Button>

@@ -255,3 +255,28 @@ test('a live viewer keeps its steps while a peer rotates journeys', () => {
   sessions.release(id)
   assert.throws(() => sessions.read(target, () => ticket), /no longer available/)
 })
+
+test('research previews are simultaneous, private to their run and separate from acceptance', () => {
+  const sessions = qaSessions(project)
+  const second = crypto.randomUUID()
+  const acceptance = crypto.randomUUID()
+  const preview = { ...ticket.qaBrowser!, comparison: true as const }
+  const research: Ticket = {
+    ...ticket,
+    phase: 'researching',
+    comparisonBrowsers: [preview, { ...preview, run: second, candidate: 1 }],
+    qaBrowser: { ...ticket.qaBrowser!, run: acceptance, live: false },
+  }
+  sessions.publish(id, acceptance, { ...request, image: 'accepted', live: false })
+  sessions.publish(id, run, request, true)
+  sessions.publish(id, second, { ...request, candidate: 1, image: 'other' }, true)
+  assert.equal(sessions.read(target, () => research).image, 'start')
+  assert.throws(() => sessions.read(target, () => ({ ...research, phase: 'failed' })))
+  assert.throws(() => sessions.read({ ...target, project: 'other' }, () => research))
+  sessions.endComparison(run)
+  assert.throws(() => sessions.read(target, () => research))
+  assert.equal(sessions.read({ ...target, run: second }, () => research).image, 'other')
+  sessions.release(id)
+  assert.throws(() => sessions.read({ ...target, run: second }, () => research))
+  assert.equal(sessions.read({ ...target, run: acceptance }, () => research).image, 'accepted')
+})

@@ -1,11 +1,16 @@
-import { expect } from '@playwright/test'
+import { expect, type Page } from '@playwright/test'
 import { join, resolve } from 'node:path'
 import { mkdir, mkdtemp, realpath, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { startFactory } from '../server/service'
 import { test } from './fixtures/workspace'
 
-test('fresh startup connects Welcome to the live checkout, picker and Team', async ({
+async function openWelcome(page: Page) {
+  await page.getByRole('button', { name: 'Views', exact: true }).click()
+  await page.getByRole('menuitem', { name: 'Welcome', exact: true }).click()
+}
+
+test('chat startup connects Views to Welcome, the live checkout and picker', async ({
   page,
   baseURL,
 }) => {
@@ -15,6 +20,7 @@ test('fresh startup connects Welcome to the live checkout, picker and Team', asy
   })
   const { cwd } = await info.json()
   await page.goto('/')
+  await openWelcome(page)
   const welcome = page.locator('.welcome')
   await expect(welcome.getByRole('heading', { name: 'Software Factory' })).toBeVisible()
   await expect(welcome.getByTitle(cwd)).toContainText('Current')
@@ -38,15 +44,19 @@ test('pinned sessions bypass Welcome, and the startup preference can be reversed
   page,
 }) => {
   await page.goto('/')
+  const chat = page.getByLabel('Team message', { exact: true })
+  await expect(chat).toBeVisible()
+  await openWelcome(page)
   const check = page.getByLabel('Show welcome on startup')
-  await expect(check).toBeChecked()
+  await expect(check).not.toBeChecked()
+  await check.check()
   await page.reload()
-  await expect(page.locator('.floor')).toBeVisible({ timeout: 15000 })
-  await page.getByTitle('Welcome', { exact: true }).click()
+  await expect(chat).toBeVisible()
+  await openWelcome(page)
   await check.uncheck()
   await page.goto('/')
-  await expect(page.locator('.floor')).toBeVisible({ timeout: 15000 })
-  await page.getByTitle('Welcome', { exact: true }).click()
+  await expect(chat).toBeVisible()
+  await openWelcome(page)
   await check.check()
   await page.goto('/')
   await expect(check).toBeChecked()
@@ -59,6 +69,7 @@ test('checkout list failures can be retried without leaving Welcome', async ({ p
     route.fulfill({ status: 503, json: { error: 'List unavailable' } }),
   )
   await page.goto('/')
+  await openWelcome(page)
   const welcome = page.locator('.welcome')
   await expect(welcome.getByRole('alert')).toHaveText('List unavailable')
   await page.unroute('**/api/projects')
@@ -70,6 +81,7 @@ test('only live recent checkouts are offered and a cancelled switch cannot hijac
   page,
 }) => {
   await page.goto('/')
+  await openWelcome(page)
   await expect(page.locator('.welcome-checkout')).toBeVisible()
   const root = new URLSearchParams(new URL(page.url()).hash.slice(1)).get('root')
   await page.evaluate(
@@ -92,6 +104,7 @@ test('only live recent checkouts are offered and a cancelled switch cannot hijac
     }),
   )
   await page.goto('/')
+  await openWelcome(page)
   const rows = page.locator('.welcome-checkout')
   await expect(rows).toHaveCount(3)
   await expect(rows.nth(1)).toHaveAttribute('title', '/sample/b')
@@ -138,15 +151,16 @@ test('checkout rows open the selected Team once and ordinary picker switches kee
     await writeFile(join(child, 'package.json'), '{}')
     server = await startFactory(directory, 0, rendererDir, resolve('tests/fixtures/codex'))
     await page.goto(server.url)
+    await openWelcome(page)
     const welcome = page.locator('.welcome')
     await welcome.getByTitle(directory, { exact: true }).click()
     await expect(page.getByLabel('Team message', { exact: true })).toBeVisible()
-    await page.getByTitle('Welcome', { exact: true }).click()
+    await openWelcome(page)
     await welcome.getByTitle(child).click()
     await expect(page.getByLabel('Team message', { exact: true })).toBeVisible()
     await expect(page).toHaveURL(/workspace=[a-f0-9]{24}/)
     expect(page.url()).not.toContain('team=')
-    await page.getByTitle('Welcome', { exact: true }).click()
+    await openWelcome(page)
     await expect(welcome.getByTitle(child)).toContainText('Current')
     await expect(welcome.locator('.welcome-intro')).toContainText('booking')
     await welcome.getByRole('button', { name: 'Open checkout…' }).click()
@@ -154,7 +168,7 @@ test('checkout rows open the selected Team once and ordinary picker switches kee
       .getByRole('dialog', { name: 'Projects & worktrees' })
       .getByTitle(directory, { exact: true })
       .click()
-    await expect(page.locator('.floor')).toBeVisible({ timeout: 15000 })
+    await expect(page.getByLabel('Team message', { exact: true })).toBeVisible()
     expect(page.url()).not.toContain('workspace=')
   } finally {
     await page.close()

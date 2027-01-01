@@ -54,12 +54,19 @@
   width: 130px;
 }
 .settings-body [role='tabpanel'] {
-  min-height: min(172px, 28dvh);
+  min-height: min(200px, 32dvh);
 }
 [data-slot='dialog-content'] .settings-body [data-slot='tabs'] {
   gap: 2px;
 }
 @media (max-width: 520px) {
+  .settings-body [role='tablist'] {
+    height: auto;
+  }
+  .settings-body [role='tab'],
+  .settings-body .preference button:not([role='switch']) {
+    min-height: 38px;
+  }
   .settings-body .preference:has(button:not([role='switch'])) {
     flex-wrap: wrap;
     gap: 7px;
@@ -85,4 +92,26 @@
   .settings-body [role='tablist']:has([role='tab']:nth-child(4)) [role='tab'] {
     min-height: 32px;
   }
+}
+
+.settings-diagnostics {
+  border-top: 1px solid var(--border);
+  margin-top: 8px;
+}
+.settings-diagnostics summary {
+  cursor: pointer;
+  padding: 14px 3px 4px;
+  font-size: 13px;
+  font-weight: 500;
+}
+.settings-diagnostics summary::marker {
+  color: var(--muted-foreground);
+}
+.settings-diagnostics summary span:last-child {
+  float: right;
+  color: var(--muted-foreground);
+  font-weight: 400;
+}
+.settings-diagnostics[open] summary {
+  padding-bottom: 14px;
 }

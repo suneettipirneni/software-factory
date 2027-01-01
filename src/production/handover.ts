@@ -14,7 +14,15 @@ export function reviewSummary(ticket: Ticket) {
       e.exitCode === 0 &&
       !e.regression,
   )
-  if (reviews.length !== 2 || reviews[0].model === reviews[1].model) return
+  if (reviews.length !== 2) return
+  if (ticket.independentSessions) {
+    if (
+      ![2, 3].every((slot) =>
+        reviews.some((r) => r.reviewerSlot === slot && r.model === ticket.models[slot]),
+      )
+    )
+      return
+  } else if (reviews[0].model === reviews[1].model) return
   const counts = reviews.map((review) => Number(review.output.match(/^[ℹ#] pass (\d+)\s*$/m)?.[1]))
   const [count] = counts
   return count && count === counts[1]

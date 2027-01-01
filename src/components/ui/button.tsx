@@ -36,6 +36,21 @@ const buttonVariants = cva(
   },
 )
 
+// Content controls (profile names, message rows and cards) own their layout.
+function Pressable({ className, type = 'button', ...props }: React.ComponentProps<'button'>) {
+  return (
+    <button
+      type={type}
+      data-slot="pressable"
+      className={cn(
+        'cursor-pointer focus-visible:outline-2 focus-visible:outline-ring disabled:cursor-not-allowed disabled:opacity-50',
+        className,
+      )}
+      {...props}
+    />
+  )
+}
+
 function Button({
   className,
   variant = 'default',
@@ -59,4 +74,4 @@ function Button({
   )
 }
 
-export { Button, buttonVariants }
+export { Button, buttonVariants, Pressable }

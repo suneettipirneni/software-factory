@@ -1,5 +1,5 @@
 import type { useCodexProfile } from './useCodexProfile'
-import { CodexProfile } from './CodexProfile'
+import { CodexProfile, profileLabels } from './CodexProfile'
 import { ComputerAccess } from './ComputerAccess'
 import { FactoryUpdate } from './FactoryUpdate'
 import { AppWindow, Boxes, Copy, Layers, Monitor, RefreshCw, SlidersHorizontal } from 'lucide-react'
@@ -79,42 +79,6 @@ export function Settings({
   return (
     <Dialog title="Settings" wide close={close}>
       <div className="settings-body">
-        <RunnerStatus tasks={tasks} online={available} />
-        <RunnerNotice runner={runner} />
-        <div className="settings-runtime">
-          <Monitor size={15} />
-          <div className="min-w-0 flex-1">
-            <strong>{info?.version || 'Local runner'}</strong>
-            <code title={info?.cwd}>
-              {info?.cwd || 'Run pnpm run factory to connect the local Codex CLI.'}
-            </code>
-          </div>
-          {info && (
-            <Button
-              variant="ghost"
-              size="icon-sm"
-              title="Copy workspace path"
-              aria-label="Copy workspace path"
-              onClick={copy}
-            >
-              <Copy />
-            </Button>
-          )}
-          {info && !runner.error && info.runnerStatus?.phase !== 'unavailable' && (
-            <Button
-              variant="ghost"
-              size="icon-sm"
-              title="Recheck Codex"
-              aria-label="Recheck Codex"
-              disabled={runner.pending}
-              onClick={runner.retry}
-            >
-              <RefreshCw className={runner.pending ? 'motion-safe:animate-spin' : ''} />
-            </Button>
-          )}
-        </div>
-        {info && !runner.error && <CodexProfile key={info.cwd} {...profile} />}
-        <FactoryUpdate />
         <Tabs defaultValue="floor" key={computer && info?.checkoutId ? 'desktop' : 'browser'}>
           <TabsList className="w-full" aria-label="Settings categories">
             <TabsTrigger value="floor">
@@ -204,6 +168,54 @@ export function Settings({
             </TabsContent>
           )}
         </Tabs>
+        <details className="settings-diagnostics">
+          <summary>
+            <span>Runner &amp; diagnostics</span>{' '}
+            <span>
+              {info && !runner.error && profile.state.phase !== 'signed-in'
+                ? 'Codex · ' + profileLabels[profile.state.phase]
+                : available
+                  ? 'Codex online'
+                  : 'Offline'}
+            </span>
+          </summary>
+          <RunnerStatus tasks={tasks} online={available} />
+          <RunnerNotice runner={runner} />
+          <div className="settings-runtime">
+            <Monitor size={15} />
+            <div className="min-w-0 flex-1">
+              <strong>{info?.version || 'Local runner'}</strong>
+              <code title={info?.cwd}>
+                {info?.cwd || 'Run pnpm run factory to connect the local Codex CLI.'}
+              </code>
+            </div>
+            {info && (
+              <Button
+                variant="ghost"
+                size="icon-sm"
+                title="Copy workspace path"
+                aria-label="Copy workspace path"
+                onClick={copy}
+              >
+                <Copy />
+              </Button>
+            )}
+            {info && !runner.error && info.runnerStatus?.phase !== 'unavailable' && (
+              <Button
+                variant="ghost"
+                size="icon-sm"
+                title="Recheck Codex"
+                aria-label="Recheck Codex"
+                disabled={runner.pending}
+                onClick={runner.retry}
+              >
+                <RefreshCw className={runner.pending ? 'motion-safe:animate-spin' : ''} />
+              </Button>
+            )}
+          </div>
+          {info && !runner.error && <CodexProfile key={info.cwd} {...profile} />}
+          <FactoryUpdate />
+        </details>
       </div>
     </Dialog>
   )

@@ -7,7 +7,7 @@ import {
   MessagesSquare,
 } from 'lucide-react'
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible'
-import { Button } from '@/components/ui/button'
+import { Button, Pressable } from '@/components/ui/button'
 import { Portrait } from '../workspace/Crew'
 import { sessionCode } from '../../shared/sessionCode'
 import { taskRole } from '../tasks/identity'
@@ -92,13 +92,13 @@ export function OnShift({
 
 export function QuotedNote({ note, open }: Props & { note: Update }) {
   return (
-    <button type="button" className="quoted-note" onClick={() => open(note)}>
+    <Pressable type="button" className="quoted-note" onClick={() => open(note)}>
       <CornerDownRight size={13} />
       <strong>{note.author}</strong>
       <span className="truncate">
         <InlineExcerpt text={note.body} />
       </span>
-    </button>
+    </Pressable>
   )
 }
 

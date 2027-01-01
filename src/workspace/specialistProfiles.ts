@@ -145,4 +145,11 @@ export const specialistProfiles: Specialist[] = [
     expertise: ['Test automation', 'Continuous integration', 'Flaky tests'],
     body: 'Reproduce intermittent failures in isolated runs. Check test ordering, fixture cleanup and asynchronous waits. When permitted, add a deterministic regression test and repeat the suite.',
   },
+  {
+    role: 'Builder',
+    id: 'build-desktop',
+    jobTitle: 'Desktop engineer',
+    expertise: ['Electron', 'Tauri', 'Packaging', 'Window lifecycle', 'Native integration'],
+    body: 'Trace the renderer, native process and storage boundary. Validate startup, recovery and shutdown in the packaged app. Keep local access scoped.',
+  },
 ]

@@ -1,6 +1,6 @@
 import { sessionCode } from '../../shared/sessionCode.ts'
 import { taskRole } from '../tasks/identity.ts'
-import { ArrowDown, ArrowUp, GripVertical, LayoutDashboard, Radio } from 'lucide-react'
+import { ArrowDown, ArrowUp, LayoutDashboard, Radio } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Switch } from '@/components/ui/switch'
 import { Field, FieldLabel } from '@/components/ui/field'
@@ -36,52 +36,52 @@ export function DeskControls({ layout, save }: ReturnType<typeof useLayout>) {
         Customize workspace
       </Button>
       {open && (
-        <Dialog
-          title="Customize workspace"
-          close={() => toggle(false)}
-          description="Set the app density and arrange the factory sidebar."
-        >
-          <div className="flex flex-col gap-3">
-            {layout.order.map((item, i) => (
-              <div key={item} className="flex gap-2 items-center">
-                <GripVertical aria-hidden className="size-4 text-muted-foreground" />
-                <Field orientation="horizontal">
-                  <FieldLabel htmlFor={'widget-' + i}>{item}</FieldLabel>
-                  <Switch
-                    id={'widget-' + i}
-                    disabled={item === 'Sessions'}
-                    checked={!layout.hidden.includes(item)}
-                    onCheckedChange={(v) =>
-                      save({
-                        ...layout,
-                        hidden: v
-                          ? layout.hidden.filter((n) => n !== item)
-                          : [...layout.hidden, item],
-                      })
-                    }
-                  />
-                </Field>
-                <Button
-                  size="icon-xs"
-                  variant="ghost"
-                  aria-label={'Move ' + item + ' up'}
-                  disabled={!i}
-                  onClick={() => move(i, -1)}
-                >
-                  <ArrowUp />
-                </Button>
-                <Button
-                  size="icon-xs"
-                  variant="ghost"
-                  aria-label={'Move ' + item + ' down'}
-                  disabled={i === layout.order.length - 1}
-                  onClick={() => move(i, 1)}
-                >
-                  <ArrowDown />
-                </Button>
-              </div>
-            ))}
-            <Field orientation="horizontal">
+        <Dialog title="Customize workspace" close={() => toggle(false)}>
+          <div className="flex flex-col gap-3 max-sm:[&_button:not([role=switch])]:min-h-10">
+            <div className="divide-y">
+              <h3 className="text-xs font-medium text-muted-foreground pb-2">Sidebar widgets</h3>
+              {layout.order.map((item, i) => (
+                <div key={item} className="flex gap-1 items-center py-1">
+                  <Field orientation="horizontal">
+                    <FieldLabel htmlFor={'widget-' + i}>{item}</FieldLabel>
+                    <Switch
+                      id={'widget-' + i}
+                      disabled={item === 'Sessions'}
+                      checked={!layout.hidden.includes(item)}
+                      onCheckedChange={(v) =>
+                        save({
+                          ...layout,
+                          hidden: v
+                            ? layout.hidden.filter((n) => n !== item)
+                            : [...layout.hidden, item],
+                        })
+                      }
+                    />
+                  </Field>
+                  <Button
+                    size="icon"
+                    className="max-sm:w-10"
+                    variant="ghost"
+                    aria-label={'Move ' + item + ' up'}
+                    disabled={!i}
+                    onClick={() => move(i, -1)}
+                  >
+                    <ArrowUp />
+                  </Button>
+                  <Button
+                    size="icon"
+                    className="max-sm:w-10"
+                    variant="ghost"
+                    aria-label={'Move ' + item + ' down'}
+                    disabled={i === layout.order.length - 1}
+                    onClick={() => move(i, 1)}
+                  >
+                    <ArrowDown />
+                  </Button>
+                </div>
+              ))}
+            </div>
+            <Field orientation="horizontal" className="max-sm:min-h-8">
               <Switch
                 id="agents-visible"
                 checked={layout.crew}
@@ -89,7 +89,7 @@ export function DeskControls({ layout, save }: ReturnType<typeof useLayout>) {
               />
               <FieldLabel htmlFor="agents-visible">Show agent desk</FieldLabel>
             </Field>
-            <Field orientation="horizontal">
+            <Field orientation="horizontal" className="max-sm:min-h-8">
               <Switch
                 id="compact"
                 checked={layout.compact}
@@ -97,7 +97,7 @@ export function DeskControls({ layout, save }: ReturnType<typeof useLayout>) {
               />
               <FieldLabel htmlFor="compact">Compact editor layout</FieldLabel>
             </Field>
-            <div className="flex justify-between">
+            <div className="flex justify-between border-t pt-3">
               <Button variant="ghost" onClick={() => save(defaults)}>
                 Restore defaults
               </Button>

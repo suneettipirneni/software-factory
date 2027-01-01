@@ -18,6 +18,10 @@ export function verificationGuide(task: string, role: 'plan' | 'build' | 'review
         : 'Map each high-risk requirement to an observable result and a cheap way to disprove it. Prioritize one end-to-end critical journey with recovery.',
     'Prefer small behavioral checks over assertions about source text, snapshots of internals or mocks that restate the code. Identify redundant or slow tests without deleting checks. During iteration use relevant fast checks, supported caches and safe independent parallelism. Measure before claiming a speedup. Preserve every required final command and its exact evidence.',
   ]
+  if (/\b(?:redesign|visual|styling|typography|look and feel|polish)\b/i.test(task))
+    guidance.push(
+      'Treat the visible result as the primary deliverable. Compare the original and revised designs at the same size and state. Identify the hierarchy, spacing, typography and interaction details that improve or regress. For app-wide work inventory shared and custom surfaces, check representative short and long content, and account for exceptions. Passing functional tests alone cannot establish visual quality. Distinguish observed renders from code inspection, and report any missing visual evidence.',
+    )
   if (rules || shared)
     guidance.push(
       'State an invariant that must hold after every operation. Where practical generate a deterministic mix of boundary inputs and action sequences against an independent simple model. Retain the replay seed and smallest failing trace. Distinguish sampled coverage from proof.',

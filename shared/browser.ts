@@ -15,7 +15,7 @@ export const operation = z
       'reload',
       'goto',
     ]),
-    x: z.number().int().min(0).max(1279).optional(),
+    x: z.number().int().min(0).max(1439).optional(),
     y: z.number().int().min(0).max(879).optional(),
     text: z.string().max(2000).optional(),
   })

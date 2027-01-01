@@ -159,7 +159,11 @@ function Inspector({
         </Button>
         <div className="qa-location">
           <ShieldCheck size={14} aria-label="Isolated preview" />
-          <span>{session.narrow ? '390px · ' + build : 'Build ' + build}</span>
+          <span>
+            {session.narrow
+              ? (session.comparison ? '320px · ' : '390px · ') + build
+              : 'Build ' + build}
+          </span>
           <ChevronRight aria-hidden size={12} />
           <DialogDescription title={ticket.title}>{ticket.title}</DialogDescription>
         </div>
@@ -309,7 +313,11 @@ function Inspector({
             <p>
               <strong>{tester ?? 'QA'}</strong>
               {!session.verdict &&
-                (session.narrow ? ' · Testing edge cases at 390px' : ' · Desktop QA')}
+                (session.narrow
+                  ? session.comparison
+                    ? ' · 320px preview'
+                    : ' · Testing edge cases at 390px'
+                  : ' · Desktop QA')}
               {session.verdict && <span data-verdict={session.verdict}> · {session.verdict}</span>}
               {session.summary && <> — {session.summary}</>}
               {session.layout && (
@@ -325,17 +333,27 @@ function Inspector({
   )
 }
 
-export function QaBrowser({ ticket, inline = false }: { ticket: Ticket; inline?: boolean }) {
+export function QaBrowser({
+  ticket,
+  inline = false,
+  preview,
+}: {
+  ticket: Ticket
+  inline?: boolean
+  preview?: Session
+}) {
   const {
     desk: { project },
   } = useProjectWork()
   const [open, setOpen] = useState(false)
-  const qa = ticket.qaBrowser
+  const qa = preview ?? ticket.qaBrowser
   if (!project || !qa) return null
   const stale = reviewPhase(ticket) === 'stale'
   const session = {
     ...qa,
-    live: qa.live && ticket.phase === 'building',
+    live:
+      qa.live &&
+      (ticket.phase === 'building' || (!!qa.comparison && ticket.phase === 'researching')),
     ...(stale && { verdict: undefined, summary: undefined }),
   }
   return (
@@ -345,9 +363,17 @@ export function QaBrowser({ ticket, inline = false }: { ticket: Ticket; inline?:
           <button
             type="button"
             className="qa-thumbnail-trigger"
-            aria-label={session.live ? 'Watch QA' : 'QA browser'}
+            aria-label={
+              session.comparison
+                ? 'Watch QA · ' + (session.tester ?? 'Team')
+                : session.live
+                  ? 'Watch QA'
+                  : 'QA browser'
+            }
             aria-description={
-              session.narrow ? 'Only the 390px phone layout has a replay.' : undefined
+              session.narrow && !session.comparison
+                ? 'Only the 390px phone layout has a replay.'
+                : undefined
             }
           >
             <QaThumbnail

@@ -1,0 +1,179 @@
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import { openLibrary, legacyLibrary } from '../src/workspace/agentProfiles.ts'
+import { planTeam, planTransition, selection, startPlan } from '../src/team/projectTeam.ts'
+import { teamMembers, staffProject } from '../shared/production/staffing.ts'
+import { checkCrew } from '../shared/production/routing.ts'
+import { productionRequest, type ProductionState } from '../shared/production/contracts.ts'
+import { dispatch } from '../server/production/operations.ts'
+import { createLanding } from '../server/production/lander.ts'
+import { changeLibrary } from '../src/workspace/libraryChanges.ts'
+
+const project = 'local/checkout'
+const brief = 'Build a native mobile app for iOS and Android with backend authentication.'
+const revision = 4
+test('matches an existing crew, replaces only priorities and keeps existing people and exclusions', () => {
+  const rows = openLibrary()
+  const staffing = { included: ['build-infra'], excluded: ['review-api'] }
+  const plan = planTeam(rows, project, brief, { revision, staffing })
+  const { crew, hires } = selection(plan)
+  assert.deepEqual(hires, [])
+  assert.deepEqual(crew.builders.map((b) => b.id).sort(), ['build-api', 'build-mobile'])
+  assert(!plan.options.reviewer.some((row) => row.person.id === 'review-api'))
+  const state: ProductionState = {
+    revision,
+    staffing,
+    skills: { 'design-principles': '', 'project-goals': '', 'empirical-research': '' },
+    tickets: [],
+    trials: [],
+    history: [],
+    landing: createLanding(),
+  }
+  const action = { type: 'prioritizeTeam' as const, crew }
+  assert(productionRequest.safeParse({ project, revision, action }).success)
+  assert.throws(
+    () =>
+      dispatch(
+        { ...state, staffing: { ...staffing, excluded: ['build-api'] } },
+        action,
+        '',
+        () => '',
+      ),
+    /off project/,
+  )
+  assert.equal(
+    dispatch(state, action, '', () => ''),
+    undefined,
+  )
+  assert.deepEqual(state.staffing, {
+    included: teamMembers(crew).map((p) => p.id),
+    excluded: ['review-api'],
+  })
+  assert.deepEqual(
+    staffProject(rows, 'Deploy a Docker container', [], state.staffing)
+      .builders.map((p) => p.id)
+      .sort(),
+    ['build-api', 'build-mobile'],
+  )
+  assert.equal(state.tickets.length, 0)
+})
+test('legacy teams can add project-local specialists without copying other projects or saving the bench', () => {
+  const library = legacyLibrary()
+  library.push({
+    ...library[0],
+    id: 'foreign',
+    repo: 'local/other',
+    expertise: ['SwiftUI', 'backend'],
+  })
+  const before = structuredClone(library)
+  const plan = planTeam(library, project, brief, { revision })
+  assert.deepEqual(library, before)
+  assert(!plan.options.first.some((c) => c.person.id === 'foreign'))
+  const { crew, hires } = selection(plan)
+  assert(hires.some((p) => p.jobTitle === 'Mobile engineer'))
+  assert(hires.every((h) => h.repo === project && teamMembers(crew).some((p) => p.id === h.id)))
+  assert.throws(() => checkCrew(crew, library, project), /changed/)
+  const saved = changeLibrary(
+    library,
+    project,
+    { action: 'hireTeam', expected: library, hires },
+    Date.now(),
+  )
+  checkCrew(crew, saved, project)
+  assert.throws(() => checkCrew(crew, saved, 'local/other'), /changed/)
+  assert.equal(saved.length, library.length + hires.length)
+  assert.deepEqual(selection(planTeam(saved, project, brief, { revision })).hires, [])
+})
+test('preview edits reject duplicate, wrong role, incomplete teams, stale results and double saves', () => {
+  const library = openLibrary()
+  const plan = planTeam(library, project, brief, { revision })
+  const generate = { type: 'generate' as const, plan }
+  assert.equal(planTransition(startPlan, generate), startPlan)
+  const editing = planTransition(startPlan, { type: 'edit', brief })
+  const ready = planTransition(editing, generate)
+  assert.equal(ready.phase, 'preview')
+  function second(id: string) {
+    return planTransition(ready, { type: 'pick', duty: 'second', id })
+  }
+  assert.equal(second(plan.picks.first!.person.id), ready)
+  assert.equal(second(plan.picks.tester!.person.id), ready)
+  const adjusted = second('')
+  assert(adjusted.phase === 'preview')
+  assert.equal(selection(adjusted.plan).crew.builders.length, 1)
+  const save = { type: 'save' as const, token: 1, context: plan.context, library }
+  const empty = planTransition(adjusted, { type: 'pick', duty: 'first', id: '' })
+  assert.equal(planTransition(empty, save), empty)
+  assert.equal(planTransition(adjusted, { ...save, library: library.slice() }), adjusted)
+  assert.equal(planTransition(adjusted, { ...save, context: 'different priorities' }), adjusted)
+  assert.equal(planTransition(adjusted, { type: 'refresh', previous: plan, plan }), adjusted)
+  const saving = planTransition(adjusted, save)
+  assert.equal(saving.phase, 'saving')
+  assert.equal(planTransition(saving, save), saving)
+  assert.equal(planTransition(saving, { type: 'saved', token: 0 }), saving)
+  const failed = planTransition(saving, { type: 'failed', token: 1, error: 'stale' })
+  assert.equal(failed.phase, 'failed')
+  assert.equal(failed.brief, brief)
+  assert.equal(planTransition(failed, save), failed)
+  assert.equal(planTransition(saving, { type: 'saved', token: 1 }), startPlan)
+})
+
+test('progress alone keeps a plan current, changed skills invalidate it, and manual choices survive a refresh', () => {
+  const library = openLibrary()
+  const data = {
+    revision,
+    experience: {
+      preferences: [],
+      stack: [],
+      stacks: [],
+      tools: [],
+      flows: [],
+      landed: 0,
+      skills: [
+        {
+          id: 'domain',
+          agent: 'build-infra',
+          scope: 'project' as const,
+          name: 'Oceanography',
+          guide: 'Verify wave models.',
+          source: 'user' as const,
+        },
+      ],
+    },
+  }
+  const brief = 'Compare oceanography readings'
+  const plan = planTeam(library, project, brief, data)
+  assert.equal(plan.picks.first?.person.id, 'build-infra')
+  const changed = planTeam(library, project, brief, { ...data, revision: revision + 1 })
+  assert.equal(changed.context, plan.context)
+  const edited = planTransition(
+    { phase: 'preview', brief, plan },
+    { type: 'pick', duty: 'second', id: '' },
+  )
+  assert(edited.phase === 'preview')
+  const refresh = planTeam(library, project, brief, { revision: revision + 2 })
+  assert.notEqual(refresh.context, plan.context)
+  const updated = planTransition(edited, { type: 'refresh', previous: edited.plan, plan: refresh })
+  assert(updated.phase === 'preview')
+  assert(!updated.plan.picks.second)
+  assert.notEqual(updated.plan.picks.first?.person.id, 'build-infra')
+  const newDraft = planTransition(updated, { type: 'edit', brief: 'Something else' })
+  assert.equal(
+    planTransition(newDraft, { type: 'refresh', previous: updated.plan, plan }),
+    newDraft,
+  )
+})
+
+test('an existing team can add a desktop engineer alongside its frontend engineer', () => {
+  const brief =
+    'A packaged Electron desktop app with a TypeScript workspace and a React chat frontend.'
+  const existing = openLibrary().filter((a) => a.id !== 'build-desktop')
+  const { crew, hires } = selection(planTeam(existing, project, brief, { revision }))
+  assert.deepEqual(crew.builders.map((p) => p.jobTitle).sort(), [
+    'Desktop engineer',
+    'Frontend engineer',
+  ])
+  assert.ok(hires.some((h) => h.jobTitle === 'Desktop engineer'))
+  const available = selection(planTeam(openLibrary(), project, brief, { revision }))
+  assert.equal(available.hires.length, 0)
+  assert.ok(available.crew.builders.some((b) => b.id === 'build-desktop'))
+})

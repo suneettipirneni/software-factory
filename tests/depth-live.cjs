@@ -76,6 +76,7 @@ test('duplicate lines cannot oversell',()=>assert.throws(()=>reserve({a:3},[{sku
       .fill(
         'Success returns a fresh inventory with duplicate lines deducted cumulatively. Never mutate stock, even on a later failure.\nThrow RangeError for unknown or inherited SKUs, overselling, or quantities other than positive safe integers.\nAdd regression tests covering both behaviors and keep original tests passing.',
       )
+    await page.getByRole('button', { name: 'Delivery options' }).click()
     assert.equal(await page.getByLabel('Team pipeline').innerText(), 'Automatic review')
     await page.getByRole('switch', { name: /Allow Builder to edit/ }).click()
     await click('Start goal')

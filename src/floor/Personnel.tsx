@@ -49,6 +49,42 @@ export function Personnel(props: Props) {
   )
 }
 
+// An operator rolls in to type, shifts toward the test panel and pulls
+// back to present a review. Coordinates are relative to their own desk.
+const offsets = {
+  idle: [0, 0],
+  Planning: [-0.09, -0.09],
+  Building: [0, 0.105],
+  Testing: [0.15, -0.055],
+  Review: [0, -0.19],
+} as const
+
+export function deskMotion(home: Vector3, yaw: number) {
+  type Phase = keyof typeof offsets | 'away'
+  let phase: Phase = 'idle'
+  const position = home.clone()
+  const target = home.clone()
+  const sin = Math.sin(yaw)
+  const cos = Math.cos(yaw)
+  return (stage: Task['stage'] | undefined, away: boolean, dt: number, moving: boolean) => {
+    // Read the current assignment each frame. A new stage supersedes
+    // unfinished travel, and an excursion always owns the actor until return.
+    const next: Phase = away
+      ? 'away'
+      : !stage || stage === 'Done' || stage === 'Queued'
+        ? 'idle'
+        : stage
+    if (phase !== next) {
+      phase = next
+      const [side, forward] = offsets[phase === 'away' ? 'idle' : phase]
+      target.set(home.x + cos * side + sin * forward, home.y, home.z - sin * side + cos * forward)
+    }
+    if (!moving || away || position.distanceToSquared(target) < 0.000001) position.copy(target)
+    else position.lerp(target, 1 - Math.exp(-7 * Math.min(dt, 0.1)))
+    return position
+  }
+}
+
 function Teammate({
   office,
   person,
@@ -89,7 +125,16 @@ function Teammate({
     [hat, travel],
   )
   const at = useMemo(() => new Vector3(...workstation({ zone, index })), [zone, index])
-  const chosen = selected === agent.id || (!!task && person.tasks.some((t) => t.id === task.id))
+  const roll = useMemo(() => deskMotion(at, facing(zone, index)), [at, zone, index])
+  const assignment = task && person.tasks.find((t) => t.id === task.id && t.repo === task.repo)
+  const session = assignment?.id
+  useLayoutEffect(() => {
+    if (session === undefined) return
+    return () => {
+      delete canvas.dataset.worker
+    }
+  }, [canvas, session])
+  const chosen = selected === agent.id || !!assignment
   const seed = index + departments.indexOf(zone) * 11
   const animate = useMemo(
     () => deskPose(bot, seat, seed, facing(zone, index), zone),
@@ -103,26 +148,29 @@ function Teammate({
     const trip = office.actors.get(agent.id)
     const location = actor.current.position
     const pose = trip && excursionPose(trip)
+    const desk = roll(assignment?.stage, !!pose, dt, moving)
+    seat.position.copy(desk)
     if (pose) {
       const { x, z } = pose
       location.set(x, 0, z)
-    } else location.copy(at)
+    } else location.copy(desk)
     const away = trip && trip.distance > 0
     actor.current.userData.activity = away
       ? trip.phase === 'visiting'
         ? trip.activity
         : trip.phase
       : 'desk'
-    animate(camera.position, location, chosen && !away, moving, Math.min(0.1, dt), t, active)
+    const presenting = selected === agent.id || assignment?.stage === 'Review'
+    animate(camera.position, location, presenting && !away, moving, Math.min(0.1, dt), t, active)
     travel.update(trip, pose, moving ? Math.min(dt, 0.14) : 0, t)
-    if (task && chosen) {
-      const tag = [task.stage, location.x, location.z].join(':')
+    if (assignment) {
+      const tag = [assignment.stage, location.x, location.z].join(':')
       if (gl.domElement.dataset.worker !== tag) gl.domElement.dataset.worker = tag
     }
   }, -1.2)
   return (
     <>
-      <primitive object={seat} position={at} />
+      <primitive object={seat} />
       <group
         ref={actor}
         name={'person-' + agent.id}

@@ -62,3 +62,10 @@ test('a rejected dispatch leaves the last saved revision available for correctio
     revision: draft.revision,
   })
 })
+
+test('a draft session label cannot be submitted as agent context', () => {
+  const saved = draftInput.parse({ ...draft.input, sessionLabel: { repo: 'local', id: 147 } })
+  assert.deepEqual(saved.sessionLabel, { repo: 'local', id: 147 })
+  assert.equal(goalInput.safeParse(saved).success, false)
+  assert.equal(goalInput.safeParse(draft.input).success, true)
+})

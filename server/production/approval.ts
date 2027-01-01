@@ -2,13 +2,41 @@ import { reviewPhase } from '../../shared/production/productReview.ts'
 import { createHash } from 'node:crypto'
 import { sharedPatch } from '../../shared/production/candidates.ts'
 import { type ProductionState, type Ticket } from '../../shared/production/contracts.ts'
-import { moveTicket } from '../../shared/production/workflow.ts'
+import { moveTicket, sameSkills, taskSkills } from '../../shared/production/workflow.ts'
 import { acceptanceReport, testedChanges } from './acceptance.ts'
 import { fastForwardApproval, requireHead, syntheticCommit } from './landerGit.ts'
 
 export function eligibleForApproval(state: ProductionState, ticket: Ticket): boolean {
+  const { queue } = state.landing
+  if (queue[0]?.id !== ticket.id) return false
+  if (queue.length === 1) return verified(state, ticket, queue[0])
+  // Only fully reviewed Team work gets individual delivery. Mixed/manual
+  // queues retain their existing batch receipts and approval protocol.
+  return (
+    new Set(queue.map((q) => q.id)).size === queue.length &&
+    queue.every((item) => {
+      const row = state.tickets.find((t) => t.id === item.id)
+      return (
+        row &&
+        !row.manualLanding &&
+        (row === ticket || !row.approval) &&
+        row.crew?.quality &&
+        row.productReviewRequired &&
+        reviewPhase(row) === 'passed' &&
+        row.skills &&
+        sameSkills(row.skills, taskSkills(state.skills, row)) &&
+        verified(state, row, item)
+      )
+    })
+  )
+}
+
+function verified(
+  state: ProductionState,
+  ticket: Ticket,
+  item: ProductionState['landing']['queue'][number],
+) {
   const { landing } = state
-  const [item] = landing.queue
   const { result } = ticket
   if (
     ticket.conversational !== true ||
@@ -18,7 +46,6 @@ export function eligibleForApproval(state: ProductionState, ticket: Ticket): boo
     ticket.phase !== 'queued' ||
     !state.tickets.includes(ticket) ||
     landing.phase !== 'idle' ||
-    landing.queue.length !== 1 ||
     landing.active ||
     landing.tip ||
     landing.command ||
@@ -106,12 +133,34 @@ export function approve(cwd: string, state: ProductionState, ticket: Ticket, com
     throw Error('Stale approval. Refresh this change.')
   const { branch } = approval
   fastForwardApproval(cwd, item, branch, commit, scope(ticket, branch))
+  // The human approved the head only. Preserve every other winning patch
+  // as a draft. No evidence or preview can be reused against the new base.
+  for (const next of state.landing.queue.slice(1)) {
+    const peer = state.tickets.find((t) => t.id === next.id)!
+    moveTicket(peer, 'expire')
+    const reason = 'The project changed after another approval. Recheck this draft before merging.'
+    ;(peer.attempts ??= []).push({
+      stage: 'Revalidation',
+      error: reason,
+      result: peer.result,
+      candidate: peer.acceptance?.candidate,
+    })
+    peer.error = reason
+    delete peer.approval
+    delete peer.acceptance
+    delete peer.result
+    delete peer.productReview
+    delete peer.qaBrowser
+    delete peer.comparisonBrowsers
+    delete peer.preview
+  }
   moveTicket(ticket, 'land')
   ticket.handover = { commit, branch }
   delete ticket.approval
   state.landing = {
     ...state.landing,
     phase: 'landed',
+    returned: [...state.landing.returned, ...state.landing.queue.slice(1)],
     base: commit,
     branch,
     queue: [],

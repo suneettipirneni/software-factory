@@ -1,3 +1,4 @@
+import { issueExchanges } from '../../shared/production/issueExchanges.ts'
 import type { Ticket, WorkUpdate } from '../../shared/production/contracts.ts'
 import type { ComparisonLink } from './comparisonThreads.ts'
 import type { Update } from './feed.ts'
@@ -9,27 +10,15 @@ export type WorkMessage = Update & { activity: WorkUpdate; ticket: Ticket; origi
 // Derive links from the ticket on every read. A trimmed, stale or ambiguous
 // target cannot transfer its conversation to another message.
 export function workConversation(log: WorkUpdate[]) {
-  const index = new Map<number, WorkUpdate | null>()
-  for (const row of log) index.set(row.seq, index.has(row.seq) ? null : row)
+  const { unique: index, parents } = issueExchanges(log)
   const originals = new Map<WorkUpdate, WorkUpdate>()
   const reactions = new Map<WorkUpdate, NonNullable<Update['reactions']>>()
   const targets = new Set<WorkUpdate>()
-  const responded = new Set<string>()
   const rows = log.filter((row) => {
     if (index.get(row.seq) !== row) return false
     if (row.kind !== 'reaction' && row.kind !== 'reply' && row.kind !== 'social') return true
-    const original = row.replyTo !== undefined && index.get(row.replyTo)
-    if (
-      !original ||
-      original.replyTo !== undefined ||
-      (original.kind !== 'finding' && original.kind !== 'handoff') ||
-      original.seq >= row.seq ||
-      original.agent === row.agent
-    )
-      return false
-    const key = JSON.stringify([original.seq, row.agent, row.kind])
-    if (responded.has(key)) return false
-    responded.add(key)
+    const original = parents.get(row)
+    if (!original) return false
     targets.add(original)
     if (row.kind !== 'reaction') {
       originals.set(row, original)
@@ -112,9 +101,10 @@ export function channelTimeline(
   // Put issue sign-off after the evidence that informed it.
   const time = (row: Update) => {
     const ticket = index.get(row)?.[0]?.ticket
-    if (ticket?.boardIssue && (ticket.phase === 'building' || ticket.phase === 'researching'))
+    const inRoom = ticket && (ticket.boardIssue || row.id === 'issue-session-' + ticket.id)
+    if (inRoom && (ticket.phase === 'building' || ticket.phase === 'researching'))
       return Math.min(row.created, (ticket.worklog?.[0]?.at ?? row.created) - 1)
-    return ticket?.boardIssue && ticket.phase !== 'researching' && ticket.phase !== 'building'
+    return inRoom && ticket.phase !== 'researching' && ticket.phase !== 'building'
       ? (ticket.worklog?.at(-1)?.at ?? row.created)
       : row.created
   }

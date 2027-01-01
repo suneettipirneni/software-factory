@@ -7,6 +7,7 @@ import { Choice } from '../ui'
 import { connected, request } from './storage'
 import { reasoning, type ModelChoice, type Runtime } from '../../shared/models'
 
+const loading = 'Loading Codex models…'
 const automatic = 'Codex default'
 export function AgentRuntime({
   value,
@@ -19,7 +20,7 @@ export function AgentRuntime({
 }) {
   const [models, set] = useState<ModelChoice[]>([])
   const [state, status] = useState(
-    connected ? 'Loading Codex models…' : 'Offline · Enter a Codex model ID or leave blank.',
+    connected ? loading : 'Offline · Enter a Codex model ID or leave blank.',
   )
   const [key, retry] = useState(0)
   useEffect(() => {
@@ -45,7 +46,7 @@ export function AgentRuntime({
   const supported = choice?.efforts.length ? choice.efforts : reasoning.options
   const effort = value.effort || 'medium'
   const invalid = !supported.includes(effort)
-  useEffect(() => onInvalidChange(invalid), [onInvalidChange, invalid])
+  useEffect(() => onInvalidChange(invalid || state === loading), [onInvalidChange, invalid, state])
   function select(id: string) {
     const model = id === automatic ? undefined : id
     const selected = models.find((m) => (model ? m.id === model : m.default))
@@ -75,6 +76,7 @@ export function AgentRuntime({
           ) : (
             <Input
               aria-label="Codex model"
+              disabled={state === loading}
               placeholder={automatic}
               maxLength={128}
               value={value.model || ''}
@@ -103,7 +105,10 @@ export function AgentRuntime({
             size="icon-xs"
             type="button"
             title="Reload models"
-            onClick={() => retry(key + 1)}
+            onClick={() => {
+              status(loading)
+              retry(key + 1)
+            }}
           >
             <RotateCw />
           </Button>

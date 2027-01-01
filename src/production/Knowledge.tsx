@@ -1,7 +1,8 @@
 import type { RecordItem } from '../../shared/contracts'
 import { MemoryPage } from './MemoryPage'
 import { Experience } from './Experience'
-import { Button } from '@/components/ui/button'
+import { useLayoutEffect, useRef } from 'react'
+import { Button, Pressable } from '@/components/ui/button'
 import { WorkspacePage } from '@/components/ui/workspace'
 import { ShieldCheck, Plus } from 'lucide-react'
 import { useProjectWork, ProjectError } from './ProjectWork'
@@ -13,9 +14,19 @@ import './production.css'
 
 export function KnowledgeTabs() {
   const { desk, visit } = useProjectWork()
+  const nav = useRef<HTMLElement>(null)
+  useLayoutEffect(() => {
+    const bar = nav.current
+    const tab = bar?.querySelector<HTMLElement>('[aria-current]')
+    if (!bar || !tab || bar.scrollWidth <= bar.clientWidth) return
+    const bounds = bar.getBoundingClientRect()
+    const selected = tab.getBoundingClientRect()
+    if (selected.left < bounds.left || selected.right > bounds.right)
+      bar.scrollLeft += selected.left - bounds.left - (bounds.width - selected.width) / 2
+  }, [desk.screen, !!desk.data])
   if (!desk.data) return <ProjectError />
   return (
-    <nav aria-label="Knowledge" className="knowledge-tabs">
+    <nav ref={nav} aria-label="Knowledge" className="knowledge-tabs">
       {(
         [
           ['Work', 'References'],
@@ -25,7 +36,7 @@ export function KnowledgeTabs() {
           ['Trials', 'Skill trials'],
         ] as const
       ).map(([screen, label]) => (
-        <button
+        <Pressable
           type="button"
           key={screen}
           disabled={desk.phase === 'writing'}
@@ -37,7 +48,7 @@ export function KnowledgeTabs() {
           onClick={() => visit(screen)}
         >
           {label}
-        </button>
+        </Pressable>
       ))}
     </nav>
   )

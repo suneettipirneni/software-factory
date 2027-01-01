@@ -95,10 +95,7 @@ export function reviewItems(data?: ProductionState): ReviewItem[] {
   if (
     !landingPause(data) &&
     queue.length &&
-    !(
-      queue.length === 1 &&
-      tickets.some((t) => t.id === queue[0].id && t.approval && t.phase === 'queued')
-    )
+    !tickets.some((t) => t.id === queue[0].id && t.approval && t.phase === 'queued')
   ) {
     const count = queue.length
     const action =

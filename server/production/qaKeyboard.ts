@@ -1,14 +1,14 @@
 import type { Frame, Page } from 'playwright-core'
 
 // A single physical hold. The active element can change between keydowns.
-export async function holdEnter(page: Page) {
+export async function holdKey(page: Page, key: 'Enter' | 'Escape') {
   try {
     for (let n = 0; n < 6; n++) {
-      await page.keyboard.down('Enter')
+      await page.keyboard.down(key)
       await page.waitForTimeout(n === 0 ? 340 : 55)
     }
   } finally {
-    await page.keyboard.up('Enter')
+    await page.keyboard.up(key)
   }
 }
 
@@ -39,7 +39,7 @@ export async function checkFocusTransfer(page: Page, app: Frame, name: () => Pro
   })
   try {
     if (!(await probe.evaluate((read) => typeof read === 'function'))) return
-    await holdEnter(page)
+    await holdKey(page, 'Enter')
     if ((await probe.evaluate((read) => read?.())) === true) return label
   } finally {
     await probe.dispose()

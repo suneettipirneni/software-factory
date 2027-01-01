@@ -23,6 +23,7 @@ import { builderCheckout, waitingBuilder } from './builderCheckout.ts'
 import { workingTree } from './workingTree.ts'
 import { repairReview } from './repairChanges.ts'
 import { verifyRepairDecisions } from './repairApproval.ts'
+import { projectOverview } from './projectOverview.ts'
 import { repairQuery } from '../shared/repairChanges.ts'
 import { deliveryRequest } from '../shared/repairDelivery.ts'
 import { deliverRepair } from './repairDelivery.ts'
@@ -30,7 +31,13 @@ import { repairs, assertRepairCheckout } from './repairs.ts'
 import { branchReview } from './branchReview.ts'
 import { github } from './github.ts'
 import { ciQueueRevision, ciLaunch, verifyCiLaunch, type GitHubReader } from './ciLaunch.ts'
-import { startRequest, stateChange, steerRequest } from '../shared/contracts.ts'
+import {
+  pauseRequest,
+  resumeRequest,
+  startRequest,
+  stateChange,
+  steerRequest,
+} from '../shared/contracts.ts'
 import { loopRequest, sameGoalInput } from '../shared/loops.ts'
 import { createServer } from 'node:http'
 import { renderer } from './renderer.ts'
@@ -55,6 +62,16 @@ export async function startFactory(
   const setup = checkoutSetup()
   const steeringReceipts = new WeakMap<object, Map<string, MemoryReceipt>>()
   const contexts = new Map<string, ReturnType<typeof workspaceRuntime>>()
+  let desktopState: 'initial' | 'hidden' | 'visible' = 'initial'
+  function restore(runtime: ReturnType<typeof workspaceRuntime>) {
+    if (status.phase !== 'ready' || closed || desktopState !== 'visible') return 0
+    try {
+      return runtime.resumeAfterShutdown()
+    } catch (error) {
+      console.warn('Session recovery deferred.', error)
+      return 0
+    }
+  }
   async function context(id: string) {
     const dir = await scopes.checkout(id)
     if (closed) throw Error('Workspace closed.')
@@ -65,6 +82,7 @@ export async function startFactory(
         Number(host.split(':')[1]),
       ])
       contexts.set(id, runtime)
+      restore(runtime)
     }
     runtime.check()
     return runtime
@@ -149,6 +167,13 @@ export async function startFactory(
           throw Error('Request is too large.')
       }
       const body = JSON.parse(raw)
+      if (
+        desktopState === 'hidden' &&
+        ['/api/start', '/api/resume', '/api/goals', '/api/production'].includes(url) &&
+        body.action?.type !== 'read' &&
+        body.action !== 'list'
+      )
+        throw Error('Reopen Factory to continue.')
       const scope = String(req.headers['x-factory-workspace'] || 'root')
       if (!/^(root|[a-f0-9]{24})$/.test(scope)) throw Error('Unknown workspace')
       const pin = req.headers['x-factory-root']
@@ -429,10 +454,13 @@ export async function startFactory(
           }
           const result = storage.compareAndSave(input, expected)
           if (result.phase === 'conflict') res.writeHead(409)
+          else if (input.key === 'team') runtime.production.channelChanged()
           res.end(JSON.stringify(result))
           return
         }
         const { data: snapshot, revisions } = storage.readWorkspace()
+        if (snapshot.library === undefined)
+          res.setHeader('X-Factory-Overview', JSON.stringify(projectOverview(cwd)))
         res.setHeader('X-Factory-Revisions', JSON.stringify(revisions))
         res.end(JSON.stringify(snapshot))
         return
@@ -571,10 +599,26 @@ export async function startFactory(
         res.end(JSON.stringify(loops.handle(body, verified)))
         return
       }
+      if (url === '/api/pause') {
+        guard()
+        res.end(JSON.stringify(runner.pause(pauseRequest.parse(body).id)))
+        return
+      }
+      if (url === '/api/resume') {
+        guard()
+        requireRunner()
+        const { id, requestId } = resumeRequest.parse(body)
+        res.end(JSON.stringify(runner.resume(id, requestId, project)))
+        return
+      }
       const job = runner.find(body.id)
       if (url === '/api/info') {
         const key = identity(cwd)
-        if (body.refresh === true) status = await probe.check(true)
+        if (body.refresh === true) {
+          const unavailable = status.phase !== 'ready'
+          status = await probe.check(true)
+          if (unavailable) for (const c of contexts.values()) restore(c)
+        }
         res.end(
           JSON.stringify({
             project,
@@ -669,7 +713,7 @@ export async function startFactory(
         const handoff = input.session?.handoff
         const status =
           handoff && access === 'read-only'
-            ? deliveryContext(storage.readProduction(project), handoff.channel)
+            ? deliveryContext(runtime.production.conversationState(), handoff.channel)
             : ''
         const lifecycle =
           !id && !side && access === 'workspace-write'
@@ -780,6 +824,7 @@ export async function startFactory(
   if (!addr || typeof addr === 'string') throw Error('Missing local address')
   host = '127.0.0.1:' + addr.port
   const clock = setInterval(() => {
+    if (desktopState === 'hidden') return
     for (const [id, c] of contexts) {
       try {
         c.check()
@@ -806,6 +851,24 @@ export async function startFactory(
         runtime.check()
         return true
       })?.[1].cwd
+    },
+    pauseForShutdown() {
+      if (closed || desktopState === 'hidden') return
+      desktopState = 'hidden'
+      try {
+        for (const runtime of contexts.values()) runtime.pauseForShutdown()
+      } catch (error) {
+        desktopState = 'visible'
+        for (const runtime of contexts.values()) restore(runtime)
+        throw error
+      }
+    },
+    resumeAfterShutdown() {
+      if (closed || desktopState === 'visible') return 0
+      desktopState = 'visible'
+      let count = 0
+      for (const runtime of contexts.values()) count += restore(runtime)
+      return count
     },
     busy: () =>
       [...contexts.values()].some(

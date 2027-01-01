@@ -79,7 +79,8 @@ import './goals.css'
 
 type GoalSeed = Pick<Goal, 'title' | 'instructions' | 'checks' | 'source' | 'visualReview'>
 type GoalEditor =
-  | { phase: 'idle' | 'browsing' }
+  | { phase: 'idle'; savedDraftId?: string }
+  | { phase: 'browsing' }
   | { phase: 'locating'; requestId: string }
   | { phase: 'editing'; draft?: GoalDraft; kit?: GoalSeed; team?: string }
 
@@ -208,6 +209,7 @@ export function Goals({
           <GoalDrafts
             key={connection.project}
             view={editor.phase === 'locating' ? 'idle' : editor.phase}
+            savedDraftId={editor.phase === 'idle' ? editor.savedDraftId : undefined}
             onOpenChange={(open) => setEditor({ phase: open ? 'browsing' : 'idle' })}
             project={connection.project}
             edit={(draft) => setEditor({ phase: 'editing', draft })}
@@ -601,7 +603,7 @@ export function Goals({
           seed={editor.kit}
           control={control}
           connection={connection}
-          close={() => setEditor({ phase: 'idle' })}
+          close={() => setEditor({ phase: 'idle', savedDraftId: editor.draft?.id })}
           cancel={() => setEditor({ phase: editor.draft ? 'browsing' : 'idle' })}
           started={(g) => {
             pick(g.id)

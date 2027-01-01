@@ -3,6 +3,8 @@ import { agentRole } from '../../shared/pipelines.ts'
 import { landingHold, sameBrief } from '../../shared/board.ts'
 import type { boardService, BoardJournal } from '../board.ts'
 import { qaSessions } from './qaSession.ts'
+import { revalidationChecks } from './reviewRecovery.ts'
+import { syntheticCommit } from './landerGit.ts'
 import { moveTicket } from '../../shared/production/workflow.ts'
 import { checkCrew } from '../../shared/production/routing.ts'
 import { experience, withExperience, learned } from './experience.ts'
@@ -20,7 +22,7 @@ import {
 } from './learning.ts'
 import { approve, prepareApproval, eligibleForApproval } from './approval.ts'
 import { activeClaim } from '../../shared/production/intake.ts'
-import { assertConfirmation } from '../../shared/production/confirmation.ts'
+import { requestsSpecialists, assertConfirmation } from '../../shared/production/confirmation.ts'
 import { assertGoalSource } from '../../shared/goalSource.ts'
 import type { RecordItem, TeamPost } from '../../shared/contracts.ts'
 import { currentCommit } from './checkout.ts'
@@ -34,8 +36,12 @@ import {
   type Ticket,
 } from '../../shared/production/contracts.ts'
 import { createLanding, enqueueLanding, exportLanding } from './lander.ts'
-import { dispatch, note, type Assignment } from './operations.ts'
+import { teamMembers } from '../../shared/production/staffing.ts'
+import { dispatch, draftScope, note, type Assignment } from './operations.ts'
 import { lifecycleContext } from '../../shared/production/lifecycleLearning.ts'
+import { roomContext } from './roomContext.ts'
+import type { roomDecision } from './roomDecision.ts'
+import { issuePeople } from './issuePeople.ts'
 import { execute, interrupt, type Execution } from './run.ts'
 import { lead } from './lead.ts'
 import { recordReview } from './review.ts'
@@ -72,6 +78,8 @@ function initial(): ProductionState {
 }
 
 type Active = {
+  room?: ReturnType<typeof roomContext>
+  previews?: Map<number, NonNullable<Ticket['qaBrowser']>>
   lifecycle?: string
   ticket?: Ticket
   startRevision: number
@@ -79,6 +87,7 @@ type Active = {
   controller: AbortController
 }
 type Options = {
+  channelReader?: typeof roomDecision
   cwd: string
   binary: string
   storage: ReturnType<typeof productionStore> & {
@@ -101,6 +110,7 @@ export function productionService({
   check,
   catalog,
   boardIssue,
+  channelReader,
   writing = () => false,
   inspect = lead,
   compare = runCandidates,
@@ -110,10 +120,10 @@ export function productionService({
   const sessions = qaSessions(project)
   const runs = new Map<string, Active>()
   let closed = false
-  // Reevaluate a sole reviewed patch when a peer stops, fails or asks a
+  // Reevaluate the first reviewed patch when a peer stops, fails or asks a
   // question. Writer completion has no production write, so reads also reconcile.
   function reconcileApproval(state: ProductionState) {
-    if (state.landing.queue.length !== 1 || landingPause(state, writing())) return false
+    if (!state.landing.queue.length || landingPause(state, writing())) return false
     const ticket = state.tickets.find((t) => t.id === state.landing.queue[0].id)
     if (!ticket || ticket.approval || ticket.manualLanding || !eligibleForApproval(state, ticket))
       return false
@@ -188,8 +198,23 @@ export function productionService({
     for (const ticket of state.tickets) {
       if (id && ticket.id !== id) continue
       const live = runs.get(ticket.id)?.ticket
+      const room = runs.get(ticket.id)?.room
+      if (room) {
+        ticket.channelActivity = room.snapshot()
+        if (id)
+          for (const read of ticket.channelActivity.history ?? [])
+            if (read.outcome === 'reading') read.outcome = 'cancelled'
+      }
       if (live?.worklog) ticket.worklog = structuredClone(live.worklog)
+      if (live?.sharedNotes && live.startRevision === ticket.startRevision)
+        ticket.sharedNotes = structuredClone(live.sharedNotes)
     }
+  }
+  function displayTicket(ticket: Ticket) {
+    const previews = runs.get(ticket.id)?.previews
+    return previews?.size
+      ? { ...ticket, comparisonBrowsers: [...previews.values()].sort((a, b) => a.slot! - b.slot!) }
+      : ticket
   }
   async function work(
     state: ProductionState,
@@ -251,8 +276,49 @@ export function productionService({
           ),
       )
       if (missing) throw Error(unavailableModel(missing))
+      const preview: Execution['preview'] = (slot, run, candidate, frame) => {
+        if (closed || runs.get(item.id) !== token || !('claim' in item)) return
+        const previews = (token.previews ??= new Map())
+        if (!frame) {
+          sessions.endComparison(run)
+          if (previews.get(slot)?.run === run) previews.delete(slot)
+          return
+        }
+        if (signal.aborted) return
+        const tester = (slot < 2 ? item.crew?.builders[slot] : item.crew?.reviewers[slot - 2])?.name
+        previews.set(slot, {
+          comparison: true,
+          slot,
+          run,
+          candidate,
+          tester,
+          live: true,
+          narrow: frame.width === 320,
+          actions: frame.actionCount ?? frame.actions.length,
+        })
+        sessions.publish(item.id, run, { ...frame, candidate, live: true }, true)
+      }
       const run = {
+        catalog: available,
+        preview,
         lifecycle: token.lifecycle,
+        issuePeople:
+          'claim' in item && item.conversational
+            ? issuePeople(
+                project,
+                item,
+                () => storage.goalPosts(),
+                () => {
+                  const issues = storage.readBoard(project)?.board.issues
+                  if (issues)
+                    return {
+                      project,
+                      links: issues.flatMap(({ id, ticket }) => (ticket ? [{ id, ticket }] : [])),
+                    }
+                },
+              )
+            : undefined,
+        profileSkills: () => experience(cwd)?.skills,
         cwd,
         binary,
         signal,
@@ -265,6 +331,13 @@ export function productionService({
           if (!closed && runs.get(item.id) === token) sessions.publish(...args)
         },
       }
+      if (channelReader && run.issuePeople && 'claim' in item && item.crew)
+        token.room = roomContext(
+          item,
+          signal,
+          run.issuePeople,
+          channelReader(cwd, binary, item.models[0], available),
+        )
       await execute(state, assignment, run)
       current()
       if (
@@ -310,13 +383,32 @@ export function productionService({
         // If storage is unavailable, read() reconciles the reservation on recovery.
       }
     } finally {
+      token.room?.close()
       if (runs.get(item.id) === token) {
         sessions.release(item.id)
         runs.delete(item.id)
       }
     }
   }
-  function handle(raw: unknown) {
+  function pause(state: ProductionState, targets: Active[], reason: 'manual' | 'shutdown') {
+    for (const run of targets) {
+      const ticket = state.tickets.find((t) => t.id === run.id)
+      if (!ticket || ticket.startRevision !== run.startRevision)
+        throw Error('Session changed. Refresh before pausing.')
+      showActivity(state, run.id)
+      if (ticket.qaBrowser?.live) delete ticket.qaBrowser
+      moveTicket(ticket, 'pause')
+      ticket.pauseReason = reason
+      note(state, reason === 'manual' ? 'Paused by you.' : 'Paused when Factory closed.', ticket.id)
+    }
+    save(state)
+    for (const run of targets) {
+      sessions.release(run.id)
+      runs.delete(run.id)
+      run.controller.abort()
+    }
+  }
+  function handle(raw: unknown): ProductionState | { script: string } {
     const parsed = productionRequest.safeParse(raw)
     if (!parsed.success) throw Error(parsed.error.issues[0].message)
     const { project: target, action, revision } = parsed.data
@@ -335,23 +427,76 @@ export function productionService({
     // this exact run may span those updates. Restarting replaces the token.
     const active = 'id' in action ? runs.get(action.id) : undefined
     const sameRun =
-      (action.type === 'cancel' || action.type === 'steer') &&
+      (action.type === 'cancel' || action.type === 'pause' || action.type === 'steer') &&
       active &&
       active.id === action.id &&
       revision !== undefined &&
       revision >= active.startRevision &&
+      (action.type !== 'steer' || revision >= (active.ticket?.teamUpdate?.revision ?? 0)) &&
       revision <= state.revision
     const peerOnly =
       revision !== undefined &&
       revision >= checkpointFloor &&
       revision < state.revision &&
       state.revision === checkpointTip &&
-      ((action.type === 'intake' && action.conversational) ||
-        ((action.type === 'answer' || action.type === 'retry') &&
+      ((action.type === 'staffGoal' &&
+        active?.ticket &&
+        revision >= active.startRevision &&
+        revision >= (active.ticket.teamUpdate?.revision ?? 0)) ||
+        action.type === 'prioritizeTeam' ||
+        (action.type === 'intake' && action.conversational) ||
+        ((action.type === 'answer' || action.type === 'resume' || action.type === 'retry') &&
           state.tickets.some((t) => t.id === action.id) &&
           revision >= (lastCheckpoint.get(action.id) ?? checkpointFloor)))
     if (state.revision !== revision && !sameRun && !peerOnly)
       throw Error('Project data changed. Refresh before continuing.')
+    if (action.type === 'staffGoal') {
+      const ticket = state.tickets.find((t) => t.id === action.id)
+      const live = active?.ticket
+      const paused = ticket?.phase === 'failed' && !active && !ticket.pendingBrowser
+      if (
+        !ticket?.conversational ||
+        !ticket.crew ||
+        !requestsSpecialists(action.request) ||
+        (!paused &&
+          (!live ||
+            live.startRevision !== ticket.startRevision ||
+            !['researching', 'building'].includes(live.phase))) ||
+        !action.crew.builders.length ||
+        !storage.profiles
+      )
+        throw Error('The assignment changed. Check the current team.')
+      const profiles = storage.profiles()
+      checkCrew(action.crew, profiles, project, experience(cwd)?.skills)
+      if (teamMembers(action.crew).some((person) => state.staffing?.excluded.includes(person.id)))
+        throw Error('The project team changed. Refresh before assigning specialists.')
+      const issue = ticket.boardIssue
+        ? storage.readBoard(project)?.board.issues.find((i) => i.id === ticket.boardIssue)
+        : undefined
+      const owner = issue ? issue.assignee : ticket.boardSnapshot?.assignee
+      const profile =
+        owner && profiles.find((p) => p.id === owner && (!p.repo || p.repo === project))
+      if (owner && (!profile || !includesOwner(action.crew, owner, agentRole(profile))))
+        throw Error('The issue owner changed. Refresh the team.')
+      // Transfer only intact draft copies. This grants no verdict or approval.
+      // Persist first so a rejected write cannot mutate a running assignment.
+      const next = structuredClone(live ?? ticket)
+      const drafts = next.drafts
+      if (drafts && drafts.scope !== draftScope(next, drafts.mode, drafts.repair, drafts.copies))
+        throw Error('The saved work changed. Refresh the goal before updating the team.')
+      next.crew = action.crew
+      next.teamUpdate = { revision: state.revision + 1, request: action.request }
+      if (drafts) drafts.scope = draftScope(next, drafts.mode, drafts.repair, drafts.copies)
+      state.tickets[state.tickets.indexOf(ticket)] = next
+      note(state, 'Updated the team · ' + next.title, next.id)
+      save(state)
+      if (live) {
+        live.crew = structuredClone(action.crew)
+        live.teamUpdate = next.teamUpdate
+        if (live.drafts && drafts) live.drafts.scope = drafts.scope
+      }
+      return state
+    }
     if (action.type === 'remember') {
       const posts = storage.goalPosts().filter((p) => p.repo === project && p.id === action.post)
       const [post] = posts
@@ -416,9 +561,14 @@ export function productionService({
       forget(cwd, action.id)
       return state
     }
+    if (action.type === 'pause') {
+      if (!active?.ticket) throw Error('This session is no longer running.')
+      pause(state, [active], 'manual')
+      return state
+    }
     if (action.type === 'cancel') {
       const pending = state.tickets.find((t) => t.id === action.id)
-      if (!active && pending && leadQuestion(pending)) {
+      if (!active && pending && (pending.phase === 'paused' || leadQuestion(pending))) {
         interrupt(state, pending, 'cancel', 'Stopped at your request.')
         save(state)
         return state
@@ -434,11 +584,15 @@ export function productionService({
       return state
     }
     const superseded = action.type === 'steer' && active?.id === action.id ? active : undefined
+    // A priority list changes future selection only. Existing runs have
+    // their own frozen crew, and checkpoints merge just the owned ticket.
     const independent =
+      action.type === 'prioritizeTeam' ||
       action.type === 'intake' ||
       (action.type === 'steer' && superseded) ||
       (!active &&
         (action.type === 'answer' ||
+          action.type === 'resume' ||
           action.type === 'research' ||
           action.type === 'build' ||
           (action.type === 'retry' && state.tickets.some((ticket) => ticket.id === action.id))))
@@ -457,7 +611,7 @@ export function productionService({
       ((action.type === 'intake' && action.start && !action.conversational) ||
         action.type === 'research' ||
         action.type === 'build' ||
-        (action.type === 'retry' &&
+        ((action.type === 'retry' || action.type === 'resume') &&
           !state.tickets.some((t) => t.id === action.id && t.conversational))) &&
       state.tickets.some((t) => t.approval)
     )
@@ -499,6 +653,10 @@ export function productionService({
       !action.crew?.builders.length
     )
       throw Error('Bring an engineer onto this project first.')
+    if (action.type === 'prioritizeTeam') {
+      if (!storage.profiles) throw Error('The project roster is unavailable.')
+      checkCrew(action.crew, storage.profiles(), project, experience(cwd)?.skills)
+    }
     if ((action.type === 'intake' || action.type === 'steer') && action.crew && storage.profiles)
       checkCrew(action.crew, storage.profiles(), project, experience(cwd)?.skills)
     if (action.type === 'intake' && (action.boardIssue || action.boardSnapshot)) {
@@ -554,10 +712,34 @@ export function productionService({
       const ticket = state.tickets.find((t) => t.id === action.id)
       if (!ticket) throw Error('This change is no longer available.')
       check()
+      const peers = state.landing.queue.slice(1)
       approve(cwd, state, ticket, action.commit)
       save(state)
       learned(cwd, ticket)
-      return state
+      // Only this explicit local approval schedules rechecks. Never start
+      // work on read, resurrect a paused goal or bypass the board owner.
+      let latest = state
+      for (const peer of peers) {
+        try {
+          if (
+            writing() ||
+            head() !== action.commit ||
+            landingHold(storage.readBoard(project)?.board, latest.tickets, [peer.id])
+          )
+            continue
+          const next = handle({
+            project,
+            revision: latest.revision,
+            action: { type: 'retry', id: peer.id },
+          })
+          if (!('script' in next)) latest = next
+        } catch {
+          // Already durable as a recoverable draft. A failed retry must
+          // never obscure a successful fast-forward or rerun that merge.
+          latest = read()
+        }
+      }
+      return latest
     }
     // Sources participate in the draft fingerprint. Never change a running
     // brief by linking another report, even if the requested claim matches.
@@ -565,7 +747,49 @@ export function productionService({
       const existing = activeClaim(state.tickets, action.claim)
       if (existing && runs.has(existing.id)) throw Error('This comparison is already running.')
     }
+    const recheck =
+      action.type === 'retry'
+        ? state.tickets.find(
+            (t) =>
+              t.id === action.id &&
+              t.phase === 'failed' &&
+              t.attempts?.at(-1)?.stage === 'Revalidation',
+          )
+        : undefined
+    if (recheck) {
+      const hold = landingHold(storage.readBoard(project)?.board, state.tickets, [recheck.id])
+      if (hold) throw Error(hold.reason)
+    }
     const assignment = dispatch(state, action, cwd, head)
+    if (recheck && assignment?.kind === 'research' && assignment.item === recheck) {
+      const prior = state.landing.returned.findLast((c) => c.id === recheck.id)
+      if (prior && !recheck.drafts) {
+        try {
+          // Apply to a temporary index first. Conflicts trigger fresh research.
+          syntheticCommit(cwd, recheck.base, [prior], recheck.id)
+          const repair = {
+            seed: prior.patch,
+            finding:
+              'Another change has landed. Preserve its behavior and verify this draft against the updated project.',
+            ...revalidationChecks(recheck)!,
+            failedChecks: [],
+          }
+          recheck.drafts = {
+            mode: 'research',
+            base: recheck.base,
+            scope: draftScope(recheck, 'research', repair),
+            repair,
+            copies: [undefined, undefined],
+          }
+        } catch {
+          note(
+            state,
+            'Checking the original request again because the earlier draft could not be applied.',
+            recheck.id,
+          )
+        }
+      }
+    }
     for (const ticket of state.tickets)
       if (ticket.approval && (assignment || !eligibleForApproval(state, ticket)))
         delete ticket.approval
@@ -593,8 +817,23 @@ export function productionService({
           )
         )
           throw Error('This issue already has an active assignment.')
+        if (action.type !== 'resume')
+          assignment.item.continuation =
+            action.type === 'steer' ||
+            action.type === 'answer' ||
+            (action.type === 'retry' &&
+              assignment.kind !== 'instructions' &&
+              assignment.item.conversational) ||
+            (action.type === 'intake' && action.start === 'compare')
+              ? 'passing'
+              : action.type === 'research' && action.continueBuild === true
+                ? 'unanimous'
+                : 'manual'
         assignment.item.startRevision = state.revision + 1
-        if (assignment.kind === 'research') delete assignment.item.worklog
+        if (assignment.kind === 'research' && action.type !== 'resume') {
+          delete assignment.item.worklog
+          delete assignment.item.channelActivity
+        }
         delete assignment.item.qaBrowser
         delete assignment.item.productReview
       }
@@ -634,16 +873,7 @@ export function productionService({
         { ...state, tickets: token.ticket ? [token.ticket] : [], trials: [], history: [] },
         worker,
         token,
-        action.type === 'steer' ||
-          action.type === 'answer' ||
-          (action.type === 'retry' &&
-            assignment.kind !== 'instructions' &&
-            assignment.item.conversational) ||
-          (action.type === 'intake' && action.start === 'compare')
-          ? 'passing'
-          : action.type === 'research' && action.continueBuild === true
-            ? 'unanimous'
-            : 'manual',
+        token.ticket?.continuation ?? 'manual',
       )
     }
     return state
@@ -655,10 +885,44 @@ export function productionService({
       if (writing()) result.writerActive = true
       if (landingPause(result)) for (const ticket of result.tickets) delete ticket.approval
       showActivity(result)
-      return withExperience(cwd, result)
+      return withExperience(cwd, { ...result, tickets: result.tickets.map(displayTicket) })
     },
     browser: (body: unknown) =>
-      sessions.read(body, (id) => read().tickets.find((ticket) => ticket.id === id)),
+      sessions.read(body, (id) => {
+        const ticket = read().tickets.find((ticket) => ticket.id === id)
+        return ticket && displayTicket(ticket)
+      }),
+    channelChanged() {
+      for (const run of runs.values()) run.room?.human()
+    },
+    conversationState() {
+      // Overlay the same in-flight public messages shown in Team without
+      // reconciling or writing state on behalf of a chat question.
+      const state = storage.readProduction(project)
+      if (state) showActivity(state)
+      return state
+    },
+    pauseForShutdown() {
+      const targets = [...runs.values()].filter((run) => run.ticket)
+      if (targets.length) pause(read(), targets, 'shutdown')
+    },
+    resumeAfterShutdown() {
+      const pending =
+        storage
+          .readProduction(project)
+          ?.tickets.filter((t) => t.phase === 'paused' && t.pauseReason === 'shutdown') ?? []
+      for (const { id } of pending) {
+        const state = read()
+        const item = state.tickets.find((t) => t.id === id)
+        if (item?.phase !== 'paused' || item.pauseReason !== 'shutdown') continue
+        try {
+          handle({ project, revision: state.revision, action: { type: 'resume', id } })
+        } catch (error) {
+          item.error = error instanceof Error ? error.message : 'Could not resume this session.'
+          save(state)
+        }
+      }
+    },
     busy: () => runs.size > 0,
     activeCount: () => runs.size,
     close() {

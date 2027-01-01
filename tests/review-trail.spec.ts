@@ -13,6 +13,7 @@ test('a rejected criterion links both subsequent briefs and the fresh review aft
   await page.getByLabel('Team message').fill('Review checkout totals')
   await click('Post')
   await click('Plan goal')
+  await page.getByRole('button', { name: 'Delivery options' }).click()
   await page.getByRole('button', { name: 'Use standard delivery' }).click()
   await page.getByLabel('Goal title').fill('Enforce criterion retries')
   await page.getByLabel('Desired result').fill('Implement cart pricing')

@@ -34,6 +34,25 @@
   line-height: 1.45;
   overflow-wrap: anywhere;
 }
+/* The inspector can be resized independently of the viewport. Keep its
+   header and tabs usable until the notification is dismissed. */
+.inspector .session-tabs {
+  anchor-name: --session-tabs;
+}
+body:has(.inspector .session-tabs) .team-toast {
+  top: 180px;
+  top: calc(anchor(--session-tabs bottom, 172px) + 8px);
+  max-height: 50dvh;
+}
+@supports (position-try-fallbacks: --below-session-tabs) {
+  body:has(.inspector .session-tabs) .team-toast {
+    right: calc(anchor(--session-tabs left, 4px) + 12px);
+    position-try-fallbacks: --below-session-tabs;
+  }
+  @position-try --below-session-tabs {
+    right: 8px;
+  }
+}
 .alert-mark {
   color: var(--alert-accent);
   width: 30px;

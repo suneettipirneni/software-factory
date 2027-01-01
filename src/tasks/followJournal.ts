@@ -87,7 +87,8 @@ export function followJournal(
       update(
         task.id,
         {
-          stage: task.side ? 'Done' : 'Review',
+          stage: outcome === 'paused' ? stage : task.side ? 'Done' : 'Review',
+          pauseReason: outcome === 'paused' ? end.pauseReason : undefined,
           entries,
           lastEvent,
           outcome,

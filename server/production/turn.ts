@@ -1,5 +1,7 @@
+import { workerRuntime, type Assignment } from '../../shared/production/agentRuntime.ts'
+import { disposeTrialFolder } from './dispose.ts'
 import { runnerMessage } from '../../shared/production/runnerGuidance.ts'
-import { mkdtemp, realpath, rm } from 'node:fs/promises'
+import { mkdtemp, realpath } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { launch, type Access } from '../harness.ts'
@@ -17,11 +19,17 @@ export function decisionJSON(message: string): unknown {
 
 // Each role uses a new ephemeral session. The source checkout identifies
 // the Factory login only. Codex runs in the isolated directory.
-type Worker = {
+type Worker = Assignment & {
   cwd: string
   binary: string
   signal: AbortSignal
   observe?: (line: string) => void
+  channelOnly?: boolean
+  issueNotice?: (command: string) => boolean
+  issueChat?: NonNullable<ReturnType<typeof import('./activity.ts').workConversation>>['chat']
+  teamSpace?: import('./teamSpace.ts').TeamSpace
+  outputSchema?: object
+  candidateBrowser?: ReturnType<typeof import('./candidateBrowser.ts').candidateBrowser>
   browser?: ReturnType<import('../browser.ts').PreviewService['claim']>
 }
 export async function isolatedTurn(
@@ -34,22 +42,28 @@ export async function isolatedTurn(
   worker.signal.throwIfAborted()
   if (access === 'read-only') return execute()
   // Git-aware tests need temporary repos outside the checkout. Grant exactly
-  // one empty directory per verification or builder turn, never the host's shared temp root.
+  // one private scratch root per turn, plus the scoped team directory for paired builders.
   const scratch = await mkdtemp(join(await realpath(tmpdir()), 'factory-scratch-'))
   try {
     return await execute(scratch)
   } finally {
-    await rm(scratch, { recursive: true, force: true, maxRetries: 3 })
+    await disposeTrialFolder(scratch)
   }
 
   async function execute(trialScratch?: string) {
     const { cwd, binary, signal, browser, observe } = worker
     signal.throwIfAborted()
-    const job = launch(directory, { access, model, prompt, effort: 'medium' }, binary, {
+    const job = launch(directory, { access, prompt, ...workerRuntime(model, worker) }, binary, {
       ephemeral: true,
       browser,
+      channelOnly: worker.channelOnly,
+      issueChat: worker.issueChat,
+      issueNotice: worker.issueNotice,
+      outputSchema: worker.outputSchema,
+      candidateBrowser: worker.candidateBrowser,
       profileCwd: cwd,
       trialScratch,
+      teamSpace: worker.teamSpace,
       record: observe
         ? (_, line) => {
             if (signal.aborted) return

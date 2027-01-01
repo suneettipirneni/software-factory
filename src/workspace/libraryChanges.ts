@@ -3,7 +3,10 @@ import type { RecordItem } from '../../shared/contracts.ts'
 import { visibleTo, scheduleState } from '../../shared/libraryScope.ts'
 import { duplicateName, restoreReference, saveReference } from './knowledge.ts'
 
+import { runtime, type Runtime } from '../../shared/models.ts'
 export type LibraryChange =
+  | { action: 'runtime'; expected: RecordItem; id: string; value: Runtime }
+  | { action: 'hireTeam'; expected: RecordItem[]; hires: RecordItem[] }
   | { action: 'addSpecialists'; expected: RecordItem[] }
   | ((
       | { action: 'save'; entry: RecordItem }
@@ -16,7 +19,15 @@ export function changeLibrary(
   repo: string,
   change: LibraryChange,
   now: number,
-) {
+): RecordItem[] {
+  if (change.action === 'hireTeam') {
+    if (change.expected !== rows) throw Error('The roster changed. Review the team again.')
+    return change.hires.reduce((next, entry) => {
+      if (entry.kind !== 'Agents' || entry.repo !== repo)
+        throw Error('Check the project before hiring.')
+      return changeLibrary(next, repo, { action: 'save', entry, expected: undefined }, now)
+    }, rows)
+  }
   if (change.action === 'addSpecialists') {
     if (change.expected !== rows)
       throw Error('The roster changed. Check the available specialists again.')
@@ -35,6 +46,12 @@ export function changeLibrary(
     throw Error('Resource unavailable in this project.')
   if ('expected' in change && change.expected !== current)
     throw Error('The resource changed. Reopen it and try again.')
+  if (change.action === 'runtime') {
+    if (current.kind !== 'Agents') throw Error('Select an agent.')
+    const { model, effort } = runtime.parse(change.value)
+    // Speaking order and default assignments depend on roster position.
+    return rows.map((row) => (row === current ? { ...row, model, effort } : row))
+  }
   if (current && !current.repo && current.kind !== 'Agents' && !change.shared)
     throw Error('Confirm the change for all projects.')
   const others = rows.filter((row) => row.id !== id)

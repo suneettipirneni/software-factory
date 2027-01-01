@@ -175,3 +175,23 @@ export function sampleFloor(
   if (now - prior.since >= 2000) return { phase: 'stalled', expected, observed }
   return prior
 }
+
+// Inspector outcomes and worker stations are different domains. Only active
+// samples and an operator review can participate in floor timing.
+export type TurnWatch =
+  { phase: 'following' | 'reopening' | 'reviewing' } | { phase: 'ended'; reason: string }
+
+export function observeTurn(prior: TurnWatch, stage: string): TurnWatch {
+  if (prior.phase === 'ended') return prior
+  if (['Blocked', 'Stalled', 'Stopped', 'Failed', 'Interrupted'].includes(stage))
+    return { phase: 'ended', reason: stage }
+  if (stage === 'In review') return { phase: 'reviewing' }
+  if (prior.phase === 'following') {
+    if (stage === 'Completed') return { phase: 'reopening' }
+    if (['Queued', 'Planning', 'Building', 'Testing'].includes(stage)) return prior
+  }
+  return { phase: 'ended', reason: 'Unexpected ' + stage + ' while ' + prior.phase }
+}
+
+export const repairInstructions =
+  'Work only in this disposable fixture. Send a short progress message. Run node --test ledger.test.mjs to reproduce the existing failure. Use factory_report_friction once to file the actual failure with evidence and a suggestion. Use apply_patch to fix the bug in ledger.mjs. Changes are restricted to ledger.mjs. Run node --test ledger.test.mjs again. Allow verification and independent review. Summarize before and after in Markdown. Do not commit, use the network or delegate.'

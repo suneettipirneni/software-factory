@@ -14,6 +14,7 @@ import { staffProject } from '../../shared/production/staffing'
 import type { RecordItem } from '../../shared/contracts'
 import type { ModelChoice } from '../../shared/models'
 import { originStatus } from '../../shared/production/intake'
+import { preferredModels } from '../../shared/production/agentRuntime'
 import { comparisonModels } from '../goals/comparison'
 import { ProjectError, useProjectWork } from '../production/ProjectWork'
 import { request } from '../workspace/storage'
@@ -28,14 +29,16 @@ export function useChatGoal(project: string, agents: RecordItem[], offer?: GoalO
   const checkout = useGoalCheckout(offer && data ? project + '\0' + offer.answer.id : undefined)
   // Setup changes the checkout identity and invalidates in-flight model requests.
   const load =
-    !!offer && !!settings && checkout.state.phase === 'ready' && catalog?.project !== project
+    !!offer &&
+    !!settings &&
+    (checkout.state.phase === 'ready' || checkout.empty) &&
+    catalog?.project !== project
   useEffect(() => {
     if (!load) return
     const controller = new AbortController()
     request<ModelChoice[]>('models', {}, controller.signal)
       .then((rows) => {
-        if (!controller.signal.aborted)
-          setCatalog({ project, models: comparisonModels(rows).slice(0, 4) })
+        if (!controller.signal.aborted) setCatalog({ project, models: comparisonModels(rows) })
       })
       .catch((error) => {
         if (!controller.signal.aborted) setCatalog({ project, models: [], error: error.message })
@@ -85,8 +88,8 @@ export function useChatGoal(project: string, agents: RecordItem[], offer?: GoalO
     )
   )
     problem = 'The manager changed. Discuss this issue with the current team.'
-  const models = catalog?.project === project ? catalog.models : undefined
-  const ready = settings && models?.length === 4
+  const models = catalog?.project === project ? preferredModels(catalog.models, team) : undefined
+  const ready = settings && !!models?.length
   if (
     owner &&
     ![team.lead, team.delivery, team.quality, ...team.reviewers, ...team.builders].some(
@@ -95,7 +98,11 @@ export function useChatGoal(project: string, agents: RecordItem[], offer?: GoalO
   )
     problem = 'The assigned person is unavailable. Review the issue before starting.'
   const setup =
-    issue && !problem && !load && !ready
+    (issue || settings) &&
+    !problem &&
+    !load &&
+    !ready &&
+    (checkout.state.phase === 'ready' || checkout.empty)
       ? settings
         ? {
             label: 'Check again',
@@ -103,7 +110,7 @@ export function useChatGoal(project: string, agents: RecordItem[], offer?: GoalO
             profile: openSettings,
             message:
               catalog?.error ||
-              'This issue needs four available Codex models. Check your Factory profile.',
+              'Your team couldn’t connect to Codex. Check your sign-in and try again.',
           }
         : {
             label: 'Project skills',
@@ -114,7 +121,7 @@ export function useChatGoal(project: string, agents: RecordItem[], offer?: GoalO
   if (setup) problem = setup.message
   const noBuilder = team.builders.length === 0
   const busy =
-    checkout.state.phase !== 'ready' ||
+    (checkout.state.phase !== 'ready' && !checkout.empty) ||
     !!problem ||
     noBuilder ||
     desk.phase === 'writing' ||
@@ -133,10 +140,15 @@ export function useChatGoal(project: string, agents: RecordItem[], offer?: GoalO
     loading: load || checkout.state.phase === 'checking',
     busy,
     verify: ready ? settings.verify : undefined,
-    starting: desk.phase === 'writing' || checkout.state.phase === 'saving',
+    sharedModel: !!models?.length && models.length < 4,
+    starting:
+      desk.phase === 'writing' ||
+      checkout.state.phase === 'saving' ||
+      checkout.state.phase === 'preparing',
     async start(brief: ReturnType<typeof confirmedGoal>, configure: (value: typeof brief) => void) {
       if (busy) return
       if (!ready) return configure(brief)
+      if (checkout.empty && !(await checkout.prepareEmpty())) return
       const action = {
         ...chatComparison(brief, settings, models),
         boardIssue: issue?.id,
@@ -165,6 +177,31 @@ export function ChatGoal({
   reply: (choice: 'accept' | 'decline') => void
   typed?: 'accept' | 'decline'
 }) {
+  // Bind a combined setup/start click to the exact conversation and brief.
+  // A navigation, changed request, new blocker or failed setup retires it.
+  const [authorized, setAuthorized] = useState<string>()
+  const target = JSON.stringify([
+    goal.offer.answer.id,
+    goal.offer.answer.created,
+    goal.offer.answer.repo,
+    goal.offer.action,
+    goal.issue && issueSnapshot(goal.issue),
+  ])
+  useEffect(() => {
+    if (!authorized) return
+    if (
+      authorized !== target ||
+      typed !== 'accept' ||
+      goal.checkout.state.phase !== 'ready' ||
+      goal.problem ||
+      goal.noBuilder
+    ) {
+      setAuthorized(undefined)
+    } else if (!goal.busy && !goal.loading) {
+      setAuthorized(undefined)
+      if (goal.verify) reply('accept')
+    }
+  }, [authorized, target, typed, goal, reply])
   return (
     <div
       role="group"
@@ -172,10 +209,16 @@ export function ChatGoal({
       className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1.5 px-2 py-1.5 text-xs"
     >
       {typed !== 'decline' &&
+      !goal.checkout.empty &&
       goal.checkout.state.phase !== 'ready' &&
       goal.checkout.state.phase !== 'checking' ? (
         <GoalCheckout
           checkout={goal.checkout}
+          start={
+            typed === 'accept' && !goal.problem && !goal.noBuilder
+              ? () => setAuthorized(target)
+              : undefined
+          }
           decline={typed === 'accept' ? undefined : () => reply('decline')}
         />
       ) : (
@@ -210,8 +253,12 @@ export function ChatGoal({
                 'Checking availability…'
               ) : goal.verify ? (
                 <>
-                  We’ll build and test in isolation. You approve the merge. We’ll continue while
-                  making progress. You can stop at any time.
+                  {goal.checkout.empty &&
+                    'We’ll set up local version history in this empty folder. '}
+                  We’ll build and test a separate copy. You can ask for changes before anything is
+                  merged.
+                  {goal.sharedModel &&
+                    ' Some teammates will use the same model in separate sessions.'}
                 </>
               ) : (
                 'Review the project setup before starting.'

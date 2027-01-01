@@ -10,6 +10,7 @@ export function taskClock(rows: Task[], now: number): Clock {
     if (task.snooze && task.snooze > now) until = Math.min(until, task.snooze)
     if (
       !task.paused &&
+      task.outcome !== 'paused' &&
       task.stage !== 'Queued' &&
       task.stage !== 'Done' &&
       task.stage !== 'Review' &&

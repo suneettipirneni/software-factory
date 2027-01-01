@@ -1,3 +1,4 @@
+import { useEffect, useState } from 'react'
 import { ArrowUpRight, MessagesSquare, Users, X } from 'lucide-react'
 import { TableRow, TableCell } from '@/components/ui/table'
 import { Badge } from '@/components/ui/badge'
@@ -11,6 +12,23 @@ import type { TeamPost } from '../../shared/contracts'
 import type { TeamSession } from './teamSessions'
 import { colors, type Task } from './types'
 import { duration } from './display'
+
+function LiveDuration({ start, last }: { start: number; last: number }) {
+  const [now, setNow] = useState(Date.now)
+  useEffect(() => {
+    const timer = setInterval(() => setNow(Date.now()), 1000)
+    return () => clearInterval(timer)
+  }, [])
+  const quiet = Math.floor((now - last) / 60000)
+  return (
+    <span className="tabular-nums">
+      {duration(Math.max(0, Math.floor((now - start) / 1000)))}
+      {quiet >= 2 && (
+        <small className="block text-muted-foreground">Last update {quiet}m ago</small>
+      )}
+    </span>
+  )
+}
 
 export function TeamRow({
   row,
@@ -76,8 +94,21 @@ export function TeamRow({
         </Badge>
       </TableCell>
       <TableCell>{files ? files + (files === 1 ? ' file' : ' files') : '—'}</TableCell>
-      <TableCell title="Time between first and latest recorded update">
-        {duration(row.seconds)}
+      <TableCell
+        title={
+          row.active
+            ? 'Elapsed since the first recorded update'
+            : 'Time between first and latest recorded update'
+        }
+      >
+        {row.active && row.createdAt ? (
+          <LiveDuration
+            start={row.createdAt}
+            last={row.ticket.worklog?.at(-1)?.at ?? row.createdAt}
+          />
+        ) : (
+          duration(row.seconds)
+        )}
       </TableCell>
       <TableCell>
         <ArrowUpRight className="size-4 text-muted-foreground" />

@@ -101,7 +101,10 @@ export function useGoals(setTasks: React.Dispatch<React.SetStateAction<Task[]>>)
       if (!canceled) timer = window.setTimeout(refresh, cadence)
     }
     void refresh()
+    const reactivate = () => void load({ action: 'list' })
+    window.addEventListener('factory:resumed', reactivate)
     return () => {
+      window.removeEventListener('factory:resumed', reactivate)
       canceled = true
       clearTimeout(timer)
     }

@@ -7,6 +7,7 @@ export function matches(t: Task, filter: string) {
     case 'Active':
       return (
         !t.paused &&
+        t.outcome !== 'paused' &&
         (t.stage === 'Planning' || t.stage === 'Building' || t.stage === 'Testing') &&
         (t.source !== 'Transcript' || !!t.following)
       )
@@ -32,7 +33,7 @@ export function matches(t: Task, filter: string) {
     case 'With changes':
       return t.entries.some((e) => e.kind === 'diff')
     case 'Paused':
-      return !!t.paused
+      return !!t.paused || t.outcome === 'paused'
     case 'Pinned':
       return !!t.pinned
     default:

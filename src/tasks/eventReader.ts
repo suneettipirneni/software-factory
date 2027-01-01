@@ -52,7 +52,9 @@ function accept(line: string, cursor: Cursor, receiver: Receiver): End | 'duplic
   const event = JSON.parse(line)
   if (event?.type === 'end') {
     if (
-      !['completed', 'failed', 'stopped', 'interrupted'].includes(event.outcome) ||
+      !['completed', 'failed', 'stopped', 'interrupted', 'paused'].includes(event.outcome) ||
+      (event.outcome === 'paused' &&
+        (!event.resumable || !['manual', 'shutdown'].includes(event.pauseReason))) ||
       typeof event.resumable !== 'boolean' ||
       cursor.terminal !== (event.outcome === 'completed' ? 'turn.completed' : 'error')
     )

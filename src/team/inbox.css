@@ -175,8 +175,19 @@
 .team-page .team-composer .team-direction {
   padding-inline: 10px 0;
 }
-.team-message [data-streamdown] + [data-streamdown] {
+.team-message [data-streamdown] + [data-streamdown]:not(li) {
   margin-top: 6px;
+}
+.team-message :is(ul, ol)[data-streamdown] {
+  list-style-position: outside;
+  padding-inline-start: 1.45em;
+}
+.team-message :is(ul, ol)[data-streamdown] > li {
+  padding-block: 1px;
+  margin-block: 0;
+}
+.team-message :is(p, ul, ol):has(+ :is(p, ul, ol)) {
+  margin-bottom: 7px;
 }
 @container (max-width:480px) {
   .team-page .team-conversation > header:has(.team-search:focus-within) .team-location {
@@ -329,11 +340,8 @@
   gap: 6px;
   flex: 1 0 100%;
   min-width: 0;
-  padding: 6px 8px;
-  background: color-mix(in srgb, #ffad97 6%, transparent);
+  padding-block: 6px;
   color: #ffb49b;
-  border-left: 2px solid currentColor;
-  border-radius: 3px 7px 7px 3px;
 }
 .team-page .team-blocker [role='status'] {
   flex: 1 1 140px;

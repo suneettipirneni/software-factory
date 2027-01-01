@@ -753,3 +753,78 @@ test('a turn without a Team note replies once, keeps the assignment stable and s
     [task.title, 'First result'],
   )
 })
+
+test('resumed handoffs preserve earlier peer reactions only on the pinned discussion', () => {
+  const handoff = {
+    discussion: topic.id,
+    attempt: 'one',
+    channel: topic.channel,
+    topic: topic.body,
+    turn: 1,
+    limit: 2,
+    from: 'You',
+  }
+  const owner = {
+    ...task,
+    handoff,
+    entries: [note({ kind: 'finding', body: 'Refresh loses focus.' })],
+  }
+  const peer: Task = {
+    ...task,
+    id: 3,
+    job: 'peer',
+    profile: 'Ari',
+    handoff: { ...handoff, turn: 2, from: 'Lee' },
+    entries: [
+      note({
+        id: 'b',
+        source: 3,
+        job: 'peer',
+        author: 'Ari',
+        created: 4,
+        replyTo: 'a',
+        kind: 'reaction',
+        body: '👍',
+      }),
+      note({
+        id: 'c',
+        source: 3,
+        job: 'peer',
+        author: 'Ari',
+        created: 5,
+        replyTo: 'a',
+        kind: 'finding',
+        body: 'Confirmed at 320px.',
+      }),
+    ],
+  }
+  const resume = (t: Task) => {
+    const entries = [...t.entries, sessionPrompt('Follow up', t)]
+    return { ...t, job: t.job + 'next', entries, base: entries.length }
+  }
+  const render = (a: Task, b: Task) => buildFeed(repo, [topic], [a, b], []).filter((r) => r.reply)
+  for (const [a, b] of [
+    [owner, peer],
+    [resume(owner), peer],
+    [owner, resume(peer)],
+    [resume(owner), resume(resume(peer))],
+  ]) {
+    const rows = render(a, b)
+    assert.deepEqual(
+      rows.map((r) => r.body),
+      ['Refresh loses focus.', 'Confirmed at 320px.'],
+    )
+    assert.deepEqual(rows[0].reactions, [{ author: 'Ari', body: '👍' }])
+  }
+  const resumed = resume(peer)
+  const pin = resumed.entries.at(-1)!.previousTeam!
+  for (const mismatch of [
+    { discussion: 'other' },
+    { channel: 'other' },
+    { job: 'other' },
+    { notes: [] },
+  ]) {
+    resumed.entries.at(-1)!.previousTeam = { ...pin, ...mismatch }
+    assert.equal(render(owner, resumed)[0].reactions, undefined)
+  }
+})

@@ -1,3 +1,9 @@
+import { permitsVerification } from './verificationPass.ts'
+import { sessionPauses } from './sessionPause.ts'
+import { codexProfile } from './home.ts'
+import { directory } from './people.ts'
+import { basename } from 'node:path'
+import { experience } from '../production/experience.ts'
 import { humanChat } from './humanChat.ts'
 import { skillCalls } from './skillTool.ts'
 import { boardCalls } from './boardTool.ts'
@@ -38,6 +44,16 @@ export function supervisor(
   const pending = new Map<string, Job>()
   let closed = false
   db.recover()
+  const pauses = sessionPauses(
+    db,
+    active,
+    () => {
+      if (closed) throw Error('Workspace closed.')
+      verifyCheckout?.()
+      return codexProfile(cwd).id
+    },
+    start,
+  )
   function repair(job: Job) {
     if (job.journal !== 'failure-pending') return
     const seq = job.events.length - 1
@@ -135,9 +151,12 @@ export function supervisor(
       access: row.access,
       thread: row.thread || undefined,
       outcome: row.outcome,
+      manualHold: row.owner?.manualHold,
       done: true,
       updates: new EventEmitter(),
-      stop() {},
+      stop() {
+        if (row.outcome === 'paused') db.stopPaused(id)
+      },
       get events() {
         if (!lines) {
           lines = db.events(id)
@@ -217,7 +236,13 @@ export function supervisor(
       admission.queueId === undefined
     const reviewed = interactive && input.access === 'workspace-write'
     let retry: Parameters<typeof launchReviewed>[4]
-    if (admission?.retryReview) {
+    let operatorRequest = admission?.prompt
+    if (admission?.resumePaused && admission.id) {
+      const terminal = JSON.parse(db.events(admission.id).at(-1) ?? '{}')
+      if (terminal.pause?.restricted && operatorRequest && permitsVerification(operatorRequest))
+        operatorRequest += '\nDo not run tests or verification.'
+    }
+    if (admission?.retryReview || (admission?.resumePaused && reviewed)) {
       if (
         !reviewed ||
         !input.thread ||
@@ -232,17 +257,19 @@ export function supervisor(
       const last = db.events(admission.id).at(-1)
       const event = last && JSON.parse(last)
       const receipt = retryReceipt.safeParse(event?.type === 'error' && event.reviewRetry)
-      if (!receipt.success) throw Error('This turn has no independent review to retry.')
+      if (!receipt.success || (event.pause && !admission.resumePaused))
+        throw Error('This turn has no independent review to retry.')
       const context = receipt.data
       retry = {
-        reviewOnly: true,
+        reviewOnly: !!admission.retryReview,
+        reviewPrompt: admission.resumePaused ? context.prompt : undefined,
         cycle: context.cycle,
         history: context.history,
         probes: context.probes,
         findings: context.findings,
         snapshots: context.snapshots,
       }
-      input = { ...input, prompt: context.prompt }
+      if (retry.reviewOnly) input = { ...input, prompt: context.prompt }
     }
     const history =
       admission?.origin &&
@@ -322,6 +349,25 @@ export function supervisor(
         browser,
         human,
         tickets,
+        people:
+          member && board && repo === 'local/' + basename(cwd)
+            ? (args: unknown) => {
+                if (
+                  closed ||
+                  job.done ||
+                  active.get(id) !== job ||
+                  board.agentFor(member, undefined) !== member
+                )
+                  return { unavailable: true }
+                verifyCheckout?.()
+                return directory(
+                  args,
+                  db.profiles().filter((p) => !p.repo || p.repo === repo),
+                  db.readProduction(repo),
+                  () => experience(cwd),
+                )
+              }
+            : undefined,
         skills,
         history,
         // Goals and Team discussions construct their next prompt from the local
@@ -330,6 +376,7 @@ export function supervisor(
           !input.thread && (input.teamParents !== undefined || !!admission?.session?.handoff),
         workSession: !!admission && !input.side && !admission.session?.handoff,
         interactive,
+        operatorRequest,
         report:
           input.origin && !input.side ? noticeReporter(input.origin, id, db.fileNotice) : undefined,
         artifact:
@@ -353,7 +400,7 @@ export function supervisor(
             {
               ...options,
               conversationRequest,
-              operatorRequest: retry ? undefined : admission?.prompt,
+              operatorRequest: retry?.reviewOnly ? undefined : operatorRequest,
             },
             retry,
             verifyCheckout,
@@ -389,6 +436,15 @@ export function supervisor(
       return failed
     }
     if (conversation) conversations.set(job, conversation)
+    if (
+      interactive &&
+      admission?.origin &&
+      !session?.delegation &&
+      !session?.investigation &&
+      !previous?.delegation &&
+      !previous?.investigation
+    )
+      pauses.eligible.set(job, { ...admission, prompt: operatorRequest ?? admission.prompt })
     active.set(id, job)
     job.updates.on('update', () => {
       if (job.done) {
@@ -407,6 +463,10 @@ export function supervisor(
   return {
     start,
     find,
+    pause: pauses.pause,
+    resume: pauses.resume,
+    pauseForShutdown: pauses.pauseForShutdown,
+    resumeAfterShutdown: pauses.resumeAfterShutdown,
     close,
     writing,
     journalStatus,
@@ -438,7 +498,20 @@ export function streamEvents(job: Job, offset: number, res: ServerResponse) {
     }
     if (job.done) {
       detach()
-      res.end(JSON.stringify({ type: 'end', resumable: !!job.thread, outcome: job.outcome }) + '\n')
+      const pauseReason =
+        job.outcome === 'paused'
+          ? job.manualHold
+            ? 'manual'
+            : JSON.parse(job.events.at(-1) ?? '{}').pause?.reason
+          : undefined
+      res.end(
+        JSON.stringify({
+          type: 'end',
+          resumable: !!job.thread,
+          outcome: job.outcome,
+          pauseReason,
+        }) + '\n',
+      )
     }
   }
   function subscribe() {

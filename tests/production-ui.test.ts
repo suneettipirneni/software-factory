@@ -92,7 +92,9 @@ test('work actions never authorize a build before a research decision or restart
     }),
     ['build', 'reject'],
   )
-  assert.deepEqual(ticketActions({ phase: 'building' }), ['cancel'])
+  for (const phase of ['building', 'researching'] as const)
+    assert.deepEqual(ticketActions({ phase }), ['pause', 'cancel'])
+  assert.deepEqual(ticketActions({ phase: 'paused' }), ['resume', 'cancel'])
   for (const phase of ['failed', 'cancelled'] as const)
     assert.deepEqual(ticketActions({ phase }), ['retry', 'reject'])
   assert.deepEqual(ticketActions({ phase: 'returned' }), ['retry'])

@@ -1,3 +1,4 @@
+import { recall, type Exchange } from './recall.ts'
 import type { RecordItem, TeamPost } from '../../shared/contracts.ts'
 import type { Plan } from './discussion.ts'
 import { agentInstructionLimit } from '../../shared/pipelines.ts'
@@ -58,7 +59,7 @@ export function directHistory(root: TeamPost, posts: TeamPost[]) {
   const index = rows.findIndex((p) => p.id === root.id)
   if (index < 1) return ''
   const pairs = new Map<string, TeamPost>()
-  const lines: string[] = []
+  const lines: Exchange[] = []
   // A queued question may precede the previous answer in the journal.
   // Bound the questions by send order, then join only their own replies.
   for (const [i, p] of rows.entries()) {
@@ -70,14 +71,9 @@ export function directHistory(root: TeamPost, posts: TeamPost[]) {
     const q = pairs.get(p.parent)
     if (!q) continue
     pairs.delete(p.parent)
-    lines.push(JSON.stringify({ question: q.body.slice(0, 1600), answer: p.body.slice(0, 2200) }))
+    const turn = { question: q.body.slice(0, 1600), answer: p.body.slice(0, 2200) }
+    lines.push({ line: JSON.stringify(turn), text: turn.question + ' ' + turn.answer })
   }
-  const selected: string[] = []
-  let remaining = 24000
-  for (const line of lines.slice(-6).reverse()) {
-    if (line.length + 1 > remaining) break
-    selected.unshift(line)
-    remaining -= line.length + 1
-  }
+  const selected = recall(lines.reverse(), root.body, 24000, 6)
   return selected.join('\n')
 }

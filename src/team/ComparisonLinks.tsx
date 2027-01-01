@@ -5,7 +5,7 @@ import { workLabel, type ActivityFilter } from './workMessages'
 import { useBoard } from '../board/useBoard'
 import { QaBrowser } from '../production/QaBrowser'
 import { AssignedTeam } from './AssignedTeam'
-import { Button } from '@/components/ui/button'
+import { Button, Pressable } from '@/components/ui/button'
 import { SignOff } from '../production/SignOff'
 import { leadQuestion } from '../../shared/production/contracts'
 import { Clarifications } from '../production/Clarifications'
@@ -46,8 +46,8 @@ export function ComparisonLinks({
     >
       {links.map(({ ticket, label, detail, decision, post, managerReview }) => (
         <div key={ticket.id} className="grid grid-cols-1 min-w-0 gap-2">
-          <Clarifications ticket={ticket} />
-          <button
+          <GoalHistory ticket={ticket} compact={issueRoom} />
+          <Pressable
             type="button"
             className="group flex w-full min-w-0 items-center gap-2 rounded-lg border bg-muted/30 px-3 py-2 text-left text-xs hover:bg-muted focus-visible:outline-2 focus-visible:outline-ring"
             onClick={() =>
@@ -95,7 +95,7 @@ export function ComparisonLinks({
               aria-hidden
               className="size-3.5 shrink-0 text-muted-foreground group-hover:text-foreground"
             />
-          </button>
+          </Pressable>
           <div className="flex flex-wrap items-start justify-between gap-2">
             <div className="flex flex-wrap gap-x-2 items-center">
               {planning.board?.issues
@@ -163,10 +163,43 @@ export function ComparisonLinks({
             </div>
           )}
           {!issueRoom && <ActivityControls ticket={ticket} filter={filter} change={change} />}
+          {ticket.comparisonBrowsers?.map((preview) => (
+            <QaBrowser
+              key={ticket.startRevision + '-' + preview.slot}
+              ticket={ticket}
+              preview={preview}
+              inline
+            />
+          ))}
           {ticket.qaBrowser && <QaBrowser ticket={ticket} inline />}
           {(ticket.approval || ticket.handover) && <SignOff ticket={ticket} />}
         </div>
       ))}
     </div>
+  )
+}
+
+function GoalHistory({ ticket, compact }: { ticket: ComparisonLink['ticket']; compact?: boolean }) {
+  const count = (ticket.clarifications?.length ?? 0) + Number(!!ticket.teamUpdate)
+  if (!count) return null
+  const history = (
+    <>
+      <Clarifications ticket={ticket} />
+      {ticket.teamUpdate && (
+        <p className="text-[13px] text-muted-foreground wrap-anywhere">
+          <strong className="font-medium text-foreground">You</strong> · {ticket.teamUpdate.request}
+          <span className="block">Team updated for this goal.</span>
+        </p>
+      )}
+    </>
+  )
+  if (!compact) return history
+  return (
+    <details className="min-w-0 text-[13px]">
+      <summary className="cursor-pointer py-1 text-muted-foreground hover:text-foreground focus-visible:outline-ring">
+        Changes to this goal · {count}
+      </summary>
+      <div className="mt-1 grid max-h-64 gap-3 overflow-auto pb-2">{history}</div>
+    </details>
   )
 }

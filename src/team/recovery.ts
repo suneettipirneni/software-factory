@@ -7,6 +7,7 @@ import type { Task } from '../tasks/types.ts'
 import {
   matchesAssignment,
   speaker,
+  signInHelp,
   response,
   type DiscussionTurn,
   type DiscussionState,
@@ -130,7 +131,11 @@ export function replyPost(turn: DiscussionTurn, task: Task, finished = false): T
     channel: turn.root.channel,
     parent: turn.root.parent ?? turn.root.id,
     author: speaker(turn).agent.name,
-    body: response(task) || 'Turn ' + task.outcome + ' without a response.',
+    body:
+      response(task) ||
+      (signInHelp(task)
+        ? 'I couldn’t connect to Codex.'
+        : 'Turn ' + task.outcome + ' without a response.'),
     task: task.id,
     ...(finished && turn.limit === null ? { discussionEnd: turn.attempt } : {}),
   }

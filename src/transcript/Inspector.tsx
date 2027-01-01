@@ -73,7 +73,7 @@ import { deliveryState, nextReview } from './delivery'
 import { SideChat } from './SideChat'
 import { useSteering } from './useSteering'
 import { connected } from '../workspace/storage'
-import { stop } from '../tasks/codex'
+import { sessionControl, type SessionCommand } from '../tasks/sessionControl'
 import { Status } from '../tasks/Status'
 import { Log } from './Log'
 import './review.css'
@@ -109,6 +109,7 @@ export function Inspector({
   approve,
   finish,
   send,
+  controlSession,
   retry,
   duplicate,
   saveBook,
@@ -150,6 +151,7 @@ export function Inspector({
     visual?: import('../tasks/types').ReviewSignoff,
   ) => Promise<void>
   finish: (next?: Task, approved?: boolean) => void
+  controlSession: ReturnType<typeof import('../tasks/useTasks').useTasks>['controlSession']
   send: ReturnType<typeof import('../tasks/useTasks').useTasks>['send']
   retry: () => void
   duplicate: () => void
@@ -229,7 +231,30 @@ export function Inspector({
   }, [search, tab, quote])
   const [file, setFile] = useState<{ name: string; content: string }>()
   const [busy, setBusy] = useState(false)
-  const [stopping, setStopping] = useState<string>()
+  const [pending, setPending] = useState<{ job: string; action: SessionCommand }>()
+  const control = sessionControl(task)
+  const paused = control === 'paused'
+  const command =
+    pending &&
+    pending.job === task.job &&
+    (pending.action === 'pause'
+      ? task.following
+      : pending.action === 'resume'
+        ? paused
+        : task.following || paused)
+      ? pending.action
+      : undefined
+  async function perform(action: SessionCommand) {
+    if (!task.job || command) return
+    const started = { job: task.job, action }
+    setPending(started)
+    try {
+      await controlSession(task, action)
+    } catch (e) {
+      setPending((current) => (current === started ? undefined : current))
+      toast.error(e instanceof Error ? e.message : 'Could not ' + action + ' this session.')
+    }
+  }
   // A filtered review queue may span labels. Related work always stays in the session's project.
   const tasks = useMemo(() => inbox.filter((t) => t.repo === task.repo), [inbox, task.repo])
   const delivery = useMemo(() => deliveryState(task, tasks, goals), [task, tasks, goals])
@@ -272,8 +297,7 @@ export function Inspector({
     task.stage === 'Review' &&
     (task.outcome === 'failed' || task.outcome === 'stopped') &&
     task.entries.at(-1)?.reviewRetry
-  const steerable =
-    live && stopping !== task.job && task.job && task.steerableJob === task.job && !file
+  const steerable = live && !command && task.job && task.steerableJob === task.job && !file
   const memory = steerable ? memoryIntent(text) : undefined
   const preview =
     memory && work.data?.experience && resolveMemory(memory, work.data.experience.preferences)
@@ -317,7 +341,7 @@ export function Inspector({
     void browserChat?.open(url, share)
   }
   async function submit() {
-    if (busy || live || blocked || !ready) return
+    if (busy || live || paused || blocked || !ready) return
     setBusy(true)
     try {
       await send(
@@ -341,23 +365,38 @@ export function Inspector({
         <div className="flex flex-wrap items-center gap-2">
           <Status task={task} />
           <div className="flex-1" />
-          {live ? (
+          {(control === 'running' || paused) && (
             <Button
+              size="sm"
+              variant={paused ? 'default' : 'outline'}
+              onKeyDown={(e) => {
+                if (e.repeat) e.preventDefault()
+              }}
+              disabled={!!command || busy || (paused && blocked)}
+              onClick={() => void perform(paused ? 'resume' : 'pause')}
+            >
+              {paused ? <Play /> : <Pause />}
+              {command === 'resume'
+                ? 'Resuming…'
+                : command === 'pause'
+                  ? 'Pausing…'
+                  : paused
+                    ? 'Resume'
+                    : 'Pause'}
+            </Button>
+          )}
+          {live || paused ? (
+            <Button
+              size="sm"
               variant="outline"
               onKeyDown={(e) => {
                 if (e.repeat) e.preventDefault()
               }}
-              disabled={stopping === task.job}
-              onClick={() => {
-                setStopping(task.job)
-                void stop(task.job!).catch(() => {
-                  setStopping((current) => (current === task.job ? undefined : current))
-                  toast.error('Could not stop Codex')
-                })
-              }}
+              disabled={!!command}
+              onClick={() => void perform('stop')}
             >
               <Square data-icon="inline-start" />
-              {stopping === task.job ? 'Stopping…' : 'Stop'}
+              {command === 'stop' ? 'Stopping…' : 'Stop'}
             </Button>
           ) : (
             !done &&
@@ -470,7 +509,7 @@ export function Inspector({
                 {action === 'skip' ? 'Skip this run' : 'Restore to queue'}
               </DropdownMenuItem>
             )}
-            {!action && !done && !live && !(task.report && task.stage === 'Queued') && (
+            {!action && !done && !live && !paused && !(task.report && task.stage === 'Queued') && (
               <DropdownMenuItem onSelect={() => finish()}>
                 <Archive />
                 Mark complete
@@ -513,7 +552,7 @@ export function Inspector({
           </Button>
         )}
         {confirmRetry && retryable && (
-          <Dialog title="Queue a replacement?" close={() => confirm(false)}>
+          <Dialog decision title="Queue a replacement?" close={() => confirm(false)}>
             <p>
               Keep {sessionCode(task.id)} in History and move its queued dependents to a new
               attempt. Checks will need fresh evidence. This will not start Codex.
@@ -629,6 +668,7 @@ export function Inspector({
               (!done || continueChat) &&
               task.source !== 'Transcript' &&
               task.stage !== 'Queued' &&
+              !paused &&
               (!codex || live || task.resumable)
                 ? quote
                 : undefined
@@ -712,7 +752,14 @@ export function Inspector({
       </Tabs>
       {(tab === 'Transcript' || done) && (
         <footer>
-          {done && !(continueChat && tab === 'Transcript') ? (
+          {paused ? (
+            <span role="status" className="text-xs text-muted-foreground">
+              {task.pauseReason === 'shutdown'
+                ? 'Paused when the app closed. Resume to continue.'
+                : 'This session stays paused until you resume it.'}
+              {task.browser && ' Browser access ends on pause. Reattach it if needed.'}
+            </span>
+          ) : done && !(continueChat && tab === 'Transcript') ? (
             <Button
               variant="outline"
               disabled={!!replacement}

@@ -10,6 +10,7 @@ export type SessionReply =
   | {
       type: 'note'
       update: TeamUpdate
+      archived?: boolean
       answeredBy?: string
       state: 'history' | 'current' | 'superseded' | 'conversation'
     }
@@ -79,7 +80,34 @@ export function sessionReplies(
   const prior = new Map<number, Update>()
   let start = 0
   let latest: Extract<SessionReply, { type: 'note' }> | undefined
-  for (const { index, entry } of candidates(task.entries, saved)) {
+  const entries = candidates(task.entries, saved)
+  const archived = new Set<number>()
+  if (task.handoff?.discussion && task.base) {
+    let pin: Entry['previousTeam']
+    let ids = new Set<string>()
+    for (let i = entries.length - 1; i >= 0; i--) {
+      const { index, entry } = entries[i]
+      if (index >= task.base) continue
+      if (entry.kind === 'user' && !entry.steeringId) {
+        pin = entry.previousTeam
+        ids = new Set(pin?.notes)
+        continue
+      }
+      const n = entry.teamUpdate
+      if (
+        pin &&
+        pin.channel === channel &&
+        pin.channel === task.handoff.channel &&
+        pin.discussion === task.handoff.discussion &&
+        n &&
+        n.job === pin.job &&
+        n.body === entry.text &&
+        ids.has(n.id)
+      )
+        archived.add(index)
+    }
+  }
+  for (const { index, entry } of entries) {
     if (entry.kind === 'user' && !entry.steeringId) {
       const pin = entry.previousResult
       if (
@@ -144,7 +172,7 @@ export function sessionReplies(
       continue
     const history = index < task.entries.length && index < (task.base ?? 0)
     if (note.human) continue
-    if (history && isSocial(note)) continue
+    if (history && isSocial(note) && !archived.has(index)) continue
     if (!history && task.profile && note.author !== task.profile) continue
     if (history ? note.job === task.job : note.job !== task.job) continue
     const id = 'team-update-' + note.id
@@ -153,6 +181,7 @@ export function sessionReplies(
     const reply: Extract<SessionReply, { type: 'note' }> = {
       type: 'note',
       update: note,
+      ...(archived.has(index) && { archived: true }),
       state: isSocial(note) ? 'conversation' : history ? 'history' : 'current',
     }
     if (note.kind === 'blocker') blockers.set(note.id, reply)

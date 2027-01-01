@@ -85,6 +85,7 @@ export function QaThumbnail({ project, id, session, open, stale }: Props) {
           {status}
         </span>
         <strong>
+          {session.comparison && (session.candidate === 0 ? 'A · ' : 'B · ')}
           {session.narrow ? 'Phone layout' : 'Desktop QA'}
           {session.tester && ' · ' + session.tester}
         </strong>

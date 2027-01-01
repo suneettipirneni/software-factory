@@ -62,6 +62,7 @@ async function checkoutRecheck(page: Page, repair: boolean, team = false) {
       .getByLabel('Desired result')
       .fill(repair ? 'Repair after the checkout recheck' : 'Check cart pricing')
     await page.getByLabel('Success criteria').fill('Price is correct\nEmpty cart works')
+    await page.getByRole('button', { name: 'Delivery options' }).click()
     await expect(page.getByLabel('Team pipeline')).toHaveText('Automatic review')
     if (repair) {
       await page.getByLabel('Maximum cycles').click()

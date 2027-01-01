@@ -9,7 +9,10 @@ import type { startRequest, LocalState } from '../../shared/contracts.ts'
 
 type Rows = LocalState['tasks']
 type Session = Rows[number]
-export type Admission = z.infer<typeof startRequest>
+export type Admission = z.infer<typeof startRequest> & {
+  // Internal continuation only. The public startRequest rejects this flag.
+  resumePaused?: true
+}
 type Intent =
   { phase: 'new' } | { phase: 'resume'; previous: Session } | { phase: 'queue'; previous: Session }
 
@@ -53,10 +56,19 @@ export function admissionRow(input: Admission, rows: Rows, job: string, now: num
   const action = intent(input, prior)
   const previous = action.phase === 'resume' ? action.previous : undefined
   const context = input.session
-  const entries = [...(previous?.entries ?? []), sessionPrompt(input.prompt, previous)]
+  const entries =
+    input.resumePaused && previous
+      ? [
+          ...previous.entries.map((entry) =>
+            entry.streaming ? { ...entry, streaming: false } : entry,
+          ),
+          { kind: 'status' as const, text: 'Session resumed.' },
+        ]
+      : [...(previous?.entries ?? []), sessionPrompt(input.prompt, previous)]
   const initial = previous ?? {
     ...context,
     automation: prior?.automation ?? context?.automation,
+    dispatchId: prior?.dispatchId,
     title: context?.title || prior?.title || input.prompt.slice(0, 120),
     branch: origin.repo,
     // A queued session may already be the source of a nested Team delegation.
@@ -89,8 +101,13 @@ export function admissionRow(input: Admission, rows: Rows, job: string, now: num
     browser: input.browser?.id,
     side: input.side,
     outcome: 'running',
+    pauseReason: undefined,
+    resumedFrom: input.resumePaused ? input.id : undefined,
+    paused: undefined,
+    startedJob: undefined,
+    steerableJob: undefined,
     resumable: false,
-    ...(input.retryReview
+    ...(input.retryReview || input.resumePaused
       ? {}
       : {
           acceptance: prior?.acceptance?.map((c) => ({ ...c, done: false })),
@@ -133,8 +150,18 @@ function evidence(row: Session) {
   for (let index = 0; index < limit; index++) {
     const entry = row.entries[index]
     if (entry.kind !== 'user') continue
+    if (entry.previousTeam) {
+      const { job, channel, discussion, notes } = entry.previousTeam
+      prompts.push([index, 'team', job, channel, discussion, notes])
+    }
     if (entry.previousHuman)
-      prompts.push([index, 'human', entry.previousHuman.job, entry.previousHuman.note])
+      prompts.push([
+        index,
+        'human',
+        entry.previousHuman.job,
+        entry.previousHuman.note,
+        ...(entry.previousHuman.additional ?? []),
+      ])
     const pin = entry.previousResult
     // Preserve existing launch digests for ordinary and pre-upgrade prompts.
     if (!pin) prompts.push([index, entry.text])

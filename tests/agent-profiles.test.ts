@@ -1,3 +1,4 @@
+import { specialistProfiles } from '../src/workspace/specialistProfiles.ts'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { agentExpertise, recordItem } from '../shared/contracts.ts'
@@ -22,7 +23,7 @@ import { buildPrompt } from '../src/workspace/buildPrompt.ts'
 test('a new library has distinct people for every role and keeps named playbook owners on reload', () => {
   const rows = openLibrary()
   const agents = rows.filter((row) => row.kind === 'Agents')
-  assert.equal(agents.length, 20)
+  assert.equal(agents.length, specialistProfiles.length)
   assert.equal(new Set(agents.map((item) => item.jobTitle)).size, agents.length)
   assert.equal(new Set(agents.map((item) => item.body)).size, agents.length)
   assert.equal(new Set(agents.map((item) => item.name)).size, agents.length)
@@ -116,9 +117,9 @@ test('Add missing specialists is atomic, preserves every saved row, and rejects 
   const updated = changeLibrary(rows, 'demo', add, 1)
   assert.deepEqual(rows, snapshot)
   assert.deepEqual(updated.slice(0, rows.length), snapshot)
-  assert.equal(updated.length, rows.length + 16)
+  assert.equal(updated.length, rows.length + specialistProfiles.length - roles.length)
   const profiles = updated.filter((row) => row.kind === 'Agents')
-  assert.equal(new Set(profiles.map((profile) => profile.name)).size, 20)
+  assert.equal(new Set(profiles.map((profile) => profile.name)).size, specialistProfiles.length)
   assert.equal(profiles.find((row) => row.id === 'lead-delivery')?.jobTitle, 'Delivery manager')
   assert.equal(profiles.find((row) => row.id === 'build-design')?.role, 'Builder')
   assert.throws(() => changeLibrary(updated, 'demo', add, 2), /roster changed/)

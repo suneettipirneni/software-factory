@@ -9,3 +9,7 @@
 ## Standing Factory goal
 
 Build an open-source-quality local application for building and maintaining real software. Continue coordinated goal threads and evaluate the harness against the [seven-layer workflow](https://x.com/0xcodez/status/2137946611636490336). Carry the acceptance targets in [docs/FACTORY_FLOW.md](docs/FACTORY_FLOW.md) into relevant forks. Prioritize end-to-end proof, independent feedback and durable prevention of repeated mistakes. Keep execution local and Codex-only. Preserve explicit human control of merges and publication. Record gaps and real-run evidence separately from simulations.
+
+## Harness engineering
+
+Use [Lauren Tan’s hierarchy](https://x.com/poteto/status/2130046873268334977) as the design standard for the harness. Start at the lowest layer that can reliably prevent a failure. Prefer explicit types and module boundaries, static checks, executable behavioral contracts, formal checks for critical state spaces, runtime invariants and replay, then fast reproducible feedback. Reserve agent judgment for questions these cannot settle. Evaluate instructions and skills against a baseline before claiming improvement. See [Harness verification](docs/HARNESS.md). Keep the independent review, privacy and human publication boundaries above.

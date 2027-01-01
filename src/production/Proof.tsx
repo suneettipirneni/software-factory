@@ -21,6 +21,7 @@ import {
   CircleHelp,
   CircleSlash,
   CircleStop,
+  CirclePause,
   CircleX,
   FileDiff,
   FileText,
@@ -46,7 +47,8 @@ import type { CandidateResult } from '../../shared/production/candidates'
 import type { Ticket, Trial } from '../../shared/production/contracts'
 import { trialWon } from '../../shared/production/workflow'
 import { AuditRequirements } from './Forms'
-import { ticketActions, ticketLabel, type Run, type Screen } from './desk'
+import { WorkControls } from './WorkControls'
+import { pauseDetail, ticketActions, ticketLabel, type Run, type Screen } from './desk'
 import { TimingTable } from './Timing'
 import './proof.css'
 
@@ -142,35 +144,41 @@ const phaseIcons: Record<Ticket['phase'], LucideIcon> = {
   failed: CircleX,
   returned: RotateCcw,
   cancelled: CircleStop,
+  paused: CirclePause,
 }
 const actionLabels = {
   research: 'Run two prototypes',
   build: 'Formalize and build',
   retry: 'Retry',
   reject: 'Reject',
-  cancel: 'Cancel run',
 }
 const actionIcons = {
   research: FlaskConical,
   build: Play,
   retry: RotateCcw,
   reject: CircleSlash,
-  cancel: Square,
 }
 
-function Consent() {
+function Consent({ retry = false }: { retry?: boolean }) {
   return (
     <div className="proof-access">
-      <label>
-        <input type="checkbox" required />
-        Allow Codex usage, isolated edits and project tests
-      </label>
+      {retry ? (
+        <p>
+          Retry uses Codex to resume isolated work and run project tests. Merging still requires
+          your approval.
+        </p>
+      ) : (
+        <label>
+          <input type="checkbox" required />
+          Allow Codex usage, isolated edits and project tests
+        </label>
+      )}
       <details>
         <summary>Access details</summary>
         <p>
           Two builders and two blind reviewers work until the checks pass or progress stops. The
-          isolated copies use a pinned Git commit. Local edits and installed dependencies are
-          excluded.
+          isolated copies use a pinned Git commit. Local edits are excluded. Matching dependencies
+          may be copied into the isolated workspace.
         </p>
       </details>
     </div>
@@ -201,6 +209,7 @@ function Decision({ ticket, run, visit, corrected }: TicketProps) {
   const actions = ticketActions(ticket)
   if (!actions.length) return null
   const [primary] = actions
+  if (primary === 'pause' || primary === 'resume') return null
   const Icon = actionIcons[primary]
   return (
     <form
@@ -232,7 +241,9 @@ function Decision({ ticket, run, visit, corrected }: TicketProps) {
             : 'Both builds passed. Inspect both patches before choosing which to queue.'}
         </p>
       )}
-      {primary !== 'cancel' && primary !== 'reject' && <Consent />}
+      {primary !== 'reject' && (
+        <Consent retry={primary === 'retry' && ticket.conversational && phase !== 'returned'} />
+      )}
       <div className="proof-actions">
         {phase === 'choice' && identical && (
           <Button type="button" onClick={() => run({ type: 'choose', id, winner: 0 })}>
@@ -257,9 +268,7 @@ function Decision({ ticket, run, visit, corrected }: TicketProps) {
             Add a project decision
           </Button>
         )}
-        <Button
-          variant={primary === 'cancel' ? 'outline' : primary === 'reject' ? 'ghost' : 'default'}
-        >
+        <Button variant={primary === 'reject' ? 'ghost' : 'default'}>
           <Icon />
           {actionLabels[primary]}
         </Button>
@@ -545,6 +554,8 @@ export function TicketView(props: TicketProps) {
           )}
         </div>
         <h3>{ticket.title}</h3>
+        {!props.corrected && <WorkControls ticket={ticket} />}
+        {phase === 'paused' && <p role="status">{pauseDetail(ticket.pauseReason)}</p>}
         <Claim ticket={ticket} />
         {ticket.audit && <AuditRequirements />}
         {ticket.budget && !research && !result && (
@@ -560,7 +571,8 @@ export function TicketView(props: TicketProps) {
             {ticket.error}
           </p>
         )}
-        {ticket.progress &&
+        {phase !== 'paused' &&
+          ticket.progress &&
           !(
             ticket.conversational &&
             /^Round \d+ · /.test(ticket.progress) &&

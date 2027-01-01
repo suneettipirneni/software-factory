@@ -1,3 +1,4 @@
+import { Pressable } from '@/components/ui/button'
 import { WorkOption } from './WorkCards'
 import { useId, useLayoutEffect, useReducer, useState } from 'react'
 import {
@@ -268,7 +269,7 @@ export function useMessageEditor({
           aria-label="Message suggestions"
         >
           {active.query.items.map((item, index) => (
-            <button
+            <Pressable
               key={item}
               type="button"
               role="option"
@@ -286,7 +287,7 @@ export function useMessageEditor({
                   <span className="truncate">{item}</span>
                 </>
               )}
-            </button>
+            </Pressable>
           ))}
         </div>
       )}

@@ -1,6 +1,13 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { mkdirSync, writeFileSync, readFileSync, symlinkSync, existsSync } from 'node:fs'
+import {
+  realpathSync,
+  mkdirSync,
+  writeFileSync,
+  readFileSync,
+  symlinkSync,
+  existsSync,
+} from 'node:fs'
 import { join } from 'node:path'
 import { execFileSync } from 'node:child_process'
 import { temporary } from '../server/production/candidatesGit.ts'
@@ -25,11 +32,25 @@ test('private pnpm copies execute tests independently and reject mismatches or e
     writeFileSync(join(modules, '.pnpm/lock.yaml'), lock)
     writeFileSync(join(modules, file), 'module.exports=42')
     symlinkSync(file, join(modules, 'demo.js'))
+    const state = '.pnpm-workspace-state-v1.json'
+    const manifest = '.modules.yaml'
+    const original = JSON.stringify({
+      projects: { [realpathSync(source)]: {} },
+      validation: { files: { [join(realpathSync(source), 'pnpm-lock.yaml')]: {} } },
+    })
+    writeFileSync(join(modules, state), original)
+    writeFileSync(join(modules, manifest), JSON.stringify({ virtualStoreDir: '.pnpm' }))
     const provision = (dir: string) => privateDependencies(source, dir, AbortSignal.timeout(15000))
     const env = { ...process.env }
     delete env.NODE_TEST_CONTEXT
     for (const cwd of [a, b]) {
       assert.ok(await provision(cwd))
+      const relocated = JSON.parse(readFileSync(join(cwd, 'node_modules', state), 'utf8'))
+      assert.deepEqual(Object.keys(relocated.projects), [realpathSync(cwd)])
+      assert.deepEqual(Object.keys(relocated.validation.files), [
+        join(realpathSync(cwd), 'pnpm-lock.yaml'),
+      ])
+      assert.equal(readFileSync(join(modules, state), 'utf8'), original)
       assert.match(
         execFileSync(process.execPath, ['--test', 'check.cjs'], { env, cwd, encoding: 'utf8' }),
         /pass 1/,

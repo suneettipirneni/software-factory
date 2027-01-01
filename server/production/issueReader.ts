@@ -1,0 +1,118 @@
+import { issueExchanges } from '../../shared/production/issueExchanges.ts'
+import type { WorkUpdate } from '../../shared/production/contracts.ts'
+
+// Worklog sequences are monotone within a ticket. Each worker owns its
+// cursor, so reading never marks another worker's messages as seen.
+export function issueReader(
+  rows: WorkUpdate[],
+  scope: string,
+  member: string,
+  active: () => boolean,
+  blind: boolean,
+  lead?: string,
+  mailbox?: ReturnType<typeof import('./issuePeople.ts').operatorMailbox>,
+) {
+  const offered = new Map<string, WorkUpdate>()
+  let through = 0
+  let before = 0
+  const empty = { messages: [], more: false }
+  const included = new Set<number>()
+  function page(direction: 'initial' | 'new' | 'earlier') {
+    const earlier = direction === 'earlier'
+    if (!active() || (earlier && (blind || !before))) return empty
+    const human = earlier || blind ? [] : (mailbox?.read() ?? [])
+    if (!human.length && !earlier && (rows.at(-1)?.seq ?? 0) <= through) return empty
+    const { messages: visible, parents } = issueExchanges(rows)
+    const updates: WorkUpdate[] = []
+    for (const row of rows) {
+      if (!visible.has(row.seq) && !parents.has(row)) continue
+      if (blind && (row.replyTo !== undefined || row.agent !== lead || !row.baselineNote)) continue
+      // Include the worker's prior notes on entry, but never echo its own
+      // live messages as new work or offer them as reply targets.
+      if (
+        direction === 'initial' ||
+        (earlier ? row.seq < before : row.agent !== member && row.seq > through)
+      )
+        updates.push(row)
+    }
+    // Start with recent context, then drain bursts in order. A late reply
+    // brings along its parent even if it was outside the initial window.
+    const batch = direction === 'new' ? updates.slice(0, 8) : updates.slice(-8)
+    const more = direction === 'new' && updates.length > batch.length
+    if (!earlier) through = (more ? batch : rows).at(-1)?.seq ?? through
+    // History moves backwards independently of the unread cursor. Do not
+    // expose even the existence of peer messages to blind reviewers.
+    if (direction !== 'new' && !blind) before = batch[0]?.seq ?? 0
+    const hasEarlier = before > 0 && [...visible.keys()].some((seq) => seq < before)
+    for (const [key, parent] of offered) if (!visible.has(parent.seq)) offered.delete(key)
+    const grouped = new Map<number, WorkUpdate[]>()
+    for (const update of batch) {
+      if (direction === 'initial') {
+        included.add(update.seq)
+        if (update.replyTo !== undefined) included.add(update.replyTo)
+      }
+      const id = update.replyTo ?? update.seq
+      let group = grouped.get(id)
+      if (!group) grouped.set(id, (group = []))
+      if (update.replyTo !== undefined) group.push(update)
+    }
+    function offer(row: WorkUpdate) {
+      if (row.agent === member || row.kind === 'reaction') return
+      const target = scope + '/' + row.seq
+      if (!offered.has(target)) offered.set(target, { ...row })
+      return target
+    }
+    const messages = Array.from(grouped, ([id, replies]) => {
+      const row = visible.get(id)!
+      const target = offer(row)
+      return {
+        target,
+        from: row.name,
+        message: row.text,
+        responses: replies.length
+          ? replies.map((r) => ({ from: r.name, message: r.text, target: offer(r) }))
+          : undefined,
+      }
+    })
+    for (const post of human) messages.push({ ...post, responses: undefined })
+    return { messages, more, ...(hasEarlier && { hasEarlier: true }) }
+  }
+  const initial = page('initial')
+  // Retransmission of a tool call must not advance the cursor twice.
+  const receipts = new Map<string, ReturnType<typeof page>>()
+  function read(callId: string, direction: 'new' | 'earlier' = 'new') {
+    if (!active()) return empty
+    const prior = receipts.get(callId)
+    if (prior) return prior
+    const result = page(direction)
+    if (direction === 'new') notice = result.more ? 'notified' : 'listening'
+    receipts.set(callId, result)
+    return result
+  }
+  // One notification per unread stretch, regardless of how many tools the
+  // builder uses or how many peers speak. Only a fresh read rearms it.
+  let notice: 'listening' | 'notified' = 'listening'
+  function notify() {
+    if (blind || !active()) return false
+    if (mailbox?.notify()) return true
+    if (notice === 'notified') return false
+    if ((rows.at(-1)?.seq ?? 0) <= through) return false
+    const { messages, parents } = issueExchanges(rows)
+    for (let i = rows.length - 1; i >= 0; i--) {
+      const row = rows[i]
+      if (row.seq <= through) break
+      if (row.agent === member) continue
+      // Do not wake a worker for ambient chatter or acknowledgement chains.
+      if (row.kind !== 'finding' && row.kind !== 'handoff' && row.kind !== 'reply') continue
+      if (
+        messages.has(row.seq) &&
+        (row.replyTo === undefined || parents.get(row)?.agent === member)
+      ) {
+        notice = 'notified'
+        return true
+      }
+    }
+    return false
+  }
+  return { initial, read, offered, notify, included }
+}

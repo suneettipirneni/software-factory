@@ -1,5 +1,6 @@
 import type { GoalDraft } from '../../shared/goalDrafts.ts'
 import { sameGoalInput, type Goal, type GoalInput } from '../../shared/loops.ts'
+import { DraftRefreshError } from './draftClient.ts'
 
 export type Launch =
   | { phase: 'editing'; revision?: string }
@@ -11,7 +12,7 @@ export type Launch =
 type Event =
   | { type: 'save'; intent: 'save' | 'start' }
   | { type: 'persisted'; draft: GoalDraft }
-  | { type: 'failed'; message: string }
+  | { type: 'failed'; message: string; cause?: unknown }
   | { type: 'accepted'; goal: Goal }
   | { type: 'disconnected' | 'retry' }
 
@@ -33,6 +34,10 @@ export function launchTransition(state: Launch, event: Event): Launch {
         : { phase: 'submitting', revision: event.draft.revision, input: event.draft.input }
     case 'failed':
       if (state.phase === 'uncertain') return state
+      if (event.cause instanceof DraftRefreshError) {
+        if (state.phase !== 'saving') return state
+        return { phase: 'failed', revision: event.cause.revision, message: event.message }
+      }
       return { phase: 'failed', revision: state.revision, message: event.message }
     case 'disconnected':
       return state.phase === 'submitting' ? { ...state, phase: 'uncertain' } : state

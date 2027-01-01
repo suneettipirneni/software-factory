@@ -17,7 +17,14 @@ import { importScheduled } from './scheduled'
 import type { RecordItem, ScheduledTicket } from '../../shared/contracts'
 import { queueRetry } from './retryDelivery'
 import { assertReady } from '../../shared/deliveries'
-import { flushWrites, unsavedChanges } from '../workspace/storage'
+import {
+  acceptsCommand,
+  resumedTasks,
+  reconcileSessions,
+  type ResumeReceipt,
+  type SessionCommand,
+} from './sessionControl'
+import { flushWrites, unsavedChanges, request } from '../workspace/storage'
 import { flushSync } from 'react-dom'
 import { useGoals } from '../goals/useGoals'
 import { progress, reports } from './simulation'
@@ -343,6 +350,71 @@ export function useTasks() {
     [],
   )
   const launching = useRef(new Set<number>())
+  useEffect(() => {
+    if (!connected) return
+    let pending: AbortController | undefined
+    function reactivate() {
+      pending?.abort()
+      const abort = new AbortController()
+      pending = abort
+      // Read admission receipts only. Importing the full saved workspace here
+      // could drop unsaved edits or authorize a stale replacement.
+      void request<{ tasks?: Task[] }>('state', {}, abort.signal)
+        .then(({ tasks }) => {
+          if (abort.signal.aborted || !tasks) return
+          setTasks((rows) => reconcileSessions(rows, tasks))
+        })
+        .catch(() => {
+          if (!abort.signal.aborted)
+            setWarning('Could not refresh resumed sessions. Reload to reconnect.')
+        })
+    }
+    window.addEventListener('factory:resumed', reactivate)
+    return () => {
+      pending?.abort()
+      window.removeEventListener('factory:resumed', reactivate)
+    }
+  }, [])
+  const resumeRequests = useRef(new Map<string, string>())
+  async function controlSession(task: Task, action: SessionCommand) {
+    const id = task.job
+    const isCurrent = (row: Task) =>
+      row.id === task.id && row.job === id && row.repo === task.repo && acceptsCommand(row, action)
+    if (!id || launching.current.has(task.id) || !persisted.current.some(isCurrent))
+      throw Error('This session has already moved on.')
+    launching.current.add(task.id)
+    try {
+      if (action !== 'resume') {
+        await request(action, { id })
+        if (action === 'stop' && task.outcome === 'paused')
+          setTasks((rows) =>
+            rows.some((row) => isCurrent(row) && row.outcome === 'paused')
+              ? patchTask(rows, task.id, {
+                  outcome: 'stopped',
+                  stage: 'Review',
+                  pauseReason: undefined,
+                  paused: false,
+                  resumable: false,
+                })
+              : rows,
+          )
+        return
+      }
+      // A lost acknowledgement can be retried against the same durable admission.
+      const requestId = resumeRequests.current.get(id) ?? crypto.randomUUID()
+      resumeRequests.current.set(id, requestId)
+      const receipt = await request<ResumeReceipt>('resume', { id, requestId })
+      if (
+        receipt.id !== requestId ||
+        resumedTasks(persisted.current, task, receipt) === persisted.current
+      )
+        throw Error('Could not confirm the resumed session. Reload to check its status.')
+      resumeRequests.current.delete(id)
+      setTasks((rows) => resumedTasks(rows, task, receipt))
+    } finally {
+      launching.current.delete(task.id)
+    }
+  }
   async function create(input: Launch, live: boolean) {
     const id = input.queueId
     if (input.investigation && !live) throw Error('CI investigations require a Codex session.')
@@ -390,6 +462,7 @@ export function useTasks() {
     const task: Task = {
       id: source,
       report: queued?.report,
+      dispatchId: queued?.dispatchId,
       automation: queued?.automation ?? input.automation,
       parent: queued?.parent ?? input.parent,
       folder: queued?.folder,
@@ -458,7 +531,12 @@ export function useTasks() {
         row.entries === task.entries &&
         row.stage === task.stage &&
         row.outcome === task.outcome
-      if (launching.current.has(task.id) || task.following || !persisted.current.some(current))
+      if (
+        launching.current.has(task.id) ||
+        task.following ||
+        task.outcome === 'paused' ||
+        !persisted.current.some(current)
+      )
         throw Error('This session has already moved on.')
       launching.current.add(task.id)
       try {
@@ -626,6 +704,7 @@ export function useTasks() {
     retry,
     update,
     create,
+    controlSession,
     open,
     send,
     finish,

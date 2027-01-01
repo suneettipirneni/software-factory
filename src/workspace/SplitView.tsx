@@ -15,6 +15,7 @@ export function SplitView({
   const group = useRef<GroupImperativeHandle>(null)
   const frame = useRef<HTMLDivElement>(null)
   const widths = useRef({ overview: 30, session: 38, closed: 0, focus: 100 })
+  const initialDock = useRef(widths.current[mode])
   const open = mode === 'overview' || mode === 'session'
   useLayoutEffect(() => {
     const root = frame.current!
@@ -64,7 +65,7 @@ export function SplitView({
     >
       <ResizablePanel
         id="stage"
-        defaultSize="70%"
+        defaultSize={100 - initialDock.current + '%'}
         minSize={open ? '32%' : 0}
         className="stage-pane"
       >
@@ -80,7 +81,7 @@ export function SplitView({
       />
       <ResizablePanel
         id="dock"
-        defaultSize="30%"
+        defaultSize={initialDock.current + '%'}
         minSize={open ? '345px' : 0}
         className="dock-pane"
       >

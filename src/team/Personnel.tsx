@@ -1,6 +1,6 @@
 import { installed } from '../../shared/production/training'
 import { useRef, useState } from 'react'
-import { Button } from '@/components/ui/button'
+import { Button, Pressable } from '@/components/ui/button'
 import { Users } from 'lucide-react'
 import { toast } from 'sonner'
 import { agentRole } from '../../shared/pipelines'
@@ -110,7 +110,7 @@ export function usePersonnel(
       {request?.phase === 'choose' &&
         draft &&
         request.people.map((p) => (
-          <button
+          <Pressable
             type="button"
             key={p.id}
             className="block w-full cursor-pointer rounded px-2 py-1.5 text-left hover:bg-muted"
@@ -120,7 +120,7 @@ export function usePersonnel(
             }}
           >
             <strong>{p.name}</strong> · {p.jobTitle ?? agentRole(p)} · {p.expertise?.join(', ')}
-          </button>
+          </Pressable>
         ))}
     </div>
   )

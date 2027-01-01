@@ -5,6 +5,8 @@ import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'no
 import { tmpdir } from 'node:os'
 import { setTimeout as delay } from 'node:timers/promises'
 import { join } from 'node:path'
+import { workConversation } from '../server/production/activity.ts'
+import type { Ticket } from '../shared/production/contracts.ts'
 import { candidateTransition } from '../shared/production/candidates.ts'
 import {
   CandidateError,
@@ -29,7 +31,13 @@ createInterface({input:process.stdin}).on('line',line=>{
   access=params.sandbox
   const roots=params.config['sandbox_workspace_write.writable_roots']
   if(access==='workspace-write'){
-    if(roots.length!==1||roots[0]!==process.env.TMPDIR||params.config['shell_environment_policy.set'].TMPDIR!==roots[0])process.exit(3)
+    const shared=process.env.FACTORY_TEAM_DIR
+    if(shared){
+      if(!['first','second'].includes(params.model)||roots[1]!==shared||params.config['shell_environment_policy.set'].FACTORY_TEAM_DIR!==shared)process.exit(5)
+      writeFileSync(__filename+'.shared.'+params.model,shared)
+      writeFileSync(shared+'/'+params.model,params.model)
+    }
+    if(roots.length!==(shared?2:1)||roots[0]!==process.env.TMPDIR||params.config['shell_environment_policy.set'].TMPDIR!==roots[0])process.exit(3)
     writeFileSync(__filename+'.scratch.'+params.model,roots[0])
     writeFileSync(roots[0]+'/temporary','scratch')
     if(params.model==='extra-root')roots.push('/tmp')
@@ -59,6 +67,7 @@ createInterface({input:process.stdin}).on('line',line=>{
      if(Date.now()>deadline)process.exit(2)
      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)),0,0,10)
    }
+   if(process.env.FACTORY_TEAM_DIR&&readFileSync(process.env.FACTORY_TEAM_DIR+'/'+peer,'utf8')!==peer)process.exit(6)
    if((text.includes('CANCEL')&&text.startsWith('Review'))||(text.includes('STALL')&&params.model==='second')){
      setTimeout(()=>{writeFileSync(marker('timeout'),'');process.exit(3)},10000)
      return
@@ -158,6 +167,15 @@ createInterface({input:process.stdin}).on('line',line=>{
   if(text.includes('REMOVE')&&(!text.includes('ONCE')||!text.includes('Your previous attempt removed test lines')))writeFileSync('example.test.cjs','')
   emit({type:'agentMessage',text:'Private builder notes'})
  }else if(access==='workspace-write'&&text.startsWith('Review')){
+  if(text.includes('DIRTY-PROBE') && params.model==='judge-a'){
+    const mark=__filename+'.dirty-probe'
+    if (!text.includes('Clean review recovery.')) {
+      writeFileSync(mark,process.cwd())
+      writeFileSync('A/answer.cjs','module.exports=42 // contaminated')
+      run('A')
+      emit({type:'fileChange',status:'completed',changes:[]})
+    } else if(readFileSync(mark,'utf8')===process.cwd() || readFileSync('A/answer.cjs','utf8').includes('contaminated')) process.exit(3)
+  }
   if (text.includes('REVIEW-SETUP')) {
     for (const letter of ['A','B']) {
       const git=readFileSync(letter+'/.git','utf8')
@@ -170,9 +188,10 @@ createInterface({input:process.stdin}).on('line',line=>{
   if(/Private builder|SECOND-VARIANT/.test(text))process.exit(1)
   if(params.model==='judge-a'&&text.includes('MISSING-VOTE')&&!existsSync(__filename+'.recovered')){
     if(!recovering){run('A');run('B')}
+    if(recovering && !params.outputSchema?.required.includes('vote'))process.exit(2)
     if(text.includes('Send a ballot with the exact affected labels.') && !text.includes('STUCK')){
       writeFileSync(__filename+'.recovered','')
-      emit({type:'agentMessage',text:JSON.stringify({vote:'A',decision:'pass',reason:'Reviewed both.'})})
+      emit({type:'agentMessage',text:JSON.stringify({vote:'A',decision:'pass',repair:[],reason:'Reviewed both.'})})
     }else{
       emit({type:'agentMessage',text:JSON.stringify({decision:'continue',repair:['A'],reason:'MISSING-VOTE '+(text.includes('STUCK')?'STUCK':'')+' regression in A.'})})
     }
@@ -264,6 +283,15 @@ test('both stages overlap in distinct copies and publish in roster order', async
     ...options,
     onStage: (kind, slots) => stages.push([kind, slots]),
     task: 'BARRIER FOCUS',
+    conversationFor: (slot, signal) =>
+      slot < 2
+        ? workConversation(
+            { id: 'shared', conversational: true, phase: 'building' } as Ticket,
+            signal,
+            'Build',
+            { id: 'engineer-' + slot, name: 'Ada', role: 'Builder', expertise: [] },
+          )
+        : undefined,
     specialties: ['interfaces', 'behavior', 'compatibility', 'coverage'],
     onProgress: (message) => progress.push(message),
   })
@@ -293,6 +321,12 @@ test('both stages overlap in distinct copies and publish in roster order', async
   const scratch = options.models.map((model) =>
     readFileSync(options.binary + '.scratch.' + model, 'utf8'),
   )
+  const folders = options.models
+    .slice(0, 2)
+    .map((model) => readFileSync(options.binary + '.shared.' + model, 'utf8'))
+  assert.equal(folders[0], folders[1])
+  assert.equal(existsSync(folders[0]), false)
+  assert.equal(scratch.includes(folders[0]), false)
   assert.equal(new Set(scratch).size, 4)
   assert.ok(
     scratch.every((dir) => !existsSync(dir) && !copies.some((copy) => dir.startsWith(copy))),
@@ -780,4 +814,58 @@ test('reviewers get private writable copies for dependency setup, but cannot ret
   )
   assert.equal(readFileSync(join(opts.cwd, 'answer.cjs'), 'utf8'), 'unrelated')
   assert.equal(existsSync(join(opts.cwd, 'node_modules')), false)
+})
+
+test('a disposable baseline rejects tracked and untracked source edits', async (t) => {
+  const { cwd, commit } = setup(t)
+  for (const path of ['answer.cjs', 'example.test.cjs']) {
+    await assert.rejects(
+      withSnapshot(cwd, commit, async (dir) => {
+        writeFileSync(join(dir, path), 'untrusted change')
+      }),
+      /Baseline changed/,
+    )
+  }
+  assert.equal(readFileSync(join(cwd, 'answer.cjs'), 'utf8'), 'unrelated')
+})
+
+test('a reviewer file edit discards its trial and both checks run on new copies', async (t) => {
+  const opts = setup(t)
+  const updates: string[] = []
+  const result = await runCandidates({
+    ...opts,
+    task: 'DIRTY-PROBE',
+    reportFor: () => (kind, body) => {
+      if (kind === 'retry') updates.push(body)
+    },
+  })
+  assert.equal(result.verdict, 'winner')
+  assert.equal(result.evidence.length, 6)
+  assert.equal(result.evidence.filter((e) => e.model === 'judge-a' && e.exitCode === 0).length, 2)
+  assert.equal(updates.filter((s) => s.includes('fresh copies')).length, 1)
+  assert.equal(existsSync(readFileSync(opts.binary + '.dirty-probe', 'utf8')), false)
+})
+
+test('managed red builds repair only the failed copy before paying for independent comparisons', async (t) => {
+  const notes: string[] = []
+  const result = await runCandidates({
+    ...setup(t),
+    task: 'REPAIR VERBOSE',
+    manager: management(notes),
+  })
+  assert.equal(result.winner, 0)
+  assert.equal(result.rounds, 2)
+  assert.match(result.assessment, /Deferred both blind reviews/)
+  assert.equal(result.evidence.filter((e) => e.round === 1 && e.role === 'reviewer').length, 0)
+  assert.equal(result.evidence.filter((e) => e.round === 2 && e.role === 'builder').length, 1)
+  assert.equal(result.evidence.filter((e) => e.round === 2 && e.role === 'reviewer').length, 4)
+  assert.ok(result.evidence.some((e) => e.exitCode !== 0))
+  for (const e of result.evidence.filter((e) => e.round === 2 && e.candidate === 0))
+    assert.deepEqual(e.replayed, ['earlier regression', 'answer'])
+})
+test('a persistent failure goes to independent diagnosis instead of looping in preflight', async (t) => {
+  const result = await runCandidates({ ...setup(t), task: 'BROKEN', manager: management([]) })
+  assert.equal(result.verdict, 'blocked')
+  assert.ok(result.evidence.some((e) => e.role === 'reviewer'))
+  assert.equal(result.assessment.match(/Deferred both blind reviews/g)?.length, 1)
 })

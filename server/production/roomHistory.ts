@@ -1,0 +1,43 @@
+import type { WorkUpdate } from '../../shared/production/contracts.ts'
+
+function words(text: string) {
+  return new Set(text.toLowerCase().match(/[\p{L}\p{N}]{3,}/gu) ?? [])
+}
+
+// Retrieve older public context using the room itself as a small corpus.
+// Rare shared terms beat common words. Keep the original authors and order.
+export function earlierContext(
+  publicRows: WorkUpdate[],
+  included: Set<number>,
+  query: string,
+  member: string,
+) {
+  const terms = words(query)
+  const counts = new Map<string, number>()
+  const docs = publicRows.map((row) => {
+    const tokens = words(row.text)
+    for (const token of tokens) counts.set(token, 1 + (counts.get(token) ?? 0))
+    return { row, tokens }
+  })
+  const ranked = docs
+    .flatMap(({ row, tokens }) => {
+      if (included.has(row.seq)) return []
+      let score = 0
+      for (const token of tokens)
+        if (terms.has(token)) score += Math.log((1 + docs.length) / (1 + counts.get(token)!))
+      if (row.to === member) score += 3
+      if (score <= 0) return []
+      return [{ row, score: score / Math.sqrt(tokens.size || 1) }]
+    })
+    .sort((a, b) => b.score - a.score || b.row.seq - a.row.seq)
+  const selected = new Map<number, WorkUpdate>()
+  for (const { row } of ranked) {
+    if (selected.size >= 4) break
+    if (row.replyTo !== undefined && !included.has(row.replyTo)) {
+      const parent = publicRows.find((x) => x.seq === row.replyTo)
+      if (parent) selected.set(parent.seq, parent)
+    }
+    selected.set(row.seq, row)
+  }
+  return [...selected.values()].sort((a, b) => a.seq - b.seq)
+}

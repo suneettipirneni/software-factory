@@ -16,10 +16,13 @@ type Event =
   | 'fail'
   | 'redirect'
   | 'restart'
+  | 'pause'
   | 'resume'
 const steps: Record<Ticket['phase'], Partial<Record<Event, Ticket['phase']>>> = {
   backlog: { research: 'researching', reject: 'rejected' },
+  paused: { restart: 'researching', resume: 'building', cancel: 'cancelled' },
   researching: {
+    pause: 'paused',
     redirect: 'researching',
     ask: 'decision',
     measured: 'decision',
@@ -29,6 +32,7 @@ const steps: Record<Ticket['phase'], Partial<Record<Event, Ticket['phase']>>> = 
   },
   decision: { cancel: 'cancelled', restart: 'researching', build: 'building', reject: 'rejected' },
   building: {
+    pause: 'paused',
     redirect: 'researching',
     pass: 'queued',
     tie: 'choice',
@@ -50,6 +54,12 @@ export function moveTicket(ticket: Ticket, event: Event) {
     throw Error(
       'Cannot ' + event + ' while this ticket is ' + ticket.phase + '. Refresh the project.',
     )
+  if (phase === 'paused' && (ticket.phase === 'building' || ticket.phase === 'researching'))
+    ticket.pausedFrom = ticket.phase
+  else {
+    delete ticket.pausedFrom
+    delete ticket.pauseReason
+  }
   ticket.phase = phase
   delete ticket.error
   delete ticket.turn

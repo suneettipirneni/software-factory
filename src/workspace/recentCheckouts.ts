@@ -4,9 +4,9 @@ export const preference = 'factory.skipWelcome'
 
 export function showWelcome() {
   try {
-    return localStorage.getItem(preference) !== '1'
+    return localStorage.getItem(preference) === '0'
   } catch {
-    return true
+    return false
   }
 }
 

@@ -613,3 +613,111 @@ test('a revised issue retires the combined tip and keeps the other reviewed patc
   assert.deepEqual(after.landing.passed, [])
   assert.equal(git('rev-parse', 'HEAD'), base)
 })
+
+function reviewedPair(t: TestContext) {
+  const setup = fixture(t)
+  const { ticket, state } = setup
+  ticket.crew = {
+    quality: { role: 'Lead', id: 'qa', name: 'Pat', expertise: [] },
+    builders: [],
+    reviewers: [],
+  }
+  ticket.skills = { ...state.skills }
+  ticket.productReviewRequired = true
+  ticket.productReview = {
+    mode: 'inspection',
+    candidate: 0,
+    summary: 'The edit persists across restarts.',
+    verdict: 'passed',
+  }
+  ticket.acceptance = { candidate: 0, summary: 'Edits persist across restarts.', ready: true }
+  const peer = structuredClone(ticket)
+  peer.title = 'Preserve second document'
+  peer.id = crypto.randomUUID()
+  peer.claim = 'Keep the edits in a separate document.'
+  peer.result!.patch = patch.replaceAll('change.txt', 'second.txt')
+  peer.sharedNotes = [{ name: 'Rules', text: 'Keep draft on failure.', revision: 2, by: 'Ada' }]
+  state.tickets.push(peer)
+  state.landing = enqueueLanding(state.landing, {
+    ...state.landing.queue[0],
+    id: peer.id,
+    title: peer.title,
+    patch: peer.result!.patch,
+  })
+  return { ...setup, peer }
+}
+test('only the reviewed head can land, and peers re-enter the same session with the previous draft and no inherited pass', (t) => {
+  const { cwd, ticket, peer, state, git, base } = reviewedPair(t)
+  assert.equal(eligibleForApproval(state, peer), false)
+  assert.equal(eligibleForApproval(state, ticket), true)
+  peer.research = structuredClone(peer.result)
+  peer.attempts = [
+    { stage: 'Product review', browser: 'narrow', error: 'Saving failed on phones.' },
+  ]
+  for (const e of peer.result!.evidence) e.replayed = ['recover the draft']
+  const paused: Ticket = {
+    ...structuredClone(peer),
+    id: crypto.randomUUID(),
+    title: 'Separate manual pause',
+    phase: 'paused',
+    pauseReason: 'manual',
+    pausedFrom: 'researching',
+  }
+  state.tickets.push(paused)
+  prepareApproval(cwd, state, ticket)
+  const commit = ticket.approval!.commit
+  assert.deepEqual(
+    reviewItems(state).filter((i) => i.kind === 'landing'),
+    [],
+  )
+  const { act, read } = pendingRelease(t, cwd, state)
+  assert.throws(() => act({ type: 'approve', id: peer.id, commit }))
+  assert.equal(git('rev-parse', 'HEAD'), base)
+  act({ type: 'approve', id: ticket.id, commit })
+  const next = read()
+  assert.equal(git('rev-parse', 'HEAD'), commit)
+  assert.equal(git('ls-files', 'second.txt'), '')
+  assert.equal(next.tickets[0].phase, 'landed')
+  const retry = next.tickets[1]
+  assert.equal(retry.id, peer.id)
+  assert.equal(retry.phase, 'researching')
+  assert.equal(retry.base, commit)
+  assert.equal(retry.drafts?.repair?.seed, peer.result!.patch)
+  assert.deepEqual(retry.drafts?.repair?.requiredCases, ['recover the draft'])
+  assert.deepEqual(retry.drafts?.repair?.rechecks, [
+    { summary: 'Saving failed on phones.', narrow: true },
+  ])
+  assert.deepEqual(retry.sharedNotes, peer.sharedNotes)
+  assert.equal(retry.acceptance, undefined)
+  assert.equal(retry.result, undefined)
+  assert.equal(retry.productReview, undefined)
+  assert.equal(retry.approval, undefined)
+  assert.deepEqual(next.tickets[2], paused)
+  assert.throws(() => act({ type: 'approve', id: ticket.id, commit }))
+})
+test('individual delivery refuses mixed queues, stale decisions and incomplete review', (t) => {
+  const { ticket, peer, state } = reviewedPair(t)
+  for (const alteration of [
+    { conversational: undefined },
+    { manualLanding: true },
+    { phase: 'paused' as const },
+    { productReview: undefined },
+    { skills: undefined },
+    { result: undefined },
+    { approval: { commit: 'old', branch: 'test' } },
+  ]) {
+    state.tickets[1] = { ...peer, ...alteration }
+    assert.equal(eligibleForApproval(state, ticket), false, JSON.stringify(Object.keys(alteration)))
+  }
+})
+test('a blocked peer remains a saved draft after a separate approval', (t) => {
+  const { cwd, ticket, peer, state } = reviewedPair(t)
+  prepareApproval(cwd, state, ticket)
+  const { act, hold, read } = pendingRelease(t, cwd, state)
+  hold('ISS-2', 'Waiting for policy')
+  act({ type: 'approve', id: ticket.id, commit: ticket.approval!.commit })
+  const next = read()
+  assert.equal(next.tickets[0].phase, 'landed')
+  assert.equal(next.tickets[1].phase, 'failed')
+  assert.equal(next.landing.returned[0].patch, peer.result!.patch)
+})

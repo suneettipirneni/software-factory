@@ -1,6 +1,16 @@
 import { execFile } from 'node:child_process'
 import { promisify } from 'node:util'
-import { lstat, mkdir, readFile, readdir, readlink, realpath, rm } from 'node:fs/promises'
+import {
+  lstat,
+  mkdir,
+  readFile,
+  readdir,
+  readlink,
+  realpath,
+  rm,
+  rename,
+  writeFile,
+} from 'node:fs/promises'
 import { isAbsolute, join, sep } from 'node:path'
 
 const execute = promisify(execFile)
@@ -9,6 +19,31 @@ async function regular(path: string) {
   if (!stat) return
   if (!stat.isFile()) throw Error('Expected a regular manifest')
   return readFile(path, 'utf8')
+}
+
+// pnpm 12 verifies both records before running scripts. Preserve the original
+// digests and timestamps so pnpm revalidates the relocated manifest normally.
+async function copyInstallState(source: string, target: string) {
+  const stateName = '.pnpm-workspace-state-v1.json'
+  const manifest = await regular(join(source, '.modules.yaml'))
+  const state = await regular(join(source, stateName))
+  if (!manifest || !state || !manifest.trimStart().startsWith('{')) return
+  const from = await realpath(join(source, '..'))
+  const to = await realpath(join(target, '..'))
+  const projects = Object.keys(JSON.parse(state).projects ?? {})
+  if (
+    projects.length !== 1 ||
+    projects[0] !== from ||
+    JSON.parse(manifest).virtualStoreDir !== '.pnpm'
+  )
+    return
+  // Only relocate path keys. JSON round-tripping would truncate nanosecond timestamps.
+  const key = (path: string) => JSON.stringify(path) + ':'
+  const relocated = state
+    .replace(key(from), () => key(to))
+    .replace(key(join(from, 'pnpm-lock.yaml')), () => key(join(to, 'pnpm-lock.yaml')))
+  await writeFile(join(target, stateName), relocated, { flag: 'wx' })
+  await writeFile(join(target, '.modules.yaml'), manifest, { flag: 'wx' })
 }
 
 // pnpm uses a machine-wide operation lock even with a private store and TMPDIR.
@@ -69,9 +104,17 @@ export async function privateDependencies(cwd: string, dir: string, signal: Abor
       if (isAbsolute(await readlink(path)) || !(await realpath(path)).startsWith(root + sep))
         throw Error('External dependency link')
     }
+    await copyInstallState(source, target)
+    signal.throwIfAborted()
     return true
   } catch {
-    if (created) await rm(target, { recursive: true, force: true })
+    if (created) {
+      // Quarantine an unusable dependency tree alongside the disposable
+      // checkout. The outer cleanup removes it without ASAR traversal.
+      if (process.versions.electron && process.platform === 'darwin')
+        await rename(target, dir + '.unusable-dependencies')
+      else await rm(target, { recursive: true, force: true })
+    }
     signal.throwIfAborted()
     return false
   }

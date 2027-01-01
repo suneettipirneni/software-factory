@@ -58,6 +58,60 @@ test.describe('Production on a temporary Git project', () => {
       }
     },
   })
+  test.describe('saved roster', () => {
+    test.use({ legacyAgents: true })
+    test('a reversed decline and a specialist request keep a single delivery', async ({
+      page,
+    }, info) => {
+      const actions: ProductionRequest['action'][] = []
+      let chats = 0
+      page.on('request', (r) => {
+        if (r.url().endsWith('/api/start')) chats++
+        if (r.url().endsWith('/api/production')) {
+          const action = r.postDataJSON().action
+          if (['steer', 'intake', 'staffGoal'].includes(action.type)) actions.push(action)
+        }
+      })
+      const button = (name: string) => page.getByRole('button', { name, exact: true })
+      const field = page.getByLabel('Team message', { exact: true })
+      await page.goto('/')
+      await page.getByTitle('Team', { exact: true }).click()
+      await field.fill(
+        'Hang fixture. Can we fix the default answer across the web app and redesign the modal?',
+      )
+      await field.press('Enter')
+      await button('Not now').click()
+      await expect(button('Not now')).toHaveCount(0)
+      await field.fill('yes')
+      await expect(button('Yes, go ahead')).toHaveCount(0)
+      await field.fill("actually let's do it")
+      await expect(button('Yes, go ahead')).toBeEnabled()
+      await field.press('Enter')
+      await expect.poll(() => actions.length).toBe(1)
+      await expect(button('Open session').first()).toBeVisible()
+      await field.fill('actually hire more agents that are better suited for this kind of tasking')
+      await expect(button('Update team')).toBeEnabled()
+      await page.screenshot({ path: info.outputPath('staffing.png') })
+      await field.press('Enter')
+      await expect.poll(() => actions.length).toBe(2)
+      expect(actions.map((a) => a.type)).toEqual(['intake', 'staffGoal'])
+      const change = actions[1]
+      if (change.type !== 'staffGoal') throw Error('Expected a staffing change')
+      expect(change.crew?.builders.map((b) => b.jobTitle)).toEqual(
+        expect.arrayContaining(['Frontend engineer', 'Product designer']),
+      )
+      expect(change.crew?.reviewers.some((a) => a.jobTitle === 'Accessibility reviewer')).toBe(true)
+      await expect(field).toHaveText('')
+      await field.fill('Update the result to 42. Resume fixture')
+      await field.press('Enter')
+      await expect(
+        page.getByRole('button', { name: /Fix the default answer.*Ready to merge/ }).last(),
+      ).toBeVisible({ timeout: 30000 })
+      expect(actions.map((a) => a.type)).toEqual(['intake', 'staffGoal', 'steer'])
+      expect(chats).toBe(1)
+      await page.screenshot({ path: info.outputPath('review.png') })
+    })
+  })
   test(
     'unversioned project keeps its issue through setup, reload and isolated review',
     { tag: '@plain-folder' },
@@ -81,15 +135,15 @@ test.describe('Production on a temporary Git project', () => {
       await button('Create issue').click()
       await expect(page.locator('.kb-card')).toContainText('ISS-1')
       await page.getByTitle('Team', { exact: true }).click()
-      await expect(button('Review Git setup')).toBeEnabled()
+      await expect(button('Review project files')).toBeEnabled()
       await expect(button('Retry start')).toHaveCount(0)
       await page.screenshot({ path: info.outputPath('setup.png') })
-      await button('Review Git setup').click()
-      const list = page.getByLabel('Files in the first commit')
+      await button('Review project files').click()
+      const list = page.getByLabel('Files in the starting snapshot')
       await expect(list).toContainText('answer.cjs')
       await expect(list).not.toContainText('.env')
       await page.setViewportSize({ width: 320, height: 640 })
-      await expect(button('Create first commit')).toBeInViewport()
+      await expect(button('Save starting point')).toBeInViewport()
       await page.screenshot({ path: info.outputPath('preview-small.png') })
       await button('Cancel').click()
       await page.setViewportSize({ width: 1440, height: 900 })
@@ -97,18 +151,16 @@ test.describe('Production on a temporary Git project', () => {
       await field.fill('Go ahead')
       await expect(button('Not now')).toHaveCount(0)
       await field.press('Enter')
-      await expect(button('Create first commit')).toBeVisible()
+      await expect(button('Save and start')).toBeVisible()
       expect(modelReads).toBe(0)
-      await button('Create first commit').click()
-      await expect(button('Yes, go ahead')).toBeEnabled()
+      await button('Save and start').click()
+      await expect.poll(() => starts).toBe(1)
       expect(modelReads).toBeGreaterThan(0)
-      await expect(field).toContainText('Go ahead')
       await page.evaluate('window.__factoryFlushWrites()')
       await page.reload()
       await page.getByTitle('Team', { exact: true }).click()
       await expect(page.locator('[data-work-link="ISS-1"]')).toHaveCount(1)
-      expect(starts).toBe(0)
-      await button('Yes, go ahead').click()
+      expect(starts).toBe(1)
       await expect(button('Approve & merge')).toBeEnabled({ timeout: 35000 })
       expect(starts).toBe(1)
       await page.screenshot({ path: info.outputPath('first-review.png') })
@@ -373,6 +425,7 @@ test.describe('Production on a temporary Git project', () => {
     const person = (await builder.getAttribute('title'))!.slice(8)
     expect(person).not.toBe('Builder')
     await page.getByTitle('Project team').click()
+    await page.getByRole('radio', { name: 'Directory' }).click()
     const control = page.getByLabel('Assignment for ' + person, { exact: true })
     await expect(page.getByText('Node.js · Python · SQL')).toBeVisible()
     await page.screenshot({ path: info.outputPath('specialists.png') })
@@ -387,6 +440,7 @@ test.describe('Production on a temporary Git project', () => {
     await page.getByTitle('Team', { exact: true }).click()
     await expect(builder).toContainText('Off project')
     await page.getByTitle('Project team').click()
+    await page.getByRole('radio', { name: 'Directory' }).click()
     await expect(control).toHaveValue('exclude')
     await control.selectOption('include')
     await expect(builder).toHaveCount(1)
@@ -638,10 +692,13 @@ test.describe('Production on a temporary Git project', () => {
     expect(new Set(data?.landing.queue.map((entry) => entry.id)).size).toBe(2)
     expect(
       data?.tickets.every(
-        (t) => t.phase === 'queued' && !t.approval && t.productReview?.verdict === 'passed',
+        (t) =>
+          t.phase === 'queued' &&
+          !!t.approval === (t.id === data?.landing.queue[0].id) &&
+          t.productReview?.verdict === 'passed',
       ),
     ).toBe(true)
-    await expect(button('Approve & merge')).toHaveCount(0)
+    expect(data?.tickets.filter((t) => t.approval)).toHaveLength(1)
     await page.setViewportSize({ width: 1440, height: 900 })
     await page.screenshot({ path: info.outputPath('queued.png') })
     expect((await request.post('/api/stop', { headers, data: { id } })).ok()).toBe(true)
@@ -993,6 +1050,7 @@ test.describe('Production on a temporary Git project', () => {
     await click('Post')
     await click('Plan goal')
     await expect(page.getByTitle('Send to production')).toHaveCount(0)
+    await page.getByRole('button', { name: 'Delivery options' }).click()
     await click('Compare builds')
     await page.getByLabel('Goal title').fill('Restore the default answer')
     await page.getByLabel('Desired result').fill('Always return the same answer.')
@@ -1281,6 +1339,7 @@ test('simulated comparisons preserve cancel, retry, review and queue choices on 
   const view = page
   const button = (name: string) => view.getByRole('button', { name, exact: true })
   await button('New goal').click()
+  await button('Delivery options').click()
   await page.locator('.goal-composer').getByRole('button', { name: 'Compare builds' }).click()
   await view.getByLabel('Goal title', { exact: true }).fill('Preserve drafts')
   await view.getByLabel('Desired result', { exact: true }).fill('Edits made during save are lost.')
@@ -1555,6 +1614,7 @@ test('a completed session links to its comparison without launching another mode
   )
   await page.getByLabel('Session actions').click()
   await page.getByText('Plan goal from session').click()
+  await page.getByRole('button', { name: 'Delivery options' }).click()
   await page.getByRole('button', { name: 'Compare builds' }).click()
   await expect(page.getByLabel('Desired result')).toHaveValue('Check refund rounding')
   await page.getByLabel('Success criteria').fill('Refunds round correctly')

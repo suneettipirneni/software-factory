@@ -10,6 +10,7 @@ const stages: Record<Ticket['phase'], Stage | null> = {
   backlog: null,
   researching: 'Planning',
   building: 'Building',
+  paused: 'Planning',
   decision: 'Review',
   choice: 'Review',
   queued: 'Review',
@@ -36,10 +37,14 @@ export function teamSessions(tickets: Ticket[], repo?: string) {
       ? 'Done'
       : testing
         ? 'Testing'
-        : stages[phase]
+        : phase === 'paused' && ticket.pausedFrom
+          ? stages[ticket.pausedFrom]
+          : stages[phase]
     if (!stage) return []
     const members = teamMembers(crew)
-    const people = active ? members.filter((p) => turn?.agents.includes(p.id)) : []
+    const people = active
+      ? (turn?.participants ?? members).filter((p) => turn?.agents.includes(p.id))
+      : []
     const owner = managerReview(ticket)?.lead ?? crew?.delivery?.name ?? crew?.lead?.name ?? 'Team'
     const label = people.map((p) => p.name).join(' & ') || owner
     const status = superseded.has(ticket.id)
@@ -87,7 +92,7 @@ export function teamMatches(row: TeamSession, filter: string) {
     case 'Failed':
       return t.phase === 'failed' && !managerReview(t)
     case 'Paused':
-      return !!managerReview(t)
+      return t.phase === 'paused' || !!managerReview(t)
     case 'Failed commands':
       return !!t.worklog?.some((r) => r.kind === 'failed')
     case 'Interrupted':

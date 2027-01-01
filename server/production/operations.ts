@@ -171,6 +171,14 @@ export function dispatch(
       throw Error('The project team changed. Refresh before starting.')
   }
   switch (action.type) {
+    case 'prioritizeTeam': {
+      const included = teamMembers(action.crew).map((person) => person.id)
+      const excluded = state.staffing?.excluded ?? []
+      if (included.some((id) => excluded.includes(id)))
+        throw Error('A specialist is off project. Review the team again.')
+      state.staffing = { included, excluded }
+      return
+    }
     case 'staff':
       state.staffing = changeStaffing(state.staffing, action)
       return
@@ -369,6 +377,7 @@ export function dispatch(
       return { kind: 'research', item }
     }
     case 'answer':
+    case 'resume':
     case 'retry':
     case 'research':
     case 'build': {
@@ -382,6 +391,14 @@ export function dispatch(
       let item = find(state.tickets, action.id)
       const context = taskSkills(state.skills, item)
       const base = head()
+      if (action.type === 'resume' || item.phase === 'paused') {
+        if (action.type !== 'resume' || item.phase !== 'paused' || !item.pausedFrom)
+          throw Error('Refresh the session before resuming.')
+        if (item.base !== base || !item.skills || !sameSkills(context, item.skills))
+          throw Error(
+            'The commit or project decisions changed. Stop this paused session and retry against the current project.',
+          )
+      }
       if (action.type === 'retry' && item.phase === 'returned') {
         if (state.tickets.some((t) => t.previous === item.id))
           throw Error('This correction already has a ticket.')
@@ -408,6 +425,7 @@ export function dispatch(
           origins: item.origins?.slice(),
           clarifications: item.clarifications?.slice(),
           conversational: item.conversational,
+          independentSessions: item.independentSessions,
           boardIssue: item.boardIssue,
           boardSnapshot: item.boardSnapshot,
           crew: item.crew,
@@ -455,7 +473,7 @@ export function dispatch(
         moveTicket(item, 'build')
         delete item.drafts
         return { kind: 'split', item }
-      } else if (action.type === 'retry') {
+      } else if (action.type === 'retry' || action.type === 'resume') {
         const current = item.base === base && item.skills && sameSkills(context, item.skills)
         if (current && item.phase === 'decision')
           throw Error('Save the missing decision or use the current research.')
@@ -465,7 +483,12 @@ export function dispatch(
           delete item.drafts
           return { kind: 'browser', item }
         }
-        if (current && item.research && item.research.verdict !== 'blocked') {
+        if (
+          current &&
+          item.pausedFrom !== 'researching' &&
+          item.research &&
+          item.research.verdict !== 'blocked'
+        ) {
           moveTicket(item, 'resume')
           compatibleDrafts(item, 'split')
           delete item.qaBrowser
@@ -479,7 +502,7 @@ export function dispatch(
       checkBrief(context, item)
       item.base = base
       item.skills = { ...context }
-      if (action.type === 'retry') compatibleDrafts(item, 'research')
+      if (action.type === 'retry' || action.type === 'resume') compatibleDrafts(item, 'research')
       else delete item.drafts
       if (item.research) {
         const attempts = (item.attempts ??= [])

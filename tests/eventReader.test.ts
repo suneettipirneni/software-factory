@@ -268,3 +268,62 @@ test('a lost launch acknowledgement probes the original journal and never launch
   )
   assert.equal(launches, 2)
 })
+
+test('pause drains the current journal without creating a review or completed turn', async (t) => {
+  Object.assign(globalThis, { requestAnimationFrame: () => 1, cancelAnimationFrame: () => {} })
+  t.after(() => {
+    Reflect.deleteProperty(globalThis, 'requestAnimationFrame')
+    Reflect.deleteProperty(globalThis, 'cancelAnimationFrame')
+  })
+  for (const pauseReason of ['manual', 'shutdown']) {
+    const updates: Partial<Task>[] = []
+    const cancel = followJournal(
+      task,
+      (_, patch) => updates.push(patch),
+      async () =>
+        new Response(
+          row({ seq: 0, type: 'turn.started' }) +
+            row({ seq: 1, type: 'error', message: 'Session paused.' }) +
+            row({ type: 'end', outcome: 'paused', resumable: true, pauseReason }),
+        ),
+    )
+    t.after(cancel)
+    await settle()
+    const patch = updates.at(-1)!
+    assert.equal(patch.outcome, 'paused')
+    assert.equal(patch.pauseReason, pauseReason)
+    assert.equal(patch.following, false)
+    assert.equal(patch.resumable, true)
+    assert.notEqual(patch.stage, 'Review')
+    assert.equal(patch.entries?.at(-1)?.text, 'Session paused.')
+  }
+})
+
+test('a pause envelope cannot end an unterminated, invalid or nonresumable stream', async () => {
+  for (const [terminal, receipt] of [
+    [false, { pauseReason: 'manual' }],
+    [true, { pauseReason: 'manual', resumable: false }],
+    [true, { pauseReason: 'invalid' }],
+  ] as const) {
+    const messages: string[] = []
+    const cancel = readJournal(
+      async () =>
+        new Response(
+          (terminal ? row({ type: 'error', seq: 0, message: 'Session paused.' }) : '') +
+            row({ type: 'end', outcome: 'paused', resumable: true, ...receipt }),
+        ),
+      {
+        write() {},
+        finish() {
+          assert.fail('invalid pause accepted')
+        },
+        status(message) {
+          messages.push(message)
+        },
+      },
+    )
+    await settle()
+    cancel()
+    assert.match(messages[0], /Invalid Codex completion/)
+  }
+})

@@ -1,0 +1,157 @@
+/* The input, tools and destination share one surface. Banners above the
+   editor retain their own controls for decisions, recovery and steering. */
+.team-page .team-conversation .team-composer:has([data-compose]) {
+  margin: 6px 14px 14px;
+  padding: 6px 8px 7px;
+  border-radius: 13px;
+  border-color: color-mix(in srgb, var(--foreground) 17%, transparent);
+  background: color-mix(in srgb, var(--foreground) 5%, var(--background));
+  box-shadow: 0 2px 5px #0001;
+}
+.team-page .team-conversation .team-composer:has([data-compose]):focus-within {
+  border-color: color-mix(in srgb, var(--primary) 65%, var(--border));
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--primary) 10%, transparent);
+}
+.team-write[data-compose] {
+  gap: 4px;
+  color: color-mix(in srgb, var(--foreground) 72%, transparent);
+}
+.team-write[data-compose] .team-editor {
+  padding: 1px 4px 2px;
+}
+.team-write[data-compose] .team-editable {
+  padding: 6px 3px;
+  line-height: 21px;
+  min-height: 33px;
+  scrollbar-width: thin;
+  overflow-wrap: anywhere;
+}
+.team-write[data-compose] .team-editable[data-placeholder]::before {
+  inset-inline: 3px;
+}
+.team-write[data-compose] :is(.compose-tools, .compose-send) {
+  display: flex;
+  align-items: center;
+  max-width: 100%;
+  gap: 2px;
+  flex-wrap: wrap;
+}
+.team-write[data-compose] .compose-send {
+  margin-inline-start: auto;
+  justify-content: flex-end;
+  gap: 6px;
+}
+.team-write[data-compose] button[data-slot] {
+  height: 32px;
+  border-radius: 8px;
+}
+.team-write[data-compose] .compose-tools button[data-slot] {
+  width: 32px;
+  max-width: none;
+  padding-inline: 0;
+}
+.team-write[data-compose] .compose-tools button[aria-label='Message tools'] {
+  background: color-mix(in srgb, var(--foreground) 8%, transparent);
+  color: var(--foreground);
+  border-radius: 50%;
+  margin-right: 5px;
+  width: 28px;
+  height: 28px;
+}
+.team-write[data-compose] button[aria-label='Message tools']:is(:hover, [aria-expanded='true']) {
+  background: color-mix(in srgb, var(--foreground) 16%, transparent);
+}
+.team-write[data-compose] .compose-tools svg,
+.team-write[data-compose] .compose-send svg {
+  width: 16px;
+  height: 16px;
+}
+.team-write[data-compose] button[aria-label='Formatting'] svg {
+  width: 20px;
+  height: 20px;
+}
+.team-write[data-compose] .team-format {
+  background: transparent;
+  border-radius: 0;
+  border-bottom: 1px solid var(--border);
+  padding: 0 0 5px;
+  gap: 1px;
+  min-width: 0;
+}
+.team-write[data-compose] .team-format button[data-slot] {
+  flex: 0 1 32px;
+  padding: 0;
+  height: 29px;
+  max-width: none;
+}
+.team-write[data-compose] .team-format button svg {
+  width: 15px;
+  height: 15px;
+}
+.team-write[data-compose] .compose-send .team-post,
+.team-write[data-compose] .compose-send .team-auto-send {
+  gap: 6px;
+  padding-inline: 12px;
+  min-width: 0;
+  max-width: 100%;
+}
+.team-write[data-compose] .compose-send .factory-button-primary:not(:disabled) {
+  box-shadow:
+    inset 0 1px 0 #ffffff40,
+    0 1px 3px #0003;
+}
+.team-write[data-compose='empty'] .team-post:disabled:not([data-saved]) {
+  background: color-mix(in srgb, var(--foreground) 8%, transparent);
+  color: var(--muted-foreground);
+  opacity: 1;
+  box-shadow: none;
+}
+.team-write[data-compose] .compose-send button.team-discuss {
+  color: var(--muted-foreground);
+}
+.team-write[data-compose] .compose-send button.team-discuss:hover {
+  color: var(--foreground);
+}
+@container (max-width: 540px) {
+  .team-page .team-conversation .team-composer:has([data-compose]) {
+    margin: 4px 7px max(7px, env(safe-area-inset-bottom));
+    padding: 4px 6px 6px;
+    border-radius: 11px;
+  }
+}
+@container compose (max-width: 500px) {
+  .team-write[data-compose] .compose-send button.team-discuss {
+    padding-inline: 0;
+    width: 32px;
+    max-width: none;
+  }
+  .team-write[data-compose] .compose-tools {
+    gap: 0;
+  }
+  .team-write[data-compose] .compose-send .team-post {
+    padding-inline: 9px;
+  }
+  .team-write[data-compose] .compose-send .team-auto-send {
+    max-width: min(64%, 200px);
+  }
+  .team-write[data-compose] .compose-send:has(.team-auto-send) {
+    flex-basis: 100%;
+    gap: 4px;
+  }
+}
+@container compose (max-width: 360px) {
+  .team-write[data-compose] .compose-send .team-post {
+    padding-inline: 8px;
+  }
+  .team-write[data-compose] .team-format button[data-slot] {
+    flex: 1 1 0;
+  }
+}
+@media (pointer: coarse) {
+  .team-write[data-compose] .team-editable {
+    font-size: 16px;
+  }
+  .team-write[data-compose] button[data-slot] {
+    height: 35px;
+  }
+}

@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { Brain, X } from 'lucide-react'
-import { Button } from '@/components/ui/button'
+import { Button, Pressable } from '@/components/ui/button'
 import type { TeamDraft } from '../../shared/contracts'
 import {
   memoryIntent,
@@ -102,7 +102,7 @@ export function useMemoryConversation(
             </>
           )
           return decision.phase === 'choose' && draft ? (
-            <button
+            <Pressable
               className="block w-full cursor-pointer rounded px-2 py-1.5 text-left hover:bg-muted focus-visible:bg-muted"
               key={note.id}
               type="button"
@@ -112,7 +112,7 @@ export function useMemoryConversation(
               }}
             >
               {text}
-            </button>
+            </Pressable>
           ) : (
             <p className="py-1" key={note.id}>
               {text}

@@ -29,7 +29,7 @@ export type Update = TeamPost & {
   phase?: WorkPhase | 'Open' | 'Resolved'
   goalState?: Goal['status']
 }
-type WorkPhase = 'Queued' | 'Active' | 'Blocked' | 'Review' | 'Closed' | 'Handed off'
+type WorkPhase = 'Paused' | 'Queued' | 'Active' | 'Blocked' | 'Review' | 'Closed' | 'Handed off'
 
 export function phase(task: Task, goal?: Goal): WorkPhase {
   if (goal && (goal.steps.at(-1)?.id !== task.id || goal.steps.at(-1)?.job !== task.job))
@@ -38,6 +38,7 @@ export function phase(task: Task, goal?: Goal): WorkPhase {
   if (goal?.status === 'stopped' && goal.reviewBuilders) return 'Closed'
   if (task.stage === 'Done' && task.decision) return 'Closed'
   if (goal && ['blocked', 'exhausted', 'paused', 'stopped'].includes(goal.status)) return 'Blocked'
+  if (task.outcome === 'paused') return 'Paused'
   if (task.following || goal?.status === 'running') return 'Active'
   if (task.outcome && ['interrupted', 'failed', 'stopped'].includes(task.outcome)) return 'Blocked'
   if (task.stage === 'Queued') return 'Queued'
@@ -363,7 +364,7 @@ function attachReactions(rows: Update[]) {
       root.channel !== row.channel ||
       target?.reply?.type !== 'note' ||
       target.reply.state === 'conversation' ||
-      target.reply.state === 'history' ||
+      (target.reply.state === 'history' && !target.reply.archived) ||
       (social && target.reply.update.kind === 'blocker') ||
       target.parent !== row.parent ||
       target.channel !== row.channel ||

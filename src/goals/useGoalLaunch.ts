@@ -3,7 +3,7 @@ import { toast } from 'sonner'
 import { draftInput, type GoalDraft } from '../../shared/goalDrafts'
 import { goalInput, type Goal, type GoalInput } from '../../shared/loops'
 import type { useGoals } from './useGoals'
-import { goalDrafts } from './draftStore'
+import { consumeDraft, goalDrafts } from './draftStore'
 import { launchTransition } from './goalLaunch'
 
 type Control = ReturnType<typeof useGoals>
@@ -39,8 +39,9 @@ export function useGoalLaunch({ draft, control, project, close, started }: Props
     if (!accepted || handled.current) return
     handled.current = true
     send({ type: 'accepted', goal: accepted })
+    consumeDraft(id)
     started(accepted)
-  }, [accepted, started])
+  }, [accepted, id, started])
   const submitting = launch.phase === 'submitting'
   const busy =
     launch.phase === 'saving' ||
@@ -86,13 +87,15 @@ export function useGoalLaunch({ draft, control, project, close, started }: Props
         checkpoint = saved
         send({ type: 'persisted', draft: saved })
         if (intent === 'save') {
-          toast.success('Draft saved in Goals')
+          toast.success('Draft saved in Goals', { id })
           close()
           return
         }
       } catch (error) {
+        if (!active.current || handled.current) return
         send({
           type: 'failed',
+          cause: error,
           message:
             error instanceof Error
               ? error.message

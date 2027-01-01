@@ -49,6 +49,7 @@ test('six station hit targets remain clear with activity visible', async ({ page
 test('an exhausted reviewer cannot be approved from the session inspector', async ({ page }) => {
   await go(page, 'Goals')
   await button(page, 'New goal').click()
+  await page.getByRole('button', { name: 'Delivery options' }).click()
   await page.getByRole('button', { name: 'Use standard delivery' }).click()
   await page.getByLabel('Goal title').fill('Unverified delivery')
   await page.getByLabel('Desired result').fill('Test an unsuccessful attempt.')
@@ -74,6 +75,7 @@ test('final review shows both Builder revisions and requires thread resolution',
 }) => {
   await go(page, 'Goals')
   await button(page, 'New goal').click()
+  await page.getByRole('button', { name: 'Delivery options' }).click()
   await page.getByRole('button', { name: 'Use standard delivery' }).click()
   await page.getByLabel('Goal title').fill('Audit patch lineage')
   await page.getByLabel('Desired result').fill('Show changed files across attempts')

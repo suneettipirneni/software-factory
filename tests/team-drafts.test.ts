@@ -381,3 +381,35 @@ test('alternating conversations preserve steering versions through reload and re
   assert.equal(confirmed.rows[0].body, 'Add mobile tests')
   assert.deepEqual(confirmed.rows[1], restored[0])
 })
+
+test('staffing takes precedence over an offer, keeps its target, and respects Just chat', () => {
+  let rows: TeamDraft[] = []
+  function type(body: string, goalTarget?: string) {
+    const result = updateDrafts(
+      rows,
+      {
+        type: 'edit',
+        target: channel,
+        body,
+        proposalId: 'old-offer',
+        goalTarget,
+      },
+      1,
+    )
+    assert.equal(result.phase, 'changed')
+    rows = result.rows
+    return rows[0]
+  }
+  assert.equal(type('Add more agent').proposalId, 'old-offer')
+  assert.equal(type('Add more agents', 'original').goalTarget, 'original')
+  assert.equal(rows[0].proposalId, undefined)
+  assert.equal(type('Add more agents!', 'replacement').goalTarget, 'original')
+  const chat = updateDrafts(rows, { type: 'target', draft: rows[0] }, 2)
+  assert.equal(chat.phase, 'changed')
+  const saved = stateChange.parse({ key: 'teamDrafts', value: chat.rows })
+  assert.ok(saved.key === 'teamDrafts')
+  rows = loadDrafts(saved.value)
+  type('Pull in more specialist')
+  assert.equal(type('Pull in more specialists', 'replacement').goalTarget, undefined)
+  assert.equal(rows[0].proposalId, undefined)
+})

@@ -1,0 +1,83 @@
+.memory-page {
+  padding-inline: clamp(2px, 3vw, 36px);
+  align-content: start;
+  line-height: 1.55;
+}
+.memory-page > header {
+  padding-bottom: 20px;
+  border-bottom: 1px solid var(--border);
+}
+.memory-page .memory-scope {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  color: #bbb1eb;
+  font-size: 13px;
+}
+.memory-page > header h2 {
+  font-size: clamp(24px, 3vw, 32px);
+  font-weight: 620;
+  letter-spacing: -0.04em;
+  margin: 6px 0;
+}
+.memory-page > header p,
+.memory-page .memory-book section > p {
+  color: var(--muted-foreground);
+}
+.memory-book {
+  display: grid;
+  grid-template-columns: 200px minmax(0, 1fr);
+  gap: clamp(18px, 4vw, 64px);
+  align-items: start;
+}
+.memory-page .memory-book section {
+  border-top: 1px solid var(--border);
+  padding-top: 22px;
+  scroll-margin: 18px;
+}
+.memory-page .memory-book #notes {
+  border: none;
+  padding: 0;
+}
+.memory-page .memory-book section:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 5px;
+}
+.memory-book h3 {
+  font-size: 17px;
+  letter-spacing: -0.025em;
+}
+.memory-book h3 span {
+  display: none;
+}
+.memory-example {
+  display: grid;
+  gap: 8px;
+  max-width: 60ch;
+  color: var(--muted-foreground);
+  font-size: 13px;
+}
+.memory-example blockquote {
+  margin: 0;
+  color: var(--foreground);
+  font-size: 15px;
+}
+@media (min-width: 861px) {
+  .memory-book .section-index {
+    margin-top: -4px;
+  }
+}
+@media (max-width: 860px) {
+  .memory-book {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .memory-book .section-index {
+    position: static;
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(135px, 100%), 1fr));
+  }
+  .memory-page {
+    padding-inline: 6px;
+    gap: 15px;
+  }
+}

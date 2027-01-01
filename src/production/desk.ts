@@ -95,6 +95,7 @@ export const phaseLabels: Record<Ticket['phase'], string> = {
   decision: 'Needs a decision',
   failed: 'Failed',
   cancelled: 'Cancelled',
+  paused: 'Paused',
   returned: 'Returned',
   researching: 'Researching',
   building: 'Building',
@@ -109,6 +110,12 @@ export function ticketLabel(ticket: Pick<Ticket, 'phase' | 'result' | 'approval'
     ? 'Review shared patch'
     : phaseLabels[ticket.phase]
 }
+export function pauseDetail(reason?: 'manual' | 'shutdown') {
+  return reason === 'shutdown'
+    ? 'Paused when the app closed. Resume to continue.'
+    : 'Work stays paused until you resume it.'
+}
+
 export function ticketActions(ticket: Pick<Ticket, 'phase' | 'research'>) {
   switch (ticket.phase) {
     case 'choice':
@@ -119,7 +126,9 @@ export function ticketActions(ticket: Pick<Ticket, 'phase' | 'research'>) {
       return ticket.research ? (['build', 'reject'] as const) : (['retry', 'reject'] as const)
     case 'researching':
     case 'building':
-      return ['cancel'] as const
+      return ['pause', 'cancel'] as const
+    case 'paused':
+      return ['resume', 'cancel'] as const
     case 'failed':
     case 'cancelled':
       return ['retry', 'reject'] as const

@@ -1,3 +1,4 @@
+import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select'
 import { useState, useEffect, useLayoutEffect } from 'react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -87,7 +88,8 @@ function Roles({
             {['Builder A', 'Builder B', 'Blind reviewer 1', 'Blind reviewer 2'].map((role, i) => (
               <label key={role}>
                 {role}
-                <select
+                <NativeSelect
+                  className="w-full min-w-0"
                   required
                   value={values[i] ?? ''}
                   onChange={(event) => {
@@ -97,13 +99,13 @@ function Roles({
                     onChange(changed)
                   }}
                 >
-                  <option value="" disabled>
+                  <NativeSelectOption value="" disabled>
                     Choose model
-                  </option>
+                  </NativeSelectOption>
                   {ids.map((id) => (
-                    <option key={id}>{id}</option>
+                    <NativeSelectOption key={id}>{id}</NativeSelectOption>
                   ))}
-                </select>
+                </NativeSelect>
               </label>
             ))}
           </div>
@@ -134,7 +136,7 @@ export function Consent() {
     <>
       <SnapshotNotice />
       <label className="prod-consent">
-        <input required type="checkbox" />
+        <Input required type="checkbox" className="size-4 shrink-0 p-0" />
         Allow local Codex usage, edits in isolated copies and execution of project checks. Each
         comparison uses two builders and two blind reviewers. They can continue while making
         progress.
@@ -309,7 +311,8 @@ export function Experiment({ skills, run }: Props) {
       </label>
       <label>
         Skill
-        <select
+        <NativeSelect
+          className="w-full min-w-0"
           value={skill}
           onChange={(e) => {
             const key = e.target.value as keyof Skills
@@ -318,9 +321,9 @@ export function Experiment({ skills, run }: Props) {
           }}
         >
           {keys.map((key) => (
-            <option key={key}>{key}</option>
+            <NativeSelectOption key={key}>{key}</NativeSelectOption>
           ))}
-        </select>
+        </NativeSelect>
       </label>
       <div className="prod-grid">
         <div>

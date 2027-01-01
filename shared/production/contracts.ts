@@ -1,3 +1,4 @@
+import { separateSessions } from './modelAssignment.ts'
 import { crew, staffingChange, type Staffing } from './staffing.ts'
 import { trainingChange } from './training.ts'
 import { saveToolkit, forgetToolkit } from './toolkits.ts'
@@ -74,8 +75,22 @@ const intake = z
     goal: citation,
     principle: citation,
     verify: verification,
-    models,
+    models: z.array(modelId).length(4),
+    independentSessions: z.literal(true).optional(),
   })
+  .refine(
+    (input) =>
+      input.independentSessions
+        ? input.conversational &&
+          input.crew &&
+          !input.audit &&
+          !input.budget &&
+          input.start === 'compare' &&
+          input.origin?.kind === 'team' &&
+          separateSessions(input.models)
+        : models.safeParse(input.models).success,
+    'Invalid Codex model assignment.',
+  )
   .refine((input) => {
     if (input.claim.length <= 2000) return true
     if (input.origin?.kind !== 'team') return false
@@ -99,6 +114,10 @@ const action = z.discriminatedUnion('type', [
   z.strictObject({ type: z.literal('skills'), skills }),
   intake,
   staffingChange,
+  z.strictObject({
+    type: z.literal('prioritizeTeam'),
+    crew: crew.refine((team) => team.builders.length > 0, 'Choose at least one builder.'),
+  }),
   trial,
   z.strictObject({
     type: z.literal('answer'),
@@ -114,8 +133,12 @@ const action = z.discriminatedUnion('type', [
     commit: text.regex(/^[a-f0-9]{40}(?:[a-f0-9]{24})?$/).optional(),
     crew: crew.optional(),
   }),
+  z.strictObject({ type: z.literal('staffGoal'), id, crew, request: text.min(1).max(500) }),
   z.strictObject({ type: z.literal('research'), id, continueBuild: z.literal(true).optional() }),
-  z.strictObject({ type: z.enum(['build', 'reject', 'cancel', 'retry', 'adopt', 'discard']), id }),
+  z.strictObject({
+    type: z.enum(['build', 'reject', 'cancel', 'pause', 'resume', 'retry', 'adopt', 'discard']),
+    id,
+  }),
   z.strictObject({ type: z.literal('review') }),
   z.strictObject({
     type: z.literal('remember'),
@@ -193,6 +216,7 @@ export type WorkUpdate = {
     | 'reply'
     | 'social'
     | 'reaction'
+  humanReaction?: { post: string; target: import('../teamUpdate.ts').HumanTarget }
   baselineNote?: boolean
   replyTo?: number
   text: string
@@ -212,14 +236,39 @@ export type TicketDrafts = {
     failedChecks: string[]
   }
 }
+export type ChannelRead = {
+  at: number
+  duration?: number
+  agent?: string
+  triggers: number[]
+  human: number
+  context: number[]
+  earlier: number[]
+  outcome: 'reading' | 'quiet' | 'reply' | 'reaction' | 'stale' | 'failed' | 'cancelled'
+  reason?: string
+  target?: number
+  response?: number
+}
 export type Ticket = Omit<z.infer<typeof intake>, 'type' | 'origin' | 'start'> & {
   drafts?: TicketDrafts
   manualLanding?: boolean
   startRevision?: number
+  teamUpdate?: { revision: number; request: string }
   worklog?: WorkUpdate[]
+  channelActivity?: {
+    history?: ChannelRead[]
+    received: number
+    considered: number
+    quiet: number
+    sent: number
+    stale: number
+    failed: number
+  }
+  sharedNotes?: { name: string; revision: number; by: string; text: string }[]
   turn?: {
     kind: 'baseline' | 'building' | 'review' | 'acceptance' | 'browser' | 'adversary'
     agents: string[]
+    participants?: { id: string; name: string }[]
   }
   pendingBrowser?: {
     candidate: 0 | 1
@@ -247,7 +296,10 @@ export type Ticket = Omit<z.infer<typeof intake>, 'type' | 'origin' | 'start'> &
     }
     run?: string
   }
+  comparisonBrowsers?: NonNullable<Ticket['qaBrowser']>[]
   qaBrowser?: {
+    comparison?: true
+    slot?: number
     api?: { reads: number; writes: number; restarted?: true }
     narrow?: boolean
     layout?: QaLayout
@@ -274,7 +326,11 @@ export type Ticket = Omit<z.infer<typeof intake>, 'type' | 'origin' | 'start'> &
   id: string
   base: string
   sources: string[]
+  pauseReason?: 'manual' | 'shutdown'
+  pausedFrom?: 'researching' | 'building'
+  continuation?: 'manual' | 'unanimous' | 'passing'
   phase:
+    | 'paused'
     | 'backlog'
     | 'rejected'
     | 'researching'

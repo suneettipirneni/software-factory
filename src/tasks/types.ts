@@ -8,7 +8,8 @@ export type Entry = {
   reviewRetry?: boolean
   skill?: import('../../shared/production/training').InstalledSkill
   verificationGap?: import('../../shared/verificationGap').VerificationGap
-  previousHuman?: { job: string; note: string }
+  previousTeam?: { job: string; channel: string; discussion: string; notes: string[] }
+  previousHuman?: { job: string; note: string; additional?: string[] }
   previousResult?: import('../../shared/sessionResult').SessionResult
   artifact?: import('../../shared/artifacts').Artifact
   teamUpdate?: import('../../shared/teamUpdate').TeamUpdate
@@ -65,7 +66,8 @@ export type Task = {
   profile?: string
   profileId?: string
   profileRole?: import('../../shared/loops').Role
-  outcome?: 'running' | 'completed' | 'failed' | 'stopped' | 'interrupted'
+  pauseReason?: import('../../shared/contracts').PauseReason
+  outcome?: 'paused' | 'running' | 'completed' | 'failed' | 'stopped' | 'interrupted'
   snooze?: number
   startedAt?: number
   lastEvent?: number
@@ -94,6 +96,7 @@ export type Task = {
   job?: string
   base?: number
   recoveredJob?: string
+  resumedFrom?: string
   resumable?: boolean
   access?: 'workspace-write' | 'read-only'
   side?: boolean

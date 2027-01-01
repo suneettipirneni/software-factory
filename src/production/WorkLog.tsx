@@ -1,3 +1,4 @@
+import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select'
 import { Reactions, WorkContext } from '../team/Reactions'
 import { workConversation } from '../team/workMessages'
 import { useId, useLayoutEffect, useRef, useState } from 'react'
@@ -71,7 +72,8 @@ export function WorkLog({
   const viewport = useRef<HTMLDivElement>(null)
   const id = useId()
   const stopped = ticket.phase === 'failed' || ticket.phase === 'cancelled'
-  const open = expanded ?? (activeGoal || (stopped && rows.some(keyFinding)))
+  const open =
+    expanded ?? (activeGoal || ticket.phase === 'paused' || (stopped && rows.some(keyFinding)))
   const speakers = new Map(rows.map((row) => [row.agent, row.name]))
   const selected = speakers.has(filter) ? filter : ''
   const working = new Set(ticket.turn?.agents)
@@ -120,9 +122,11 @@ export function WorkLog({
   return (
     <section aria-label="Team updates" className="min-w-0 text-foreground">
       <div className="flex flex-wrap items-center justify-between gap-1">
-        <button
+        <Button
+          variant="ghost"
+          size="xs"
           type="button"
-          className="inline-flex min-h-7 items-center gap-1.5 rounded-sm text-xs font-medium hover:text-primary"
+          className="min-h-7 gap-1.5"
           aria-expanded={open}
           aria-controls={id}
           onClick={() => expand(!open)}
@@ -142,7 +146,7 @@ export function WorkLog({
                 ? 'Updates paused'
                 : 'Reconnecting…'}
           {!open && <span className="text-muted-foreground">{rows.length}</span>}
-        </button>
+        </Button>
         {activeGoal && refresh && (
           <Button size="xs" variant="ghost" onClick={refresh}>
             Refresh updates
@@ -150,8 +154,10 @@ export function WorkLog({
         )}
         {open && (
           <div className="flex max-w-full flex-wrap items-center gap-1">
-            <button
-              className="min-h-7 rounded-md px-2 text-xs text-muted-foreground hover:text-foreground aria-pressed:bg-muted aria-pressed:text-foreground"
+            <Button
+              variant="ghost"
+              size="xs"
+              className="min-h-7 text-muted-foreground aria-pressed:text-foreground"
               aria-pressed={showActivity}
               onClick={() => {
                 setActivity(!showActivity)
@@ -160,10 +166,11 @@ export function WorkLog({
               }}
             >
               Show activity
-            </button>
+            </Button>
             {speakers.size > 1 && (
-              <select
-                className="max-w-36 truncate rounded-sm bg-transparent px-1 py-1 text-xs text-muted-foreground hover:text-foreground"
+              <NativeSelect
+                size="sm"
+                className="min-w-0 max-w-36"
                 aria-label="Follow teammate"
                 value={selected}
                 onChange={(e) => {
@@ -172,13 +179,13 @@ export function WorkLog({
                   pause(false)
                 }}
               >
-                <option value="">Everyone</option>
+                <NativeSelectOption value="">Everyone</NativeSelectOption>
                 {[...speakers].map(([agent, name]) => (
-                  <option key={agent} value={agent}>
+                  <NativeSelectOption key={agent} value={agent}>
                     {name}
-                  </option>
+                  </NativeSelectOption>
                 ))}
-              </select>
+              </NativeSelect>
             )}
           </div>
         )}
@@ -253,9 +260,11 @@ export function WorkLog({
                             <span className="wrap-anywhere">{row.to}</span>
                           </>
                         )}
-                        <span className="text-[11px] text-muted-foreground wrap-anywhere">
-                          {row.role}
-                        </span>
+                        {row.role !== row.name && (
+                          <span className="text-[11px] text-muted-foreground wrap-anywhere">
+                            {row.role}
+                          </span>
+                        )}
                         <time
                           className="text-[11px] text-muted-foreground"
                           dateTime={new Date(row.at).toISOString()}

@@ -1,3 +1,7 @@
+import { randomUUID } from 'node:crypto'
+import { issuePeople } from '../server/production/issuePeople.ts'
+import { humanChat } from '../src/team/humanChat.ts'
+import type { TeamPost } from '../shared/contracts.ts'
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { observeWork, reporter, workConversation } from '../server/production/activity.ts'
@@ -240,4 +244,405 @@ test('a staffed blind reviewer never gets a builder finding, even without a call
   assert.doesNotMatch(blind.prompt!, /Secret implementation clue/)
   blind.say('TEAM REPLY ticket-one/1: I saw the clue.')
   assert.equal(ticket.worklog!.length, 2)
+})
+
+test('builders can catch up during a turn without exposing live notes to blind reviewers', () => {
+  const ticket = issue()
+  const ben = { ...engineer, id: 'ben', name: 'Ben' }
+  ticket.crew!.builders[1] = ben
+  const stop = new AbortController()
+  const room = workConversation(ticket, stop.signal, 'Build', ben)!
+  const author = workConversation(ticket, stop.signal, 'Build', engineer)!
+  const maya = client(ticket, engineer)
+  maya.say('TEAM: A late response can duplicate the edited draft.')
+  room.receive('TEAM REACTION ticket-one/1: 👀')
+  assert.equal(ticket.worklog!.length, 1)
+  assert.equal(room.read!('first').messages[0].target, 'ticket-one/1')
+  room.receive('TEAM REACTION ticket-one/1: 👀')
+  room.receive('TEAM REPLY ticket-one/1: Maya, I reproduced this with a timeout.')
+  assert.deepEqual(
+    ticket.worklog!.map((r) => r.kind),
+    ['finding', 'reaction', 'reply'],
+  )
+  const reply = author.read!('reply').messages
+  assert.equal(reply[0].responses?.[1].from, 'Ben')
+  assert.equal(reply[0].target, undefined)
+  assert.equal(
+    workConversation(ticket, stop.signal, 'Build', ticket.crew!.reviewers[0])?.read,
+    undefined,
+  )
+  room.close()
+  assert.deepEqual(room.read!('first').messages, [])
+})
+
+test('each teammate drains bursts independently and a replay cannot consume the next page', () => {
+  const ticket = issue()
+  const stop = new AbortController()
+  const a = workConversation(ticket, stop.signal, 'Build', engineer)!.read!
+  const b = workConversation(ticket, stop.signal, 'Build', tester)!.read!
+  const post = reporter(ticket, stop.signal, 'Build', lead, 'Lead')
+  for (let n = 1; n <= 11; n++) post('finding', 'Observation ' + n)
+  const first = a('1')
+  assert.equal(first.more, true)
+  assert.equal(first.messages.length, 8)
+  assert.deepEqual(a('1'), first)
+  assert.deepEqual(b('1'), first)
+  assert.equal(a('2').messages.length, 3)
+  assert.deepEqual(a('3'), { messages: [], more: false })
+  post('action', 'Running a check')
+  assert.deepEqual(a('4').messages, [])
+  ticket.boardIssue = 'ISS-9'
+  assert.deepEqual(b('2').messages, [])
+  assert.deepEqual(a('1').messages, [])
+})
+
+test('teammates can respond by name without a script, duplicate delivery or implicit approval', () => {
+  const ticket = issue()
+  client(ticket, engineer).say('TEAM: I would keep the draft if a retry times out.')
+  const room = workConversation(ticket, new AbortController().signal, 'QA', tester)!
+  const send = room.chat!
+  assert.deepEqual(send('a', { to: 'Maya', message: '👍' }), { sent: true })
+  assert.deepEqual(send('a', { to: 'Maya', message: '👍' }), { sent: true })
+  assert.deepEqual(
+    send('b', { to: 'Maya', message: 'I agree, the server might already have saved it.' }),
+    { sent: true },
+  )
+  assert.deepEqual(
+    ticket.worklog!.map((r) => r.kind),
+    ['finding', 'reaction', 'reply'],
+  )
+  assert.equal(ticket.approval, undefined)
+  assert.equal(ticket.phase, 'building')
+  room.close()
+  assert.deepEqual(send('a', {}), { unavailable: true })
+})
+
+test('only fresh work or direct answers notify an active worker once until the next real read', () => {
+  const ticket = issue()
+  const stop = new AbortController()
+  const maya = workConversation(ticket, stop.signal, 'Build', engineer)!
+  const qa = workConversation(ticket, stop.signal, 'QA', tester)!
+  const say = reporter(ticket, stop.signal, 'Build', engineer, 'Builder')
+  const publish = reporter(ticket, stop.signal, 'QA', tester, 'Tester')
+  say('finding', 'The first response timed out.')
+  assert.equal(maya.notify!(), false)
+  assert.equal(qa.notify!(), true)
+  say('finding', 'The second response arrived.')
+  assert.equal(qa.notify!(), false)
+  assert.equal(qa.read!('a').messages.length, 2)
+  qa.receive('TEAM REACTION ticket-one/1: 👀')
+  assert.equal(maya.notify!(), false)
+  qa.receive('TEAM REPLY ticket-one/1: I can reproduce it on mobile.')
+  assert.equal(maya.notify!(), true)
+  assert.equal(maya.read!('b').messages[0].responses?.length, 2)
+  publish('action', 'Running checks')
+  assert.equal(maya.notify!(), false)
+  publish('finding', 'The form lost focus.')
+  assert.equal(maya.notify!(), true)
+  maya.read!('b')
+  assert.equal(maya.notify!(), false)
+  assert.equal(maya.read!('c').messages.length, 1)
+  const blind = workConversation(ticket, stop.signal, 'Build', engineer, true)
+  assert.equal(blind?.notify, undefined)
+  publish('handoff', 'Please fix the lost focus.')
+  stop.abort()
+  assert.equal(maya.notify!(), false)
+})
+
+test('scrollback preserves unread work, replay, and the newest target for a name', () => {
+  const ticket = issue()
+  const stop = new AbortController()
+  const post = reporter(ticket, stop.signal, 'Build', engineer, 'Builder')
+  for (let n = 1; n <= 19; n++) post('finding', 'Observation ' + n)
+  const room = workConversation(ticket, stop.signal, 'QA', tester)!
+  const chat = room.chat!
+  assert.match(room.prompt, /hasEarlier/)
+  assert.doesNotMatch(room.prompt, /Observation 11"/)
+  post('finding', 'Unseen')
+  assert.equal(room.notify!(), true)
+  const page = chat('older', { earlier: true })
+  assert.ok('messages' in page)
+  assert.deepEqual(
+    page.messages.map((m) => m.message),
+    Array.from({ length: 8 }, (_, i) => 'Observation ' + (i + 4)),
+  )
+  assert.deepEqual(chat('older', { earlier: true }), page)
+  assert.equal(room.notify!(), false)
+  assert.deepEqual(chat('bad', { earlier: true, to: 'Maya', message: '👍' }), { sent: false })
+  const last = chat('oldest', { earlier: true })
+  assert.ok('messages' in last)
+  assert.equal(last.messages.length, 3)
+  assert.equal('hasEarlier' in last, false)
+  const receipt = chat('reply', { to: 'Maya', message: '👍' })
+  assert.ok('unread' in receipt && receipt.sent)
+  assert.equal(receipt.unread?.messages[0].message, 'Unseen')
+  assert.equal(ticket.worklog!.at(-1)!.replyTo, 19)
+  assert.deepEqual(chat('explicit', { to: 'ticket-one/2', message: 'I can reproduce this.' }), {
+    sent: true,
+  })
+  assert.equal(ticket.worklog!.at(-1)!.replyTo, 2)
+  assert.deepEqual(room.read!('catchup').messages, [])
+  ticket.boardIssue = 'ISS-9'
+  assert.deepEqual(chat('older', { earlier: true }), { unavailable: true })
+})
+
+test('a returning builder can recall their prior observations without replying to themselves', () => {
+  const ticket = issue()
+  const stop = new AbortController()
+  const post = reporter(ticket, stop.signal, 'Build', engineer, 'Builder')
+  post('finding', 'The refresh returned late.')
+  const room = workConversation(ticket, stop.signal, 'Build', engineer)!
+  assert.match(room.prompt, /The refresh returned late/)
+  assert.deepEqual(room.chat!('self', { to: 'Maya', message: '👍' }), { sent: false })
+  post('finding', 'The count is correct.')
+  assert.equal(room.notify!(), false)
+  assert.deepEqual(room.read!('live').messages, [])
+  assert.equal(workConversation(ticket, stop.signal, 'Build', ticket.crew!.reviewers[0]), undefined)
+})
+
+test('a teammate can answer a reply and react to the follow-up without starting a new thread', () => {
+  const ticket = issue()
+  const signal = new AbortController().signal
+  const maya = workConversation(ticket, signal, 'Build', engineer)!
+  const jamie = workConversation(ticket, signal, 'Build', tester)!
+  reporter(
+    ticket,
+    signal,
+    'Build',
+    engineer,
+    'Builder',
+  )('finding', 'The configured workspace starts in comparison mode.')
+  jamie.read!('1')
+  assert.deepEqual(
+    jamie.chat!('2', { to: 'Maya', message: 'Does this also happen without saved settings?' }),
+    { sent: true },
+  )
+  const update = maya.read!('browser:1')
+  assert.equal(update.messages[0].responses?.[0].target, 'ticket-one/2')
+  assert.deepEqual(maya.read!('browser:1'), update)
+  assert.equal(maya.read!('chat:1').messages.length, 0)
+  assert.deepEqual(
+    maya.chat!('2', { to: 'Jamie', message: 'Only with saved settings. I added a regression.' }),
+    { sent: true },
+  )
+  assert.equal(jamie.notify!(), true)
+  assert.equal(jamie.read!('3').messages[0].responses?.[0].target, 'ticket-one/3')
+  assert.deepEqual(jamie.chat!('4', { to: 'Maya', message: '👍' }), { sent: true })
+  assert.equal(maya.notify!(), false)
+  const { anchor } = issueChannels('app', [], [ticket]).get('iss-4')!
+  const messages = workMessages(ticket, anchor)
+  assert.deepEqual(
+    messages.map((m) => m.original?.seq),
+    [undefined, 1, 2],
+  )
+  assert.equal(messages[2].reactions?.[0].body, '👍')
+  assert.equal(ticket.phase, 'building')
+  assert.equal(workConversation(ticket, signal, 'Build', tester, true), undefined)
+  ticket.worklog!.shift()
+  assert.deepEqual(workMessages(ticket, anchor), [])
+  assert.deepEqual(maya.chat!('5', { to: 'Jamie', message: '👍' }), { sent: false })
+})
+
+test('retention protects the conversation being answered and retires its descendants together', () => {
+  const ticket = issue()
+  const signal = new AbortController().signal
+  const publish = reporter(ticket, signal, 'Build', engineer, 'Builder')
+  publish('finding', 'A')
+  const jamie = workConversation(ticket, signal, 'Build', tester)!
+  jamie.chat!('reply', { to: 'Maya', message: 'B' })
+  const maya = workConversation(ticket, signal, 'Build', engineer)!
+  for (let i = 0; i < 158; i++) publish('finding', 'Later ' + i)
+  assert.deepEqual(maya.chat!('answer', { to: 'Jamie', message: 'C' }), { sent: true })
+  assert.equal(ticket.worklog!.length, 160)
+  assert.equal(ticket.worklog![0].text, 'A')
+  publish('finding', 'New conversation')
+  assert.ok(ticket.worklog!.every((r) => r.replyTo === undefined && r.seq > 2))
+})
+
+test('native sends carry unread messages without retargeting, prompt syntax or turn quotas', () => {
+  const ticket = issue()
+  const signal = new AbortController().signal
+  const maya = workConversation(ticket, signal, 'Build', engineer)!
+  const jamie = workConversation(ticket, signal, 'Build', tester)!
+  const send = jamie.chat!
+  assert.doesNotMatch(maya.prompt, /TEAM @|TEAM:/)
+  maya.chat!('a', { message: 'The draft was missing.' })
+  const first = send('one', { message: 'Testing at 320px.' })
+  assert.ok('unread' in first)
+  assert.equal(first.unread?.messages[0].message, 'The draft was missing.')
+  maya.chat!('b', { message: 'Only when two desks are open.' })
+  assert.deepEqual(send('one', { message: 'Testing at 320px.' }), first)
+  const response = send('two', { to: 'Maya', message: '👀' })
+  assert.ok('unread' in response)
+  assert.equal(response.unread?.messages[0].message, 'Only when two desks are open.')
+  assert.equal(ticket.worklog!.at(-1)?.replyTo, 1)
+  assert.deepEqual(send('three', { to: 'Maya', message: '👍' }), { sent: true })
+  assert.equal(ticket.worklog!.at(-1)?.replyTo, 3)
+  assert.deepEqual(send('four', { to: 'Maya', message: 'Confirmed.' }), { sent: true })
+  assert.deepEqual(send('five', { to: 'Maya', message: 'Also at desktop width.' }), { sent: true })
+  assert.deepEqual(send('six', { to: 'Maya', message: 'Confirmed.' }), { sent: false })
+  assert.deepEqual(send('seven', { message: 'See /private/var/example' }), { sent: false })
+  assert.deepEqual(send('eight', { to: 123, message: 'Wrong recipient' }), { sent: false })
+  const { anchor } = issueChannels('app', [], [ticket]).get('iss-4')!
+  const posts = workMessages(ticket, anchor)
+  assert.equal(posts.filter((m) => m.reactions?.length).length, 2)
+  assert.equal(posts.filter((m) => m.original?.seq === 3).length, 2)
+})
+
+test('issue workers see and answer new human messages in the same public room only', () => {
+  const repo = 'local/project'
+  const ticket = issue()
+  const post = (body: string, patch: Partial<TeamPost> = {}): TeamPost => ({
+    id: randomUUID(),
+    repo,
+    author: 'You',
+    channel: 'iss-4',
+    body,
+    created: Date.now(),
+    ...patch,
+  })
+  const first = post('The updated draft still looks wrong.')
+  const posts = [
+    first,
+    post('Private', { channel: '@qa' }),
+    post('Foreign', { repo: 'other' }),
+    post('Thread', { parent: first.id }),
+    post('Unrelated', { channel: 'general' }),
+  ]
+  const source = issuePeople(
+    repo,
+    ticket,
+    () => posts,
+    () => undefined,
+  )
+  const signal = new AbortController().signal
+  const builder = workConversation(ticket, signal, 'Build', engineer, false, undefined, source)!
+  assert.match(builder.prompt, /updated draft/)
+  assert.doesNotMatch(builder.prompt, /Private|Foreign|Thread|Unrelated/)
+  const anonymous = workConversation(ticket, signal, 'Build', tester, true, undefined, source)
+  assert.equal(anonymous, undefined)
+  const second = post('It happens when I use another window.')
+  posts.push(second)
+  source(true)
+  assert.equal(builder.notify!(), true)
+  assert.equal(builder.notify!(), false)
+  const answer = builder.chat!('ack', { to: 'You', message: '👀' })
+  assert.ok('unread' in answer && answer.sent)
+  assert.deepEqual(
+    answer.unread?.messages.map((m) => m.message),
+    [second.body],
+  )
+  assert.equal(ticket.worklog![0].humanReaction?.post, first.id)
+  assert.deepEqual(builder.chat!('ack', { to: 'You', message: '👀' }), answer)
+  assert.deepEqual(
+    builder.chat!('reply', { to: 'You', message: 'I can reproduce this with two windows.' }),
+    { sent: true },
+  )
+  assert.equal(ticket.worklog![1].to, 'You')
+  assert.equal(ticket.approval, undefined)
+  const rooms = issueChannels(repo, posts, [ticket])
+  const feed = () => humanChat(repo, posts, [], rooms)
+  assert.deepEqual(feed().reactions.get(first), [
+    { agent: engineer.id, author: 'Maya', body: '👀' },
+  ])
+  assert.equal(workMessages(ticket, rooms.get('iss-4')!.anchor).length, 1)
+  first.body = 'Changed'
+  assert.equal(feed().reactions.size, 0)
+  posts.pop()
+  const stale = builder.chat!('late', { to: 'You', message: '👍' })
+  assert.ok('sent' in stale && !stale.sent)
+  assert.equal(ticket.worklog!.length, 2)
+})
+
+test('a board-linked room avoids a manually named channel and cannot follow a replaced board link', () => {
+  const repo = 'project'
+  const ticket = issue()
+  delete ticket.boardIssue
+  ticket.origins = [
+    { kind: 'team', thread: { channel: 'general', messages: [] } },
+  ] as unknown as Ticket['origins']
+  const post: TeamPost = {
+    repo,
+    channel: 'iss-4',
+    author: 'You',
+    body: 'Do not read this',
+    id: randomUUID(),
+    created: 1,
+  }
+  const posts = [
+    post,
+    { ...post, author: 'Factory', body: 'Channel created', id: randomUUID() },
+    { ...post, channel: 'iss-4-work', body: 'Check on mobile', id: randomUUID() },
+  ]
+  const links = [{ id: 'ISS-4', ticket: ticket.id }]
+  const source = issuePeople(
+    repo,
+    ticket,
+    () => posts,
+    () => ({ project: repo, links }),
+  )
+  const room = workConversation(
+    ticket,
+    new AbortController().signal,
+    'Build',
+    engineer,
+    false,
+    undefined,
+    source,
+  )!
+  assert.match(room.prompt, /Check on mobile/)
+  assert.doesNotMatch(room.prompt, /Do not read this/)
+  links.length = 0
+  assert.deepEqual(room.chat!('later', { to: 'You', message: '👍' }), { sent: false })
+  assert.equal(ticket.worklog!.length, 0)
+})
+
+test('ordinary public follow-ups reach issue workers without exposing selected context', () => {
+  const ticket = issue()
+  const sent: TeamPost = {
+    repo: 'local/p',
+    id: randomUUID(),
+    created: Date.now(),
+    channel: 'iss-4',
+    author: 'You',
+    body: 'Only on the second screen',
+    channelMode: 'conversation',
+    contextIds: ['private-id'],
+  }
+  const source = issuePeople(
+    sent.repo,
+    ticket,
+    () => [sent],
+    () => undefined,
+  )
+  const channel = workConversation(
+    ticket,
+    new AbortController().signal,
+    'Build',
+    engineer,
+    false,
+    undefined,
+    source,
+  )
+  assert.match(channel!.prompt, /second screen/)
+  assert.doesNotMatch(channel!.prompt, /private-id/)
+})
+
+test('new worker reconnects to an older relevant decision without exposing it to a ballot', () => {
+  const ticket = issue()
+  ticket.title = 'Mobile inventory handoff'
+  const write = reporter(ticket, new AbortController().signal, 'Build', engineer, 'Builder')
+  write('finding', 'The inventory handoff must identify the owner.')
+  for (let i = 0; i < 12; i++) write('finding', 'Dialog layout ' + i)
+  const room = workConversation(ticket, new AbortController().signal, 'Build', tester)!
+  assert.match(room.prompt, /identify the owner/)
+  assert.match(room.prompt, /Dialog layout 11/)
+  assert.deepEqual(
+    room.chat!('reply', { to: 'ticket-one/1', message: 'Is the owner missing on mobile too?' }),
+    { sent: true },
+  )
+  assert.equal(
+    workConversation(ticket, new AbortController().signal, 'Build', ticket.crew!.reviewers[0]),
+    undefined,
+  )
 })

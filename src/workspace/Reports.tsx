@@ -205,8 +205,11 @@ export function Reports(props: Props) {
           ))}
       </div>
       {flow.phase === 'confirm' && (
-        <Dialog title="Unsaved changes" close={() => send({ type: 'cancel' })}>
+        <Dialog decision title="Unsaved changes" close={() => send({ type: 'cancel' })}>
           <p>Save this report before switching? Both the title and body are required to save.</p>
+          <Button variant="ghost" onClick={() => send({ type: 'cancel' })}>
+            Keep editing
+          </Button>
           <Button disabled={!ready} onClick={() => save('switch')}>
             Save and continue
           </Button>

@@ -1,7 +1,8 @@
+import { disposeTrialFolder } from './dispose.ts'
 import { privateDependencies } from './privateDependencies.ts'
 import { gitEnvironment } from '../gitRuntime.ts'
 import { execFile } from 'node:child_process'
-import { lstat, readFile, mkdtemp, mkdir, rm, writeFile, unlink } from 'node:fs/promises'
+import { lstat, readFile, mkdtemp, mkdir, writeFile, unlink } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { promisify } from 'node:util'
@@ -13,7 +14,7 @@ export async function temporary<T>(work: (root: string) => Promise<T>) {
   try {
     return await work(root)
   } finally {
-    await rm(root, { recursive: true, force: true, maxRetries: 3 })
+    await disposeTrialFolder(root)
   }
 }
 
@@ -81,13 +82,24 @@ export async function checkout(
   const pointer = join(dir, '.git')
   const marker = await readFile(pointer, 'utf8')
   const tree = (await git(dir, signal, 'write-tree')).trim()
-  return async () => {
+  return async (mode: 'patch' | 'baseline' = 'patch') => {
     if (
       !(await lstat(dir)).isDirectory() ||
       !(await lstat(pointer)).isFile() ||
       (await readFile(pointer, 'utf8')) !== marker
     )
       throw Error('Trial Git metadata moved.')
+    if (mode === 'baseline') {
+      // Tests may write ignored build products in a disposable checkout. Compare
+      // against the initial tree (including a revision seed), not just HEAD.
+      await git(dir, signal, 'add', '-A', '--', '.')
+      if (
+        (await git(dir, signal, 'rev-parse', 'HEAD')).trim() !== commit ||
+        (await git(dir, signal, 'write-tree')).trim() !== tree
+      )
+        throw Error('Baseline changed during inspection. Discarded the observation.')
+      return ''
+    }
     return snapshot({ signal, commit, cwd }, dir, tree)
   }
 }

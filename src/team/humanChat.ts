@@ -1,11 +1,16 @@
-import { matchesHuman, isSocial } from '../../shared/teamUpdate.ts'
+import { matchesHuman, isSocial, isReactionEmoji } from '../../shared/teamUpdate.ts'
 import type { TeamPost } from '../../shared/contracts.ts'
 import type { Task } from '../tasks/types.ts'
 import type { Update } from './feed.ts'
 
 // Keep saved posts intact for pin/edit identity checks. These are display
 // annotations only, outside the inbox, responder inputs and work evidence.
-export function humanChat(repo: string, posts: TeamPost[], tasks: Task[]) {
+export function humanChat(
+  repo: string,
+  posts: TeamPost[],
+  tasks: Task[],
+  rooms?: Map<string, import('./issueChannels').IssueChannel>,
+) {
   const reactions = new Map<TeamPost, NonNullable<Update['reactions']>>()
   const messages: Update[] = []
   const seen = new Set<string>()
@@ -45,7 +50,7 @@ export function humanChat(repo: string, posts: TeamPost[], tasks: Task[]) {
         (i < (task.base ?? 0)
           ? !previous ||
             previous.job !== n.job ||
-            previous.note !== n.id ||
+            (previous.note !== n.id && !previous.additional?.includes(n.id)) ||
             owners.has('job:' + n.job)
           : n.job !== task.job) ||
         n.author !== task.profile ||
@@ -84,6 +89,37 @@ export function humanChat(repo: string, posts: TeamPost[], tasks: Task[]) {
           created: n.created,
           reply: { type: 'note', state: 'conversation', update: n },
         })
+    }
+  }
+  if (rooms?.size) {
+    if (!index.size)
+      for (const p of posts) if (p.repo === repo) index.set(p.id, index.has(p.id) ? null : p)
+    for (const { anchor, ticket } of rooms.values()) {
+      if (anchor.repo !== repo) continue
+      for (const row of ticket.worklog ?? []) {
+        const reaction = row.humanReaction
+        if (
+          !reaction ||
+          row.kind !== 'reaction' ||
+          !isReactionEmoji(row.text) ||
+          row.agent !== reaction.target.agent
+        )
+          continue
+        const p = index.get(reaction.post)
+        if (
+          !p ||
+          p.channel !== anchor.channel ||
+          !matchesHuman(p, reaction.target) ||
+          p.created > row.at
+        )
+          continue
+        const key = JSON.stringify([row.agent, p.id])
+        if (seen.has(key)) continue
+        seen.add(key)
+        const list = reactions.get(p) ?? []
+        list.push({ agent: row.agent, author: row.name, body: row.text })
+        reactions.set(p, list)
+      }
     }
   }
   return { reactions, messages }

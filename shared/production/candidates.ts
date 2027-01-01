@@ -2,8 +2,19 @@ export type Candidate = 0 | 1
 // Older checkpoints and manager guidance have no blind assignment.
 export type RepairFeedback = string | { copy: 'A' | 'B'; reason: string }
 // An unverified checkpoint is never a candidate or a source of passing evidence.
-export type TrialDraft = { patch: string; requiredCases: string[]; feedback: RepairFeedback[] }
+export type RepairHistory = {
+  entries: { copy: 'A' | 'B'; reason: string }[]
+  experiment?: { invariant: string; factors: { name: string; values: string[] }[] }
+  strength?: 2 | 3
+}
+export type TrialDraft = {
+  history?: RepairHistory
+  patch: string
+  requiredCases: string[]
+  feedback: RepairFeedback[]
+}
 export type CandidateEvidence = {
+  reviewerSlot?: 2|3
   role: 'builder' | 'reviewer'
   model: string
   round: number
@@ -47,12 +58,12 @@ type Phase =
   | 'finished'
   | 'failed'
   | 'cancelled'
-type Event = 'start' | 'built' | 'correct' | 'decide' | 'fail' | 'cancel'
+type Event = 'start' | 'repairBuild' | 'built' | 'correct' | 'decide' | 'fail' | 'cancel'
 const transitions: Record<Phase, Partial<Record<Event, Phase>>> = {
   ready: { start: 'building' },
-  building: { built: 'reviewing' },
+  building: { repairBuild: 'correcting', built: 'reviewing' },
   reviewing: { correct: 'correcting', decide: 'finished' },
-  correcting: { built: 'rechecking' },
+  correcting: { repairBuild: 'correcting', built: 'rechecking' },
   rechecking: { correct: 'correcting', decide: 'finished' },
   finished: {},
   failed: {},

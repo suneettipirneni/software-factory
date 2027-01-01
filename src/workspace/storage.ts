@@ -74,17 +74,19 @@ export async function request<T>(
   data: unknown = {},
   signal?: AbortSignal,
 ): Promise<T> {
-  if (api === 'start') await flushWrites()
+  const launch = api === 'start' || api === 'resume'
+  if (launch) await flushWrites()
   const response = await fetch('/api/' + api, {
     signal,
     method: 'POST',
-    headers:
-      api === 'start' ? { ...headers, 'X-Factory-Tasks': recovery.revision('tasks') } : headers,
+    headers: launch ? { ...headers, 'X-Factory-Tasks': recovery.revision('tasks') } : headers,
     body: JSON.stringify(data),
   })
   if (!response.ok) throw Error((await response.json()).error || 'Local runner unavailable')
   return response.json()
 }
+// Startup metadata is never written back as part of the user's library.
+export let starterOverview: string[] = []
 export async function hydrate() {
   if (!connected) return
   await binding.bind(async () => {
@@ -95,7 +97,8 @@ export async function hydrate() {
   // Preserve a pinned destination through a transient journal read failure.
   // Consume its one-shot address only after successful hydration.
   if (!fragment.has('root')) remember(workspaceId)
-  const { data, revisions } = await readWorkspace()
+  const { data, revisions, overview } = await readWorkspace()
+  starterOverview = overview
   recovery.hydrate(data, revisions)
   Object.assign(state, data)
   if (treeLanding || teamLanding || landing?.phase === 'discussion' || landing?.phase === 'repair')
@@ -105,7 +108,14 @@ async function readWorkspace(signal?: AbortSignal) {
   const response = await fetch('/api/state', { method: 'POST', headers, body: '{}', signal })
   const data = await response.json()
   if (!response.ok) throw Error(data.error || 'Could not read workspace state.')
-  return { data, revisions: JSON.parse(response.headers.get('X-Factory-Revisions') || '{}') }
+  const overview: unknown = JSON.parse(response.headers.get('X-Factory-Overview') || '[]')
+  return {
+    data,
+    overview: Array.isArray(overview)
+      ? overview.filter((label): label is string => typeof label === 'string')
+      : [],
+    revisions: JSON.parse(response.headers.get('X-Factory-Revisions') || '{}'),
+  }
 }
 
 // Refreshing references must never authorize a stale full-library write or

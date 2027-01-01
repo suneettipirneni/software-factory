@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { Bell, BellOff, CheckCheck } from 'lucide-react'
-import { Button } from '@/components/ui/button'
+import { Button, Pressable } from '@/components/ui/button'
 import { Dialog } from '../ui'
 import type { Inbox } from './Inbox'
 import type { FollowedThread } from './following'
@@ -50,7 +50,7 @@ export function ThreadList({
             data-state={state}
             className="flex items-center gap-1 border-b pr-2 last:border-0"
           >
-            <button
+            <Pressable
               className="grid min-w-0 flex-1 grid-cols-[minmax(0,1fr)] gap-1 px-3 py-2.5 text-left hover:bg-accent focus-visible:outline-offset-[-2px]"
               onClick={() => {
                 inbox.visit({ channel: root.channel, parent: root.id, focus: reply?.id })
@@ -79,7 +79,7 @@ export function ThreadList({
                   {reply.author} · {reply.body}
                 </span>
               )}
-            </button>
+            </Pressable>
             {unread.length > 0 && (
               <Button
                 size="icon-sm"
@@ -120,7 +120,7 @@ export function Following({ inbox }: { inbox: Inbox }) {
         }
         onClick={() => setOpen(true)}
       >
-        <Bell /> Following{' '}
+        <Bell /> Threads{' '}
         {inbox.responseCount > 0 ? (
           <span className="unread-count">{inbox.responseCount}</span>
         ) : (

@@ -1,0 +1,81 @@
+.catch-up {
+  gap: 0;
+}
+.catch-up .catch-items {
+  overflow: auto;
+  min-height: 0;
+  padding: 0 14px 30px;
+}
+.catch-items > div {
+  display: flex;
+  align-items: start;
+  border-top: 1px solid var(--border);
+  padding: 10px 0;
+}
+.catch-items > div > button:first-child {
+  display: grid;
+  gap: 5px;
+  text-align: left;
+  padding: 8px;
+  flex: 1;
+  min-width: 0;
+  font-size: 14px;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+  border-radius: 8px;
+  cursor: pointer;
+}
+.catch-items > div > button:first-child:hover {
+  background: #ffffff09;
+}
+.catch-items small {
+  color: #bfb6e5;
+  display: flex;
+  justify-content: space-between;
+}
+.catch-items span {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 4;
+  overflow: hidden;
+  color: #dddce6;
+}
+.catch-items .catch-reply {
+  border-left: 2px solid #7663b7;
+  padding-left: 10px;
+  margin-top: 6px;
+}
+.catch-items > p {
+  padding: 24px 4px;
+  color: var(--muted-foreground);
+  font-size: 14px;
+}
+
+.team-message[data-work-event] {
+  position: relative;
+}
+.work-bookmark {
+  position: absolute;
+  right: 6px;
+  top: 1px;
+  opacity: 0;
+  border-radius: 6px;
+  background: var(--popover);
+  z-index: 1;
+}
+.team-message:hover .work-bookmark,
+.work-bookmark:focus-within,
+.work-bookmark:has([aria-pressed='true']) {
+  opacity: 1;
+}
+.team-message:has(.work-bookmark [aria-pressed='true']) {
+  padding-right: 36px;
+}
+@media (hover: none) {
+  .work-bookmark {
+    opacity: 1;
+  }
+  .team-message[data-work-event] {
+    padding-right: 36px;
+  }
+}

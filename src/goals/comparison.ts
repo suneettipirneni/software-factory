@@ -24,6 +24,30 @@ export function switchDelivery(current: DeliveryMode, next: 'pipeline' | 'compar
   return current === 'pipeline' ? 'pipeline' : 'returned'
 }
 
+export type DeliveryPanel = { mode: DeliveryMode; optionsOpen: boolean }
+
+export function deliveryPanel(
+  state: DeliveryPanel,
+  event: 'toggle' | 'choosePipeline' | 'compare' | 'return',
+): DeliveryPanel {
+  if (state.mode === 'compare')
+    return event === 'return'
+      ? { mode: switchDelivery(state.mode, 'pipeline'), optionsOpen: true }
+      : state
+  switch (event) {
+    case 'toggle':
+      return { ...state, optionsOpen: !state.optionsOpen }
+    case 'choosePipeline':
+      return { ...state, optionsOpen: true }
+    case 'compare':
+      return state.optionsOpen
+        ? { mode: switchDelivery(state.mode, 'compare'), optionsOpen: false }
+        : state
+    default:
+      return state
+  }
+}
+
 export function comparisonReadiness(
   skills: Skills,
   goal: string,

@@ -170,3 +170,53 @@ test('channel recaps preserve whole recent turns, escape pasted text and bound t
   assert.equal(history.at(-2)[1].body, 'reply 18')
   assert.equal(channelHistory('web', '@lex', rows, links), undefined)
 })
+
+test('an explicit follow-up recalls a distant decision and its correction without displacing the last two turns', () => {
+  const posts: TeamPost[] = []
+  const parents = new Map<TeamPost, TeamPost>()
+  for (let i = 0; i < 50; i++) {
+    const q = {
+      ...root,
+      id: 'q' + i,
+      body:
+        (i === 0 ? 'ISS-17 choose amber' : i === 3 ? 'ISS-17 correction, choose blue' : 'Other') +
+        ' ' +
+        '🪴'.repeat(700),
+    }
+    const a = { ...q, id: 'a' + i, author: 'Alex', body: 'Response ' + i }
+    posts.push(q, a)
+    parents.set(a, q)
+  }
+  const context = channelHistory(
+    'web',
+    'general',
+    posts,
+    { parents, finalReplies: parents },
+    undefined,
+    undefined,
+    undefined,
+    'What did we decide on ISS-17?',
+  )!
+  assert.ok(context.length <= 12000)
+  assert.match(context, /choose amber.*correction, choose blue.*Response 48.*Response 49/s)
+  assert.doesNotMatch(context, /Response 25/)
+})
+
+test('a standalone observation stays available without a previous answer or private context', () => {
+  const post = {
+    ...root,
+    id: crypto.randomUUID(),
+    body: 'Focus leaves the editor after discard',
+    channelMode: undefined,
+  }
+  const links = { parents: new Map(), finalReplies: new Map() }
+  const rows = [
+    post,
+    { ...post, id: crypto.randomUUID(), body: 'Do not include', channel: '@private' },
+    { ...post, id: crypto.randomUUID(), body: 'Other thread', parent: 'missing' },
+  ]
+  const history = channelHistory('web', 'general', rows, links)!
+  assert.match(history, /Focus leaves/)
+  assert.doesNotMatch(history, /Do not include|Other thread/)
+  assert.equal(channelHistory('web', 'general', [post, { ...post }], links), undefined)
+})

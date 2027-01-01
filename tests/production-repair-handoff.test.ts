@@ -9,15 +9,19 @@ import { trial } from './repairTrial.ts'
 const fixture = new URL('./repairTrial.ts', import.meta.url).href
 const hooks = registerHooks({
   resolve(name, context, next) {
+    const caller = context.parentURL
     if (
-      [
-        './turn.ts',
-        './candidatesGit.ts',
-        '../../shared/production/contracts.ts',
-        '../../shared/models.ts',
-        '../../shared/production/toolkits.ts',
-        'node:crypto',
-      ].includes(name)
+      (caller?.endsWith('/production/candidates.ts') &&
+        [
+          './turn.ts',
+          './candidatesGit.ts',
+          '../../shared/production/contracts.ts',
+          '../../shared/models.ts',
+          'node:crypto',
+        ].includes(name)) ||
+      (caller?.endsWith('/production/candidatesTurn.ts') && name === './turn.ts') ||
+      (caller?.endsWith('/production/activity.ts') &&
+        name === '../../shared/production/toolkits.ts')
     )
       return { shortCircuit: true, url: fixture }
     return next(name, context)

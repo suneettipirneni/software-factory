@@ -20,7 +20,9 @@ export const jobs = sqliteTable('jobs', {
   access: text({ enum: ['read-only', 'workspace-write'] }).notNull(),
   outcome: text().notNull(),
   started: integer().notNull(),
-  owner: text({ mode: 'json' }).$type<import('../../shared/approval.ts').JobOwner>(),
+  owner: text({ mode: 'json' }).$type<
+    import('../../shared/approval.ts').JobOwner & { manualHold?: true }
+  >(),
 })
 export const events = sqliteTable(
   'events',

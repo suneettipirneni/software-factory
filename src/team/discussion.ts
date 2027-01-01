@@ -181,6 +181,17 @@ export function speaker(d: Discussion, offset = 0) {
   return d.speakers[(d.turns + offset + d.speakers.length) % d.speakers.length]
 }
 
+// Never echo arbitrary runner output into a public channel.
+export function signInHelp(task: Task) {
+  if (task.outcome !== 'failed') return
+  const last = task.entries.slice(task.base || 0).at(-1)
+  if (last?.kind !== 'status') return
+  if (last.text.startsWith('Sign in to this checkout in Settings → Checkout profile.'))
+    return 'Sign in under Settings → Checkout profile, then recheck sign-in and retry your message.'
+  if (last.text.startsWith('Sign in once in Settings → Factory profile,'))
+    return 'Sign in under Settings → Factory profile, then recheck sign-in and retry your message.'
+}
+
 export function response(t: Task) {
   return t.entries
     .slice(t.base || 0)
@@ -450,11 +461,12 @@ export function transitionDiscussion(
         phase: 'failed',
         turn,
         message:
+          signInHelp(task) ??
           'Discussion stopped. ' +
-          (task.outcome === 'completed'
-            ? 'The speaker returned no answer.'
-            : 'Check ' + sessionCode(task.id) + ' for details.') +
-          ' Check Sessions before retrying.',
+            (task.outcome === 'completed'
+              ? 'The speaker returned no answer.'
+              : 'Check ' + sessionCode(task.id) + ' for details.') +
+            ' Check Sessions before retrying.',
       }
     case 'acknowledged':
       return { phase: 'finished', turn, message: '', quiet: true }

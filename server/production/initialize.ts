@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto'
 import { z } from 'zod'
 import { execFile } from 'node:child_process'
 import { lstatSync, renameSync } from 'node:fs'
-import { lstat, mkdir, mkdtemp, realpath, rm, writeFile } from 'node:fs/promises'
+import { lstat, mkdir, mkdtemp, readdir, realpath, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { promisify } from 'node:util'
@@ -195,8 +195,13 @@ export function checkoutSetup() {
     const input = command.parse(body)
     const { cwd } = runtime
     switch (input.action) {
-      case 'inspect':
-        return inspectCheckout(cwd)
+      case 'inspect': {
+        const status = inspectCheckout(cwd)
+        if (status.phase !== 'missing') return status
+        const files = await readdir(cwd)
+        guard()
+        return { ...status, empty: files.every((name) => name === '.DS_Store') }
+      }
       case 'preview': {
         const result = await firstCommit(cwd, guard)
         if (result.phase !== 'preview') throw Error(changed)

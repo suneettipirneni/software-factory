@@ -1,3 +1,6 @@
+import { Input } from '@/components/ui/input'
+import { Textarea } from '@/components/ui/textarea'
+import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select'
 import { useState, useRef } from 'react'
 import { ChevronRight, X } from 'lucide-react'
 import { Button } from '@/components/ui/button'
@@ -104,8 +107,8 @@ export function PersonSkills({ person }: { person: RecordItem }) {
             } else warn('Couldn’t confirm the change. Refresh skills and try again.')
           }}
         >
-          <select
-            className="rounded border bg-background p-1"
+          <NativeSelect
+            className="min-w-0 w-full"
             aria-label="Skill catalog"
             disabled={writing}
             value=""
@@ -118,13 +121,12 @@ export function PersonSkills({ person }: { person: RecordItem }) {
               }
             }}
           >
-            <option value="">Choose a starting point…</option>
+            <NativeSelectOption value="">Choose a starting point…</NativeSelectOption>
             {catalog.map(([name]) => (
-              <option key={name}>{name}</option>
+              <NativeSelectOption key={name}>{name}</NativeSelectOption>
             ))}
-          </select>
-          <input
-            className="min-w-0 rounded border px-2 py-1"
+          </NativeSelect>
+          <Input
             aria-label="Skill name"
             placeholder="Skill name"
             maxLength={40}
@@ -132,8 +134,7 @@ export function PersonSkills({ person }: { person: RecordItem }) {
             onChange={(e) => title(e.target.value)}
             disabled={writing}
           />
-          <textarea
-            className="min-w-0 rounded border px-2 py-1"
+          <Textarea
             aria-label="Skill instructions"
             placeholder="What should they do when using this skill?"
             rows={4}
@@ -144,7 +145,7 @@ export function PersonSkills({ person }: { person: RecordItem }) {
           />
           <label>
             Import Markdown instructions
-            <input
+            <Input
               type="file"
               accept=".md,text/markdown"
               className="block w-full"
@@ -179,16 +180,16 @@ export function PersonSkills({ person }: { person: RecordItem }) {
             />
           </label>
           <div className="flex flex-wrap items-center gap-2">
-            <select
-              className="rounded border bg-background p-1"
+            <NativeSelect
+              className="min-w-0 max-w-full"
               aria-label="Skill scope"
               disabled={writing}
               value={scope}
               onChange={(e) => setScope(e.target.value === 'global' ? 'global' : 'project')}
             >
-              <option value="project">This project</option>
-              <option value="global">All projects</option>
-            </select>
+              <NativeSelectOption value="project">This project</NativeSelectOption>
+              <NativeSelectOption value="global">All projects</NativeSelectOption>
+            </NativeSelect>
             <Button type="submit" size="xs" disabled={writing || !guide.trim() || !name.trim()}>
               {existing ? 'Update skill' : 'Install skill'}
             </Button>

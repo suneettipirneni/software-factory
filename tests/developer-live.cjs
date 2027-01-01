@@ -1,6 +1,11 @@
 // Opt-in only. Runs two real Codex turns in a disposable Git worktree.
 // Keep the journal outside the working directory and never record account settings.
-const { measureFrames, sampleFloor } = require('./workflow-metrics.ts')
+const {
+  measureFrames,
+  sampleFloor,
+  observeTurn,
+  repairInstructions,
+} = require('./workflow-metrics.ts')
 const { _electron } = require('@playwright/test')
 const {
   existsSync,
@@ -220,7 +225,7 @@ async function waitTurn(prefix) {
 async function followTurn(prefix) {
   const began = Date.now()
   const finish = began + 210000
-  let review = 'following'
+  let review = { phase: 'following' }
   let sync = { phase: 'matched' }
   let prior = '',
     captured = new Set(),
@@ -238,15 +243,35 @@ async function followTurn(prefix) {
       worker: document.querySelector('.floor canvas')?.dataset.worker,
     }))
     if (row.stage) {
-      if (['Stopped', 'Failed', 'Interrupted'].includes(row.stage)) {
-        file(prefix + '-transcript.txt', await p.locator('.log').innerText())
-        throw Error(prefix + ' ended early · ' + row.stage)
+      review = observeTurn(review, row.stage)
+      if (review.phase === 'ended') {
+        const log = await p.locator('.log').innerText()
+        file(prefix + '-transcript.txt', log)
+        const detail = log
+          .split('\n')
+          .findLast((line) => /^Review (blocked|stalled|failed|stopped)\b/.test(line.trim()))
+        appendFileSync(
+          join(out, prefix + '.jsonl'),
+          JSON.stringify({
+            elapsedMs: Date.now() - began,
+            ...row,
+            sync: 'not-applicable',
+            reason: review.reason,
+            detail,
+          }) + '\n',
+        )
+        journal(
+          prefix +
+            ' · [Timeline](' +
+            prefix +
+            '.jsonl) · [Transcript](' +
+            prefix +
+            '-transcript.txt)',
+        )
+        throw Error([prefix + ' ended early', review.reason, detail].filter(Boolean).join(' · '))
       }
-      // A verified interactive turn can be filed automatically. Reopen it
-      // explicitly so both paths still require the observed Review station.
-      if (row.stage === 'Completed') {
-        assert.equal(review, 'following', 'Unexpected second completion while reopening review')
-        review = 'reopening'
+      // Explicitly exercise operator review after successful automatic filing.
+      if (review.phase === 'reopening') {
         await shot(prefix + '-completed', prefix + ' · Automatically filed before operator review')
         await tab('Review').click()
         await button('Reopen for review').click()
@@ -255,7 +280,6 @@ async function followTurn(prefix) {
           .filter({ hasText: /^In review$/ })
           .waitFor()
         await tab('Transcript').click()
-        review = 'reopened'
         sync = { phase: 'matched' }
         continue
       }
@@ -279,7 +303,7 @@ async function followTurn(prefix) {
         captured.add(row.stage)
         await shot(prefix + '-' + row.stage.replace(/\W+/g, '-'), prefix + ' · ' + row.stage)
       }
-      if (row.stage === 'In review' && sync.phase === 'matched') {
+      if (review.phase === 'reviewing' && sync.phase === 'matched') {
         const log = await p.locator('.log').innerText()
         file(prefix + '-transcript.txt', log)
         journal(
@@ -332,10 +356,7 @@ async function main() {
   await label('Session title').fill('Clamp checkout discounts')
   const instructions = label('Instructions')
   assert.match(await instructions.inputValue(), /Checkout defect/)
-  await instructions.fill(
-    'Work only in this disposable fixture. Send a short progress message. Run node --test ledger.test.mjs to reproduce the existing failure. Use factory_report_friction once to file the actual failure with evidence and a suggestion. Edit only ledger.mjs with apply_patch to fix the bug. Run node --test ledger.test.mjs again. Summarize before and after in Markdown. Do not commit, use the network or delegate.\n\n' +
-      (await instructions.inputValue()),
-  )
+  await instructions.fill(repairInstructions + '\n\n' + (await instructions.inputValue()))
   await label('Access').click()
   await p.getByRole('option', { name: 'Workspace write' }).click()
   await shot('03-launch', 'Explicit workspace write on the disposable checkout')

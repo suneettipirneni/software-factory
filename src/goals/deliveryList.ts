@@ -8,6 +8,7 @@ const rank: Record<Ticket['phase'], number> = {
   returned: 0,
   failed: 0,
   cancelled: 1,
+  paused: 1,
   researching: 1,
   building: 1,
   backlog: 2,

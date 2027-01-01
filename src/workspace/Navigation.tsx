@@ -1,3 +1,4 @@
+import './chatRail.css'
 import { connected } from './storage'
 import { ChangingText } from '@/components/ui/changing-text'
 import { useWorkspaceSignal } from './useWorkspaceHealth'
@@ -5,6 +6,7 @@ import { Fragment, useState, useLayoutEffect, useRef, type ReactNode } from 'rea
 import { usePanelRef } from 'react-resizable-panels'
 import { ResizableHandle, ResizablePanel, ResizablePanelGroup } from '@/components/ui/resizable'
 import {
+  LayoutGrid,
   PanelsTopLeft,
   House,
   Check,
@@ -76,13 +78,13 @@ const groups = [
   [
     'Workspace',
     [
-      ...(connected ? ['Welcome' as const] : []),
-      'Factory floor',
-      'Sessions',
-      'Goals',
-      ...(connected ? ['Board' as const] : []),
-      'Needs review',
       'Team',
+      ...(connected ? ['Board' as const] : []),
+      'Goals',
+      'Sessions',
+      'Needs review',
+      'Factory floor',
+      ...(connected ? ['Welcome' as const] : []),
     ],
   ],
   [
@@ -104,6 +106,62 @@ const groups = [
     ['Agents', 'Teams', 'Playbooks', 'Knowledge', 'Automations', 'Insights', 'Friction'],
   ],
 ] as const
+const pins: Partial<Record<View, string>> = {
+  Team: 'Chat',
+  Board: 'Board',
+  Goals: 'Goals',
+  Sessions: 'Sessions',
+  'Needs review': 'Review',
+}
+
+function ViewPicker({
+  navigate,
+  view,
+  counts,
+}: Pick<Nav, 'navigate' | 'view'> & { counts: Partial<Record<View, number>> }) {
+  return (
+    <div className="rail-views" data-active={!pins[view]}>
+      <Menu
+        icon
+        label="Views"
+        trigger={
+          <>
+            <LayoutGrid />
+            <span>Views</span>
+          </>
+        }
+      >
+        {groups.map(([section, names]) => (
+          <Fragment key={section}>
+            <DropdownMenuLabel className="text-xs text-muted-foreground">
+              {section}
+            </DropdownMenuLabel>
+            {names
+              .filter((name) => !pins[name])
+              .map((name) => {
+                const Icon = pages[name]
+                return (
+                  <DropdownMenuItem
+                    key={name}
+                    title={name}
+                    aria-current={name === view ? 'page' : undefined}
+                    onSelect={() => navigate(name)}
+                  >
+                    <Icon />
+                    {name}
+                    {counts[name] ? (
+                      <span className="ml-auto text-muted-foreground">{counts[name]}</span>
+                    ) : null}
+                    {name === view && <Check className="ml-auto text-primary" />}
+                  </DropdownMenuItem>
+                )
+              })}
+          </Fragment>
+        ))}
+      </Menu>
+    </div>
+  )
+}
 export function Navigation({
   view,
   navigate,
@@ -151,10 +209,10 @@ export function Navigation({
       const width = Number(localStorage.getItem('factory.sidebarWidth'))
       return {
         width: width >= 164 && width <= 324 ? width : 182,
-        collapsed: localStorage.getItem('factory.navigation') === 'compact',
+        collapsed: localStorage.getItem('factory.navigation') !== 'full',
       }
     } catch {
-      return { width: 182, collapsed: false }
+      return { width: 182, collapsed: true }
     }
   })
   const [mobile, setMobile] = useState(() => matchMedia('(max-width:760px)').matches)
@@ -194,7 +252,7 @@ export function Navigation({
     if (focused) return
     remember(saved.width, labels)
   }
-  const initial = useRef(collapsed ? 48 : saved.width)
+  const initial = useRef(collapsed ? 72 : saved.width)
   return (
     <ResizablePanelGroup
       className="shell-group"
@@ -215,9 +273,9 @@ export function Navigation({
         maxSize={324}
         groupResizeBehavior="preserve-pixel-size"
         collapsible
-        collapsedSize={48}
+        collapsedSize={72}
       >
-        <nav className={'rail' + (labels ? ' named' : '')} aria-label="Workspace">
+        <nav className={'rail' + (labels ? ' named' : ' chat-rail')} aria-label="Workspace">
           <Button
             variant="ghost"
             className="logo"
@@ -232,42 +290,48 @@ export function Navigation({
             <PanelLeftClose />
           </Button>
           <div className="rail-links">
-            {groups.map(([section, items]) => (
+            {(labels ? groups : groups.slice(0, 1)).map(([section, items]) => (
               <div key={section} className="nav-group">
                 <h3>{section}</h3>
-                {items.map((name) => {
-                  const Icon = pages[name]
-                  return (
-                    <Tooltip key={name}>
-                      <TooltipTrigger asChild>
-                        <Button
-                          variant="ghost"
-                          size="icon"
-                          title={name}
-                          aria-current={view === name ? 'page' : undefined}
-                          onClick={() => navigate(name)}
-                        >
-                          {view === name && (
-                            <b ref={indicator} aria-hidden="true" className="rail-highlight" />
-                          )}
-                          <Icon />
-                          <span>{name === 'Team' ? 'Team chat' : name}</span>
-                          {!!counts[name] && (
-                            <small>
-                              {' '}
-                              <ChangingText>{counts[name] ?? 0}</ChangingText>
-                            </small>
-                          )}
-                        </Button>
-                      </TooltipTrigger>
-                      <TooltipContent side="right">
-                        {name === 'Team' ? 'Team chat' : name}
-                      </TooltipContent>
-                    </Tooltip>
-                  )
-                })}
+                {items
+                  .filter((name) => labels || pins[name])
+                  .map((name) => {
+                    const Icon = pages[name]
+                    return (
+                      <Tooltip key={name}>
+                        <TooltipTrigger asChild>
+                          <Button
+                            variant="ghost"
+                            size="icon"
+                            title={name}
+                            aria-label={name === 'Team' ? 'Team chat' : name}
+                            aria-current={view === name ? 'page' : undefined}
+                            onClick={() => navigate(name)}
+                          >
+                            {view === name && (
+                              <b ref={indicator} aria-hidden="true" className="rail-highlight" />
+                            )}
+                            <Icon />
+                            <span>
+                              {labels ? (name === 'Team' ? 'Team chat' : name) : pins[name]}
+                            </span>
+                            {!!counts[name] && (
+                              <small>
+                                {' '}
+                                <ChangingText>{counts[name] ?? 0}</ChangingText>
+                              </small>
+                            )}
+                          </Button>
+                        </TooltipTrigger>
+                        <TooltipContent side="right">
+                          {name === 'Team' ? 'Team chat' : name}
+                        </TooltipContent>
+                      </Tooltip>
+                    )
+                  })}
               </div>
             ))}
+            {!labels && <ViewPicker navigate={navigate} view={view} counts={counts} />}
           </div>
           <Button
             variant="ghost"

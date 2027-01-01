@@ -16,6 +16,7 @@ export const reports: Partial<Record<Stage, string>> = {
 export function progress(task: Task): Task {
   if (
     task.paused ||
+    task.outcome === 'paused' ||
     task.stage === 'Queued' ||
     task.stage === 'Done' ||
     task.stage === 'Review' ||

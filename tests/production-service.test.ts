@@ -600,3 +600,83 @@ test('steering cannot drop the assigned backend engineer even when a different s
   assert.equal(workers.length, 2)
   assert.equal(read().tickets[0].crew?.builders[0].id, 'build-api')
 })
+
+test('Desktop restores only its own pauses and fences delayed results and stale controls', async (t) => {
+  const { service, project, comparisons, act, read, git } = setup(t)
+  function begin(title: string) {
+    const { id } = act({
+      type: 'intake',
+      title,
+      source: 'Team',
+      claim: 'Keep ' + title,
+      principle: skills['design-principles'],
+      goal: skills['project-goals'],
+      verify: 'node --test',
+      models,
+    }).tickets[0]
+    act({ type: 'research', id, continueBuild: true })
+    return id
+  }
+  const manual = begin('Drafts')
+  const automatic = begin('Changes')
+  await tick()
+  act({ type: 'pause', id: manual })
+  const revision = read().revision
+  service.pauseForShutdown()
+  service.pauseForShutdown()
+  const ticket = (id: string) => read().tickets.find((x) => x.id === id)!
+  assert.equal(ticket(manual).pauseReason, 'manual')
+  assert.equal(ticket(automatic).pauseReason, 'shutdown')
+  assert.equal(service.activeCount(), 0)
+  service.resumeAfterShutdown()
+  service.resumeAfterShutdown()
+  await tick()
+  assert.equal(service.activeCount(), 1)
+  assert.equal(ticket(manual).phase, 'paused')
+  assert.equal(ticket(automatic).phase, 'researching')
+  assert.equal(comparisons.length, 3)
+  assert.throws(
+    () => service.handle({ project, revision, action: { type: 'pause', id: automatic } }),
+    /changed/,
+  )
+  const winner: CandidateResult = {
+    verdict: 'winner',
+    winner: 0,
+    unanimous: true,
+    rounds: 1,
+    evidence: [],
+    assessment: 'Verified',
+    patch: 'patch',
+  }
+  comparisons[1](winner)
+  await tick()
+  assert.equal(ticket(automatic).phase, 'researching')
+  comparisons[2](winner)
+  await tick()
+  assert.equal(ticket(automatic).phase, 'building')
+  service.pauseForShutdown()
+  service.resumeAfterShutdown()
+  await tick()
+  assert.equal(ticket(automatic).phase, 'building')
+  assert.throws(() => act({ type: 'retry', id: manual }))
+  act({ type: 'resume', id: manual })
+  await tick()
+  assert.equal(service.activeCount(), 2)
+  service.pauseForShutdown()
+  git(
+    '-c',
+    'user.name=Test',
+    '-c',
+    'user.email=test@localhost',
+    'commit',
+    '--allow-empty',
+    '-qm',
+    'new',
+  )
+  service.resumeAfterShutdown()
+  assert.equal(service.activeCount(), 0)
+  assert.equal(ticket(automatic).phase, 'paused')
+  assert.match(ticket(automatic).error ?? '', /changed/)
+  act({ type: 'cancel', id: manual })
+  assert.equal(ticket(manual).phase, 'cancelled')
+})

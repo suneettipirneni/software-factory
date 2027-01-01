@@ -1,3 +1,7 @@
+import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select'
+import { WorkControls } from '../production/WorkControls'
+import { ChannelDiagnostics } from './ChannelDiagnostics'
+import { Profile } from './Profile'
 import { workLabel } from './workMessages'
 import { Reactions, WorkContext } from './Reactions'
 import { ArrowRight } from 'lucide-react'
@@ -12,11 +16,15 @@ import { workConversation, type WorkMessage, type ActivityFilter } from './workM
 import { useProjectWork } from '../production/ProjectWork'
 
 export function WorkMessageRow({
+  actions,
+  focusTarget,
   adjacent,
   message,
   links,
   consecutive,
 }: {
+  actions?: React.ReactNode
+  focusTarget?: React.Ref<HTMLElement>
   adjacent: boolean
   message: WorkMessage
   links: WorkIndex
@@ -24,28 +32,43 @@ export function WorkMessageRow({
 }) {
   const { activity: row, ticket } = message
   const person = teamMembers(ticket.crew).find((p) => p.id === row.agent)
-  const tool = row.kind === 'action' || row.kind === 'passed' || row.kind === 'failed'
+  const tool =
+    row.kind === 'started' ||
+    row.kind === 'action' ||
+    row.kind === 'passed' ||
+    row.kind === 'failed'
   return (
     <article
       className="team-message"
       data-continuation={consecutive || undefined}
       data-message-id={message.id}
       data-work-event={row.kind}
+      ref={focusTarget}
+      tabIndex={focusTarget ? -1 : undefined}
     >
+      <div className="work-bookmark">{actions}</div>
       <div className="portrait" data-person={row.name}>
-        {!consecutive && <Portrait name={person?.role ?? row.role} />}
+        {!consecutive && (
+          <Profile id={row.agent} preview>
+            <Portrait name={person?.role ?? row.role} />
+          </Profile>
+        )}
       </div>
       <div className="min-w-0">
         <header className={consecutive ? 'sr-only' : 'team-message-heading'}>
           <div className="team-byline">
-            <strong>{row.name}</strong>
+            <Profile id={consecutive ? undefined : row.agent}>
+              <strong>{row.name}</strong>
+            </Profile>
             {row.to && !message.original && (
               <>
                 <ArrowRight size={12} aria-label="to" />
                 <strong>{row.to}</strong>
               </>
             )}
-            <span className="truncate text-xs text-muted-foreground">{row.role}</span>
+            {row.role !== row.name && (
+              <span className="truncate text-xs text-muted-foreground">{row.role}</span>
+            )}
             <MessageTime timestamp={new Date(row.at)} />
           </div>
         </header>
@@ -87,6 +110,11 @@ export function ActivityControls({
   const failed = desk.phase === 'error'
   return (
     <div className="flex flex-wrap items-center gap-1 text-xs text-muted-foreground">
+      {ticket.phase === 'paused' && (
+        <span className="mr-auto" role="status">
+          Paused{ticket.pauseReason === 'shutdown' ? ' on close' : ''}
+        </span>
+      )}
       {active && (
         <span role="status" className="mr-auto flex items-center gap-2">
           {failed ? (
@@ -108,7 +136,7 @@ export function ActivityControls({
           )}
         </span>
       )}
-      {!!speakers.size && (
+      {(!!speakers.size || !!ticket.channelActivity) && (
         <Button
           size="xs"
           variant="ghost"
@@ -120,32 +148,28 @@ export function ActivityControls({
         </Button>
       )}
       {speakers.size > 1 && (
-        <select
+        <NativeSelect
           aria-label={workLabel(ticket, 'Follow teammate')}
-          className="min-h-7 max-w-32 truncate bg-transparent"
+          size="sm"
+          className="min-w-0 max-w-32"
           value={speakers.has(current.agent) ? current.agent : ''}
           onChange={(e) => change({ ...current, agent: e.target.value })}
         >
-          <option value="">Everyone</option>
+          <NativeSelectOption value="">Everyone</NativeSelectOption>
           {[...speakers].map(([id, name]) => (
-            <option key={id} value={id}>
+            <NativeSelectOption key={id} value={id}>
               {name}
-            </option>
+            </NativeSelectOption>
           ))}
-        </select>
+        </NativeSelect>
       )}
-      {ticket.conversational && active && (
-        <Button
-          type="button"
-          variant="ghost"
-          size="xs"
-          disabled={desk.phase === 'writing'}
-          data-work-command={ticket.id}
-          aria-label={workLabel(ticket, 'Stop work')}
-          onClick={() => run({ type: 'cancel', id: ticket.id })}
-        >
-          Stop work
-        </Button>
+      {ticket.conversational && <WorkControls ticket={ticket} compact />}
+      {current.details && ticket.channelActivity && (
+        <ChannelDiagnostics
+          key={ticket.id}
+          ticket={ticket}
+          live={active && !failed && !desk.missedReads}
+        />
       )}
     </div>
   )

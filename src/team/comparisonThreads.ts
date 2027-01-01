@@ -1,10 +1,10 @@
-import { issueChannels } from './issueChannels.ts'
+import { issueChannels, type BoardRooms } from './issueChannels.ts'
 import { leadQuestion } from '../../shared/production/contracts.ts'
 import { sharedPatch } from '../../shared/production/candidates.ts'
 import type { ProductionState, Ticket } from '../../shared/production/contracts.ts'
 import type { TeamPost } from '../../shared/contracts.ts'
 import { sourcePosts } from '../goals/origins.ts'
-import { ticketLabel } from '../production/desk.ts'
+import { ticketLabel, pauseDetail } from '../production/desk.ts'
 import { managerReview, type ReviewItem } from '../production/reviews.ts'
 
 export type ComparisonLink = {
@@ -30,11 +30,12 @@ export type ComparisonRequest = {
 
 function detail(ticket: Ticket) {
   if (ticket.error) return ticket.error
+  if (ticket.phase === 'paused') return pauseDetail(ticket.pauseReason)
   if (ticket.progress) {
     if (!ticket.conversational) return ticket.progress
     const { crew, turn } = ticket
     if (crew && turn && (turn.kind === 'building' || turn.kind === 'review')) {
-      const people = turn.kind === 'review' ? crew.reviewers : crew.builders
+      const people = turn.participants ?? (turn.kind === 'review' ? crew.reviewers : crew.builders)
       const names = people.filter((p) => turn.agents.includes(p.id)).map((p) => p.name)
       if (!names.length)
         return turn.kind === 'review'
@@ -112,12 +113,13 @@ export function comparisonThreads(
   project: string | undefined,
   data: ProductionState | undefined,
   decisions: ReviewItem[],
+  board?: BoardRooms,
 ) {
   const byMessage = new Map<TeamPost, ComparisonLink[]>()
   const timeline = new Map<TeamPost, ComparisonLink[]>()
   const byRoot = new Map<TeamPost, ComparisonLink[]>()
   const requests: ComparisonRequest[] = []
-  const rooms = issueChannels(project, posts, data?.tickets ?? [])
+  const rooms = issueChannels(project, posts, data?.tickets ?? [], board)
   const roomByTicket = new Map([...rooms.values()].map((room) => [room.ticket.id, room]))
   const handoffs = new Map<TeamPost, string>()
   const roots = new Map(posts.filter((p) => p.repo === project && !p.parent).map((p) => [p.id, p]))
@@ -149,15 +151,25 @@ export function comparisonThreads(
     for (const post of room ? [room.anchor] : sources) {
       const root = room ? room.anchor : roots.get(post.parent ?? post.id)
       if (!root) continue
+      const waiting =
+        ticket.phase === 'queued' &&
+        !ticket.approval &&
+        data?.tickets.some((t) => t.approval && t.id === data.landing.queue[0]?.id)
       const link = {
         ticket,
         post,
-        label: stalled ? 'Review paused' : (decision?.action ?? ticketLabel(ticket)),
-        detail: stalled
-          ? stalled.lead +
-            ' owns verification. ' +
-            (stalled.saved === 1 ? 'One draft saved.' : 'Both drafts saved.')
-          : detail(ticket),
+        label: waiting
+          ? 'Waiting for the earlier change'
+          : stalled
+            ? 'Review paused'
+            : (decision?.action ?? ticketLabel(ticket)),
+        detail: waiting
+          ? 'The team will recheck this work after the earlier change is approved.'
+          : stalled
+            ? stalled.lead +
+              ' owns verification. ' +
+              (stalled.saved === 1 ? 'One draft saved.' : 'Both drafts saved.')
+            : detail(ticket),
         managerReview: stalled,
         decision,
       }

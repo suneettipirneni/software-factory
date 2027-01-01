@@ -17,6 +17,9 @@ import { useHealthChecks } from './workspace/useWorkspaceHealth'
 import { sessionCode } from '../shared/sessionCode.ts'
 import { SaveRecoveryDialog } from './workspace/SaveRecoveryDialog'
 import { comparisonThreads } from './team/comparisonThreads'
+import { defaultFilter } from 'cmdk'
+import { roomNames } from './team/RoomTools'
+import { directChannel } from './team/directChat'
 import { TeamInbox, useInbox } from './team/Inbox'
 import { buildFeed, threadOf } from './team/feed'
 import { sourceState } from './team/delegate'
@@ -36,7 +39,7 @@ import { useLayout, DeskControls } from './workspace/DeskControls'
 import './workspace/control.css'
 import './workspace/density.css'
 import type { SessionView } from '../shared/contracts'
-import { lazy, Suspense, useEffect, useMemo, useState } from 'react'
+import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react'
 import { Plus, Search, Bell, ChevronRight, Target } from 'lucide-react'
 import { MotionConfig } from 'motion/react'
 import { toast } from 'sonner'
@@ -112,6 +115,17 @@ const Inspector = lazy(() =>
 const Codebase = lazy(() => import('./workspace/Codebase'))
 const Insights = lazy(() => import('./workspace/Insights'))
 
+// A room or person prefix must not select an unrelated action whose
+// transcript happens to contain a mention, even if that action is first.
+function workspaceMatch(value: string, query: string, keywords?: string[]) {
+  const prefix = query[0]
+  if (prefix === '#' || prefix === '@') {
+    if (!value.startsWith(prefix)) return 0
+    if (!query.slice(1).trim()) return 1
+  }
+  return defaultFilter(value, query, keywords)
+}
+
 export default function App() {
   const store = useTasks(),
     runner = useConnection()
@@ -159,7 +173,7 @@ export default function App() {
           ? 'Working tree'
           : connected && !restoringWorkspace && showWelcome()
             ? 'Welcome'
-            : 'Factory floor',
+            : 'Team',
   )
   useEffect(() => {
     if (connected) rememberCheckout()
@@ -169,6 +183,35 @@ export default function App() {
   }, [view])
   const [preset, applyPreset] = useState<{ view: SessionView; key: string }>()
   const [modal, open] = useState('')
+  // Keep the original trigger through Search → editor, until the last dialog closes.
+  const searchOrigin = useRef<HTMLElement | null>(null)
+  function searchWorkspace(opener: Element | null) {
+    searchOrigin.current = opener instanceof HTMLElement ? opener : null
+    open('Search')
+  }
+  useEffect(() => {
+    if (modal || !searchOrigin.current) return
+    const opener = searchOrigin.current
+    // Radix keeps the outgoing focus scope mounted through its exit animation.
+    function restore() {
+      if (searchOrigin.current !== opener) return
+      searchOrigin.current = null
+      if (opener?.isConnected && document.activeElement === document.body)
+        opener.focus({ preventScroll: true })
+    }
+    const closing = document.activeElement?.closest('[role="dialog"][data-state="closed"]')
+    if (!closing) {
+      restore()
+      return
+    }
+    const observer = new MutationObserver(() => {
+      if (closing.isConnected) return
+      observer.disconnect()
+      restore()
+    })
+    observer.observe(document.body, { childList: true })
+    return () => observer.disconnect()
+  }, [modal])
   const profile = useCodexProfile(modal === 'Settings' && !!connection && !runner.error)
   const views =
     modal === 'Search'
@@ -242,8 +285,9 @@ export default function App() {
       : undefined
   const decisions = useMemo(() => reviewItems(work.desk.data), [work.desk.data])
   const linkedComparisons = useMemo(
-    () => comparisonThreads(team.posts, work.desk.project, work.desk.data, decisions),
-    [team.posts, work.desk.project, work.desk.data, decisions],
+    () =>
+      comparisonThreads(team.posts, work.desk.project, work.desk.data, decisions, team.boardRooms),
+    [team.posts, work.desk.project, work.desk.data, decisions, team.boardRooms],
   )
   const inbox = useInbox(
     target,
@@ -254,6 +298,13 @@ export default function App() {
     linkedComparisons,
     discussion,
   )
+  const rooms = modal === 'Search' ? roomNames(inbox.rows) : []
+  const contacts =
+    modal === 'Search' ? library.list('Agents').filter((a) => !a.repo || a.repo === target) : []
+  function visitRoom(channel: string) {
+    inbox.visit({ channel }, target)
+    navigate('Team')
+  }
   const viewFixes = connection?.project === target ? () => open('Project fixes') : undefined
   function discussTask(task: Task) {
     const rows =
@@ -471,9 +522,7 @@ export default function App() {
       }
       if ((e.metaKey || e.ctrlKey) && e.key === 'k') {
         e.preventDefault()
-        setId(undefined)
-        setExpanded(false)
-        open('Search')
+        searchWorkspace(document.activeElement)
       }
       if (e.key === 'Escape' && !modal) {
         if (expanded) setExpanded(false)
@@ -525,6 +574,7 @@ export default function App() {
     >
       <div
         className="factory"
+        data-home={view === 'Team'}
         data-motion={moving ? 'on' : 'off'}
         data-compact={desk.layout.compact}
       >
@@ -586,7 +636,7 @@ export default function App() {
               ]}
               select={(name) => {
                 setRepo(name)
-                navigate('Factory floor')
+                navigate('Team')
               }}
               adding={modal === 'project'}
               add={() => open('project')}
@@ -595,7 +645,7 @@ export default function App() {
             <ChevronRight className="path-arrow" />
             <h2>
               <PageIcon />
-              <ChangingText>{view}</ChangingText>
+              <ChangingText>{view === 'Team' ? 'Chat' : view}</ChangingText>
             </h2>
             <div className="flex-1" />
             {view === 'Factory floor' && (
@@ -609,7 +659,7 @@ export default function App() {
               title="Search workspace"
               aria-keyshortcuts="Meta+k Control+k"
               size="icon"
-              onClick={() => open('Search')}
+              onClick={(event) => searchWorkspace(event.currentTarget)}
             >
               <Search />
               <span>Search workspace</span>
@@ -778,6 +828,7 @@ export default function App() {
                         }}
                         create={store.create}
                         send={store.send}
+                        controlSession={store.controlSession}
                         retry={() => {
                           const next = store.retry(selected)
                           show(next)
@@ -807,7 +858,7 @@ export default function App() {
               <div key={view} className="view" data-view={view}>
                 <PaneBoundary
                   name={view}
-                  close={() => navigate(view === 'Factory floor' ? 'Sessions' : 'Factory floor')}
+                  close={() => navigate(view === 'Team' ? 'Sessions' : 'Team')}
                 >
                   {view === 'Welcome' ? (
                     <Welcome
@@ -999,6 +1050,9 @@ export default function App() {
                     />
                   ) : view === 'Team' ? (
                     <Team
+                      openBoard={
+                        connection?.project === target ? () => navigate('Board') : undefined
+                      }
                       openTicket={openTicket}
                       sendReviewNote={sendReviewNote}
                       demoActions={demoActions}
@@ -1214,8 +1268,11 @@ export default function App() {
           title="Search workspace"
           aria-label="Search workspace"
         >
-          <Command>
+          <Command filter={workspaceMatch}>
             <CommandInput placeholder="Search sessions and pages…" />
+            <p className="px-3 pb-2 pt-1 text-xs text-muted-foreground">
+              Jump to a #channel or @person
+            </p>
             <CommandList>
               <CommandEmpty>No results</CommandEmpty>
               <CommandGroup heading="Actions">
@@ -1243,6 +1300,33 @@ export default function App() {
                   >
                     <Plus />
                     Use {book.name}
+                  </CommandItem>
+                ))}
+              </CommandGroup>
+              <CommandGroup heading="Channels">
+                {rooms.map((name) => (
+                  <CommandItem key={name} value={'#' + name} onSelect={() => visitRoom(name)}>
+                    <span className="truncate">#{name}</span>
+                    <span className="ml-auto truncate text-xs text-muted-foreground">
+                      {inbox.comparisons.rooms.get(name)?.ticket.title}
+                    </span>
+                  </CommandItem>
+                ))}
+              </CommandGroup>
+              <CommandGroup heading="People">
+                {contacts.map((person) => (
+                  <CommandItem
+                    key={person.id}
+                    value={'@' + person.name}
+                    keywords={[person.jobTitle ?? agentRole(person), ...(person.expertise ?? [])]}
+                    onSelect={() => visitRoom(directChannel(person))}
+                  >
+                    <span className="truncate">@{person.name}</span>
+                    <span className="ml-auto truncate text-xs text-muted-foreground">
+                      {work.desk.data?.staffing?.excluded.includes(person.id)
+                        ? 'Off project'
+                        : (person.jobTitle ?? agentRole(person))}
+                    </span>
                   </CommandItem>
                 ))}
               </CommandGroup>

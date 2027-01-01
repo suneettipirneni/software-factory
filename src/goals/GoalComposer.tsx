@@ -15,7 +15,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select'
-import { ShieldCheck, GitCompare, Workflow } from 'lucide-react'
+import { ShieldCheck, GitCompare, ChevronDown, Workflow } from 'lucide-react'
 import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -51,13 +51,13 @@ import { Interview, complete } from '../production/Interview'
 import { verification } from '../../shared/production/contracts'
 import {
   initialDelivery,
-  switchDelivery,
+  deliveryPanel,
   comparisonSource,
   teamComparisonBrief,
   projectCheck,
   comparisonReceipt,
   comparisonClaim,
-  type DeliveryMode,
+  type DeliveryPanel,
 } from './comparison'
 import './builderReview.css'
 import './comparison.css'
@@ -101,6 +101,12 @@ export function GoalComposer({
   signal,
   onTicket,
 }: Props) {
+  const label = draft?.input.sessionLabel
+  const session = draft
+    ? draft.input.repo === connection.project && label?.repo === connection.project
+      ? label.id
+      : undefined
+    : fromSession
   const { launch, busy, run, conflict } = useGoalLaunch({
     draft,
     control,
@@ -113,15 +119,21 @@ export function GoalComposer({
   const skills = desk.project === connection.project ? desk.data?.skills : undefined
   const configured = !!skills && complete(skills)
   const initial = draft?.input ?? seed
-  const [mode, selectMode] = useState<DeliveryMode>(() =>
-    quick
-      ? 'compare'
-      : initialDelivery({
-          ready: configured,
-          audit: !!signal?.audit,
-          seeded: !!(draft || seed || thread || initialTeam || fromSession !== undefined),
-        }),
+  const [{ mode, optionsOpen }, panel] = useReducer(
+    deliveryPanel,
+    undefined,
+    (): DeliveryPanel => ({
+      optionsOpen: false,
+      mode: quick
+        ? 'compare'
+        : initialDelivery({
+            ready: configured,
+            audit: !!signal?.audit,
+            seeded: !!(draft || seed || thread || initialTeam || fromSession !== undefined),
+          }),
+    }),
   )
+  const [formatting, format] = useState(false)
   const comparing = mode === 'compare'
   const [blocker, setBlocker] = useState<string | undefined>('Checking available models…')
   const savingComparison = comparing && desk.phase === 'writing'
@@ -276,6 +288,9 @@ export function GoalComposer({
       return
     }
     void run(intent, {
+      ...(intent === 'save' && session !== undefined
+        ? { sessionLabel: { repo: connection.project, id: session } }
+        : {}),
       repo: connection.project,
       title: String(data.get('title') ?? ''),
       instructions: fields.instructions,
@@ -312,64 +327,16 @@ export function GoalComposer({
   return (
     <Dialog
       wide
+      initialFocus="goal-title"
       description={
-        fromSession !== undefined
-          ? 'From ' + sessionCode(fromSession) + ' · Edit the original brief and checks.'
+        session !== undefined
+          ? 'From ' + sessionCode(session) + ' · Edit the original brief and checks.'
           : undefined
       }
       title={draft ? 'Edit goal draft' : 'New delivery goal'}
       close={() => !busy && !savingComparison && cancel()}
     >
       <div className="goal-composer flex min-h-0 min-w-0 flex-col gap-3">
-        {!draft && !signal?.audit && (
-          <div className="goal-delivery" role="group" aria-label="Delivery method">
-            <Button
-              variant="ghost"
-              size="sm"
-              disabled={frozen}
-              aria-pressed={!comparing}
-              onClick={() => selectMode(switchDelivery(mode, 'pipeline'))}
-            >
-              <Workflow />
-              Team workflow
-            </Button>
-            <Button
-              variant="ghost"
-              size="sm"
-              disabled={frozen}
-              aria-pressed={comparing}
-              onClick={() => {
-                if (!comparing) {
-                  if (
-                    mode === 'pipeline' &&
-                    thread &&
-                    source &&
-                    !title &&
-                    !fields.instructions &&
-                    !fields.checks
-                  ) {
-                    const brief = teamComparisonBrief(source)
-                    if (brief) {
-                      setTitle(brief.title)
-                      changeFields({
-                        type: 'edit',
-                        field: 'instructions',
-                        value: brief.instructions,
-                      })
-                      changeFields({ type: 'edit', field: 'checks', value: brief.checks })
-                    }
-                  }
-                  allow(false)
-                  setReviewChoice(undefined)
-                  selectMode(switchDelivery(mode, 'compare'))
-                }
-              }}
-            >
-              <GitCompare />
-              Compare builds
-            </Button>
-          </div>
-        )}
         <fieldset
           className="min-h-0 min-w-0 overflow-y-auto px-1 py-1"
           disabled={frozen}
@@ -419,45 +386,132 @@ export function GoalComposer({
                   {detached ? 'Restore Team context' : 'Remove Team context'}
                 </Button>
               )}
-              <Field className="gap-1">
-                <FieldLabel htmlFor="goal-title">Goal title</FieldLabel>
-                <Input
-                  id="goal-title"
-                  required
-                  name="title"
-                  value={title}
-                  onChange={(e) => setTitle(e.target.value)}
-                  placeholder="Goal title"
-                  maxLength={120}
-                />
-              </Field>
-              <Field className="gap-1">
-                <FieldLabel htmlFor="goal-target">Desired result</FieldLabel>
-                <MarkdownEditor
-                  id="goal-target"
-                  label="Desired result"
-                  value={fields.instructions}
-                  change={(value) => changeFields({ type: 'edit', field: 'instructions', value })}
-                  placeholder="Describe the result, constraints and verification approach…"
-                  limit={16000}
-                />
-              </Field>
-              <Field className="gap-1">
-                <FieldLabel htmlFor="goal-criteria">Success criteria</FieldLabel>
-                <Textarea
-                  id="goal-criteria"
-                  required
-                  name="checks"
-                  value={fields.checks}
-                  onChange={(e) =>
-                    changeFields({ type: 'edit', field: 'checks', value: e.target.value })
-                  }
-                  placeholder="Success criteria, one per line"
-                  maxLength={5000}
-                />
-              </Field>
+              <div className="goal-writing">
+                <Field className="gap-1">
+                  <FieldLabel htmlFor="goal-title">Goal title</FieldLabel>
+                  <Input
+                    id="goal-title"
+                    required
+                    name="title"
+                    value={title}
+                    onChange={(e) => setTitle(e.target.value)}
+                    placeholder="What should change?"
+                    maxLength={120}
+                  />
+                </Field>
+                <Field className="gap-1">
+                  <div className="flex items-center justify-between gap-1">
+                    <FieldLabel htmlFor="goal-target">Desired result</FieldLabel>{' '}
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="xs"
+                      aria-expanded={formatting}
+                      onClick={() => format(!formatting)}
+                    >
+                      Formatting
+                    </Button>
+                  </div>
+                  <MarkdownEditor
+                    toolsVisible={formatting}
+                    id="goal-target"
+                    label="Desired result"
+                    value={fields.instructions}
+                    change={(value) => changeFields({ type: 'edit', field: 'instructions', value })}
+                    placeholder="Describe the outcome and any constraints…"
+                    limit={16000}
+                  />
+                </Field>
+                <Field className="gap-1">
+                  <FieldLabel htmlFor="goal-criteria">Success criteria</FieldLabel>
+                  <Textarea
+                    id="goal-criteria"
+                    required
+                    name="checks"
+                    value={fields.checks}
+                    onChange={(e) =>
+                      changeFields({ type: 'edit', field: 'checks', value: e.target.value })
+                    }
+                    placeholder="One check per line"
+                    maxLength={5000}
+                  />
+                </Field>
+              </div>
+              <div className="goal-tools">
+                {!signal?.audit && (
+                  <>
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="sm"
+                      className={comparing ? undefined : 'min-w-0 w-full justify-start'}
+                      aria-expanded={comparing ? undefined : optionsOpen}
+                      aria-controls={comparing ? undefined : 'delivery-options'}
+                      onClick={() => {
+                        panel(comparing ? 'return' : 'toggle')
+                      }}
+                    >
+                      {comparing ? (
+                        <>
+                          <Workflow />
+                          Team workflow
+                        </>
+                      ) : (
+                        <>
+                          <ChevronDown />
+                          Delivery options
+                          <span
+                            aria-hidden="true"
+                            className="ml-auto truncate font-normal text-muted-foreground"
+                          >
+                            {pipeline?.name}
+                          </span>
+                        </>
+                      )}
+                    </Button>
+                    {!draft && (optionsOpen || comparing) && (
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="sm"
+                        disabled={frozen}
+                        aria-pressed={comparing}
+                        onClick={() => {
+                          if (!comparing) {
+                            if (
+                              mode === 'pipeline' &&
+                              thread &&
+                              source &&
+                              !title &&
+                              !fields.instructions &&
+                              !fields.checks
+                            ) {
+                              const brief = teamComparisonBrief(source)
+                              if (brief) {
+                                setTitle(brief.title)
+                                changeFields({
+                                  type: 'edit',
+                                  field: 'instructions',
+                                  value: brief.instructions,
+                                })
+                                changeFields({ type: 'edit', field: 'checks', value: brief.checks })
+                              }
+                            }
+                            allow(false)
+                            setReviewChoice(undefined)
+                            panel('compare')
+                          }
+                        }}
+                      >
+                        <GitCompare />
+                        Compare builds
+                      </Button>
+                    )}
+                  </>
+                )}
+              </div>
               {!comparing && (
-                <>
+                <div id="delivery-options" className="flex flex-col gap-3" hidden={!optionsOpen}>
                   <div className="flex flex-wrap gap-3">
                     <Field className="min-w-0 flex-[2_1_175px] gap-1">
                       <div className="flex flex-wrap items-center justify-between gap-x-2">
@@ -607,7 +661,7 @@ export function GoalComposer({
                     Work continues while the local service runs. Later roles receive summaries and
                     selected output from earlier turns.
                   </p>
-                </>
+                </div>
               )}
             </div>
           </form>
@@ -658,7 +712,10 @@ export function GoalComposer({
                     type="button"
                     size="sm"
                     variant="outline"
-                    onClick={() => pipelinePicker.current?.click()}
+                    onClick={() => {
+                      panel('choosePipeline')
+                      requestAnimationFrame(() => pipelinePicker.current?.click())
+                    }}
                   >
                     Select pipeline
                   </Button>
@@ -719,7 +776,7 @@ export function GoalComposer({
                   : 'Read only'}{' '}
                 ·{' '}
                 {budget === 'No maximum' ? (
-                  'No maximum · Uses quota until the team finishes, needs help or stops making progress'
+                  'No maximum · Uses quota until stopped or finished'
                 ) : (
                   <>
                     Up to {turns(Number(budget), pipeline)} turns
@@ -728,19 +785,22 @@ export function GoalComposer({
                 )}
               </span>
               <span
-                className="truncate text-muted-foreground"
+                className="truncate text-left pl-6 text-muted-foreground"
                 dir="rtl"
                 title={connection.cwd}
                 aria-label={connection.cwd}
               >
-                <bdi dir="ltr">{connection.cwd}</bdi>
+                <bdi dir="ltr">
+                  {connection.cwd}
+                  {visualReview ? ' · Visual review' : ''}
+                </bdi>
               </span>
             </div>
             <div className="ml-auto flex flex-wrap gap-2">
               {!uncertain && (
                 <Button
                   type="button"
-                  variant="outline"
+                  variant={canStart ? 'outline' : 'default'}
                   form="goal-brief"
                   disabled={conflict || frozen || needsChoice}
                   onClick={(e) => submit(new FormData(e.currentTarget.form!), 'save')}
@@ -751,6 +811,7 @@ export function GoalComposer({
               <Button
                 type="button"
                 form="goal-brief"
+                variant={canStart ? 'default' : 'outline'}
                 disabled={!canStart}
                 onClick={(e) => {
                   const form = e.currentTarget.form!

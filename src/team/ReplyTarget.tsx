@@ -3,7 +3,7 @@ import { Popover, PopoverTrigger, PopoverContent, PopoverTitle } from '@/compone
 import { MessagesSquare } from 'lucide-react'
 import { InlineExcerpt } from './InlineExcerpt'
 import { CornerDownRight, X } from 'lucide-react'
-import { Button } from '@/components/ui/button'
+import { Button, Pressable } from '@/components/ui/button'
 import type { QuotedReply } from '../../shared/contracts'
 
 export function ReplyTarget({
@@ -33,7 +33,7 @@ export function ReplyTarget({
       : quote.author
   return (
     <div className="flex min-w-0 items-center gap-1 text-xs text-muted-foreground">
-      <button
+      <Pressable
         type="button"
         className="flex w-full min-w-0 items-center gap-1.5 rounded px-2 py-1 enabled:hover:bg-muted enabled:hover:text-foreground"
         disabled={!jump}
@@ -52,7 +52,7 @@ export function ReplyTarget({
             <InlineExcerpt text={quote.body} />
           </span>
         )}
-      </button>
+      </Pressable>
       {messages && (
         <Popover>
           <PopoverTrigger asChild>

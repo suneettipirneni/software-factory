@@ -12,7 +12,7 @@ type Turn = {
   following?: boolean
   outcome?: string
   goal?: string
-  handoff?: unknown
+  handoff?: { channel: string; discussion?: string }
   side?: boolean
   title: string
   entries: {
@@ -90,18 +90,53 @@ export function completedResult(turn: Turn): SessionResult | undefined {
 
 export function sessionPrompt(text: string, previous?: Turn) {
   const previousResult = previous && completedResult(previous)
-  const prior = previous?.entries
-    .slice(typeof previous.base === 'number' ? previous.base : 0)
-    .find(
-      (e) =>
-        e.teamUpdate?.human &&
-        e.teamUpdate.job === previous.job &&
-        e.teamUpdate.source === previous.id,
-    )?.teamUpdate
+  const prior =
+    previous?.entries
+      .slice(typeof previous.base === 'number' ? previous.base : 0)
+      .flatMap(({ teamUpdate: n }) =>
+        n?.human && n.job === previous.job && n.source === previous.id ? [n] : [],
+      ) ?? []
+  const [first, ...rest] = prior
+  const handoff = previous?.handoff
+  // Pin only messages admitted to the original discussion. A resumed job
+  // cannot adopt earlier replies by changing its current channel or profile.
+  const team =
+    previous?.job && handoff?.discussion
+      ? previous.entries
+          .slice(typeof previous.base === 'number' ? previous.base : 0)
+          .flatMap(({ kind, text, teamUpdate: n }) =>
+            kind === 'status' &&
+            n &&
+            !n.human &&
+            n.job === previous.job &&
+            n.source === previous.id &&
+            n.repo === previous.repo &&
+            n.body === text &&
+            (!previous.profile || previous.profile === n.author)
+              ? [n.id]
+              : [],
+          )
+      : []
   return {
     kind: 'user' as const,
     text,
-    ...(prior && { previousHuman: { job: prior.job, note: prior.id } }),
+    ...(first && {
+      previousHuman: {
+        job: first.job,
+        note: first.id,
+        ...(rest.length && { additional: rest.map((n) => n.id) }),
+      },
+    }),
+    ...(team.length &&
+      previous?.job &&
+      handoff?.discussion && {
+        previousTeam: {
+          job: previous.job,
+          channel: handoff.channel,
+          discussion: handoff.discussion,
+          notes: team,
+        },
+      }),
     ...(previousResult && { previousResult }),
   }
 }

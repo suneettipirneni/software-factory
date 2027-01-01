@@ -1,0 +1,118 @@
+.team-page .room-tools {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 36px;
+  padding: 0 12px;
+  border-bottom: 1px solid var(--border);
+}
+.team-page .room-tools .room-tabs {
+  display: flex;
+  align-self: stretch;
+  gap: 14px;
+  margin-right: auto;
+}
+.room-tabs button {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+  font-weight: 500;
+  color: #adacba;
+  cursor: pointer;
+  border-bottom: 2px solid transparent;
+  padding-inline: 3px;
+}
+.room-tabs button[aria-pressed='true'] {
+  border-color: var(--primary);
+  color: var(--foreground);
+}
+.room-tabs button:hover {
+  color: var(--foreground);
+}
+.room-tools button:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: -2px;
+}
+.room-tools button[aria-pressed='true'][title*='favorites'] {
+  color: #f5c775;
+}
+.room-tabs svg {
+  width: 14px;
+  height: 14px;
+}
+.room-stack {
+  display: flex;
+  padding-left: 6px;
+}
+.room-stack img {
+  width: 22px;
+  height: 22px;
+  background: #22232b;
+  border-radius: 50%;
+  margin-left: -6px;
+  box-shadow: 0 0 0 2px var(--background);
+}
+.room-tools button[data-slot] svg.room-members-icon {
+  display: none;
+}
+.room-members[data-slot] {
+  padding: 8px;
+  max-height: min(460px, var(--radix-popover-content-available-height));
+  overflow: auto;
+  width: min(310px, calc(100vw - 16px));
+}
+.room-members h3 {
+  padding: 6px 9px;
+  font-size: 13px;
+  margin-bottom: 4px;
+}
+.room-members .person-link {
+  width: 100%;
+  padding: 6px 8px;
+}
+.room-members .person-link:hover {
+  background: var(--accent);
+}
+.room-member {
+  display: flex;
+  align-items: center;
+  width: 100%;
+  gap: 10px;
+  line-height: 1.4;
+}
+.room-member > span {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.room-member small {
+  display: block;
+  color: var(--muted-foreground);
+}
+.room-member img {
+  width: 30px;
+  height: 30px;
+}
+.room-member .room-active {
+  margin-left: auto;
+  color: #81d9ae;
+}
+@container (max-width:440px) {
+  .team-page .room-tools {
+    padding: 0 6px;
+    gap: 1px;
+  }
+  .team-page .room-tools .room-tabs {
+    gap: 6px;
+  }
+  .room-tabs button {
+    font-size: 12px;
+    gap: 4px;
+  }
+  .room-stack {
+    display: none;
+  }
+  .room-tools button[data-slot] svg.room-members-icon {
+    display: block;
+  }
+}

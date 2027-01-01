@@ -1,0 +1,102 @@
+.section-index {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+  position: sticky;
+  top: 14px;
+}
+.section-index button[data-slot] {
+  justify-content: flex-start;
+  gap: 10px;
+  color: var(--muted-foreground);
+  font-weight: 450;
+  height: 35px;
+}
+.section-index button[data-slot]:is(:hover, :focus-visible) {
+  color: var(--foreground);
+}
+.section-index button[data-slot] span {
+  margin-left: auto;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+:is(
+    [data-workspace-dialog],
+    .memory-book,
+    .resource-page,
+    .skill-editor,
+    .library-editor,
+    .issue-main
+  )
+  form:not(.team-composer),
+form:is(.issue-main, .library-editor, .skill-editor) {
+  --field-fill: color-mix(in srgb, var(--foreground) 4%, var(--background));
+  --field-line: color-mix(in srgb, var(--foreground) 16%, transparent);
+}
+form:where(:not(.team-composer)):is(
+    .issue-main,
+    .library-editor,
+    .skill-editor,
+    [data-workspace-dialog] form,
+    .memory-book form,
+    .resource-page form
+  )
+  :is([data-slot='input'], [data-slot='textarea'], select):not(
+    [type='checkbox'],
+    [type='radio'],
+    [type='file'],
+    [type='range'],
+    [role='combobox'],
+    [aria-invalid='true'],
+    [data-slot='input-group-control']
+  ) {
+  background-color: var(--field-fill);
+  border: 1px solid var(--field-line);
+  border-radius: 8px;
+  box-shadow: none;
+  font-size: 14px;
+  line-height: 1.45;
+  transition:
+    border-color 0.14s,
+    background-color 0.14s;
+}
+:is(
+    [data-workspace-dialog],
+    .memory-book,
+    .resource-page,
+    .skill-editor,
+    .library-editor,
+    .issue-main
+  )
+  form
+  label:has(> [data-slot='input'], > [data-slot='textarea'], > select) {
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 1.5;
+  letter-spacing: -0.005em;
+}
+form:is(
+    .issue-main,
+    .library-editor,
+    .skill-editor,
+    [data-workspace-dialog] form,
+    .memory-book form,
+    .resource-page form
+  )
+  :is([data-slot='input'], [data-slot='textarea'], select):not(
+    [aria-invalid='true']
+  ):focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 2px;
+}
+form:is(
+    .issue-main,
+    .library-editor,
+    .skill-editor,
+    [data-workspace-dialog] form,
+    .memory-book form,
+    .resource-page form
+  )
+  :is([data-slot='input'], [data-slot='textarea'], select):not(:disabled):hover {
+  border-color: color-mix(in srgb, var(--foreground) 35%, transparent);
+}

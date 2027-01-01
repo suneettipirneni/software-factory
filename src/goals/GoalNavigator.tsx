@@ -18,6 +18,7 @@ import {
   X,
 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
+import { useIsMobile } from '@/hooks/use-mobile'
 import { Input } from '@/components/ui/input'
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
@@ -33,6 +34,7 @@ const presets = {
   'Performance investigation': { icon: Gauge, label: 'Performance', color: 'text-sky-300' },
 }
 export function GoalTemplates({ disabled, create }: Templates) {
+  const mobile = useIsMobile()
   return (
     <div className="goal-presets">
       {kits.map((kit) => {
@@ -54,7 +56,8 @@ export function GoalTemplates({ disabled, create }: Templates) {
               </Button>
             </TooltipTrigger>
             <TooltipContent
-              side="right"
+              side={mobile ? 'top' : 'right'}
+              collisionPadding={8}
               sideOffset={8}
               showArrow={false}
               className="grid max-w-64 gap-1.5 border bg-popover p-3 text-popover-foreground shadow-xl"
@@ -161,13 +164,15 @@ export function GoalNavigator({
       const [Icon, tone] =
         priority === 0
           ? ([CircleAlert, 'text-amber-300'] as const)
-          : ticket.phase === 'landed'
-            ? ([CheckCircle2, 'text-emerald-300'] as const)
-            : ticket.phase === 'queued'
-              ? ([GitMerge, 'text-primary'] as const)
-              : ticket.phase === 'building' || ticket.phase === 'researching'
-                ? ([LoaderCircle, 'text-sky-300 motion-safe:animate-spin'] as const)
-                : ([GitCompare, 'text-muted-foreground'] as const)
+          : ticket.phase === 'paused'
+            ? ([CirclePause, 'text-muted-foreground'] as const)
+            : ticket.phase === 'landed'
+              ? ([CheckCircle2, 'text-emerald-300'] as const)
+              : ticket.phase === 'queued'
+                ? ([GitMerge, 'text-primary'] as const)
+                : ticket.phase === 'building' || ticket.phase === 'researching'
+                  ? ([LoaderCircle, 'text-sky-300 motion-safe:animate-spin'] as const)
+                  : ([GitCompare, 'text-muted-foreground'] as const)
       return {
         row,
         Icon,

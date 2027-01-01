@@ -12,6 +12,19 @@ export function stopRequest(text: string) {
   )
 }
 
+// Only an explicit staffing imperative can change an already scoped run.
+// Questions, mixed instructions and app features remain ordinary discussion.
+export function requestsSpecialists(text: string) {
+  const request = text.trim().replace(/\s+/g, ' ')
+  const polite = /^(?:can|could|would) (?:you|we) /i.test(request)
+  const command = polite
+    ? request.replace(/^(?:can|could|would) (?:you|we) /i, '').replace(/\?$/, '')
+    : request
+  return /^(?:(?:actually|also|please|let['’]s)[, ]+)*(?:hire|bring in|add|recruit|pull in) (?:some |a few )?(?:(?:more|better|better suited|specialized|experienced|additional) )*(?:agents|specialists|teammates|engineers)(?: (?:that are |who are )?(?:better )?(?:suited|qualified|equipped))?(?: (?:for|to|on|onto) (?:this|the|our)(?: current| kind of)? (?:tasking|task|work|job|project|goal|team|redesign))?[!.]*$/i.test(
+    command,
+  )
+}
+
 export function proposedAction(text: string) {
   const action = text
     .trim()
@@ -22,6 +35,10 @@ export function proposedAction(text: string) {
     .trim()
   if (
     !action ||
+    requestsSpecialists(action.replace(/^have the team /i, '')) ||
+    /^(?:have the team )?(?:hire|recruit|staff|restaff|assign|invite|onboard|bring (?:on|in)|(?:expand|grow|add to|change) (?:the |our |this )?(?:[\w-]+ ){0,5}(?:team|crew|roster)\b|add (?:[\w-]+ ){0,4}(?:specialists|agents|teammates) (?:to|for) (?:our|this|the) (?:team|project))\b/i.test(
+      action,
+    ) ||
     /^(?:explain|discuss|describe|compare|clarify|tell|list|talk|show|suggest|decide|use|deploy|publish|merge|push)\b/i.test(
       action,
     )
@@ -35,9 +52,11 @@ export function confirmation(text: string) {
     .trim()
     .toLowerCase()
     .replace(/[.!]+$/, '')
+    .replace(/^actually[, ]+/, '')
+    .replace(/^ok(?:ay)?\?\s+get started$/, 'get started')
     .replace(/[,\s]+/g, ' ')
   if (
-    /^(?:(?:yes|yeah|yep|yup|sure|ok|okay|absolutely|sounds good)(?: (?:please|do it|go ahead|please do|let['’]s do it))?|please do|go ahead|do it|let['’]s do it|go for it|start it|(?:let['’]s |please |go ahead and )?(?:build|implement|fix|start) (?:it|this|that)|(?:please )?(?:start (?:the|this) goal|turn (?:this|that) into a goal))$/.test(
+    /^(?:(?:yes|yeah|yep|yup|sure|ok|okay|absolutely|sounds good)(?: (?:please|do it|go ahead|please do|let['’]s do it))?|please do|go ahead|do it|let['’]s do it|go for it|get started|start it|(?:let['’]s |please |go ahead and )?(?:build|implement|fix|start) (?:it|this|that)|(?:please )?(?:start (?:the|this) goal|turn (?:this|that) into a goal))$/.test(
       phrase,
     )
   )
@@ -175,6 +194,7 @@ export function assertConfirmation(
     reply?.id !== source.selected ||
     !answer?.task ||
     !action ||
+    requestsSpecialists(prompt.body) ||
     answer.author === 'You' ||
     !answer.id.startsWith('discussion-' + request.id + '-') ||
     !yes ||

@@ -4,7 +4,15 @@ import { projectPipelines, mergeProjectPipelines, type Pipeline } from '../../sh
 import { changeLibrary, type LibraryChange } from './libraryChanges'
 import { useScheduleFeed } from './useScheduleFeed'
 import { afterDelivery, occurrence, applyDeliveries } from '../../shared/schedule'
-import { stored, persist, connected, refreshKnowledge, workspaceId, headers } from './storage'
+import {
+  stored,
+  persist,
+  connected,
+  refreshKnowledge,
+  workspaceId,
+  headers,
+  starterOverview,
+} from './storage'
 import { useState, useEffect, useRef, useLayoutEffect } from 'react'
 import { toast } from 'sonner'
 import type { useTasks } from '../tasks/useTasks'
@@ -38,6 +46,7 @@ export function useLibrary(
     openLibrary(
       stored<RecordItem[] | undefined>('library', undefined),
       connected ? headers['X-Factory-Root'] + '/' + workspaceId : undefined,
+      connected ? starterOverview : undefined,
     ),
   )
   const [pipelines, updateTeams] = useState(() => stored<Pipeline[]>('pipelines', []))
@@ -152,6 +161,9 @@ export function useLibrary(
     setPipelines,
     list,
     refreshReferences,
+    setAgentRuntime: (expected: RecordItem, value: import('../../shared/models').Runtime) =>
+      commit({ action: 'runtime', expected, id: expected.id, value }),
+    hireTeam: (hires: RecordItem[]) => commit({ action: 'hireTeam', hires, expected: data }),
     addSpecialists: () => commit({ action: 'addSpecialists', expected: data }),
     save,
     restore,

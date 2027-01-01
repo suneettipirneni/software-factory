@@ -1,3 +1,5 @@
+import { sessionIntent } from '../team/steering'
+import { toast } from 'sonner'
 import { stopRequest } from '../../shared/production/confirmation'
 import { leadQuestion, type Ticket } from '../../shared/production/contracts'
 import { useProjectWork } from './ProjectWork'
@@ -6,21 +8,30 @@ import { Input } from '@/components/ui/input'
 import { Send } from 'lucide-react'
 
 export function Clarifications({ ticket }: { ticket: Ticket }) {
-  return ticket.clarifications?.map(({ question, answer }, i) => (
-    <div
-      className="grid gap-1 border-l-2 pl-3 text-[13px] whitespace-pre-wrap wrap-anywhere"
-      key={i}
-    >
-      {question !== 'Requested changes' && (
-        <p>
-          <strong className="font-medium">{ticket.crew?.lead?.name ?? 'Lead'}</strong> · {question}
-        </p>
-      )}
-      <p>
-        <strong className="font-medium">You</strong> · {answer}
+  return ticket.clarifications?.map(({ question, answer }, i) =>
+    answer ===
+      'Staffing update only. Keep the original product scope. Use the newly assigned specialists for this work. Do not implement hiring or team management features.' &&
+    question === 'Requested changes' ? (
+      <p key={i} className="text-[13px] text-muted-foreground">
+        Factory updated the assigned team. The original scope is unchanged.
       </p>
-    </div>
-  ))
+    ) : (
+      <div
+        className="grid gap-1 border-l-2 pl-3 text-[13px] whitespace-pre-wrap wrap-anywhere"
+        key={i}
+      >
+        {question !== 'Requested changes' && (
+          <p>
+            <strong className="font-medium">{ticket.crew?.lead?.name ?? 'Lead'}</strong> ·{' '}
+            {question}
+          </p>
+        )}
+        <p>
+          <strong className="font-medium">You</strong> · {answer}
+        </p>
+      </div>
+    ),
+  )
 }
 
 export function useLeadReply(ticket?: Ticket) {
@@ -39,6 +50,10 @@ export function useLeadReply(ticket?: Ticket) {
         : `Just this goal · Resumes isolated edits and tests · No fixed turn limit`,
     async send(text: string) {
       const answer = text.trim()
+      if (sessionIntent(answer)) {
+        toast('Work is already on hold. Answer the question to resume.')
+        return false
+      }
       if (stopRequest(answer)) {
         const saved = await run({ type: 'cancel', id: ticket.id })
         return !!saved?.tickets.some((t) => t.id === ticket.id && t.phase === 'cancelled')

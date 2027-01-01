@@ -52,7 +52,7 @@ export function ResourceActions({ kind, library, tasks, create }: Actions) {
           <FileUp data-icon="inline-start" /> Import file
         </Button>
         {conflict && (
-          <Dialog title="Reference already exists" close={() => setConflict(undefined)}>
+          <Dialog decision title="Reference already exists" close={() => setConflict(undefined)}>
             <p>
               “{conflict.record.name}” is saved in {conflict.record.repo || 'all projects'}. Review
               the imported text before saving.
@@ -115,19 +115,24 @@ export function ResourceActions({ kind, library, tasks, create }: Actions) {
           <Clock3 data-icon="inline-start" /> Pause all
         </Button>
         {selecting && (
-          <Dialog title="Pause all schedules?" close={() => select(false)}>
+          <Dialog decision title="Pause all schedules?" close={() => select(false)}>
             <p>
               Pause {active.length} active {active.length === 1 ? 'schedule' : 'schedules'} in{' '}
               {library.repo}. Existing queue entries will remain available.
             </p>
-            <Button
-              onClick={() => {
-                active.forEach((item) => library.save({ ...item, enabled: false }))
-                select(false)
-              }}
-            >
-              Pause schedules
-            </Button>
+            <div className="flex flex-wrap justify-end gap-2">
+              <Button variant="outline" onClick={() => select(false)}>
+                Cancel
+              </Button>
+              <Button
+                onClick={() => {
+                  active.forEach((item) => library.save({ ...item, enabled: false }))
+                  select(false)
+                }}
+              >
+                Pause schedules
+              </Button>
+            </div>
           </Dialog>
         )}
       </>

@@ -154,6 +154,21 @@ test('quiet completion requires the exact human target and DM handoff. Errors an
     },
     entries: [{ kind: 'status', text: n.body, teamUpdate: n }],
   } as Task
+  const second = { ...root, id: randomUUID(), body: 'Another message.' }
+  const another = {
+    ...n,
+    id: randomUUID(),
+    replyTo: second.id,
+    human: { ...n.human, body: second.body },
+  }
+  const prior = { ...task, entries: [...task.entries, { ...task.entries[0], teamUpdate: another }] }
+  const entries = [...prior.entries, sessionPrompt('Continue', prior)]
+  const resumed = { ...prior, entries, base: entries.length, job: randomUUID() }
+  assert.equal(humanChat(root.repo, [root, second], [resumed]).reactions.size, 2)
+  assert.equal(
+    humanChat(root.repo, [root, { ...second, body: 'Edited' }], [resumed]).reactions.size,
+    1,
+  )
   assert.equal(completion(turn, task), 'acknowledged')
   for (const outcome of ['failed', 'stopped'] as const)
     assert.equal(completion(turn, { ...task, outcome }), 'stop')

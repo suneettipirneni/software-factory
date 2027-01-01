@@ -10,6 +10,7 @@ import {
   ListChecks,
   MessageCircle,
   Play,
+  Pause,
   TriangleAlert,
 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
@@ -22,6 +23,7 @@ const buckets = {
   All: Layers,
   Decisions: GitCompareArrows,
   Active: Play,
+  Paused: Pause,
   Queued: Archive,
   Review: ClipboardCheck,
   Failed: TriangleAlert,
@@ -32,7 +34,7 @@ const buckets = {
   'With changes': GitPullRequestDraft,
 }
 const groups = {
-  Sessions: ['All', 'Active', 'Queued', 'Review', 'Failed'],
+  Sessions: ['All', 'Active', 'Paused', 'Queued', 'Review', 'Failed'],
   'Needs review': ['All', 'Decisions', 'Open threads', 'Unchecked', 'Missing evidence'],
   History: ['All', 'Approved', 'With changes', 'Failed'],
 } as const
@@ -63,6 +65,7 @@ export function SessionPulse({
           rows.filter((t) => matches(t, name)).length +
           team.filter((t) => teamMatches(t, name)).length +
           (name === 'All' || name === 'Decisions' ? decisions : 0)
+        if (name === 'Paused' && !count && filter !== 'Paused') return null
         return (
           <Button
             key={name}

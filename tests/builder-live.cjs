@@ -240,6 +240,7 @@ async function main() {
     await nav('Goals')
     await button('New goal').click()
   }
+  await page.getByRole('button', { name: 'Delivery options' }).click()
   await page.getByRole('button', { name: 'Use standard delivery' }).click()
   await label('Goal title').fill('Prevent negative order totals')
   await label('Desired result').fill(brief)
@@ -290,6 +291,7 @@ async function main() {
     await expect(button('Edit Prevent negative order totals')).toBeVisible()
     await shot('01-drafts', 'Recover the saved brief after restarting the backend and renderer')
     await button('Edit Prevent negative order totals').click()
+    await page.getByRole('button', { name: 'Delivery options' }).click()
     await expect(review).toBeChecked()
     await expect(label('Desired result')).toHaveValue(brief)
     await expect(label('Maximum cycles')).toHaveText(signed ? '1' : 'No maximum')

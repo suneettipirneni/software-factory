@@ -2,6 +2,7 @@ import { reasoning, modelId, type Runtime } from '../../shared/models.ts'
 export type Access = 'read-only' | 'workspace-write'
 export type Effort = Runtime['effort']
 export type Request = {
+  goalHistory?: ReturnType<typeof import('./goalHistory.ts').goalHistory>
   goalTool?: 'milestones' | 'baseline'
   teamParents?: string[] | { work: string[]; social: string[]; posted: string[] }
   origin?: import('../../shared/friction.ts').NoticeOrigin

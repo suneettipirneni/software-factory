@@ -5,13 +5,16 @@ test('fresh agents keep names, expertise and independent assignments after addin
   page,
 }) => {
   await page.goto('/')
-  const open = () => page.getByTitle('Agents', { exact: true }).click()
+  const open = async () => {
+    await page.getByRole('button', { name: 'Views', exact: true }).click()
+    await page.getByRole('menuitem', { name: 'Agents', exact: true }).click()
+  }
   await open()
   const cards = page.locator('.library [data-slot="card"]')
   const names = cards.locator('[data-slot="card-title"] button')
-  await expect(cards).toHaveCount(20)
+  await expect(cards).toHaveCount(7)
   const original = await names.allTextContents()
-  expect(new Set(original).size).toBe(20)
+  expect(new Set(original).size).toBe(7)
   for (const name of original) expect(name).toMatch(/^[A-Z][a-z]+$/)
   const search = page.getByRole('searchbox', { name: 'Search agents' })
   await search.fill('Concurrency')
@@ -38,7 +41,7 @@ test('fresh agents keep names, expertise and independent assignments after addin
   await expect(save).toBeEnabled()
   expect(await dialog.evaluate((e) => e.scrollWidth - e.clientWidth)).toBeLessThanOrEqual(1)
   await save.press('Enter')
-  await expect(cards).toHaveCount(21)
+  await expect(cards).toHaveCount(8)
   await search.fill('Compiler specialist')
   await expect(cards).toHaveCount(1)
   await expect(names).toHaveText(name)
@@ -62,7 +65,10 @@ test.describe('saved profiles', () => {
   test.use({ legacyAgents: true })
   test('add missing specialists once without renaming existing staff', async ({ page }) => {
     await page.goto('/')
-    const open = () => page.getByTitle('Agents', { exact: true }).click()
+    const open = async () => {
+      await page.getByRole('button', { name: 'Views', exact: true }).click()
+      await page.getByRole('menuitem', { name: 'Agents', exact: true }).click()
+    }
     await open()
     const cards = page.locator('.library [data-slot="card"]')
     await expect(cards).toHaveCount(4)

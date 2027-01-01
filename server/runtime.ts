@@ -1,6 +1,8 @@
+import { basename } from 'node:path'
 import { moveProjectKnowledge } from './production/learning.ts'
 import { appPreview } from './production/appPreview.ts'
 import { boardService } from './board.ts'
+import { roomDecision } from './production/roomDecision.ts'
 import { productionService } from './production/service.ts'
 import { checkoutFingerprint } from './codex/checkoutFingerprint.ts'
 import { checkoutOverride } from './db/checkoutOverride.ts'
@@ -46,6 +48,7 @@ export function workspaceRuntime(
       },
     })
     const production = productionService({
+      channelReader: roomDecision,
       cwd,
       binary,
       storage,
@@ -82,6 +85,20 @@ export function workspaceRuntime(
       production,
       board,
       source: codebase(cwd),
+      pauseForShutdown() {
+        check()
+        production.pauseForShutdown()
+        loops.pauseForShutdown()
+        runner.pauseForShutdown()
+      },
+      resumeAfterShutdown() {
+        check()
+        const project = 'local/' + basename(cwd)
+        loops.resumeAfterShutdown(project)
+        const resumed = runner.resumeAfterShutdown(project)
+        production.resumeAfterShutdown()
+        return resumed.length
+      },
       close() {
         board.close()
         production.close()

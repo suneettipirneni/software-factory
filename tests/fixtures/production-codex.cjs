@@ -121,7 +121,9 @@ createInterface({ input: process.stdin }).on('line', (line) => {
         : prompt.endsWith('Nothing else.')
           ? 'Understood.'
           : 'The answer defaults to zero.\n\nWant me to fix the default answer and test it?'
-  } else if (prompt.startsWith('Triage') && sandbox === 'read-only') {
+  } else if (prompt.startsWith('Triage') && sandbox === 'workspace-write') {
+    if (!process.env.TMPDIR?.includes('factory-scratch-')) throw Error('Missing private scratch')
+    writeFileSync(require('node:path').join(process.env.TMPDIR, 'baseline'), 'test output')
     if (prompt.includes('FACTORY_MS')) suite()
     if (prompt.includes('Live loop fixture'))
       item({

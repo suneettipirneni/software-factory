@@ -25,7 +25,9 @@ export function useProduction(project?: string, localWriter = false) {
   if (project !== desk.project) dispatch({ type: 'checkout', project })
   // Stop and resume swap buttons. Restore keyboard focus only for the
   // originating command, never over a new selection in another conversation.
-  const focus = useRef<{ token: number; id: string; button: Element } | undefined>(undefined)
+  const focus = useRef<
+    { token: number; id: string; button: Element; selector: string } | undefined
+  >(undefined)
   useLayoutEffect(() => {
     const prior = focus.current
     if (!prior || desk.phase === 'writing') return
@@ -35,9 +37,20 @@ export function useProduction(project?: string, localWriter = false) {
       (document.activeElement !== document.body && document.activeElement !== prior.button)
     )
       return
-    const controls = document.querySelectorAll<HTMLButtonElement>('[data-work-command]')
+    if (
+      prior.button instanceof HTMLButtonElement &&
+      prior.button.isConnected &&
+      prior.button.getClientRects().length
+    ) {
+      prior.button.focus()
+      return
+    }
+    const controls = document.querySelectorAll<HTMLButtonElement>('[' + prior.selector + ']')
     Array.from(controls)
-      .find((button) => button.dataset.workCommand === prior.id && button.getClientRects().length)
+      .find(
+        (button) =>
+          button.getAttribute(prior.selector) === prior.id && button.getClientRects().length,
+      )
       ?.focus()
   }, [desk])
   const sequence = useRef(0)
@@ -55,11 +68,18 @@ export function useProduction(project?: string, localWriter = false) {
       pending.current = { abort, read }
       const token = ++sequence.current
       const button = document.activeElement
+      const selector =
+        action.type === 'pause' || action.type === 'resume'
+          ? 'data-work-toggle'
+          : 'data-work-command'
       if (
-        (action.type === 'cancel' || action.type === 'retry') &&
-        button?.getAttribute('data-work-command') === action.id
+        (action.type === 'cancel' ||
+          action.type === 'retry' ||
+          action.type === 'pause' ||
+          action.type === 'resume') &&
+        button?.getAttribute(selector) === action.id
       )
-        focus.current = { token, id: action.id, button }
+        focus.current = { token, id: action.id, button, selector }
       dispatch({ type: 'request', token, read, background })
       try {
         // A new message can still be queued locally when its goal is submitted.
@@ -116,6 +136,28 @@ export function useProduction(project?: string, localWriter = false) {
             return refreshed
           }
         }
+        // A pause or resume may have succeeded before the transport failed.
+        // Reconcile once, never issue a second command.
+        if (!abort.signal.aborted && (action.type === 'pause' || action.type === 'resume')) {
+          refreshed = await request<ProductionState>(
+            'production',
+            { project, action: { type: 'read' } },
+            abort.signal,
+          ).catch(() => undefined)
+          const phase = refreshed?.tickets.find((t) => t.id === action.id)?.phase
+          if (
+            !abort.signal.aborted &&
+            refreshed &&
+            data &&
+            refreshed.revision > data.revision &&
+            (action.type === 'pause'
+              ? phase === 'paused'
+              : phase === 'researching' || phase === 'building')
+          ) {
+            dispatch({ type: 'success', token, data: refreshed })
+            return refreshed
+          }
+        }
         if (!abort.signal.aborted)
           dispatch({
             type: 'failure',
@@ -142,6 +184,25 @@ export function useProduction(project?: string, localWriter = false) {
     },
     [project],
   )
+  // A retained macOS window may have stopped polling while all work was
+  // paused. Supersede a stale poll, but always let an operator write finish.
+  const deferredRefresh = useRef(false)
+  useEffect(() => {
+    const reactivate = () => {
+      if (pending.current && !pending.current.read) {
+        deferredRefresh.current = true
+        return
+      }
+      pending.current?.abort.abort()
+      pending.current = undefined
+      deferredRefresh.current = false
+      void run({ type: 'read' }, undefined, true)
+    }
+    if (deferredRefresh.current && desk.phase !== 'writing') reactivate()
+    window.addEventListener('factory:resumed', reactivate)
+    return () => window.removeEventListener('factory:resumed', reactivate)
+  }, [run, desk.phase])
+
   useEffect(() => {
     if (desk.phase === 'idle') void run({ type: 'read' })
     const reconnect = desk.phase === 'reconnecting'

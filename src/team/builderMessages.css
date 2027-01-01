@@ -29,7 +29,6 @@
 }
 .team-builder[data-builder='approval'] {
   background: color-mix(in srgb, var(--primary) 5%, transparent);
-  box-shadow: inset 2px 0 var(--primary);
 }
 .team-builder[data-builder='approval'] > .team-builder-line > svg {
   color: var(--primary);

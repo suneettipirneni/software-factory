@@ -22,7 +22,7 @@ import type { comparisonThreads } from './comparisonThreads'
 import { attentionQueue, filterQueue, categories, type Item } from './attention'
 import { Input } from '@/components/ui/input'
 import { Choice } from '../ui'
-import { Button } from '@/components/ui/button'
+import { Button, Pressable } from '@/components/ui/button'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
 import type { TeamPost } from '../../shared/contracts'
 import type { Goal } from '../../shared/loops'
@@ -67,7 +67,7 @@ export function useInbox(
     }
     return feed
   }, [repo, posts, tasks, goals, issues, rooms])
-  const human = useMemo(() => humanChat(repo, posts, tasks), [repo, posts, tasks])
+  const human = useMemo(() => humanChat(repo, posts, tasks, rooms), [repo, posts, tasks, rooms])
   const relays = useMemo(() => discussionLinks(repo, rows, tasks), [repo, rows, tasks])
   const updates = useMemo(() => notices(rows).filter((p) => !relays.echoes.has(p)), [rows, relays])
   const actions = attentionQueue(repo, rows, tasks, goals)
@@ -321,7 +321,7 @@ function ProjectInbox({ inbox, openTeam, viewFixes }: InboxProps) {
               </p>
             )}
             {items.slice(0, limit).map(({ post: p, action, comparison }) => (
-              <button
+              <Pressable
                 key={comparison ? 'comparison-' + comparison.id : p.id}
                 data-unread={!comparison && unseen.has(p)}
                 onClick={() => {
@@ -363,7 +363,7 @@ function ProjectInbox({ inbox, openTeam, viewFixes }: InboxProps) {
                   {comparison?.title || p.work?.title || p.body}
                 </span>
                 {action && <span className="inbox-reason">{action.reason}</span>}
-              </button>
+              </Pressable>
             ))}
             {items.length > limit && (
               <Button size="xs" variant="ghost" onClick={() => more(limit + 40)}>

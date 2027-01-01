@@ -18,7 +18,7 @@ const note = teamUpdate.parse({
   created: 1,
   author: 'Ada',
 })
-test('publisher owns routing and identity, bounds the turn and never acknowledges failed writes', () => {
+test('publisher owns routing and identity, preserves later posts and never acknowledges failed writes', () => {
   const notes: TeamUpdate[] = []
   const post = publisher(origin, job, (value) => !!notes.push(value))
   for (const invalid of [
@@ -37,10 +37,10 @@ test('publisher owns routing and identity, bounds the turn and never acknowledge
   assert.equal(notes[0].job, job)
   assert.equal(notes[0].repo, origin.repo)
   assert.equal(notes[0].source, origin.source)
-  for (let i = 1; i < 5; i++)
-    assert.equal(post('next' + i, { ...input, body: 'test ' + i }).success, i < 4)
+  for (let i = 1; i < 5; i++) assert.ok(post('next' + i, { ...input, body: 'test ' + i }).success)
   assert.ok(post('last', input).success)
-  assert.equal(notes.length, 4)
+  assert.equal(notes.length, 5)
+  assert.equal(notes.at(-1)?.body, 'test 4')
   let attempts = 0
   const fail = publisher(origin, job, () => {
     attempts++

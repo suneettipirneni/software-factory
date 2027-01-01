@@ -1,3 +1,4 @@
+import { Pressable } from '@/components/ui/button'
 import { ArrowUpRight, Brain, CircleAlert } from 'lucide-react'
 import type { MemoryReceipt } from '../../shared/contracts'
 import { useProjectWork } from '../production/ProjectWork'
@@ -5,7 +6,7 @@ import { useProjectWork } from '../production/ProjectWork'
 export function SkillNotice({ scope, label }: { scope: 'project' | 'global'; label: string }) {
   const { desk, openMemory } = useProjectWork()
   return (
-    <button
+    <Pressable
       type="button"
       className="mt-1 flex items-center gap-1.5 rounded text-left text-xs text-muted-foreground hover:text-foreground"
       disabled={desk.phase === 'writing'}
@@ -13,7 +14,7 @@ export function SkillNotice({ scope, label }: { scope: 'project' | 'global'; lab
     >
       <Brain className="size-3.5 shrink-0 text-primary" /> {label}
       <ArrowUpRight className="size-3.5 shrink-0" />
-    </button>
+    </Pressable>
   )
 }
 export function MemoryNotice({ receipt }: { receipt: MemoryReceipt }) {
@@ -39,7 +40,7 @@ export function MemoryNotice({ receipt }: { receipt: MemoryReceipt }) {
   const Icon = unconfirmed ? CircleAlert : Brain
   return (
     <div role="status" className="mt-1 flex min-w-0">
-      <button
+      <Pressable
         type="button"
         disabled={desk.phase === 'writing'}
         title={note?.text}
@@ -52,7 +53,7 @@ export function MemoryNotice({ receipt }: { receipt: MemoryReceipt }) {
         {phase !== 'saved' && <span>· {scope === 'project' ? 'Project' : 'Global'}</span>}
         {note && phase === 'updated' && <span className="truncate">· {note.text}</span>}
         <ArrowUpRight className="size-3.5 opacity-65 group-hover:opacity-100" />
-      </button>
+      </Pressable>
     </div>
   )
 }

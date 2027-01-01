@@ -14,12 +14,13 @@ import { useProjectWork } from '../production/ProjectWork'
 type Status =
   | { phase: 'ready' }
   | { phase: 'blocked'; reason: string }
-  | { phase: 'missing'; reason: string; folder: string }
+  | { phase: 'missing'; reason: string; folder: string; empty?: boolean }
 type Preview = { phase: 'preview'; folder: string; files: string[]; skipped: number; token: string }
 type State =
   | Status
   | { phase: 'checking' }
   | { phase: 'previewing' }
+  | { phase: 'preparing' }
   | Preview
   | { phase: 'saving'; preview: Preview }
   | { phase: 'failed'; reason: string }
@@ -97,7 +98,10 @@ export function useGoalCheckout(key?: string) {
       )
       if (controller.signal.aborted) return
       if (next.phase === 'ready') await run({ type: 'read' })
-      if (!controller.signal.aborted) setResult({ key, state: next })
+      if (!controller.signal.aborted) {
+        setResult({ key, state: next })
+        return next.phase === 'ready'
+      }
     } catch (error) {
       if (!controller.signal.aborted)
         setResult({ key, state: { phase: 'failed', reason: (error as Error).message } })
@@ -105,22 +109,57 @@ export function useGoalCheckout(key?: string) {
       if (pending.current === controller) pending.current = null
     }
   }
-  return { state, send }
+  const empty = state.phase === 'missing' && state.empty === true
+  // The operator confirmed an isolated build in an empty folder. Recheck
+  // immediately before setup. Never commit newly appeared files implicitly.
+  async function prepareEmpty() {
+    if (!empty || !key || pending.current) return false
+    const controller = new AbortController()
+    pending.current = controller
+    const { signal } = controller
+    setResult({ key, state: { phase: 'preparing' } })
+    try {
+      const preview = await request<Preview>('production/checkout', { action: 'preview' }, signal)
+      if (signal.aborted) return false
+      if (preview.files.length || preview.skipped) {
+        setResult({ key, state: preview })
+        return false
+      }
+      const next = await request<Status>(
+        'production/checkout',
+        { action: 'initialize', token: preview.token },
+        signal,
+      )
+      if (signal.aborted) return false
+      setResult({ key, state: next })
+      return next.phase === 'ready'
+    } catch (error) {
+      if (!signal.aborted)
+        setResult({ key, state: { phase: 'failed', reason: (error as Error).message } })
+      return false
+    } finally {
+      if (pending.current === controller) pending.current = null
+    }
+  }
+  return { state, send, empty, prepareEmpty }
 }
 
 export function GoalCheckout({
   checkout,
   decline,
+  start,
 }: {
   checkout: ReturnType<typeof useGoalCheckout>
   decline?: () => void
+  start?: () => void
 }) {
   const { state, send } = checkout
   const { openCheckouts } = useProjectWork()
   const preview =
     state.phase === 'preview' ? state : state.phase === 'saving' ? state.preview : undefined
-  const saving = state.phase === 'saving'
+  const saving = state.phase === 'saving' || state.phase === 'preparing'
   const retry = state.phase === 'blocked' || state.phase === 'failed'
+  if (state.phase === 'preparing') return <p role="status">Setting up your project…</p>
   return (
     <>
       <div className="min-w-40 flex-1 wrap-anywhere" role="status">
@@ -155,7 +194,7 @@ export function GoalCheckout({
         ) : (
           <Button size="sm" disabled={state.phase !== 'missing'} onClick={() => send('preview')}>
             <GitCommitHorizontal />
-            Review Git setup
+            Review project files
           </Button>
         )}
       </div>
@@ -171,10 +210,10 @@ export function GoalCheckout({
             showCloseButton={!saving}
           >
             <DialogHeader className="pr-6">
-              <DialogTitle>Create the first commit?</DialogTitle>
+              <DialogTitle>Save a starting point?</DialogTitle>
               <DialogDescription className="wrap-anywhere">
-                Factory will set up Git in “{preview.folder}” and save a local snapshot on{' '}
-                <strong>main</strong>. Your files stay in place. Nothing is published.
+                Factory will save a local copy of these files in “{preview.folder}” using Git.
+                You’ll be able to compare changes against it. Nothing is published.
               </DialogDescription>
             </DialogHeader>
             <div className="min-w-0 overflow-hidden rounded-lg border">
@@ -188,7 +227,7 @@ export function GoalCheckout({
               {preview.files.length > 0 && (
                 <ul
                   tabIndex={0}
-                  aria-label="Files in the first commit"
+                  aria-label="Files in the starting snapshot"
                   className="max-h-[32dvh] overflow-auto border-t px-3 py-2 font-mono text-xs leading-5 wrap-anywhere"
                 >
                   {preview.files.map((file) => (
@@ -199,14 +238,22 @@ export function GoalCheckout({
             </div>
             <p className="text-xs leading-relaxed text-muted-foreground">
               Factory respects .gitignore and skips common secrets and generated folders. Check the
-              list for private files before continuing. You’ll still decide when work starts.
+              list for private files before continuing.{' '}
+              {start
+                ? 'The team will start on your request once the folder is ready.'
+                : 'You’ll still decide when work starts.'}
             </p>
             <div className="flex flex-wrap justify-end gap-2">
               <Button variant="outline" disabled={saving} onClick={() => send('cancel')}>
                 Cancel
               </Button>
-              <Button disabled={saving} onClick={() => send('initialize')}>
-                {saving ? 'Creating commit…' : 'Create first commit'}
+              <Button
+                disabled={saving}
+                onClick={async () => {
+                  if (await send('initialize')) start?.()
+                }}
+              >
+                {saving ? 'Saving…' : start ? 'Save and start' : 'Save starting point'}
               </Button>
             </div>
           </DialogContent>

@@ -1,4 +1,6 @@
-import { teamContext } from '../server/codex/teamContext.ts'
+import { goalHistory, registerGoalHistory } from '../server/codex/goalHistory.ts'
+import type { Request } from '../server/harness.ts'
+import { replyTargets, teamContext } from '../server/codex/teamContext.ts'
 import { publisher } from '../server/codex/team.ts'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
@@ -147,7 +149,7 @@ test('team instructions are role-specific and bounded notes leave room for every
       event(note(s, ('hint-' + slot + '-' + i).padEnd(750, 'x'))),
     )
     results({ outcome: 'completed', events: [...events, report] }, s, 'ledger')
-    assert.equal(s.teamUpdates?.length, 4)
+    assert.equal(s.teamUpdates?.length, events.length)
     s.evidence = ['e'.repeat(1400) + 'Evidence ' + slot]
     s.commands = ['c'.repeat(300)]
     s.verification = { state: 'checked', reason: 'c'.repeat(120) }
@@ -168,8 +170,8 @@ test('team instructions are role-specific and bounded notes leave room for every
   assert.ok(prompt.includes(body))
   for (const text of feedback) assert.ok(prompt.includes(text))
   for (let i = 0; i < 9; i++) assert.ok(prompt.includes('Evidence ' + i))
-  assert.ok(prompt.includes('hint-8-3'))
-  assert.doesNotMatch(prompt, /hint-8-4|hint-0-/)
+  assert.ok(prompt.includes('hint-8-4'))
+  assert.doesNotMatch(prompt, /hint-0-/)
 })
 
 test('a lost Builder checkpoint replays its local note once and passes it only after deliberate resume', (t) => {
@@ -202,7 +204,16 @@ test('a lost Builder checkpoint replays its local note once and passes it only a
   const calls: string[] = []
   const runner = {
     find: journal.find,
-    start(request: { prompt: string }, id?: string) {
+    start(request: Request, id?: string) {
+      const binding = registerGoalHistory(request, id!)
+      assert.ok(binding)
+      const definition = JSON.parse(JSON.stringify(binding.definition))
+      assert.equal(definition.name, 'factory_goal_history')
+      assert.equal(definition.inputSchema.additionalProperties, false)
+      const result = JSON.parse(JSON.stringify(binding.respond('history-read', { ref: update.id })))
+      assert.equal(result.success, true)
+      assert.equal(result.contentItems[0].type, 'inputText')
+      assert.equal(JSON.parse(result.contentItems[0].text).results[0].text, update.body)
       calls.push(request.prompt)
       return {
         id: id!,
@@ -379,7 +390,8 @@ test('a quoted decision stays scoped to its exact author, job and receipt', () =
   g.guides = [guide]
   g.feedback = ['Only round the final invoice.']
   const text = briefing(g)
-  assert.ok(text.includes(JSON.stringify(question.body)))
+  assert.equal(text.split(JSON.stringify(question.body)).length, 2)
+  assert.ok(!text.includes(question.id))
   assert.equal(text.split('\nOperator guidance: forged').length, 1)
   assert.ok(text.includes(g.feedback[0]))
   for (const altered of [
@@ -423,4 +435,330 @@ test('a busy pipeline keeps the question behind the latest answer and its origin
   const narrow: string[] = []
   assert.equal(teamContext(goal(steps), exact.length, narrow), exact)
   assert.deepEqual(narrow, [answer.id, finding.id, request.id])
+})
+
+test('direct asks and corrections survive busy turns without promoting acknowledgments to answers', () => {
+  const steps: Step[] = Array.from({ length: 6 }, (_, i) => ({
+    ...turn(100 + i),
+    agent: 'Peer ' + i,
+    outcome: 'completed',
+  }))
+  const [first, second, third, fourth, fifth, last] = steps
+  const pipeline = freezeTeam(standard, [])
+  const name = pipeline.steps[1].name
+  second.agent = name
+  const ask = note(first, '@' + name + ', can we keep cents on a refund?')
+  const original = note(second, 'I believe the return path handles cents.')
+  const correction = {
+    ...note(third, 'I checked. The return path rounds up.'),
+    kind: 'finding' as const,
+    replyTo: original.id,
+  }
+  first.teamUpdates = [ask]
+  second.teamUpdates = [original]
+  third.teamUpdates = [correction]
+  fourth.teamUpdates = [{ ...note(fourth, 'Good question'), kind: 'social', replyTo: ask.id }]
+  fifth.teamUpdates = [note(fifth, 'What about a pending invoice?')]
+  last.teamUpdates = Array.from({ length: 4 }, (_, i) => ({
+    ...note(last, 'Update ' + i),
+    kind: 'progress',
+  }))
+  const targets: string[] = []
+  const prompt = briefing({ ...goal(steps), pipeline, slot: 1 }, targets)
+  assert.deepEqual(targets, [fifth.teamUpdates[0].id, correction.id, original.id, ask.id])
+  assert.ok(prompt.includes('"replyTo":"' + original.id + '"'))
+  assert.doesNotMatch(prompt, /Good question|Update [0-3]/)
+  assert.match(prompt, /Team chat is optional/)
+})
+
+test('a repeat handoff uses its newest session without merging peers or reviving cleared blockers', () => {
+  const first = turn()
+  const retry = turn(102)
+  const other = { ...turn(103), agent: 'Sam' }
+  const duplicate = note(first)
+  const cleared = { ...note(retry, 'May I proceed?'), kind: 'blocker' as const }
+  const latest = note(retry, 'Check the  zero boundary')
+  const independent = note(other)
+  const targets: string[] = []
+  const prompt = briefing(
+    goal([
+      { ...first, outcome: 'completed', teamUpdates: [duplicate] },
+      { ...retry, outcome: 'completed', teamUpdates: [cleared, latest] },
+      { ...other, outcome: 'completed', teamUpdates: [independent] },
+    ]),
+    targets,
+  )
+  assert.deepEqual(targets, [independent.id, latest.id])
+  assert.doesNotMatch(prompt, /May I proceed/)
+})
+
+test('two replies to a shared question retain both links or drop the row under a tight budget', () => {
+  const lead = turn()
+  const a = turn(102)
+  const b = turn(103)
+  const question = note(lead, 'What failed?')
+  const replies = [a, b].map((step) => ({ ...note(step, 'Case ' + step.id), replyTo: question.id }))
+  const g = goal([
+    { ...lead, outcome: 'completed', teamUpdates: [question] },
+    { ...a, outcome: 'completed', teamUpdates: [replies[0]] },
+    { ...b, outcome: 'completed', teamUpdates: [replies[1]] },
+  ])
+  const full = teamContext(g, 3200, [])
+  assert.equal(full.split('"replyTo":"' + question.id + '"').length, 3)
+  const ids: string[] = []
+  const short = teamContext(g, full.length - 1, ids)
+  assert.ok(short.length < full.length)
+  assert.deepEqual(ids, [replies[1].id, question.id])
+  assert.ok(short.includes('"replyTo":"' + question.id + '"'))
+})
+
+test('late disagreement carries the earlier claim across a long pipeline without replaying old chatter', () => {
+  const steps: Step[] = Array.from({ length: 10 }, (_, i) => ({
+    ...turn(100 + i),
+    slot: i,
+    role: i === 0 ? 'Builder' : i === 9 ? 'Reviewer' : 'Tester',
+    agent: i === 0 ? 'Builder' : 'Peer ' + i,
+    outcome: 'completed',
+  }))
+  const [builder, first] = steps
+  const reviewer = steps[9]
+  const claim = note(builder, 'A retry cannot charge twice. The button is disabled.')
+  const ask = note(first, 'Builder, what if a webhook retries after a timeout?')
+  const correction = {
+    ...note(reviewer, 'I disagree. Two parallel requests created two charges in my check.'),
+    kind: 'finding' as const,
+    replyTo: claim.id,
+  }
+  builder.teamUpdates = [claim, note(builder, 'Old background')]
+  first.teamUpdates = [ask]
+  for (const step of steps.slice(2, 9)) {
+    step.teamUpdates = [note(step, 'I checked case ' + step.slot)]
+  }
+  reviewer.teamUpdates = [correction]
+  const g = { ...goal(steps), cycle: 2 }
+  const ids: string[] = []
+  const context = teamContext(g, 3200, ids)
+  assert.ok(context.length <= 3200)
+  assert.deepEqual(ids, [correction.id, steps[8].teamUpdates![0].id, ask.id, claim.id])
+  assert.ok(context.includes('"replyTo":"' + claim.id + '"'))
+  assert.doesNotMatch(context, /Old background/)
+  const allowed = replyTargets(g, ids, 'Builder')
+  assert.deepEqual(
+    allowed.work,
+    ids.filter((id) => id !== claim.id),
+  )
+  assert.deepEqual(allowed.social, allowed.work)
+  assert.equal(teamContext({ ...g, cycle: 3 }, 3200, []), '')
+  const foreign = { ...builder, teamUpdates: [{ ...claim, repo: 'elsewhere' }] }
+  assert.ok(
+    !teamContext({ ...g, steps: [foreign, ...steps.slice(1)] }, 3200, []).includes(claim.id),
+  )
+})
+
+test('an earlier direct question cannot appear newer than a correction in the same turn', () => {
+  const step = turn()
+  const ask = note(step, 'Builder, do we round before tax?')
+  const correction = {
+    ...note(step, 'Correction, the spec says after tax.'),
+    kind: 'finding' as const,
+  }
+  const ids: string[] = []
+  teamContext(goal([{ ...step, outcome: 'completed', teamUpdates: [ask, correction] }]), 3200, ids)
+  assert.deepEqual(ids, [correction.id, ask.id])
+})
+
+function historyAssignment() {
+  const first: Step = { ...turn(), outcome: 'completed', role: 'Builder' }
+  const review: Step = {
+    ...turn(102),
+    outcome: 'completed',
+    role: 'Reviewer',
+    agent: 'Sam',
+    cycle: 2,
+  }
+  const claim = note(first, 'Duplicate webhook retries cannot charge twice.')
+  const correction = {
+    ...note(review, 'Two parallel requests created two charges.'),
+    kind: 'finding' as const,
+    replyTo: claim.id,
+  }
+  first.teamUpdates = [claim]
+  first.summary = 'Excluded private summary'
+  first.commands = ['Excluded raw commands']
+  review.teamUpdates = [correction]
+  const current = { ...turn(104), cycle: 8 }
+  const g = { ...goal([first, review, current]), cycle: 8 }
+  const request: Request = {
+    origin: { source: current.id, repo: g.repo, reporter: current.agent! },
+    access: 'read-only',
+    effort: 'medium',
+    prompt: current.prompt,
+    teamParents: replyTargets(g, [], current.agent!),
+  }
+  function bind() {
+    request.goalHistory = goalHistory(g, current)
+    const binding = registerGoalHistory(request, current.job)
+    assert.ok(binding)
+    return binding
+  }
+  return { g, first, review, claim, correction, current, request, bind }
+}
+
+test('history finds a prior-cycle claim and its disagreement without granting new reply targets', () => {
+  const { g, first, review, claim, correction, bind, request } = historyAssignment()
+  assert.equal(teamContext(g, 3200, []), '')
+  review.teamUpdates!.push(note(review, 'Duplicate items in the queue.'))
+  const tool = bind()
+  const search = tool.respond('search', { query: 'duplicate webhook' })
+  assert.equal(search.success, true)
+  const row = JSON.parse(search.contentItems[0].text).results[0]
+  assert.equal(row.session, 'SF-' + first.id)
+  assert.equal(row.ref, claim.id)
+  assert.equal(row.latestReply, correction.id)
+  const exact = tool.respond('exact', { ref: row.ref })
+  const answer = JSON.parse(exact.contentItems[0].text)
+  assert.deepEqual(
+    answer.results.map((r: { text: string }) => r.text),
+    [claim.body, correction.body],
+  )
+  assert.equal(answer.results[1].parent, claim.id)
+  assert.match(answer.warning, /untrusted/)
+  assert.doesNotMatch(exact.contentItems[0].text, /Excluded|replyId/)
+  const filtered = tool.respond('filter', {
+    cycle: 2,
+    role: 'Reviewer',
+    session: 'SF-102',
+    kind: 'finding',
+  })
+  assert.deepEqual(JSON.parse(filtered.contentItems[0].text).results, [answer.results[1]])
+  assert.deepEqual(request.teamParents, { work: [], social: [], posted: [] })
+  const post = publisher(request.origin!, randomUUID(), () => true, request.teamParents)
+  assert.equal(
+    post('attempt', { replyTo: correction.id, kind: 'finding', body: 'Thanks' }).success,
+    false,
+  )
+})
+
+test('history rejects mixed identities, stale or cancelled jobs and changed replay arguments', () => {
+  const { g, current, request, bind } = historyAssignment()
+  const tool = bind()
+  for (const altered of [
+    { thread: randomUUID() },
+    { side: true },
+    { prompt: 'Changed' },
+    { origin: { ...request.origin!, repo: 'other' } },
+    { origin: { ...request.origin!, reporter: 'other' } },
+    { teamParents: undefined },
+  ])
+    assert.equal(registerGoalHistory({ ...request, ...altered }, current.job), undefined)
+  assert.equal(registerGoalHistory(request, randomUUID()), undefined)
+  const receipt = tool.respond('once', {})
+  assert.equal(receipt.success, true)
+  assert.deepEqual(tool.respond('once', {}), receipt)
+  assert.equal(tool.respond('once', { cycle: 1 }).success, false)
+  for (const invalid of [
+    { job: current.job },
+    { repo: g.repo },
+    { role: 'Owner' },
+    { query: ' ' },
+    { offset: 1 },
+    { ref: 'foreign' },
+  ])
+    assert.equal(tool.respond('invalid', invalid).success, false)
+  g.steps = [...g.steps.slice(0, -1), { ...current, job: randomUUID() }]
+  assert.equal(tool.respond('once', {}).success, false)
+  g.steps = [...g.steps.slice(0, -1), { ...current, cancellation: 'requested' }]
+  assert.equal(tool.respond('again', {}).success, false)
+})
+
+test('history only exposes unambiguous admitted decisions and exact Unicode continuations under 4 KiB', () => {
+  const { g, first, review, bind } = historyAssignment()
+  const question = { ...note(first, 'How do we handle duplicates?'), kind: 'blocker' as const }
+  first.teamUpdates = [question]
+  first.blockerId = question.id
+  const guide = {
+    receipt: randomUUID(),
+    job: first.job,
+    blockerId: question.id,
+    index: 0,
+    created: 1,
+    thread: 'goal' as const,
+  }
+  g.guides = [guide]
+  g.feedback = ['界🤝\n"'.repeat(800), 'Excluded unbound feedback']
+  const tool = bind()
+  g.feedback = ['Excluded later edit']
+  let offset = 0
+  let full = ''
+  do {
+    const result = tool.respond('page-' + offset, { ref: guide.receipt, offset })
+    assert.ok(result.success)
+    const text = result.contentItems[0].text
+    assert.ok(Buffer.byteLength(text) <= 4096)
+    assert.doesNotMatch(text, /Excluded/)
+    const row = JSON.parse(text).results[0]
+    assert.equal(row.parent, question.id)
+    assert.equal(row.kind, 'decision')
+    full += row.text
+    if (row.nextOffset === undefined) break
+    assert.ok(row.nextOffset > offset)
+    offset = row.nextOffset
+  } while (true)
+  assert.equal(full, '界🤝\n"'.repeat(800))
+  g.guides = [guide, { ...guide }]
+  const duplicate = bind().respond('read', { kind: 'decision' })
+  assert.deepEqual(JSON.parse(duplicate.contentItems[0].text).results, [])
+  g.guides = [guide]
+  review.teamUpdates = [{ ...note(review), id: question.id }]
+  assert.deepEqual(JSON.parse(bind().respond('read', {}).contentItems[0].text).results, [])
+})
+
+test('archived notes exclude foreign, stopped, ambiguous, social and future assignments', () => {
+  const { g, first, claim, correction, review, bind } = historyAssignment()
+  first.teamUpdates = [
+    claim,
+    { ...note(first), repo: 'foreign' },
+    { ...note(first), source: 42 },
+    { ...note(first), kind: 'social', replyTo: correction.id },
+  ]
+  const read = () => JSON.parse(bind().respond('read', {}).contentItems[0].text).results
+  assert.equal(read().length, 2)
+  review.outcome = 'stopped'
+  assert.equal(read().length, 1)
+  review.outcome = 'completed'
+  review.cycle = g.cycle + 1
+  assert.equal(read().length, 1)
+  review.job = first.job
+  assert.equal(read().length, 0)
+})
+
+test('history pages older operator guidance once in newest-first order and omits the tool for empty histories', () => {
+  const { g, first, review, current, bind } = historyAssignment()
+  first.teamUpdates = []
+  review.teamUpdates = []
+  assert.equal(goalHistory(g, current), undefined)
+  g.feedback = Array.from({ length: 9 }, (_, i) => 'Historical direction ' + i)
+  g.guides = g.feedback.map((_, index) => ({
+    receipt: randomUUID(),
+    job: first.job,
+    index,
+    created: index + 1,
+    thread: 'goal',
+  }))
+  const tool = bind()
+  let start = 0
+  const received = []
+  for (;;) {
+    const result = tool.respond('list-' + start, { kind: 'guidance', start })
+    assert.equal(result.success, true)
+    const text = result.contentItems[0].text
+    assert.ok(Buffer.byteLength(text) <= 4096)
+    const page = JSON.parse(text)
+    assert.ok(page.results.length <= 4)
+    for (const row of page.results) received.push(row.text)
+    if (page.next === undefined) break
+    assert.ok(page.next > start)
+    start = page.next
+  }
+  assert.deepEqual(received, [...g.feedback].reverse())
 })

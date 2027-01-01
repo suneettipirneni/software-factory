@@ -5,6 +5,7 @@ import { cn } from "cn"
 import { Dialog as DialogPrimitive } from "radix-ui"
 
 import { Button } from "@/components/ui/button"
+import { dialogButtonKeyDown } from "./dialogEnter"
 import { XIcon } from "lucide-react"
 
 function Dialog({
@@ -47,19 +48,91 @@ function DialogOverlay({
   )
 }
 
+function samePress(last: PointerEvent | null, next: MouseEvent) {
+  return (
+    !!last &&
+    next.timeStamp - last.timeStamp < 450 &&
+    Math.hypot(next.clientX - last.clientX, next.clientY - last.clientY) < 5
+  )
+}
+
+// Closing can uncover another command directly beneath the user's finger.
+// Keep the guard through that second click, never through a different press.
+function guardDismissal(last: PointerEvent | null) {
+  if (!last || last.button !== 0) return
+  const remaining = last.timeStamp + 450 - performance.now()
+  if (remaining <= 0) return
+  const controller = new AbortController()
+  const options = { capture: true, signal: controller.signal }
+  function guard(event: MouseEvent) {
+    if (samePress(last, event) && (event.type === "pointerdown" || event.detail > 0)) {
+      event.preventDefault()
+      event.stopImmediatePropagation()
+    }
+    if (event.type === "click" || !samePress(last, event)) controller.abort()
+  }
+  window.addEventListener("pointerdown", guard, options)
+  window.addEventListener("click", guard, options)
+  window.setTimeout(() => controller.abort(), remaining)
+}
+
 function DialogContent({
   className,
   children,
   showCloseButton = true,
+  onEscapeKeyDown,
+  onPointerDownOutside,
+  onKeyDownCapture,
+  onClickCapture,
+  onPointerDownCapture,
   ...props
 }: React.ComponentProps<typeof DialogPrimitive.Content> & {
   showCloseButton?: boolean
 }) {
+  // A decision can turn back into its list without unmounting the dialog.
+  const pressed = React.useRef<PointerEvent | null>(null)
+  const repeated = React.useRef(false)
+  React.useLayoutEffect(() => () => guardDismissal(pressed.current), [])
   return (
     <DialogPortal>
-      <DialogOverlay />
+      <DialogOverlay onMouseDown={(event) => event.preventDefault()} />
       <DialogPrimitive.Content
         data-slot="dialog-content"
+        onEscapeKeyDown={(event) => {
+          if (event.repeat) event.preventDefault()
+          else onEscapeKeyDown?.(event)
+        }}
+        onKeyDownCapture={(event) => {
+          if (event.target instanceof HTMLButtonElement && dialogButtonKeyDown(window, event)) return
+          onKeyDownCapture?.(event)
+        }}
+        onPointerDownCapture={(event) => {
+          const last = pressed.current
+          repeated.current =
+            last?.target instanceof Node &&
+            !last.target.isConnected &&
+            samePress(last, event.nativeEvent)
+          pressed.current = event.nativeEvent
+          if (repeated.current) {
+            event.preventDefault()
+            event.stopPropagation()
+          } else onPointerDownCapture?.(event)
+        }}
+        onClickCapture={(event) => {
+          if (repeated.current && event.detail) {
+            event.stopPropagation()
+            event.preventDefault()
+          } else onClickCapture?.(event)
+        }}
+        onPointerDownOutside={(event) => {
+          const next = event.detail.originalEvent
+          const last = pressed.current
+          pressed.current = next
+          if (next.target instanceof Element && next.target.matches("[data-slot=dialog-overlay]"))
+            next.preventDefault()
+          if (samePress(last, next)) event.preventDefault()
+          else onPointerDownOutside?.(event)
+        }}
         className={cn(
           "fixed top-1/2 left-1/2 z-50 grid w-full max-w-[calc(100%-2rem)] -translate-x-1/2 -translate-y-1/2 gap-4 rounded-xl bg-popover p-4 text-sm text-popover-foreground ring-1 ring-foreground/10 duration-100 outline-none sm:max-w-sm data-open:animate-in data-open:fade-in-0 data-open:zoom-in-95 data-closed:animate-out data-closed:fade-out-0 data-closed:zoom-out-95",
           className

@@ -18,8 +18,9 @@ import { executableProbe, probeIdentity } from './probeIdentity.ts'
 import { failedTool } from '../../shared/review.ts'
 
 type Active = 'building' | 'reviewing' | 'correcting'
-type Phase = Active | 'answered' | 'passed' | 'blocked' | 'failed' | 'stopped' | 'stalled'
-type Event = 'review' | 'answer' | 'pass' | 'revise' | 'stop' | 'fail' | 'stall' | 'block'
+type Phase =
+  Active | 'answered' | 'passed' | 'blocked' | 'failed' | 'stopped' | 'stalled' | 'paused'
+type Event = 'review' | 'answer' | 'pass' | 'revise' | 'stop' | 'fail' | 'stall' | 'block' | 'pause'
 const transitions: Record<Active, Partial<Record<Event, Phase>>> = {
   building: { review: 'reviewing', answer: 'answered' },
   reviewing: { pass: 'passed', revise: 'correcting', stall: 'stalled' },
@@ -28,6 +29,7 @@ const transitions: Record<Active, Partial<Record<Event, Phase>>> = {
 
 export function reviewTransition(phase: Phase, event: Event): Phase {
   if (phase !== 'building' && phase !== 'reviewing' && phase !== 'correcting') return phase
+  if (event === 'pause') return 'paused'
   if (event === 'stop') return 'stopped'
   if (event === 'fail') return 'failed'
   if (event === 'block') return 'blocked'
@@ -52,7 +54,8 @@ type Options = NonNullable<Parameters<typeof launch>[3]> & {
   conversationRequest?: string
 }
 type Retry = {
-  reviewOnly: true
+  reviewOnly: boolean
+  reviewPrompt?: string
   cycle: number
   history?: VerificationHistory
   probes?: string[]
@@ -115,12 +118,14 @@ export function launchReviewed(
   let phase: Phase = 'building'
   let cycle = retry?.cycle ?? 1
   const operatorRequest = options.operatorRequest ?? input.prompt
-  let original = options.conversationRequest
-    ? 'Earlier session request (context only):\n' +
-      options.conversationRequest +
-      '\n\nCurrent operator request:\n' +
-      operatorRequest
-    : operatorRequest
+  let original =
+    retry?.reviewPrompt ??
+    (options.conversationRequest
+      ? 'Earlier session request (context only):\n' +
+        options.conversationRequest +
+        '\n\nCurrent operator request:\n' +
+        operatorRequest
+      : operatorRequest)
   let previous = ''
   let child: Job | undefined
   let bytes = 0
@@ -137,6 +142,37 @@ export function launchReviewed(
     updates: new EventEmitter(),
     outcome: 'running',
     done: false,
+    pause: (pause) => {
+      if (job.done) return
+      const reviewing = phase === 'reviewing'
+      // Keep failures and checks across interruption, never a passing verdict.
+      // A builder may already have edited before the new baseline is captured.
+      let prompt = original + previous
+      if (!reviewing)
+        for (const line of child?.events ?? []) {
+          const event = JSON.parse(line)
+          if (event.type === 'turn.steered') prompt += '\nOperator follow-up:\n' + event.text
+          if (event.type === 'item.completed')
+            for (const key of passingProbes(event.item)) probes.add(key)
+        }
+      phase = reviewTransition(phase, 'pause')
+      job.done = true
+      job.outcome = 'paused'
+      append({
+        type: 'error',
+        message: 'Session paused.',
+        pause,
+        reviewRetry: {
+          reviewOnly: reviewing,
+          prompt,
+          cycle,
+          history: reviewer ? reviewer.checkpoint() : retry?.history,
+          probes: [...probes],
+          findings: [...findings],
+          snapshots: reviewing ? [...snapshots].slice(0, -1) : [...snapshots],
+        },
+      })
+    },
     stop: () => finish('stop', 'Codex run stopped.'),
   }
   const deadline = setTimeout(
@@ -286,7 +322,7 @@ export function launchReviewed(
 
   async function drive() {
     let request = input
-    if (retry) {
+    if (retry?.reviewOnly) {
       phase = reviewTransition(phase, 'review')
       // Let the supervisor register its terminal listener before the first
       // durable write, including when the journal has become unavailable.
@@ -314,7 +350,7 @@ export function launchReviewed(
     }
     while (!job.done) {
       let proposed = false
-      if (!retry || phase === 'correcting') {
+      if (!retry?.reviewOnly || phase === 'correcting') {
         const events = await run(request)
         if (!events || job.done) return
         let blocked = false

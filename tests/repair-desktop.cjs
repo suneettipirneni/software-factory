@@ -67,6 +67,10 @@ module.exports = async function checkDesktop({ temp, project, out, log }) {
   try {
     page = await app.firstWindow()
     page.setDefaultTimeout(12000)
+    const dismiss = page
+      .locator('.team-toast')
+      .getByRole('button', { name: 'Dismiss notification', exact: true })
+    await page.addLocatorHandler(dismiss, () => dismiss.click())
     const button = (name) => page.getByRole('button', { name, exact: true })
     const status = page.getByRole('region', { name: 'Isolated fixes' })
     const errors = []

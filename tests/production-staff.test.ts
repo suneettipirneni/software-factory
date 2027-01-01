@@ -9,6 +9,7 @@ import {
 } from '../shared/production/staffing.ts'
 import { openLibrary } from '../src/workspace/agentProfiles.ts'
 import { chatSettings, goalOffer } from '../src/team/goalRequest.ts'
+import { proposedAction, requestsSpecialists } from '../shared/production/confirmation.ts'
 import { memoryRequest } from '../shared/production/learning.ts'
 
 test('project expertise, preferences and removal inform the actual independent seats', () => {
@@ -52,6 +53,20 @@ test('no settings needed for a fresh project with a suggested check, existing po
   const empty = { 'project-goals': '', 'design-principles': '', 'empirical-research': '' }
   assert.equal(chatSettings(empty, 'node --test')?.verify, 'node --test')
   assert.equal(chatSettings(empty, 'oops'), undefined)
+  assert.equal(
+    chatSettings(
+      { ...empty, 'empirical-research': 'A second booking must fail gracefully.' },
+      'node --test',
+    )?.verify,
+    'node --test',
+  )
+  for (const rule of [
+    'Never run tests',
+    'Use jest instead',
+    'Don’t run anything',
+    'Manual review only',
+  ])
+    assert.equal(chatSettings({ ...empty, 'empirical-research': rule }, 'node --test'), undefined)
   assert.equal(
     chatSettings({ ...empty, 'empirical-research': 'node --test\ncargo test' }, 'npm test'),
     undefined,
@@ -199,4 +214,35 @@ test('admission uses the same project and global skill overrides as planning', (
   assert.throws(() => checkCrew(team, agents, 'project', [lesson]), /assignment changed/)
   team.builders[0].practices = ['Forged training']
   assert.throws(() => checkCrew(team, agents, 'project', skills), /assignment changed/)
+})
+
+test('staffing in a channel cannot produce a second software proposal, even when paraphrased', () => {
+  for (const body of [
+    'Add more agents',
+    'Pull in more specialists',
+    'actually hire more agents that are better suited for this kind of tasking',
+    'Could you hire more agents for the current goal?',
+  ]) {
+    const request = {
+      id: 'q',
+      author: 'You',
+      created: 1,
+      channel: 'general',
+      repo: 'project',
+      body,
+    }
+    const answer = {
+      ...request,
+      author: 'Lead',
+      parent: 'q',
+      id: 'a',
+      created: 2,
+      body: 'Want me to build the modal redesign now?',
+    }
+    assert.ok(requestsSpecialists(body))
+    assert.equal(proposedAction('Want me to ' + body.replace(/\?$/, '') + '?'), undefined)
+    assert.equal(goalOffer([request, answer], new Map([[answer, request]])), undefined)
+  }
+  assert.equal(requestsSpecialists('Add more agents to the onboarding illustration'), false)
+  assert.equal(requestsSpecialists('Hire more agents and deploy'), false)
 })

@@ -4,13 +4,16 @@ import { isSocial, teamUpdateInput, type TeamUpdate } from '../../shared/teamUpd
 import type { Request } from './protocol.ts'
 
 type Receipt = { success: boolean; text: string }
-type Publication = { phase: 'open' | 'full'; notes: Map<string, TeamUpdate> } | { phase: 'closed' }
+type Publication = { phase: 'open'; notes: Map<string, TeamUpdate> } | { phase: 'closed' }
 
-// Live calls and replay advance through the same acknowledgment states.
-// A substantive follow-up can clear a blocker, but never reset a spent turn.
-export function acknowledgmentState(notes: TeamUpdate[]) {
-  if (notes.some(isSocial)) return 'spent'
-  return notes.at(-1)?.kind === 'blocker' ? 'blocked' : 'available'
+// Acknowledgments belong to a message. They never answer a pending question.
+// Keep all distinct posts in the journal and bound only the read context.
+export function canPublish(notes: TeamUpdate[], next: Pick<TeamUpdate, 'kind' | 'replyTo'>) {
+  return (
+    !isSocial(next) ||
+    (notes.at(-1)?.kind !== 'blocker' &&
+      !notes.some((n) => isSocial(n) && n.replyTo === next.replyTo))
+  )
 }
 
 // A tool call has no authority over its author or destination. The job event
@@ -53,11 +56,10 @@ export function publisher(
       calls.set(id, key)
       return { success: true, text: 'Already posted to Team.' }
     }
-    if (state.phase === 'full') return { success: false, text: 'Four Team notes already posted.' }
-    if (social && acknowledgmentState([...state.notes.values()]) !== 'available')
+    if (social && !canPublish([...state.notes.values()], input.data))
       return {
         success: false,
-        text: 'Only one acknowledgment per turn, before any open blocker.',
+        text: 'Already acknowledged or awaiting a decision.',
       }
     const update = {
       ...input.data,
@@ -75,7 +77,6 @@ export function publisher(
     }
     calls.set(id, key)
     state.notes.set(key, update)
-    if (state.notes.size === 4) state.phase = 'full'
     return { success: true, text: 'Posted to this session’s local Team thread.' }
   }
 }

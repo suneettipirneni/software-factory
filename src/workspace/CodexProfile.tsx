@@ -6,7 +6,7 @@ import { Button } from '@/components/ui/button'
 import type { useCodexProfile } from './useCodexProfile'
 import { loginCommand } from './profileState'
 
-const labels = {
+export const profileLabels = {
   authorizing: 'Finish sign-in in your browser…',
   incomplete: 'Sign-in not confirmed',
   checking: 'Checking sign-in…',
@@ -36,7 +36,7 @@ export function CodexProfile({ state, send }: ReturnType<typeof useCodexProfile>
         <strong>
           {shared ? 'Factory profile' : 'id' in state ? 'Checkout profile' : 'Codex profile'}
         </strong>{' '}
-        · <span role="status">{labels[phase]}</span>
+        · <span role="status">{profileLabels[phase]}</span>
         <p>
           {method === 'device' && command
             ? 'Run the command in Terminal on the computer running Factory. Open the link it prints, enter the code there, then recheck sign-in.'

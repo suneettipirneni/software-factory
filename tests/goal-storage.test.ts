@@ -120,6 +120,8 @@ function setup(t: TestContext) {
     denied: () => denied,
     finish,
     handle: (body: unknown) => loop.handle(body),
+    shutdown: () => loop.pauseForShutdown(),
+    restore: (project = 'local') => loop.resumeAfterShutdown(project),
     restart() {
       loop.close()
       loop = createLoops(store, runner)
@@ -354,5 +356,27 @@ test('cancel interrupts a running worker even when SQLite refuses both checkpoin
   assert.equal(w.calls.length, 1)
   assert.equal(g.steps[0].cancellation, 'cancelled')
   w.handle(resume)
+  assert.equal(w.calls.length, 2)
+})
+
+test('Desktop restart only resumes the matching automatically paused slot once', (t) => {
+  const w = setup(t)
+  const [goal] = w.handle(start)
+  w.shutdown()
+  assert.equal(w.db.goals()[0].status, 'paused')
+  assert.equal(w.calls[0].outcome, 'stopped')
+  w.restart()
+  w.restore('other')
+  assert.equal(w.calls.length, 1)
+  w.restore()
+  w.restore()
+  assert.equal(w.calls.length, 2)
+  assert.equal(w.db.goals()[0].id, goal.id)
+  assert.equal(w.db.goals()[0].shutdownPause, undefined)
+  w.handle({ action: 'pause', id: goal.id })
+  w.finish(w.calls[1])
+  w.shutdown()
+  w.restart()
+  w.restore()
   assert.equal(w.calls.length, 2)
 })

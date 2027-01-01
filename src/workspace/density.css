@@ -25,6 +25,10 @@
     font-size: 12px;
     border-radius: 5px;
   }
+  & .view .tasks .sessionbar button[data-slot='button'] > svg {
+    width: 14px;
+    height: 14px;
+  }
   & .view .resource-page .toolbar {
     margin-bottom: var(--work-gap);
   }
@@ -41,7 +45,7 @@
   & .library [data-slot='card-header'],
   & .library [data-slot='card-content'],
   & .library [data-slot='card-footer'] {
-    padding-inline: var(--card-edge,12px);
+    padding-inline: var(--card-edge, 12px);
   }
   & .library [data-slot='card-footer'] {
     padding-block: 7px;
@@ -302,8 +306,8 @@
   & .inspector .change-reader header {
     padding: 4px 8px;
   }
-  & .team-page .team-conversation > header {
-    padding: 5px 10px;
+  & .team-page {
+    --room-head: 52px;
   }
   & .team-page .team-message {
     padding: 6px 12px;
@@ -405,17 +409,6 @@
     }
     & .crew-grid button > span {
       gap: 0;
-    }
-  }
-  @container (min-width:781px) {
-    & .team-page .team-channels {
-      padding: 9px 6px;
-    }
-    & .team-page .channel-label {
-      margin: 10px 7px 4px;
-    }
-    & .team-page .team-channels h3 {
-      margin: 0 6px 8px;
     }
   }
   @media (max-width: 760px) {

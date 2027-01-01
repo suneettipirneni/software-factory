@@ -10,7 +10,7 @@ import {
   SquareTerminal,
   Target,
 } from 'lucide-react'
-import { Button } from '@/components/ui/button'
+import { Button, Pressable } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
 import { copy } from '../transcript/copy'
@@ -41,7 +41,7 @@ function WorkAnchor(props: ComponentProps<typeof defaultComponents.a>) {
   )
   if (!item) return <defaultComponents.a {...props} />
   return (
-    <button
+    <Pressable
       type="button"
       data-work-code={item.code}
       title={item.kind + ' · ' + item.title + ' · ' + item.status}
@@ -49,7 +49,7 @@ function WorkAnchor(props: ComponentProps<typeof defaultComponents.a>) {
       onClick={item.open}
     >
       {props.children}
-    </button>
+    </Pressable>
   )
 }
 const components = { img: () => null, a: WorkAnchor }
@@ -97,7 +97,7 @@ export function WorkCards({ links }: { links: WorkLink[] }) {
             className="group/link flex min-w-0 items-start rounded-lg border bg-muted/25 hover:bg-muted/55"
             data-work-link={label}
           >
-            <button
+            <Pressable
               type="button"
               onClick={item.open}
               className="flex min-w-0 flex-1 items-start gap-2.5 rounded-lg p-3 pr-0 text-left focus-visible:ring-2 focus-visible:ring-ring"
@@ -117,7 +117,7 @@ export function WorkCards({ links }: { links: WorkLink[] }) {
                   <span className="truncate text-xs text-muted-foreground">{item.detail}</span>
                 )}
               </span>
-            </button>
+            </Pressable>
             <Button
               size="icon-xs"
               variant="ghost"
@@ -215,14 +215,14 @@ export function WorkPicker({
           )}
           {matches.map((item) => {
             return (
-              <button
+              <Pressable
                 type="button"
                 className="flex w-full items-center gap-2 rounded-md p-2 text-left hover:bg-accent focus-visible:bg-accent"
                 key={item.code}
                 onClick={() => pick(item)}
               >
                 <WorkOption item={{ ...item, code: item.label }} />
-              </button>
+              </Pressable>
             )
           })}
         </div>

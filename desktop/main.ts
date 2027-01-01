@@ -1,3 +1,4 @@
+import { createProject } from './newProject.ts'
 import { macControl } from './macControl.ts'
 import { appGrants } from './computer.ts'
 import { attachApps } from '../server/codex/computer.ts'
@@ -215,12 +216,17 @@ async function prepare(target: Folder): Promise<Workspace> {
         if (mac && staged) detachApps = attachApps(grants.host)
         staged = false
         if (window.isMinimized()) window.restore()
+        backend.resumeAfterShutdown()
+        void window.webContents
+          .executeJavaScript("window.dispatchEvent(new Event('factory:resumed'))")
+          .catch(() => {
+            /* Navigation reads the same saved checkpoints on load. */
+          })
         window.show()
         window.focus()
       },
       hide() {
-        // macOS retains this backend on window close. End native grants even
-        // though its jobs can continue, and invalidate any pending picker.
+        // The hidden macOS window retains the journal but no launch permissions.
         generation++
         grants.clear()
         window.hide()
@@ -229,6 +235,7 @@ async function prepare(target: Folder): Promise<Workspace> {
         window.setEnabled(false)
         try {
           await rendererHandshake(window.webContents, backend.url, 'save')
+          backend.pauseForShutdown()
         } finally {
           if (!window.isDestroyed()) window.setEnabled(true)
         }
@@ -241,18 +248,41 @@ async function prepare(target: Folder): Promise<Workspace> {
   }
 }
 const detail = (error: unknown) => (error instanceof Error ? error.message : String(error))
+async function newProject() {
+  const result = await dialog.showSaveDialog({
+    title: 'New project',
+    nameFieldLabel: 'Project name',
+    buttonLabel: 'Create project',
+    defaultPath: join(app.getPath('documents'), 'My app'),
+    message: 'Choose a name and location. Factory creates a new folder with local version history.',
+    properties: ['createDirectory', 'showOverwriteConfirmation'],
+  })
+  if (!result.canceled && result.filePath) return folder(await createProject(result.filePath))
+}
 const lifecycle = desktopLifecycle({
   prepare,
   async choose() {
+    if (!active) {
+      const { response } = await dialog.showMessageBox({
+        message: 'What would you like to work on?',
+        detail:
+          'Start with an idea or open a project you already have. Your team will meet you in chat.',
+        buttons: ['New project…', 'Open project…', 'Cancel'],
+        defaultId: 0,
+        cancelId: 2,
+      })
+      if (response === 2) return
+      if (response === 0) return newProject()
+    }
     const result = await dialog.showOpenDialog({
-      title: 'Select a local Codex workspace',
-      properties: ['openDirectory'],
+      title: 'Open a project folder',
+      properties: ['openDirectory', 'createDirectory'],
     })
     if (!result.canceled && result.filePaths.length) return folder(result.filePaths[0])
   },
   confirm: () =>
     dialog.showMessageBoxSync({
-      message: 'Switching folders stops running Codex sessions in this workspace.',
+      message: 'Switching folders pauses active sessions until you reopen this workspace.',
       buttons: ['Cancel', 'Switch folder'],
       cancelId: 0,
     }) === 1,
@@ -282,6 +312,19 @@ else {
           {
             label: 'File',
             submenu: [
+              {
+                label: 'New project…',
+                accelerator: 'CmdOrCtrl+N',
+                click: async () => {
+                  if (!['active', 'hidden', 'empty'].includes(lifecycle.phase())) return
+                  try {
+                    const project = await newProject()
+                    if (project) await lifecycle.open(project)
+                  } catch (error) {
+                    dialog.showErrorBox('Could not create project', detail(error))
+                  }
+                },
+              },
               {
                 label: 'Open workspace…',
                 accelerator: 'CmdOrCtrl+O',

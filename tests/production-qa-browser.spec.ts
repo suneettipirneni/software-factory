@@ -373,6 +373,7 @@ test('simulated independent reviews distinguish the desktop summary from the nar
   await page.setViewportSize({ width: 320, height: 760 })
   await page.goto('about:blank')
   await page.goto(url)
+  await page.locator('summary').filter({ hasText: 'Checks passed' }).click()
   const reviews = page.locator('.qa-reviews')
   await expect(reviews.getByText('Passed', { exact: true })).toHaveCount(2)
   await reviews.locator('summary').filter({ hasText: 'Phone layout' }).click()

@@ -1,3 +1,4 @@
+import { requestsSpecialists } from '../../shared/production/confirmation.ts'
 import { teamDraft, type TeamDraft, type TeamPost } from '../../shared/contracts.ts'
 import { locationText } from './sourceBrief.ts'
 
@@ -70,6 +71,7 @@ export function updateDrafts(rows: TeamDraft[], event: Action, now: number): Dra
     const row = {
       ...event.draft,
       goalTarget: event.goalTarget,
+      chatOnly: event.goalTarget ? undefined : (true as const),
       updated: Math.max(now, event.draft.updated + 1),
     }
     if (!teamDraft.safeParse(row).success)
@@ -128,20 +130,26 @@ export function updateDrafts(rows: TeamDraft[], event: Action, now: number): Dra
         reason: 'Clear the channel reply target before quoting a message.',
       }
   }
-  // A restored confirmation can only target the offer visible at first edit.
+  // Explicit staffing supersedes a pending proposal without consuming it.
+  // Once a user picks Just chat, later edits cannot re-arm this draft.
+  const editing = event.type === 'edit' && !answerTo && !quoted
+  const chatOnly = editing && current?.chatOnly
+  const staffing = editing && !chatOnly && !locations && requestsSpecialists(body)
   const proposalId =
-    event.type === 'edit' && !answerTo && !locations
+    event.type === 'edit' && !answerTo && !locations && !staffing && !chatOnly
       ? current
         ? current.proposalId
         : event.proposalId
       : undefined
   const goalTarget =
-    event.type === 'edit' && !answerTo && !quoted && !proposalId
-      ? current
-        ? current.goalTarget
-        : event.goalTarget
+    editing && !chatOnly && !proposalId
+      ? (current?.goalTarget ??
+        (!current || (staffing && !requestsSpecialists(current.body))
+          ? event.goalTarget
+          : undefined))
       : undefined
   const row: TeamDraft = {
+    ...(chatOnly ? { chatOnly: true } : {}),
     ...(goalTarget ? { goalTarget } : {}),
     ...(proposalId ? { proposalId } : {}),
     ...(continuation !== undefined ? { continuation } : {}),

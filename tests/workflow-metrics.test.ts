@@ -1,6 +1,14 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { comparison, frameMetrics, sampleFloor, summarizeRun } from './workflow-metrics.ts'
+import { permitsVerification } from '../server/codex/verificationPass.ts'
+import {
+  comparison,
+  frameMetrics,
+  sampleFloor,
+  summarizeRun,
+  observeTurn,
+  repairInstructions,
+} from './workflow-metrics.ts'
 
 test('frame samples distinguish slow intervals and backgrounding from a missing measurement', () => {
   assert.deepEqual(frameMetrics({ gaps: [], interruptions: 1 }), {
@@ -78,4 +86,33 @@ test('report distinguishes an independently verified delivery from replay and a 
   assert.match(table, /Verified \| Unconfirmed/)
   assert.match(table, /Builder \| 44 \| 16.7 \| 18 \| 115.2 \| 1 \| 2/)
   assert.doesNotMatch(table, /\| run-123456 \| Revision/)
+})
+
+test('review failures end observation before floor sampling and ignore late success', () => {
+  const active = observeTurn({ phase: 'following' }, 'Testing')
+  for (const stage of ['Blocked', 'Stalled', 'Stopped', 'Failed', 'Interrupted']) {
+    const ended = observeTurn(active, stage)
+    assert.deepEqual(ended, { phase: 'ended', reason: stage })
+    assert.equal(observeTurn(ended, 'In review'), ended)
+    assert.equal(observeTurn(ended, 'Completed'), ended)
+  }
+})
+
+test('manual review follows automatic filing once and rejects stale or invalid stages', () => {
+  const active = observeTurn({ phase: 'following' }, 'Building')
+  const reopen = observeTurn(active, 'Completed')
+  assert.equal(reopen.phase, 'reopening')
+  assert.equal(observeTurn(reopen, 'Completed').phase, 'ended')
+  const manual = observeTurn(reopen, 'In review')
+  assert.equal(manual.phase, 'reviewing')
+  assert.deepEqual(observeTurn(active, 'In review'), manual)
+  assert.deepEqual(observeTurn(manual, 'In review'), manual)
+  assert.equal(observeTurn(manual, 'Testing').phase, 'ended')
+  assert.equal(observeTurn(active, 'Unknown').phase, 'ended')
+})
+
+test('the scoped repair allows the harness to verify it before operator review', () => {
+  assert.equal(permitsVerification('Edit only ledger.mjs with apply_patch.'), false)
+  assert.equal(permitsVerification(repairInstructions), true)
+  assert.match(repairInstructions, /Changes are restricted to ledger\.mjs\./)
 })

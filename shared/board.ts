@@ -471,6 +471,7 @@ const stages: Record<Ticket['phase'], Column> = {
   backlog: 'backlog',
   rejected: 'backlog',
   researching: 'doing',
+  paused: 'doing',
   decision: 'review',
   building: 'doing',
   choice: 'review',

@@ -315,6 +315,7 @@ test('a product counterexample blocks even a positive manager assessment and bot
   let n = 0
   const compare = run.compare
   run.compare = async (options) => {
+    assert.equal(options.correctingReview, n > 0)
     if (n++) assert.match(options.task, /requested answer is missing/)
     return compare(options)
   }
@@ -322,6 +323,20 @@ test('a product counterexample blocks even a positive manager assessment and bot
   assert.equal(ticket.phase, 'failed')
   assert.equal(ticket.productReview?.verdict, 'failed')
   assert.equal(ticket.attempts?.[0].stage, 'Product review')
+  const log = ticket.worklog!
+  const handoff = log.findIndex((row) => row.kind === 'handoff' && row.to === 'Engineering')
+  assert.ok(handoff > 0)
+  assert.match(log[handoff - 1].text, /requested answer is missing/)
+  assert.match(log[handoff].text, /regression test/)
+  assert.doesNotMatch(log[handoff].text, /requested answer is missing/)
+  assert.deepEqual(
+    log
+      .slice(handoff + 1)
+      .filter((row) => row.kind === 'started' && row.text.startsWith('Rechecking'))
+      .map((row) => row.text)
+      .sort(),
+    ['Rechecking the reported issue in version 1.', 'Rechecking the reported issue in version 2.'],
+  )
   assert.equal(n, 2)
   assert.equal(state.landing.queue.length, 0)
 })
@@ -541,4 +556,79 @@ test('a specific QA blocker stops without starting another comparison', async (t
   assert.equal(ticket.error, 'The required input file is unavailable.')
   assert.equal(calls, 1)
   assert.equal(state.landing.queue.length, 0)
+})
+
+test('only a verified unanimous prototype supplies code and obligations, never approval', async (t) => {
+  for (const scenario of ['verified', 'missing review', 'split vote', 'blocked']) {
+    const { ticket, run, build, state } = fixture(t)
+    const proof = {
+      candidate: 0 as const,
+      round: 1,
+      output: '✔ draft (2ms)\nℹ pass 1',
+      exitCode: 0,
+    }
+    ticket.research = {
+      verdict: scenario === 'blocked' ? 'blocked' : 'winner',
+      winner: 0,
+      unanimous: scenario !== 'split vote',
+      patch: 'prototype',
+      rounds: 1,
+      assessment: 'checked',
+      evidence: [
+        { ...proof, role: 'builder', model: 'one', command: 'node --test', replayed: ['draft'] },
+        { ...proof, role: 'reviewer', model: 'three', command: 'cd A && node --test' },
+        { ...proof, role: 'reviewer', model: 'four', command: 'cd B && node --test' },
+      ],
+    }
+    if (scenario === 'missing review') ticket.research.evidence.pop()
+    run.compare = async (options) => {
+      assert.equal(options.seed, scenario === 'verified' ? 'prototype' : undefined)
+      assert.deepEqual(options.requiredCases, scenario === 'verified' ? ['draft'] : [])
+      assert.equal(options.drafts, undefined)
+      throw Error('needs fresh verification')
+    }
+    await assert.rejects(build(), /needs fresh verification/)
+    assert.equal(ticket.result, undefined)
+    assert.equal(state.landing.queue.length, 0)
+  }
+})
+
+test('a repeated defect gets a manager diagnosis before engineering and both QA checks run again', async (t) => {
+  const { ticket, run, state, build } = fixture(t, '<button>Reserve</button>')
+  ticket.crew!.lead = { id: 'lead', name: 'Kim', role: 'Lead', expertise: [] }
+  const messages: string[] = []
+  run.progress = (message) => messages.push(message)
+  const reason = 'Reserve double booked the last bike.'
+  const calls: unknown[] = []
+  run.journey = async (item, candidate, _html, _run, repeat, narrow = false) => {
+    calls.push([narrow, repeat])
+    item.qaBrowser = { run: crypto.randomUUID(), candidate, live: false, actions: 4, narrow }
+    return calls.length <= 2
+      ? { verdict: 'failed', summary: reason }
+      : { verdict: 'passed', summary: 'The second booking was refused.' }
+  }
+  await build()
+  assert.equal(ticket.phase, 'queued', ticket.error)
+  assert.equal(messages.filter((m) => m.includes('investigating why')).length, 1)
+  assert.deepEqual(calls, [
+    [false, undefined],
+    [false, reason],
+    [false, reason],
+    [true, undefined],
+  ])
+  assert.equal(eligibleForApproval(state, ticket), true)
+  assert.equal(ticket.approval, undefined)
+})
+
+test('a small model catalog still runs two independent reviewer sessions and rejects replaying one seat', async (t) => {
+  const { ticket, build, state } = fixture(t)
+  ticket.independentSessions = true
+  ticket.models = ['one', 'one', 'one', 'one']
+  await build()
+  assert.equal(ticket.phase, 'queued', ticket.error)
+  assert.equal(eligibleForApproval(state, ticket), true)
+  const checks = ticket.result!.evidence.filter((c) => c.role === 'reviewer')
+  assert.deepEqual([...new Set(checks.map((c) => c.reviewerSlot))].sort(), [2, 3])
+  for (const check of checks) check.reviewerSlot = 2
+  assert.equal(eligibleForApproval(state, ticket), false)
 })

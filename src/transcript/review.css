@@ -300,7 +300,7 @@
   gap: 6px;
 }
 .desk-discussions .patch-note[data-resolved='false'] {
-  border-left: 2px solid #dbad74;
+  border-color: color-mix(in srgb, #dbad74 55%, var(--border));
   background: color-mix(in srgb, var(--foreground) 3%, transparent);
 }
 .desk-discussions .patch-note .thread-heading svg:first-child {

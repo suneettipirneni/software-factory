@@ -102,6 +102,9 @@ const previewGrant = z
   })
   .strict()
 export type PreviewGrant = z.infer<typeof previewGrant>
+export const pauseRequest = z.strictObject({ id: z.uuid() })
+export const resumeRequest = pauseRequest.extend({ requestId: z.uuid() })
+export type PauseReason = 'manual' | 'shutdown'
 export const startRequest = z
   .object({
     prompt: z.string().trim().min(1).max(promptLimit),
@@ -256,7 +259,21 @@ export const task = z
           verificationGap: verificationGap.optional(),
           artifact: artifact.optional(),
           teamUpdate: teamUpdate.optional(),
-          previousHuman: z.strictObject({ job: z.uuid(), note: z.uuid() }).optional(),
+          previousTeam: z
+            .strictObject({
+              job: z.uuid(),
+              channel: z.string(),
+              discussion: z.string(),
+              notes: z.array(z.uuid()),
+            })
+            .optional(),
+          previousHuman: z
+            .strictObject({
+              job: z.uuid(),
+              note: z.uuid(),
+              additional: z.array(z.uuid()).optional(),
+            })
+            .optional(),
           previousResult: z
             .strictObject({
               job: z.uuid(),
@@ -370,6 +387,7 @@ const draftContinuation = z.discriminatedUnion('phase', [
 export const teamDraft = z
   .object({
     continuation: draftContinuation.optional(),
+    chatOnly: z.literal(true).optional(),
     goalTarget: z.string().min(1).max(8192).optional(),
     proposalId: z.string().min(1).max(512).optional(),
     id: z.string().min(1),
@@ -460,5 +478,6 @@ export type Connection = {
 export type End = {
   type: 'end'
   resumable: boolean
-  outcome: 'failed' | 'completed' | 'interrupted' | 'stopped'
+  pauseReason?: PauseReason
+  outcome: 'failed' | 'completed' | 'interrupted' | 'stopped' | 'paused'
 }

@@ -135,7 +135,7 @@ export function runPhase(task: Task) {
   if (task.outcome === 'failed' || task.outcome === 'stopped' || task.outcome === 'interrupted')
     return task.outcome
   if (task.stage === 'Done') return 'completed'
-  if (task.paused) return 'paused'
+  if (task.paused || task.outcome === 'paused') return 'paused'
   if (task.source === 'Transcript' && !task.following) return 'imported'
   if (task.stage === 'Review' && !task.following) return 'review'
   return 'live'

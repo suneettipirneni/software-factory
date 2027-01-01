@@ -12,7 +12,12 @@ export function ReviewLessons({ lessons, active }: { lessons: Lesson[]; active: 
   const rows = active ? [...lessons, ...missing] : editing
   if (!rows.length) return null
   return (
-    <section aria-label="Lessons from independent review" className="grid gap-2">
+    <section
+      id={active ? 'lessons' : undefined}
+      tabIndex={-1}
+      aria-label="Lessons from independent review"
+      className="grid gap-2"
+    >
       <h3>
         Lessons from independent review <span>({lessons.length})</span>
       </h3>

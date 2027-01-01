@@ -81,6 +81,8 @@ export function LibraryEditor({ initial, library, noun, deleting, onSaved, onClo
   return (
     <Dialog
       close={onClose}
+      decision={deleting}
+      initialFocus={deleting ? 'cancel-resource-removal' : undefined}
       title={deleting ? 'Remove ' + edit.name + '?' : (existing ? 'Edit ' : 'New ') + noun}
     >
       {opened !== existing && <p role="alert">This item changed. Reopen it to continue.</p>}
@@ -94,15 +96,20 @@ export function LibraryEditor({ initial, library, noun, deleting, onSaved, onClo
             </p>
           )}
           {confirmation}
-          <Button
-            disabled={blocked}
-            variant="destructive"
-            onClick={() => {
-              if (library.remove(edit.id, confirmed)) onClose()
-            }}
-          >
-            Remove {noun}
-          </Button>
+          <div className="flex flex-wrap justify-end gap-2">
+            <Button id="cancel-resource-removal" variant="outline" onClick={onClose}>
+              Cancel
+            </Button>
+            <Button
+              disabled={blocked}
+              variant="destructive"
+              onClick={() => {
+                if (library.remove(edit.id, confirmed)) onClose()
+              }}
+            >
+              Remove {noun}
+            </Button>
+          </div>
         </>
       ) : (
         <form

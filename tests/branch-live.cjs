@@ -148,6 +148,10 @@ test('positive',()=>assert.equal(price(500,100),400))
   })
   page = await context.newPage()
   page.setDefaultTimeout(15000)
+  const dismiss = page
+    .locator('.team-toast')
+    .getByRole('button', { name: 'Dismiss notification', exact: true })
+  await page.addLocatorHandler(dismiss, () => dismiss.click())
   page.on('pageerror', (e) => errors.push(e.message))
   page.on('request', (r) => {
     if (r.url().endsWith('/api/start')) starts.push(r.postDataJSON())
@@ -184,6 +188,9 @@ test('positive',()=>assert.equal(price(500,100),400))
   const topic = await page.getByLabel('Discussion topic').inputValue()
   for (const expected of [head, ancestor, tip, 'discount.mjs']) assert.ok(topic.includes(expected))
   assert.ok(!topic.includes('receipt.md') && !topic.includes('Math.max'))
+  await page.getByLabel('Turn limit', { exact: true }).click()
+  await page.getByRole('option', { name: '2', exact: true }).click()
+  await expect(button('Run 2 read-only turns')).toBeEnabled()
   await shot('05-confirm', 'Full Git identities and selected path in the prompt')
   assert.equal(starts.length, 0)
   await button('Run 2 read-only turns').click()
@@ -199,7 +206,20 @@ test('positive',()=>assert.equal(price(500,100),400))
     ['read-only', 'read-only'],
   )
   assert.equal(starts[0].session.profileId, 'build')
-  const author = starts[0].session.title.split(' · ')[0]
+  assert.equal(starts[1].session.profileId, 'review')
+  for (const [index, request] of starts.entries()) {
+    assert.ok(request.session.handoff.attempt?.trim())
+    assert.ok(request.session.handoff.discussion?.trim())
+    assert.equal(request.session.handoff.limit, 2)
+    assert.equal(request.session.handoff.turn, index + 1)
+    assert.ok(request.origin.reporter)
+    assert.ok(request.session.title.startsWith(request.origin.reporter + ' · '))
+  }
+  assert.equal(starts[1].session.handoff.discussion, starts[0].session.handoff.discussion)
+  assert.notEqual(starts[1].session.handoff.attempt, starts[0].session.handoff.attempt)
+  assert.ok(Number.isInteger(starts[0].origin.source))
+  assert.equal(starts[1].session.handoff.previous, starts[0].origin.source)
+  const author = starts[0].origin.reporter
   assert.ok(author)
   assert.equal(starts[1].session.handoff.from, author)
   assert.ok(starts.every((r) => r.prompt.includes(head) && r.prompt.includes(ancestor)))
@@ -237,7 +257,8 @@ test('positive',()=>assert.equal(price(500,100),400))
   if (repair) {
     assert.equal(starts[1].session.profileRole, 'Reviewer')
     await require('./isolated-fix.cjs')({
-      reviewer: starts[1].session.title.split(' · ')[0],
+      reviewer: starts[1].origin.reporter,
+      builder: author,
       page,
       button,
       audit,

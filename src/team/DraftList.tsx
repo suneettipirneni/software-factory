@@ -35,7 +35,11 @@ export function Drafts({ team, repo, posts, jump }: Props) {
         <FilePenLine /> Drafts <small>{drafts.length}</small>
       </Button>
       {view.phase !== 'closed' && (
-        <Dialog title={view.phase === 'discard' ? 'Discard draft?' : 'Drafts'} close={close}>
+        <Dialog
+          decision={view.phase === 'discard'}
+          title={view.phase === 'discard' ? 'Discard draft?' : 'Drafts'}
+          close={view.phase === 'discard' ? () => send({ type: 'keep' }) : close}
+        >
           {view.phase === 'discard' ? (
             <>
               <p className="text-sm break-words">

@@ -2,25 +2,38 @@
   container: compose / inline-size;
 }
 
-.goal-composer .goal-delivery {
+.goal-writing {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 3px;
-  background: var(--muted);
-  border-radius: var(--work-radius, 8px);
-  padding: 3px;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 12px;
 }
-.goal-composer .goal-delivery button {
-  color: var(--muted-foreground);
-  height: auto;
-  min-height: 31px;
-  white-space: normal;
-  padding: 4px;
+.goal-writing label {
+  font-size: 13px;
 }
-.goal-composer .goal-delivery button[aria-pressed='true'] {
-  background: var(--background);
-  color: var(--foreground);
-  box-shadow: 0 0 0 1px var(--border);
+.goal-writing .ticket-editor textarea[data-slot] {
+  min-height: 110px;
+  font: inherit;
+  font-size: 14px;
+}
+.goal-tools:not(:empty) {
+  border-top: 1px solid var(--border);
+  padding-top: 6px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+.goal-tools button[aria-controls='delivery-options'] > svg {
+  transform: rotate(-90deg);
+}
+.goal-tools button[aria-expanded='true'] > svg {
+  transform: none;
+}
+@container compose (max-width: 420px) {
+  .goal-composer footer button[data-slot],
+  .goal-tools button[data-slot] {
+    padding-inline: 6px;
+    min-height: 36px;
+  }
 }
 .goal-composer .goal-compare-hint,
 .goal-composer .goal-compare-actions p,
@@ -144,9 +157,7 @@
   .goal-composer .comparison-fields .prod-grid {
     grid-template-columns: minmax(0, 1fr);
   }
-  .goal-composer .goal-delivery button svg {
-    display: none;
-  }
+
   .goal-composer .goal-compare-actions button {
     width: 100%;
   }

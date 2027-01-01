@@ -649,7 +649,7 @@ export function TaskList({
                         </small>
                         {t.title}
                         <small>
-                          {t.repo} · {t.source}
+                          {t.repo} · {t.source}{t.outcome === 'paused' && ' · Paused'}
                         </small>
                         {matchLine(t)}
                         {hint(t)}
@@ -782,7 +782,7 @@ export function TaskList({
                               <small className="queue-meta">
                                 {sessionCode(t.id)}
                                 <span className="session-inline-agent"> · {label(t)}</span> ·{' '}
-                                {t.repo} · {t.source}
+                                {t.repo} · {t.source}{t.outcome === 'paused' && ' · Paused'}
                                 {t.folder && ' · ' + t.folder}
                                 {!!t.snooze && t.snooze > Date.now() ? ' · Snoozed' : ''}
                               </small>

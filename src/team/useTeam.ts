@@ -1,3 +1,4 @@
+import type { BoardRooms } from './issueChannels'
 import { mergeTriage } from '../../shared/issueTriage'
 import type { Issue } from '../../shared/board'
 import { silent } from './groupExchange'
@@ -39,6 +40,7 @@ export function useTeam(store: ReturnType<typeof useTasks>) {
   useSteeringReceipts(store.tasks)
   const drafts = useDrafts()
   const [initial] = useState(() => recoverDiscussion(stored<TeamPost[]>('team', []), store.tasks))
+  const [boardRooms, setBoardRooms] = useState<BoardRooms>()
   const [posts, set] = useState<TeamPost[]>(initial.posts)
   const [state, update] = useState<DiscussionState>(initial.state)
   // Async admissions and clicks can race ahead of the next render.
@@ -435,7 +437,12 @@ export function useTeam(store: ReturnType<typeof useTasks>) {
     ...drafts,
     posts,
     post,
+    boardRooms,
     syncTriage(project: string, issues: Issue[]) {
+      setBoardRooms({
+        project,
+        links: issues.flatMap(({ id, ticket }) => (ticket ? [{ id, ticket }] : [])),
+      })
       const next = mergeTriage(latest.current, project, issues)
       if (next !== latest.current) save(next)
     },

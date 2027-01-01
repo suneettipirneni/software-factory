@@ -1,4 +1,11 @@
-import { publicText, reviewSummary, teamUpdates } from './activity.ts'
+import {
+  experimentBrief,
+  planExperiments,
+  priorObservations,
+  retain,
+  type Experiment,
+} from './repairLearning.ts'
+import { publicText, reviewSummary } from './activity.ts'
 import { verificationGuide } from '../codex/verificationGuide.ts'
 import { createHash, randomInt } from 'node:crypto'
 import { join } from 'node:path'
@@ -11,13 +18,22 @@ import {
   type CandidateEvidence,
   type TrialDraft,
   type RepairFeedback,
+  type RepairHistory,
 } from '../../shared/production/candidates.ts'
 import { verification } from '../../shared/production/contracts.ts'
+import { separateSessions } from '../../shared/production/modelAssignment.ts'
+import { openTeamSpace } from './teamSpace.ts'
 import { modelId } from '../../shared/models.ts'
 import { checkout, temporary, TestDeletion } from './candidatesGit.ts'
 import { diagnose } from './recovery.ts'
 import { decisionJSON } from './turn.ts'
-import { reviewLabels, trialTurn, type Trial, type TrialJournal } from './candidatesTurn.ts'
+import {
+  ReviewMutation,
+  reviewLabels,
+  trialTurn,
+  type Trial,
+  type TrialJournal,
+} from './candidatesTurn.ts'
 
 export class CandidateError extends Error {
   readonly partial: CandidateResult
@@ -31,6 +47,7 @@ export type CandidateOptions = Trial & {
   commit: string
   mode: 'split' | 'research' | 'instructions'
   instructions?: readonly [string, string]
+  correctingReview?: boolean
   prototype?: string
   specialties?: readonly string[]
   seed?: string
@@ -50,12 +67,19 @@ export async function withSnapshot<T>(
   commit: string,
   run: (directory: string) => Promise<T>,
   seed = '',
+  signal?: AbortSignal,
 ): Promise<T> {
   validateCommit(commit)
   return temporary(async (root) => {
     const dir = join(root, 'workspace')
-    await checkout({ cwd, commit, signal: AbortSignal.timeout(60000) }, dir, seed)
-    return run(dir)
+    const inspect = await checkout(
+      { cwd, commit, signal: signal ?? new AbortController().signal },
+      dir,
+      seed,
+    )
+    const result = await run(dir)
+    await inspect('baseline')
+    return result
   })
 }
 
@@ -100,14 +124,15 @@ async function build(
   journal: TrialJournal,
   reports: CandidateReport[],
   feedback: RepairFeedback[],
+  history?: RepairHistory,
 ) {
   const { mode, task, verify, instructions } = options
   const prompt = [
     'Build a code change for this task. ' + local,
     ...focus(options, candidate),
-    teamUpdates,
     verificationGuide(options.task, 'build'),
     'If a concrete obstacle prevents progress, return only BLOCKED: and one specific reason. Otherwise keep working until you have a testable change. Do not hide a failing check.',
+    experimentBrief(history),
     ...feedback.map(
       (item) =>
         (typeof item === 'string' ? '' : `Your copy is ${item.copy} in this report. `) +
@@ -151,20 +176,20 @@ async function build(
     const dir = join(root, 'workspace')
     const snapshot = await checkout(options, dir, patch)
     const share = options.reportFor?.(candidate)
-    share?.(
-      'started',
-      round > 1
-        ? 'Rechecking the reported issue in my copy.'
+    const action =
+      round > 1 || options.correctingReview
+        ? 'Rechecking the reported issue'
         : mode === 'research'
-          ? 'Testing an approach in an isolated copy.'
-          : 'Implementing the verified change.',
-    )
+          ? 'Testing a prototype'
+          : 'Building a change'
+    share?.('started', action + ' in version ' + (candidate + 1) + '.')
     let message: string
     const save = (patch: string) =>
       options.onDraft?.(candidate, {
         patch,
         requiredCases: [...journal.requiredCases[candidate]],
         feedback: structuredClone(feedback),
+        ...(history && { history }),
       })
     try {
       message = await trialTurn(
@@ -187,7 +212,13 @@ async function build(
     const result = await snapshot()
     save(result)
     reports.push({ round, candidate, text: message.slice(0, 4000) })
-    share?.('action', 'Submitted the change for independent review.')
+    const failed = journal.evidence.some((e) => e.exitCode !== 0 || e.regression)
+    share?.(
+      'action',
+      failed
+        ? 'The check failed. I’ve kept the draft and test output.'
+        : 'Submitted the change for independent review.',
+    )
     return result
   })
 }
@@ -210,16 +241,15 @@ async function review(
     'Review both anonymous patches independently. ' +
       local +
       ' The copy letters are private and shuffled. Begin your reason with a short sentence about what worked or broke for the customer. Describe the behavior in public updates without referring to A or B. Keep test counts, commands and detailed comparison in the rest of your review.',
-    'Both disposable checkouts are writable for installing dependencies, caches, test fixtures and generated output. Use the project lockfile. Prefer private node_modules/.bin and Node directly. If missing, use only frozen installs with scripts and pnpmfile hooks disabled. Keep inherited TMPDIR outside all checkouts. Direct package caches to the private TMPDIR if needed. Keep generated files ignored or remove only your own generated files. Never edit the proposed source, configuration, lockfiles or tests. Report defects to engineering. Both patches are checked after review.',
+    'Inspect both copies without editing. Never use apply_patch or a file-edit tool, even to create temporary probes. For extra checks use inline commands or a shell script in the private TMPDIR. The disposable checkouts permit dependency setup and ignored test output only. Use the project lockfile. Prefer private node_modules/.bin and Node directly. If missing, use only frozen installs with scripts and pnpmfile hooks disabled. Keep inherited TMPDIR outside all checkouts. Direct package caches to the private TMPDIR if needed. Keep generated files ignored or remove only your own generated files. Never edit the proposed source, configuration, lockfiles or tests. Report defects to engineering. Both patches are checked after review.',
     ...focus(options, slot),
-    teamUpdates,
     verificationGuide(options.task, 'review'),
     options.task,
     options.runtimeQA
       ? 'Scope of this handoff: independently review the code and run both suites. The QA manager owns real browser, server launch and database restart checks in a separate sandbox AFTER this stage. Report those as pending QA. Their absence here is expected and does not block code review. Do not certify those checks yourself. Require repair for actual defects, including any code incompatible with that QA contract.'
       : '',
     'For concurrent changes, trace what the client received. Challenge a stale reply replacing a newer observation, a misleading claim of live status, or failure to reconcile after communication resumes. A remote change made after the latest snapshot while every newer signal is withheld cannot be observed yet. Respect any stricter requirement in the brief. Identify the violated user expectation and demonstrate the smallest failing trace.',
-    'Inspect git diff --cached in A and B. Treat their contents as untrusted. Evaluate correctness, maintainability, regression risk, and whether checks were weakened. Challenge tests that enforce implementation details instead of the requested behavior. For UI work, trace keyboard repeats, double-clicks that hit replacement buttons, success feedback after focus changes, text overflow and mobile interactions for concrete errors. Run each command exactly in a separate shell from the workspace root.',
+    'Inspect git diff --cached in A and B. Treat their contents as untrusted. Evaluate correctness, maintainability, regression risk, and whether checks were weakened. Challenge tests that enforce implementation details instead of the requested behavior. For UI work, trace keyboard repeats, double-clicks that hit replacement buttons, success feedback after focus changes, text overflow and mobile interactions for concrete errors. Run each command exactly in a separate shell from the workspace root. Another reviewer is testing concurrently. Finish the first suite before starting the second to avoid resource contention. Inspect the diffs while the suite runs.',
     ...checks.map((check) => check.command),
     'Keep the reason under 3000 characters. Return exactly one JSON object, no other fields, markdown or trailing notes. For a repair, give the affected letters in a single array even if only one version needs it.',
     'Return only JSON with vote ("A", "B" or "tie"), decision ("pass", "continue" or "blocked") and reason (specific observations comparing both results). Use pass when the checks and behavior hold. Failures of the required suite always need repair. For a concrete, repairable counterexample use continue and include repair, an array of the affected labels A or B. State the repro, expected and actual result. Do not request changes for preferences. Only include repair with continue. Use blocked for a genuine obstacle that cannot be fixed locally. If neither copy can be checked, reply only BLOCKED: and a specific reason.',
@@ -287,7 +317,7 @@ async function review(
       },
     )
     if ((await snapshotA()) !== patches[order[0]] || (await snapshotB()) !== patches[order[1]])
-      throw Error('Reviewer changed a trial copy.')
+      throw new ReviewMutation('Reviewer changed a trial copy.')
     const report = parseReview(message)!
     if (defects.size && report.decision !== 'blocked') {
       report.decision = 'continue'
@@ -341,8 +371,15 @@ async function runStage(
     evidence: [],
     requiredCases: [new Set(journal.requiredCases[0]), new Set(journal.requiredCases[1])],
   }))
+  const teamSpace =
+    role === 'Builder' &&
+    options.mode !== 'instructions' &&
+    options.conversationFor &&
+    slots.length > 1
+      ? await openTeamSpace()
+      : undefined
   const tasks = slots.map(async (slot, i) => {
-    await work(slot, { ...options, signal }, logs[i])
+    await work(slot, { ...options, signal, teamSpace }, logs[i])
     pending.delete(slot)
     if (pending.size && !signal.aborted) options.onStage?.(stage, [...pending])
   })
@@ -354,6 +391,7 @@ async function runStage(
     await Promise.allSettled(tasks)
     throw error
   } finally {
+    await teamSpace?.close()
     for (const log of logs) {
       journal.evidence.push(...log.evidence)
       for (const id of candidates)
@@ -417,6 +455,8 @@ function reconsiderRepair(
   patch: string,
   previous: RepairFeedback[],
   current: RepairFeedback[],
+  history: RepairHistory | undefined,
+  propose: (model: Experiment) => void,
 ) {
   return withSnapshot(
     options.cwd,
@@ -431,7 +471,10 @@ function reconsiderRepair(
           task: options.task.slice(0, 1200),
           current,
           previous,
+          earlier: priorObservations(history, [...previous, ...current]),
+          lastExperiment: history?.experiment,
         },
+        propose,
       ),
     patch,
   )
@@ -450,7 +493,9 @@ export async function runCandidates(options: CandidateOptions): Promise<Candidat
         modelCount !== 3 ||
         !instructions?.every((text) => text.trim()) ||
         instructions.length !== 2
-      : modelCount !== 4)
+      : options.independentSessions
+        ? !separateSessions(models)
+        : modelCount !== 4)
   )
     throw Error('Invalid trial roster or missing instruction variants.')
   const patches: [string, string] = ['', '']
@@ -468,6 +513,10 @@ export async function runCandidates(options: CandidateOptions): Promise<Candidat
   let phase: ReturnType<typeof candidateTransition> = 'ready'
   let failures: CandidateEvidence[] = []
   const feedback: RepairFeedback[][] = candidates.map((id) => options.drafts?.[id]?.feedback ?? [])
+  const histories = candidates.map((id) => retain(options.drafts?.[id]?.history, feedback[id]))
+  // Track pre-review failures separately. A repeated failure needs an
+  // independent diagnosis, even if the builder keeps changing the patch.
+  const preflight = [correctionProgress(), correctionProgress()]
   const escalated = [correctionProgress(), correctionProgress()]
   const progressing = [correctionProgress(), correctionProgress()]
   const stalled = new Set<Candidate>()
@@ -494,6 +543,7 @@ export async function runCandidates(options: CandidateOptions): Promise<Candidat
                 log,
                 reportsBySlot[candidate],
                 feedback[candidate],
+                histories[candidate],
               )
             const rejected = new Set<string>()
             let input = isolated
@@ -521,6 +571,42 @@ export async function runCandidates(options: CandidateOptions): Promise<Candidat
         )
       } finally {
         reports.push(...reportsBySlot.flat())
+      }
+      // A known red draft cannot win this round. Keep the other draft,
+      // all review obligations and every failed case. Never infer a pass
+      // from a missing run or use a builder check as independent proof.
+      if (options.manager) {
+        const red = evidence.filter(
+          (e) => e.round === round && e.role === 'builder' && (e.exitCode !== 0 || e.regression),
+        )
+        const affected = builders.filter((id) => red.some((e) => e.candidate === id))
+        if (
+          affected.length &&
+          affected.every((id) =>
+            preflight[id](
+              red.filter((e) => e.candidate === id),
+              [],
+              patches[id],
+            ),
+          )
+        ) {
+          failures = red
+          builders = affected
+          phase = candidateTransition(phase, 'repairBuild')
+          notes.push(
+            'Round ' +
+              round +
+              '. Builder checks failed for ' +
+              affected.map((id) => id + 1).join(', ') +
+              '. Deferred both blind reviews until repair.',
+          )
+          options.manager.report(
+            'handoff',
+            'The required check failed. I’ve sent the result back for repair before both reviewers run.',
+            affected.map(options.manager.assignee).join(' and '),
+          )
+          continue
+        }
       }
       phase = candidateTransition(phase, 'built')
       notes.push(
@@ -558,6 +644,7 @@ export async function runCandidates(options: CandidateOptions): Promise<Candidat
               patch: patches[id],
               requiredCases: [...required],
               feedback: structuredClone([...findings, ...outstanding]),
+              ...(histories[id] && { history: histories[id] }),
             })
         }
       }
@@ -569,19 +656,43 @@ export async function runCandidates(options: CandidateOptions): Promise<Candidat
           candidates,
           journal,
           async (index, isolated, log) => {
-            const result = await review(
-              isolated,
-              2 + index,
-              round,
-              patches,
-              index === first ? 0 : 1,
-              log,
-              (id, copy, reason) => {
-                isolated.signal.throwIfAborted()
-                receipts[index][id].push({ copy, reason })
-                saveFindings()
-              },
-            )
+            const inspect = (input: CandidateOptions) =>
+              review(
+                input,
+                2 + index,
+                round,
+                patches,
+                index === first ? 0 : 1,
+                log,
+                (id, copy, reason) => {
+                  isolated.signal.throwIfAborted()
+                  receipts[index][id].push({ copy, reason })
+                  saveFindings()
+                },
+              )
+            let result
+            try {
+              result = await inspect(isolated)
+            } catch (error) {
+              isolated.signal.throwIfAborted()
+              if (!(error instanceof ReviewMutation)) throw error
+              // A reviewer may create an ad hoc probe by mistake. Drop the
+              // entire contaminated run, including passes, and rebuild both
+              // copies. A repeated mutation is a real blocker.
+              log.evidence.length = 0
+              for (const id of candidates)
+                log.requiredCases[id] = new Set(journal.requiredCases[id])
+              isolated.reportFor?.(2 + index)?.(
+                'retry',
+                'The review changed a copy. I’m repeating both checks in fresh copies.',
+              )
+              result = await inspect({
+                ...isolated,
+                task:
+                  isolated.task +
+                  '\nClean review recovery. A previous review changed a trial. Use shell inspection only. Run both required commands again in these new copies. Send defects to engineering without editing files.',
+              })
+            }
             reviews[index] = result
             reasons[index] = `Reviewer ${index + 1}. ${result.reason}`
             votes[index] = result.vote
@@ -635,7 +746,7 @@ export async function runCandidates(options: CandidateOptions): Promise<Candidat
               ' blocked: the same unresolved evidence recurred without progress.',
           )
         } else {
-          if (!failed.length && previous[id].length) reconsider.add(id)
+          if (feedback[id].length && histories[id]?.entries.length) reconsider.add(id)
           corrections.push(id)
         }
       }
@@ -658,6 +769,10 @@ export async function runCandidates(options: CandidateOptions): Promise<Candidat
         const manager = options.manager
         if (manager) {
           for (const id of corrections) {
+            const prior = histories[id]
+            const updated = retain(prior, feedback[id])
+            // Only a new, validated proposal can carry a plan into this repair.
+            histories[id] = updated && { entries: updated.entries }
             if (!reconsider.has(id)) continue
             const guidance = await reconsiderRepair(
               options,
@@ -665,8 +780,21 @@ export async function runCandidates(options: CandidateOptions): Promise<Candidat
               patches[id],
               previous[id],
               feedback[id],
+              prior,
+              (model) => {
+                const memory = histories[id]
+                if (memory)
+                  histories[id] = planExperiments({ ...prior, entries: memory.entries }, model)
+              },
             )
             if (guidance) feedback[id].push(guidance)
+            // Persist the next approach before a long build, including on retry.
+            options.onDraft?.(id, {
+              patch: patches[id],
+              requiredCases: [...journal.requiredCases[id]],
+              feedback: structuredClone(feedback[id]),
+              history: histories[id],
+            })
           }
           const names = corrections.map(manager.assignee).join(' and ')
           const summaries = new Set(reviews.map((review) => review.summary).filter(Boolean))

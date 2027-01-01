@@ -1,6 +1,7 @@
+import { bundleWorkspace, mountBundle } from './qaBundle.ts'
 import { startLocalApi, type ApiEvidence } from './localApi.ts'
 import { checkPointerTransfer } from './qaPointer.ts'
-import { checkFocusTransfer, holdEnter } from './qaKeyboard.ts'
+import { checkFocusTransfer, holdKey } from './qaKeyboard.ts'
 import type { QaLayout } from '../../shared/production/contracts.ts'
 import { narrowLayout } from './qaLayout.ts'
 import type { Browser, Frame, Page } from 'playwright-core'
@@ -123,15 +124,16 @@ async function interact(
       } else await page.keyboard.insertText(text)
       return 'type'
     case 'press':
-      if (text === 'HoldEnter') {
-        await holdEnter(page)
-        return 'press HoldEnter'
+      if (text === 'HoldEnter' || text === 'HoldEscape') {
+        await holdKey(page, text === 'HoldEnter' ? 'Enter' : 'Escape')
+        return 'press ' + text
       }
       if (
         ![
           'Enter',
           'Escape',
           'Tab',
+          'Shift+Tab',
           'Backspace',
           'ArrowUp',
           'ArrowDown',
@@ -246,19 +248,25 @@ export async function openQaBrowser(
   onFrame: (frame: QaFrame) => void,
   narrowReview = false,
   server?: string,
+  bundle?: Map<string, Buffer>,
+  onClose?: () => void,
 ): Promise<ReturnType<PreviewService['claim']> & { verifyRestart: () => Promise<boolean> }> {
   signal.throwIfAborted()
+  if (bundle && server) throw Error('Build previews are offline.')
   let phase: 'opening' | 'ready' | 'acting' | 'closed' = 'opening'
   let engine: Browser | undefined
   let api: Awaited<ReturnType<typeof startLocalApi>> | undefined
   let timer: ReturnType<typeof setTimeout>
+  let workspace: ReturnType<typeof bundleWorkspace>
   let reason = 'QA browser closed.'
   function release() {
     if (phase === 'closed') return
     phase = 'closed'
     clearTimeout(timer)
     signal.removeEventListener('abort', release)
+    onClose?.()
     api?.stop()
+    workspace?.close()
     void engine?.close().catch(() => {})
   }
   function closed() {
@@ -285,7 +293,11 @@ export async function openQaBrowser(
     }
     engine = browser
     browser.once('disconnected', release)
-    const size = narrowReview ? { width: 390, height: 844 } : viewport
+    const size = bundle
+      ? { width: narrowReview ? 320 : 1440, height: 800 }
+      : narrowReview
+        ? { width: 390, height: 844 }
+        : viewport
     async function offlineContext() {
       const context = await browser.newContext({
         viewport: size,
@@ -305,7 +317,15 @@ export async function openQaBrowser(
     page.once('crash', release)
     // Create both pages before supplying any app HTML. A separate page
     // prevents resize handlers, app state or diagnostic events leaking into QA.
+    // Factory desks need the same origin and browser context for real
+    // BroadcastChannel events. Reuse the otherwise unused probe page.
     const narrow = await context.newPage()
+    check()
+    workspace = bundle && bundleWorkspace(bundle)
+    if (workspace) {
+      narrow.once('close', release)
+      narrow.once('crash', release)
+    }
     context.on('page', (popup) => {
       if (popup !== page && popup !== narrow) release()
     })
@@ -323,21 +343,23 @@ export async function openQaBrowser(
     let probeApi: typeof api
     const deadline = setTimeout(() => void narrow.close().catch(() => {}), server ? 8000 : 3500)
     try {
-      // The focus probe can submit a form. Keep its data and counts out of the reviewer session.
-      if (server) {
-        probeApi = await startLocalApi(server, html, signal)
-        check()
-        await narrow.exposeFunction('__factoryRequest', probeApi.invoke)
+      if (!bundle) {
+        // The focus probe can submit a form. Keep its data and counts out of the reviewer session.
+        if (server) {
+          probeApi = await startLocalApi(server, html, signal)
+          check()
+          await narrow.exposeFunction('__factoryRequest', probeApi.invoke)
+        }
+        await narrow.setViewportSize({ width: 320, height: viewport.height })
+        const probe = await mount(narrow, source, check, release, probeApi)
+        const measured = await narrowLayout(probe.app)
+        probe.validate()
+        layout = measured
+        crossActivation = await checkFocusTransfer(narrow, probe.app, () =>
+          actionName(probe.app, { action: 'press', text: 'HoldEnter' }, []),
+        )
+        probe.validate()
       }
-      await narrow.setViewportSize({ width: 320, height: viewport.height })
-      const probe = await mount(narrow, source, check, release, probeApi)
-      const measured = await narrowLayout(probe.app)
-      probe.validate()
-      layout = measured
-      crossActivation = await checkFocusTransfer(narrow, probe.app, () =>
-        actionName(probe.app, { action: 'press', text: 'HoldEnter' }, []),
-      )
-      probe.validate()
     } catch {
       // Missing evidence is distinct from a clean result. An aborted lease
       // or sandbox violation still terminates the entire review.
@@ -345,12 +367,14 @@ export async function openQaBrowser(
     } finally {
       probeApi?.stop()
       clearTimeout(deadline)
-      await narrow.close().catch(() => {})
+      if (!workspace) await narrow.close().catch(() => {})
     }
     check()
     async function client(tab: Page, desk: 1 | 2) {
-      const diagnostics = browserDiagnostics(tab, 'about:srcdoc')
-      const mounted = await mount(tab, source, check, release, api)
+      const diagnostics = browserDiagnostics(tab, bundle ? new URL(shell).origin : 'about:srcdoc')
+      const mounted = bundle
+        ? await mountBundle(tab, shell, bundle, check, release, workspace)
+        : await mount(tab, source, check, release, api)
       return { desk, page: tab, diagnostics, ...mounted }
     }
     const primary = await client(page, 1)
@@ -359,9 +383,17 @@ export async function openQaBrowser(
     // Only the backend is shared. A second read can never submit data,
     // reload the first desk or count as an interaction in the QA proof.
     async function switchDesk(target: string) {
-      if (!api || (target !== 'desk 1' && target !== 'desk 2'))
+      if ((!api && !workspace) || (target !== 'desk 1' && target !== 'desk 2'))
         throw Error('That desk is unavailable.')
-      if (target === 'desk 2' && !peer) {
+      if (workspace && target === 'desk 2' && !peer) {
+        try {
+          peer = await client(narrow, 2)
+        } catch (error) {
+          release()
+          throw error
+        }
+      }
+      if (api && target === 'desk 2' && !peer) {
         const other = await offlineContext()
         try {
           const tab = await other.newPage()
@@ -401,7 +433,8 @@ export async function openQaBrowser(
         image: encoded,
         actions: actions.slice(),
         actionCount,
-        ...(api ? { api: { ...api.counts }, desk: active.desk } : {}),
+        ...(api ? { api: { ...api.counts } } : {}),
+        ...(api || workspace ? { desk: active.desk } : {}),
         ...(layout ? { layout } : {}),
         ...(crossActivation ? { crossActivation } : {}),
         ...(pointerTransfer ? { pointerTransfer } : {}),
@@ -466,7 +499,23 @@ export async function openQaBrowser(
                 size.width +
                 ' × ' +
                 size.height +
-                (api ? ' · Desk ' + active.desk : '') +
+                (api || workspace ? ' · Desk ' + active.desk : '') +
+                (bundle
+                  ? '\n' +
+                    (await app.evaluate(
+                      () =>
+                        'Horizontal overflow: ' +
+                        Math.max(0, document.documentElement.scrollWidth - innerWidth) +
+                        'px. Focus: ' +
+                        (document.activeElement?.tagName ?? 'none') +
+                        ' ' +
+                        (document.activeElement?.getAttribute('aria-label') ??
+                          (document.activeElement instanceof HTMLButtonElement
+                            ? document.activeElement.innerText.slice(0, 60)
+                            : document.activeElement?.getAttribute('role')) ??
+                          ''),
+                    ))
+                  : '') +
                 '\nUntrusted preview text:\n' +
                 text.slice(0, 6000) +
                 (choices.length

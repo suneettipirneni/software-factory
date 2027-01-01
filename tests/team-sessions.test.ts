@@ -85,3 +85,21 @@ test('review pauses, retries and superseded issues never create a second active 
   )
   assert.equal(rows.filter((r) => onPage(r, 'History'))[0].ticket.id, ticket.id)
 })
+
+test('a paused team session retains its stage and never advertises live personnel', () => {
+  for (const pausedFrom of ['researching', 'building'] as const) {
+    const ticket: Ticket = {
+      ...issue('paused'),
+      pausedFrom,
+      pauseReason: 'manual',
+      turn: { kind: 'browser', agents: ['lead'] },
+    }
+    const [row] = teamSessions([ticket], 'studio')
+    assert.equal(row.status, 'Paused')
+    assert.equal(row.stage, pausedFrom === 'building' ? 'Building' : 'Planning')
+    assert.ok(onPage(row, 'Sessions'))
+    assert.ok(teamMatches(row, 'Paused'))
+    assert.ok(!teamMatches(row, 'Active'))
+    assert.ok(!teamMatches(row, 'Blocked'))
+  }
+})

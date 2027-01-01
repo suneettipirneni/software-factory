@@ -1,14 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
-import { AppWindow, RotateCcw, LoaderCircle } from 'lucide-react'
-import { Button } from '@/components/ui/button'
-import {
-  Dialog,
-  DialogContent,
-  DialogTitle,
-  DialogTrigger,
-  DialogDescription,
-  DialogHeader,
-} from '@/components/ui/dialog'
+import { LoaderCircle } from 'lucide-react'
+import { ReviewPreview, type PreviewActions } from './ReviewPreview'
 import { request } from '../workspace/storage'
 import { frameSource } from '../../shared/production/preview'
 
@@ -86,38 +78,15 @@ function RunningApp({ ticket, commit }: Target) {
       title="Running app"
       sandbox="allow-scripts allow-forms"
       referrerPolicy="no-referrer"
-      className="h-full w-full rounded-md border bg-white"
+      className="h-full w-full border-0 bg-white"
       srcDoc={state.source}
     />
   )
 }
-export function AppPreview({ ticket, commit }: Target) {
-  const [version, restart] = useState(0)
-  const [open, setOpen] = useState(false)
+export function AppPreview({ ticket, commit, ...actions }: Target & PreviewActions) {
   return (
-    <Dialog open={open} onOpenChange={setOpen}>
-      <DialogTrigger asChild>
-        <Button type="button" variant="outline" size="sm" className="w-fit">
-          <AppWindow />
-          Try app
-        </Button>
-      </DialogTrigger>
-      <DialogContent className="grid-rows-[auto_minmax(0,1fr)] h-[min(92dvh,980px)] sm:max-w-[min(96vw,1320px)]">
-        <DialogHeader className="pr-7">
-          <div className="flex flex-wrap items-center gap-3">
-            <DialogTitle>App preview</DialogTitle>
-            <Button variant="ghost" size="xs" onClick={() => restart((v) => v + 1)}>
-              <RotateCcw />
-              Restart
-            </Button>
-          </div>
-          <DialogDescription>
-            Try this version with sample data for five minutes. Closing or restarting discards this
-            private SQLite database.
-          </DialogDescription>
-        </DialogHeader>
-        {open && <RunningApp key={commit + version} ticket={ticket} commit={commit} />}
-      </DialogContent>
-    </Dialog>
+    <ReviewPreview backend {...actions}>
+      {(version) => <RunningApp key={commit + version} ticket={ticket} commit={commit} />}
+    </ReviewPreview>
   )
 }

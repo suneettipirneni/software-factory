@@ -6,7 +6,7 @@ import { browserTester } from '../../shared/production/staffing.ts'
 import type { Candidate } from '../../shared/production/candidates.ts'
 import { openQaBrowser, type QaFrame } from './browser.ts'
 import { temporary } from './candidatesGit.ts'
-import { isolatedTurn } from './turn.ts'
+import { decisionJSON, isolatedTurn } from './turn.ts'
 
 const viewer = z.strictObject({
   project: z.string(),
@@ -22,6 +22,33 @@ type Session = { id: string; frame: Frame; steps: Step[] }
 // should never copy a screenshot to the journal or to every open tab.
 export function qaSessions(project: string) {
   const sessions = new Map<string, Session>()
+  // Concurrent comparisons never displace the final acceptance recording.
+  const comparisons = new Map<string, Session>()
+  function publish(id: string, run: string, frame: Frame, comparison = false) {
+    const store = comparison ? comparisons : sessions
+    if (!comparison && !sessions.has(run))
+      for (const [key, session] of sessions) if (session.id === id) sessions.delete(key)
+    const steps = store.get(run)?.steps ?? []
+
+    const count = frame.actionCount ?? frame.actions.length
+    const previous = steps.at(-1)
+    // Reads and final refreshes update the current frame without
+    // inventing user interactions. Keep images out of the step list sent to the client.
+    if (previous?.count === count && previous.desk === frame.desk) previous.image = frame.image
+    else
+      steps.push({
+        index: previous ? previous.index + 1 : count,
+        count,
+        desk: frame.desk,
+        label: previous?.count === count ? 'read' : (frame.actions.at(-1) ?? 'Opened preview'),
+        at: Date.now(),
+        image: frame.image,
+      })
+    // Retain a rolling screenshot window without capping the journey.
+    if (steps.length > 33) steps.shift()
+    store.set(run, { id, frame, steps })
+    if (!frame.live) trim()
+  }
   function trim() {
     // One current journey per ticket. Bound the replay cache separately
     // from live viewers so a busy reviewer cannot evict another goal.
@@ -30,43 +57,28 @@ export function qaSessions(project: string) {
   }
   return {
     release(id: string) {
+      for (const [key, session] of comparisons) if (session.id === id) comparisons.delete(key)
       for (const [key, session] of sessions)
         if (session.id === id && session.frame.live) sessions.delete(key)
     },
-    publish(id: string, run: string, frame: Frame) {
-      if (!sessions.has(run))
-        for (const [key, session] of sessions) if (session.id === id) sessions.delete(key)
-      const steps = sessions.get(run)?.steps ?? []
-      const count = frame.actionCount ?? frame.actions.length
-      const previous = steps.at(-1)
-      // Reads and final refreshes update the current frame without
-      // inventing user interactions. Keep images out of the step list sent to the client.
-      if (previous?.count === count && previous.desk === frame.desk) previous.image = frame.image
-      else
-        steps.push({
-          index: previous ? previous.index + 1 : count,
-          count,
-          desk: frame.desk,
-          label: previous?.count === count ? 'read' : (frame.actions.at(-1) ?? 'Opened preview'),
-          at: Date.now(),
-          image: frame.image,
-        })
-      // Retain a rolling screenshot window without capping the journey.
-      if (steps.length > 33) steps.shift()
-      sessions.set(run, { id, frame, steps })
-      if (!frame.live) trim()
+    publish,
+    endComparison(run: string) {
+      comparisons.delete(run)
     },
     read(raw: unknown, ticketFor: (id: string) => Ticket | undefined) {
       const input = viewer.parse(raw)
-      const session = sessions.get(input.run)
+      const session = comparisons.get(input.run) ?? sessions.get(input.run)
       const ticket = input.project === project ? ticketFor(input.id) : undefined
-      const state = ticket?.qaBrowser
+      const state =
+        ticket?.comparisonBrowsers?.find((b) => b.run === input.run) ?? ticket?.qaBrowser
       if (
         !state ||
         state.run !== input.run ||
         session?.id !== input.id ||
         session.frame.candidate !== state.candidate ||
-        (state.live && ticket?.phase !== 'building')
+        (state.live &&
+          ticket?.phase !== 'building' &&
+          !(state.comparison && ticket?.phase === 'researching'))
       )
         throw Error('This QA session is no longer available.')
       const step =
@@ -89,13 +101,29 @@ export function qaSessions(project: string) {
       }
     },
     clear() {
+      comparisons.clear()
       sessions.clear()
     },
   }
 }
 
+// Keep the output contract narrow. The reviewer can always report a blocker or a
+// failed journey. A structurally valid answer alone cannot establish a pass.
+export function journeySchema(repeat?: string) {
+  return {
+    type: 'object',
+    additionalProperties: false,
+    required: ['verdict', 'summary', 'continue', ...(repeat ? ['repeatOf'] : [])],
+    properties: {
+      verdict: { type: 'string', enum: ['passed', 'failed', 'inconclusive'] },
+      summary: { type: 'string', minLength: 5, maxLength: 280 },
+      continue: { type: 'boolean' },
+      ...(repeat ? { repeatOf: { type: 'string', enum: [repeat] } } : {}),
+    },
+  }
+}
 const finding = z.strictObject({
-  continue: z.literal(true).optional(),
+  continue: z.boolean().optional(),
   repeatOf: z.string().max(280).optional(),
   verdict: z.enum(['passed', 'failed', 'inconclusive']),
   summary: z
@@ -128,14 +156,22 @@ export function browserFinding(
     return inconclusive
   const message = items.findLast((item) => item.type === 'agent_message')?.text
   try {
-    const result = finding.parse(JSON.parse(message))
+    const result = finding.parse(decisionJSON(message))
+    if (result.continue && result.verdict !== 'inconclusive') return inconclusive
     if (
-      repeat !== result.repeatOf ||
-      (result.continue && result.verdict !== 'inconclusive') ||
-      (result.verdict === 'passed' &&
-        (!interacted || (repeat !== undefined && !failedControl(repeat, changedControl))))
+      result.verdict === 'passed' &&
+      (!interacted ||
+        repeat !== result.repeatOf ||
+        (repeat !== undefined && !failedControl(repeat, changedControl)))
     )
-      return inconclusive
+      return {
+        verdict: 'inconclusive',
+        continue: true,
+        summary: repeat
+          ? 'Exercise the reported control again and verify its effect on the screen.'
+          : 'Use a control and confirm the screen changes after the action.',
+      } as const
+    if (repeat !== result.repeatOf) return inconclusive
     return {
       verdict: result.verdict,
       summary: result.summary,
@@ -253,6 +289,9 @@ export function interactionProof(repeat?: string, request = '', viewport?: 'desk
 }
 
 export type BrowserRun = {
+  catalog?: readonly import('../../shared/models.ts').ModelChoice[]
+  issuePeople?: import('./issuePeople.ts').IssuePeople
+  profileSkills?: () => import('../../shared/production/training.ts').Skill[] | undefined
   remaining?: string
   server?: string
   cwd: string
@@ -390,7 +429,7 @@ export async function checkJourney(
       run.server
         ? 'The app connects to a real isolated HTTP backend with disposable SQLite state. For shared-state workflows, use factory_browser action read with text "desk 2" to open another independent client on that database. Read with text "desk 1" to return without resetting the first client. Subsequent actions target the visible desk. Change a shared record at desk 2 and compare the original desk after synchronization, including prior success messages, totals and unsaved fields. Confirm a server mutation and its effect, challenge a boundary, and exercise recovery. After a record switch or a competing update, check that old status messages do not contradict the current record, stock or totals. Local-only operation is expected. Use synthetic data only. Prefer an existing sample record if available. If needed, type a local date and time into a focused datetime-local field as YYYY-MM-DDTHH:mm. No external connections are allowed.'
         : 'Only one self-contained index.html is shown. External resources, navigation and persistent storage are disabled.',
-      'Report inconclusive for missing resources or tooling limits. Report failed for a concrete reproducible product defect. For a control failure, begin the summary with the exact short visible name of the failed control in double quotes, then describe the failure. Never include entered values or private data. Report passed only for behavior you exercised. When you have made observable progress and a fresh session can complete the review, return inconclusive with continue:true and the exact remaining step. Omit continue for a blocker or an unavailable tool. Never use it to retry a defect into a pass.',
+      'Report inconclusive for missing resources or tooling limits. Report failed for a concrete reproducible product defect. For a control failure, begin the summary with the exact short visible name of the failed control in double quotes, then describe the failure. Never include entered values or private data. Report passed only for behavior you exercised. When you have made observable progress and a fresh session can complete the review, return inconclusive with continue:true and the exact remaining step. Use continue:false for all other results, including a blocker or unavailable tool. Never use it to retry a defect into a pass.',
       'Return only JSON with verdict ("passed", "failed" or "inconclusive") and summary (one plain sentence under 280 characters describing the actual action and observed result, no Markdown).',
       JSON.stringify({
         openingLayout: ticket.qaBrowser?.layout,
@@ -403,7 +442,19 @@ export async function checkJourney(
     // The browser gets the selected immutable document. The Codex session
     // gets an empty, read-only directory, separate from both candidates.
     const events = await temporary((dir) =>
-      isolatedTurn({ ...run, browser: tool }, dir, 'read-only', model, prompt),
+      isolatedTurn(
+        {
+          ...run,
+          person: specialist,
+          fixedModel: true,
+          browser: tool,
+          outputSchema: journeySchema(repeat),
+        },
+        dir,
+        'read-only',
+        model,
+        prompt,
+      ),
     )
     run.check()
     // A model may miss the intermediate state in the final screenshot.
@@ -419,6 +470,7 @@ export async function checkJourney(
     if (run.server && result.verdict === 'passed' && (!last?.api?.reads || !last.api.writes))
       return {
         verdict: 'inconclusive',
+        continue: true,
         summary: 'QA needs a successful read and a saved change from the running server.',
       } as const
     if (
@@ -427,7 +479,11 @@ export async function checkJourney(
       new Set(last?.actions.filter((a) => !a.startsWith('hover') && !a.startsWith('scroll'))).size <
         2
     )
-      return inconclusive
+      return {
+        verdict: 'inconclusive',
+        continue: true,
+        summary: 'Use two distinct controls on the phone layout and verify the resulting change.',
+      } as const
     if (ticket.restartRequired && !narrow && run.server && result.verdict === 'passed') {
       const share = reporter(ticket, signal, 'QA', ticket.crew?.quality, 'QA')
       share('action', 'Restarting the server on the same database and checking the saved state.')

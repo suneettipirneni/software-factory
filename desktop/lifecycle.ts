@@ -44,6 +44,7 @@ export function desktopLifecycle(io: Dependencies) {
 
   async function switchTo(initial?: Folder) {
     const previous = phase
+    let drained = false
     let candidate: Workspace | undefined
     phase = 'choosing'
     try {
@@ -61,6 +62,7 @@ export function desktopLifecycle(io: Dependencies) {
       if (current) {
         phase = 'switching'
         await current.drain()
+        drained = true
         if (exit) return
       }
       const old = current
@@ -70,6 +72,7 @@ export function desktopLifecycle(io: Dependencies) {
       phase = 'active'
       old?.dispose()
     } catch (error) {
+      if (drained && previous === 'active' && !exit) current?.show()
       io.report(error)
     } finally {
       if (phase !== 'active') phase = previous
@@ -145,6 +148,7 @@ export function desktopLifecycle(io: Dependencies) {
         commit()
       } catch (error) {
         phase = 'active'
+        if (!exit) current?.show()
         failure = error
         return
       }

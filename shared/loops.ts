@@ -220,6 +220,7 @@ export type FileGuard =
 
 export type Duty = { text: string; checks: number[] }
 export type Goal = GoalInput & {
+  shutdownPause?: { job?: string }
   projectSkills?: import('./production/contracts.ts').Skills
   proofPolicy?: 'independent-v1'
   assignmentPolicy?: 'slots-v1'

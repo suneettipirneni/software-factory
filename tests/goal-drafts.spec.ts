@@ -18,6 +18,7 @@ async function prepare(p: Page) {
   await p.goto('/')
   await nav(p)
   await button(p, 'New goal').click()
+  await p.getByRole('button', { name: 'Delivery options' }).click()
   await p.getByRole('button', { name: 'Use standard delivery' }).click()
   await p.getByLabel('Goal title').fill('Edge cases')
   await p.getByLabel('Desired result').fill('Check the checkout.')
@@ -91,6 +92,7 @@ test('a pre-admission disconnect restores the same request and Team excerpt afte
     if (text === 'Check fees') await button(page, 'Reply').click()
   }
   await button(page, 'Plan goal').first().click()
+  await page.getByRole('button', { name: 'Delivery options' }).click()
   await page.getByRole('button', { name: 'Use standard delivery' }).click()
   await page.getByLabel('Goal title').fill('Check fees')
   await page.getByLabel('Desired result').fill('Validate totals')
@@ -105,6 +107,7 @@ test('a pre-admission disconnect restores the same request and Team excerpt afte
   await expect(button(page, 'Edit Check fees')).toBeVisible()
   await shot(page, 'restored-draft')
   await button(page, 'Edit Check fees').click()
+  await page.getByRole('button', { name: 'Delivery options' }).click()
   await expect(page.getByRole('switch', { name: /Allow Builder/ })).toBeChecked()
   await expect(page.getByRole('switch', { name: 'Review Builder handoffs' })).toBeChecked()
   await page.getByRole('button', { name: /#general/ }).click()

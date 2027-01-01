@@ -97,14 +97,6 @@
   font-size: 13px;
   margin-top: 4px;
 }
-.production select {
-  height: 32px;
-  padding-inline: 8px;
-  background: var(--muted);
-  border-radius: var(--work-radius);
-  border: 1px solid var(--input);
-  width: 100%;
-}
 .production textarea {
   max-height: 240px;
   resize: vertical;

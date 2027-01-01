@@ -171,7 +171,7 @@ const knownStacks = new Set([...Object.values(packages), ...Object.values(manife
 
 // Inspect only small regular manifests at the checkout root. No imports,
 // package manager calls, script execution, or dependency names in the journal.
-function manifest(cwd: string, name: string) {
+export function manifest(cwd: string, name: string) {
   const file = join(cwd, name)
   let fd
   try {
@@ -214,7 +214,7 @@ export function suggestedCheck(cwd: string) {
   return 'node --test'
 }
 
-function detectStack(cwd: string) {
+export function detectStack(cwd: string) {
   const stack: string[] = []
   const pkg = manifest(cwd, 'package.json')
   if (pkg) {

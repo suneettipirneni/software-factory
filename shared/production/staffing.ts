@@ -1,4 +1,5 @@
 import { installed, type Skill } from './training.ts'
+import { runtime } from '../models.ts'
 import { z } from 'zod'
 import { agentRole, roles } from '../pipelines.ts'
 import type { RecordItem } from '../contracts.ts'
@@ -6,6 +7,7 @@ import type { RecordItem } from '../contracts.ts'
 const id = z.string().min(1).max(200)
 export const specialist = z.strictObject({
   id,
+  ...runtime.partial().shape,
   name: z.string().trim().min(1).max(120),
   jobTitle: z.string().trim().min(1).max(60).optional(),
   role: z.enum(roles),
@@ -56,6 +58,8 @@ export function staffingTerms(input: string) {
     add('react css browser accessibility playwright ux web')
   if (/\b(api|database|backend|endpoint|service)\b/i.test(input))
     add('sql api node integration architecture')
+  if (/\b(electron|tauri|desktop app|desktop application|desktop client)\b/i.test(input))
+    add('packaging window lifecycle')
   if (/\b(mobile|ios|iphone|android|swiftui|kotlin|react native)\b/i.test(input))
     add('mobile ios swiftui android native kotlin')
   if (/\b(deployments?|infrastructure|docker|platform|devops|kubernetes|cloud)\b/i.test(input))
@@ -89,6 +93,8 @@ export function staffedProfile(agent: RecordItem, skills?: Skill[]) {
     id: agent.id,
     name: agent.name,
     jobTitle: agent.jobTitle,
+    ...(agent.model && { model: agent.model }),
+    ...(agent.effort && { effort: agent.effort }),
     role: agentRole(agent),
     expertise: [...new Set([...lessons.map((s) => s.name), ...(agent.expertise ?? [])])].slice(
       0,
