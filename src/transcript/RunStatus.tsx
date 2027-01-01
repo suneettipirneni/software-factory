@@ -47,7 +47,15 @@ export function RunStatus({ task }: { task: Task }) {
       stopped: ['Run stopped', CircleAlert],
       interrupted: ['Run interrupted', CircleAlert],
     } as const
-    const [title, Icon] = gap ? (['Verification needed', CircleAlert] as const) : states[phase]
+    const review = task.entries.at(-1)?.sessionReview
+    const [title, Icon] =
+      review === 'stalled'
+        ? (['Review stalled', CircleAlert] as const)
+        : review === 'blocked' && !gap
+          ? (['Review blocked', CircleAlert] as const)
+          : gap
+            ? (['Verification needed', CircleAlert] as const)
+            : states[phase]
     if (task.source === 'Codex' && (phase === 'review' || phase === 'completed')) {
       const { plan, completed, checks, files } = runSummary(task)
       if (plan.length || files.length || checks)
@@ -120,6 +128,13 @@ export function RunStatus({ task }: { task: Task }) {
   const activity = currentWork(task)
   const { label, note, elapsed, age } = activity
   const entries = task.entries.slice(task.base || 0)
+  const reviewing = entries.findLast((e) => e.sessionReview)?.sessionReview
+  const progress =
+    reviewing === 'reviewing'
+      ? 'Independent review'
+      : reviewing === 'correcting'
+        ? 'Correcting findings'
+        : undefined
   const commands = entries.filter((e) => e.kind === 'tool')
   const last = commands.at(-1)
   const tests = commands.filter((e) => isTestCommand(e.text))
@@ -155,7 +170,7 @@ export function RunStatus({ task }: { task: Task }) {
               <Stage />
             </TraceIcon>
             <TraceTitle>
-              {activeStep?.step || (task.stage === 'Review' ? 'Watching' : task.stage)}
+              {progress || activeStep?.step || (task.stage === 'Review' ? 'Watching' : task.stage)}
             </TraceTitle>
             <TraceDescription>
               {plan.length

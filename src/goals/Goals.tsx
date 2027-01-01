@@ -1,3 +1,4 @@
+import { latestWorkNote } from '../../shared/teamUpdate'
 import { CopyGoalLink } from './CopyGoalLink'
 import { useProjectWork, ProjectError } from '../production/ProjectWork'
 import { deliveries } from './deliveryList'
@@ -497,7 +498,7 @@ export function Goals({
                     const answer = answerFor(goal, s)
                     const unsuccessful = state === 'revise' || state === 'interrupted'
                     const plan = s.planning === 'ready' ? parseIntent(s.summary) : undefined
-                    const handoff = s.teamUpdates?.at(-1)
+                    const handoff = latestWorkNote(s.teamUpdates)
                     return (
                       <TraceCollapsible key={s.job} defaultOpen={!i && !decision}>
                         <TraceCollapsibleTrigger>

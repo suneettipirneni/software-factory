@@ -105,6 +105,7 @@ export type PreviewGrant = z.infer<typeof previewGrant>
 export const startRequest = z
   .object({
     prompt: z.string().trim().min(1).max(promptLimit),
+    retryReview: z.literal(true).optional(),
     origin: noticeOrigin.optional(),
     session: launchContext.optional(),
     queueId: z.number().int().optional(),
@@ -248,9 +249,14 @@ export const task = z
       z
         .object({
           kind: z.enum(['user', 'assistant', 'tool', 'diff', 'status']),
+          sessionReview: z
+            .enum(['reviewing', 'correcting', 'passed', 'blocked', 'stalled', 'failed', 'stopped'])
+            .optional(),
+          reviewRetry: z.boolean().optional(),
           verificationGap: verificationGap.optional(),
           artifact: artifact.optional(),
           teamUpdate: teamUpdate.optional(),
+          previousHuman: z.strictObject({ job: z.uuid(), note: z.uuid() }).optional(),
           previousResult: z
             .strictObject({
               job: z.uuid(),
@@ -372,7 +378,7 @@ export const teamDraft = z
     quoted: quotedReply.optional(),
     parent: z.string().optional(),
     body: z.string().max(9000),
-    answerTo: teamUpdate.extend({ kind: z.literal('blocker') }).optional(),
+    answerTo: teamUpdate.safeExtend({ kind: z.literal('blocker') }).optional(),
     locations: z.array(z.string().min(1).max(450)).max(12).optional(),
     updated: z.number().int().nonnegative(),
   })

@@ -18,10 +18,9 @@ export function UnreadMenu({
   open: (post: Update) => void
 }) {
   const [phase, dispatch] = useReducer(previewExchange, 'closed')
-  const messages = inbox.unread
-    .filter((p) => p.repo === inbox.repo && p.channel === channel)
-    .reverse()
-  const count = messages.length
+  const unread = inbox.channelUnread.get(channel) ?? []
+  const count = unread.length
+  const messages = phase === 'reading' ? unread.toReversed() : []
   return (
     <Popover
       modal

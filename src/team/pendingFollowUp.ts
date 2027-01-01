@@ -1,3 +1,4 @@
+import { quietAnswer } from './discussion.ts'
 import type { TeamPost, RecordItem } from '../../shared/contracts.ts'
 import type { Task } from '../tasks/types.ts'
 import type { DiscussionTurn, Plan } from './discussion.ts'
@@ -88,8 +89,10 @@ export function resolveFollowUp(
     return reject()
   const { parents } = discussionLinks(root.repo, posts, tasks)
   const pair = [...parents].find(([answer]) => answer.task === task.id)
-  if (!pair) return reject()
-  const [answer, question] = pair
+  const original = posts.filter((p) => p.repo === root.repo && p.id === task.handoff?.discussion)
+  const quiet = !pair && original.length === 1 && quietAnswer(original[0], task)
+  if (!pair && !quiet) return reject()
+  const [answer, question] = pair ?? [undefined, original[0]]
   if (
     (question.parent ?? question.id) !== thread.parent ||
     question.id !== (thread.focus ?? thread.parent) ||
@@ -115,6 +118,8 @@ export function resolveFollowUp(
     )
       return reject()
   }
+  // Preserve only the selected human context when there is no text to quote.
+  if (!answer) return { ...turn, after: undefined }
   const quote = quoteReply(answer)
   if (root.quoted && !matchesQuote(answer, root.quoted)) return reject()
   const context = threadContext(

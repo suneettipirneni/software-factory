@@ -62,7 +62,7 @@ test(
       }
       hydrate().then(()=>{
         if(!localStorage.getItem('test.tasks')){persist('pipelines',pipelines);persist('library',legacyLibrary())}
-        createRoot(document.getElementById('root')).render(<StrictMode><ProjectWork.Provider value={{desk:{phase:'ready'},decisions:[]}}><BoardProvider agents={[]} active={false} chat={true} openBoard={()=>{}} discuss={()=>{}}><Fixture/></BoardProvider></ProjectWork.Provider></StrictMode>)
+        createRoot(document.getElementById('root')).render(<StrictMode><ProjectWork.Provider value={{desk:{phase:'ready'},decisions:[],linkScope:repo=>repo}}><BoardProvider agents={[]} active={false} chat={true} openBoard={()=>{}} discuss={()=>{}}><Fixture/></BoardProvider></ProjectWork.Provider></StrictMode>)
       })
     `,
       },

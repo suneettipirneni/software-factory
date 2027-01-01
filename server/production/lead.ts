@@ -114,6 +114,7 @@ export async function lead(
   signal: AbortSignal,
   progress: (text: string) => void,
   seed?: string,
+  lifecycle?: string,
 ) {
   const share = reporter(ticket, signal, 'Research', ticket.crew?.lead, 'Lead')
   const seen = new Set<string>()
@@ -155,6 +156,7 @@ export async function lead(
             : '',
           taskBrief(ticket),
           advice(cwd, ticket.claim),
+          ...(lifecycle ? [lifecycle] : []),
           gap
             ? 'Your last plan was incomplete. Supply the exact command on its own line under Proof and cite a fresh literal observation. Missing: ' +
               gap

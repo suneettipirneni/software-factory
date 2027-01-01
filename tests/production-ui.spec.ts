@@ -248,7 +248,9 @@ test.describe('Production on a temporary Git project', () => {
     await button('#iss-1').click()
     await expect(panel).toContainText('Both drafts saved')
     await expect(panel).toContainText('Wait for capacity to become available')
-    await expect(button('Resume verification')).toBeEnabled()
+    await expect(
+      page.getByRole('button', { name: /^Resume verification · ISS-1 · / }),
+    ).toBeEnabled()
     await expect(button('Approve & merge')).toHaveCount(0)
     await expect(page.locator('body')).not.toContainText('synthetic-private-diagnostic')
     await page.screenshot({ path: info.outputPath('runner.png') })

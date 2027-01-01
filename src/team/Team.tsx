@@ -17,6 +17,7 @@ import { ProjectError, useProjectWork } from '../production/ProjectWork'
 import { ChatGoal, useChatGoal } from './ChatGoal'
 import { confirmation, stopRequest } from '../../shared/production/confirmation'
 import { confirmedGoal, goalOffer, retryOffer } from './goalRequest'
+import { Reactions } from './Reactions'
 import { ActivityControls, WorkMessageRow } from './WorkMessageRow'
 import {
   workLabel,
@@ -77,6 +78,7 @@ import { GitHubSource } from './GitHubSource'
 import { BranchSource } from './BranchSource'
 import { UnreadMenu } from './UnreadMenu'
 import { ChannelReadMarker } from './ChannelReadMarker'
+import { ChannelHistoryRows } from './ChannelHistoryRows'
 import { ThreadReadMarker } from './ThreadReadMarker'
 import { GoalComposer } from '../goals/GoalComposer'
 import { currentSource, threadSelection, type ThreadSelection } from '../goals/teamBrief'
@@ -103,7 +105,7 @@ import { TeamKnowledge } from './TeamKnowledge'
 import { canReference, referenceDraft, type ReferenceDraft } from './knowledgeDraft'
 import { Decision } from './Decision'
 import { Portrait } from '../workspace/Crew'
-import { Fragment, useLayoutEffect, useRef, useState } from 'react'
+import { Fragment, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import {
   BookPlus,
@@ -231,7 +233,10 @@ export function Team({
   const posts = inbox.rows
   const waiting = waitingRequests(repo, posts, inbox.actions, control.goals)
   const requests = new Map(waiting.map((item) => [item.post, item.kind]))
-  const pendingItems = pendingReplies(repo, posts, team.queued)
+  const pendingItems = useMemo(
+    () => pendingReplies(repo, posts, team.queued),
+    [repo, posts, team.queued],
+  )
   const pendingRequest = inbox.comparisons.requests[0]
   const channel = inbox.location?.channel ?? live?.root.channel ?? 'general'
   const parent = inbox.location?.parent
@@ -426,7 +431,7 @@ export function Team({
   const privateChat = dm.phase !== 'channel'
   const person = 'agent' in dm ? dm.agent : undefined
   const [lead, assign] = useState<string>()
-  const scope = posts.filter((p) => p.channel === channel)
+  const scope = useMemo(() => posts.filter((p) => p.channel === channel), [posts, channel])
   const handoffs = goalMessages(repo, channel === 'goals' ? posts : [])
   const repliesByParent = channelReplies(scope, handoffs.receipts, inbox.relays.echoes)
   for (const [id, replies] of repliesByParent)
@@ -472,7 +477,7 @@ export function Team({
       : undefined
   const direct = checkout ? steerTargets(open, scope) : []
   const steering = useThreadSteering(key, open, direct, scope, rowDraft, team.addressDraft)
-  const chat = projectChat(repo, posts, open)
+  const chat = useMemo(() => projectChat(repo, posts, open), [repo, posts, open])
   const waitingForAnswer =
     open &&
     !privateChat &&
@@ -769,7 +774,7 @@ export function Team({
               : channelReply(repo, channel, agents, context ?? followContext, relays.recipients)
           : undefined))
   const shift = shiftMessages(chat.live, posts, inbox.actions)
-  const timeline =
+  const baseTimeline =
     channel === 'general' && !parent && !pinned
       ? [...scope, ...chat.mirrors].sort((a, b) => a.created - b.created)
       : chat.threadNotes.size
@@ -777,6 +782,10 @@ export function Team({
             (a, b) => a.created - b.created,
           )
         : scope
+  const asides = inbox.human.messages.filter((p) => p.channel === channel)
+  const timeline = asides.length
+    ? [...baseTimeline, ...asides].sort((a, b) => a.created - b.created)
+    : baseTimeline
   const [revision, followRevision] = useState<{ key: string; job: string }>()
   function recordGuidance(text: string, job?: string) {
     if (job) followRevision({ key, job })
@@ -795,8 +804,10 @@ export function Team({
     !checkout || pinned
       ? timeline
       : channelTimeline(timeline, comparisons, search ? 'search' : activityFilter)
+  const query = search.toLowerCase()
   const visible = messages.filter(
     (p) =>
+      !relays.echoes.has(p) &&
       (search || pinned || !handoffs.receipts.has(p)) &&
       ((search && !relays.echoes.has(p)) ||
         pinned ||
@@ -805,23 +816,24 @@ export function Team({
       !(privateChat && p.author === 'Factory' && p.body === 'Discussion finished after 1 turns.') &&
       (!open || p.id === parent || p.parent === parent || chat.threadNotes.has(p)) &&
       (!pinned || p.pinned) &&
-      [
-        p.body,
-        p.sessionResult,
-        ...('activity' in p ? [p.activity.role, p.activity.stage] : []),
-        ...(comparisons.get(p)?.map((link) => link.ticket.title + ' ' + link.label) ?? []),
-        p.author,
-        p.ci?.name,
-        p.ci?.repo,
-        p.github?.title,
-        p.github?.repo,
-        p.finding?.priority,
-        p.finding?.owner,
-        p.finding?.resolution,
-      ]
-        .join(' ')
-        .toLowerCase()
-        .includes(search.toLowerCase()),
+      (!query ||
+        [
+          p.body,
+          p.sessionResult,
+          ...('activity' in p ? [p.activity.role, p.activity.stage] : []),
+          ...(comparisons.get(p)?.map((link) => link.ticket.title + ' ' + link.label) ?? []),
+          p.author,
+          p.ci?.name,
+          p.ci?.repo,
+          p.github?.title,
+          p.github?.repo,
+          p.finding?.priority,
+          p.finding?.owner,
+          p.finding?.resolution,
+        ]
+          .join(' ')
+          .toLowerCase()
+          .includes(query)),
   )
   // Old journal timestamps can put a finding before its session. Anchor
   // the thread without changing reply order or restoring a filtered root.
@@ -835,6 +847,13 @@ export function Team({
   const stream =
     current &&
     team.stream &&
+    !current.entries.some(
+      (e) =>
+        e.teamUpdate?.human &&
+        e.teamUpdate.job === current.job &&
+        e.teamUpdate.replyTo === live?.root.id &&
+        e.teamUpdate.body === team.stream,
+    ) &&
     !visible.some(
       (p) =>
         p.task === current.id &&
@@ -878,7 +897,11 @@ export function Team({
   const liveInline =
     live &&
     (live.turns === 0
-      ? lastVisible?.id === live.root.id
+      ? lastVisible?.id === live.root.id ||
+        (lastVisible?.reply?.type === 'note' &&
+          !!lastVisible.reply.update.human &&
+          lastVisible.reply.update.job === live.job &&
+          lastVisible.reply.update.replyTo === live.root.id)
       : isGroup(live) && lastVisible?.parent === live.root.id && relays.inline.has(lastVisible))
   // The stored parent still controls navigation, follow-up routing and receipts.
   // An uninterrupted conversation only needs the ordinary message gutter.
@@ -887,6 +910,17 @@ export function Team({
     const previous = visible[index - 1]
     if (filtered || !post || !previous || post.channel !== channel || previous.channel !== channel)
       return false
+    const aside = previous.reply?.type === 'note' && previous.reply.update
+    if (
+      aside &&
+      aside.human &&
+      aside.kind === 'social' &&
+      previous.author === post.author &&
+      post.task === aside.source &&
+      post.id === 'discussion-' + aside.replyTo + '-' + aside.job &&
+      relays.parents.get(post)?.id === aside.replyTo
+    )
+      return true
     if (relays.parents.get(post) === previous)
       return previous.author === 'You' || relays.inline.has(post)
     return post.author === 'You' && !!post.quoted && matchesQuote(previous, post.quoted)
@@ -1201,8 +1235,23 @@ export function Team({
         prior.activity.agent === p.activity.agent &&
         prior.activity.stage === p.activity.stage &&
         !p.activity.to &&
+        !p.original &&
+        !prior.original &&
         p.created - prior.created < 60000
-      return <WorkMessageRow key={p.id} message={p} links={workLinks} consecutive={consecutive} />
+      return (
+        <WorkMessageRow
+          adjacent={
+            !!prior &&
+            'activity' in prior &&
+            prior.ticket.id === p.ticket.id &&
+            prior.activity === p.original
+          }
+          key={p.id}
+          message={p}
+          links={workLinks}
+          consecutive={consecutive}
+        />
+      )
     }
     if (p === issueRoom?.anchor)
       return (
@@ -1258,7 +1307,8 @@ export function Team({
       !filtered && !mirror && prior && prior.channel === p.channel && prior.repo === p.repo
     const showQuote = p.quoted && !(adjacent && matchesQuote(prior, p.quoted))
     const inline = !mirror && inlineExchange(index)
-    const nested = !!p.parent && !privateChat && !mirror && !inline
+    const social = p.reply?.type === 'note' && p.reply.state === 'conversation'
+    const nested = !!p.parent && !privateChat && !mirror && !inline && !social
     const linked = nested && !filtered && (prior?.id === p.parent || prior?.parent === p.parent)
     const branch = {
       'data-branch': nested ? (linked ? 'joined' : 'detached') : undefined,
@@ -1382,15 +1432,7 @@ export function Team({
                 {date.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}
               </time>
               {!p.parent && (
-                <Button
-                  size="icon-xs"
-                  variant="ghost"
-                  aria-pressed={!!thread}
-                  title={thread ? 'Unfollow thread' : 'Follow thread'}
-                  onClick={() => inbox.follow(p, !thread)}
-                >
-                  {thread ? <BellRing /> : <Bell />}
-                </Button>
+                <FollowThread following={!!thread} change={(enabled) => inbox.follow(p, enabled)} />
               )}
               {!open && (
                 <Button
@@ -1428,11 +1470,14 @@ export function Team({
       : exchange?.[0].channelMode === 'group' &&
         original &&
         pool.find((a) => a.id === relays.recipients.get(p.id) && a.name === p.author)?.jobTitle
-    const quote = inline
-      ? undefined
-      : (chat.quotes.get(p) ??
-        relays.quotes.get(p) ??
-        (adjacent && prior === original ? undefined : original))
+    const humanAside = p.reply?.type === 'note' && p.reply.update.human ? p.reply.update : undefined
+    const quote = humanAside
+      ? scope.find((row) => row.id === humanAside.replyTo && row !== prior)
+      : inline || social
+        ? undefined
+        : (chat.quotes.get(p) ??
+          relays.quotes.get(p) ??
+          (adjacent && prior === original ? undefined : original))
     const timestamp = new Date(p.created)
     const replies = repliesByParent.get(p.id) ?? []
     const noteCount = replies.filter((row) => relays.supporting.has(row)).length
@@ -1448,7 +1493,7 @@ export function Team({
     const directReply = !!exchange && prior === quote && p.reply?.type === 'note'
     const answers = chat.answers.get(p)
     const nextIsAnswer = !open && answers?.length === 1 && answers[0] === visible[index + 1]
-    const preview = exchange && (
+    const preview = !social && exchange && (
       <ExchangePreview
         key={JSON.stringify([repo, p.parent, p.id, exchange[0].id])}
         rows={exchange}
@@ -1513,7 +1558,7 @@ export function Team({
                     {taskRole(task)}
                   </span>
                 )
-              ) : p.reply ? (
+              ) : social ? null : p.reply ? (
                 <Badge
                   variant="secondary"
                   data-note={p.reply.type === 'note' ? p.reply.update.kind : p.reply.type}
@@ -1600,242 +1645,249 @@ export function Team({
               {p.pinned && <Pin size={12} aria-label="Pinned" />}
               {p.reaction && <ThumbsUp size={12} aria-label="Acknowledged" />}
             </div>
-            <div className="team-row-actions" data-compact={compact || undefined}>
-              <MessageActions compact={menu}>
-                {discussion && task && inline && (
-                  <Button
-                    variant="ghost"
-                    size="icon-xs"
-                    title={'Open transcript for ' + p.author}
-                    onClick={() => show(task, 'Transcript', p)}
-                  >
-                    <FileCode2 />
-                    <span className="team-action-label">
-                      Open transcript {sessionCode(task.id)}
-                    </span>
-                  </Button>
-                )}
-                {open &&
-                  !mirror &&
-                  !privateChat &&
-                  p.parent === parent &&
-                  p.body.trim() &&
-                  !rowDraft?.answerTo && (
+            {!humanAside && (
+              <div className="team-row-actions" data-compact={compact || undefined}>
+                <MessageActions compact={menu}>
+                  {discussion && task && inline && (
                     <Button
                       variant="ghost"
                       size="icon-xs"
-                      title="Reply to this message"
-                      disabled={!!pending}
-                      onClick={() => {
-                        const quote = quoteReply(p)
-                        if (rowDraft) {
-                          if (!team.editDraft(destination, draft, undefined, quote)) return
-                        } else selectReply({ location: inbox.location, quote })
-                        requestAnimationFrame(() =>
-                          composer.current?.focus({ preventScroll: true }),
-                        )
-                      }}
+                      title={'Open transcript for ' + p.author}
+                      onClick={() => show(task, 'Transcript', p)}
                     >
-                      <CornerDownRight />
-                      <span className="team-action-label">Reply to this message</span>
+                      <FileCode2 />
+                      <span className="team-action-label">Open {sessionCode(task.id)}</span>
                     </Button>
                   )}
-                {recipient && (
-                  <Button
-                    variant="ghost"
-                    size="icon-xs"
-                    title={'Ask ' + p.author + ' about this update'}
-                    onClick={() => {
-                      const dest = { repo, channel: directChannel(recipient) }
-                      const old = team.drafts.find((d) => d.id === draftId(dest))
-                      if (
-                        old ||
-                        !team.editDraft(
-                          dest,
-                          '> ' + p.body.split(/[\r\n\u2028\u2029]+/).join('\n> ') + '\n\n',
-                        )
-                      ) {
-                        toast.info('Kept your existing conversation draft.')
-                      }
-                      navigate(dest.channel)
-                      requestAnimationFrame(() => composer.current?.focus())
-                    }}
-                  >
-                    <MessagesSquare />
-                    <span className="team-action-label">Ask {p.author} about this update</span>
-                  </Button>
-                )}
-                {mirror && task && (
-                  <Button
-                    variant="ghost"
-                    size="icon-xs"
-                    title="Open transcript"
-                    onClick={() => show(task, 'Transcript', p.reply || discussion ? p : undefined)}
-                  >
-                    <FileCode2 />
-                    <span className="team-action-label">Transcript {sessionCode(task.id)}</span>
-                  </Button>
-                )}
-                {!automated && (
-                  <Button
-                    title={p.pinned ? 'Unpin message' : 'Pin message'}
-                    variant="ghost"
-                    size="icon-xs"
-                    aria-pressed={!!p.pinned}
-                    onClick={() => team.change(p, { pinned: !p.pinned })}
-                  >
-                    <Pin />
-                    <span className="team-action-label">{p.pinned ? 'Unpin' : 'Pin'}</span>
-                  </Button>
-                )}
-                {!automated && (
-                  <Button
-                    size="xs"
-                    variant="ghost"
-                    className="team-reaction"
-                    title="Acknowledge"
-                    aria-pressed={!!p.reaction}
-                    onClick={() => team.change(p, { reaction: !p.reaction })}
-                  >
-                    <ThumbsUp />
-                    <span className="team-action-label">
-                      {p.reaction ? 'Acknowledged' : 'Acknowledge'}
-                    </span>
-                  </Button>
-                )}
-                {!automated && !!eligible.length && (
-                  <Button
-                    size="xs"
-                    variant="ghost"
-                    title="Create acceptance check"
-                    onClick={() => review(p)}
-                  >
-                    <ClipboardCheck />
-                    <span className="team-action-label">Check</span>
-                  </Button>
-                )}
-                <Button
-                  size="xs"
-                  variant="ghost"
-                  title="Delegate with thread context"
-                  onClick={() => {
-                    try {
-                      start(delegate(p, posts, team.posts))
-                    } catch {
-                      toast.error('Reopen the original Team message before delegating.')
-                    }
-                  }}
-                >
-                  <ArrowUpRight />
-                  <span className="team-action-label">Delegate</span>
-                </Button>
-                {!privateChat &&
-                  checkout &&
-                  !automated &&
-                  !p.parent &&
-                  !saved &&
-                  p.author === 'You' &&
-                  savedRoots.has(p.id) && (
+                  {open &&
+                    !mirror &&
+                    !privateChat &&
+                    p.parent === parent &&
+                    p.body.trim() &&
+                    !rowDraft?.answerTo && (
+                      <Button
+                        variant="ghost"
+                        size="icon-xs"
+                        title="Reply to this message"
+                        disabled={!!pending}
+                        onClick={() => {
+                          const quote = quoteReply(p)
+                          if (rowDraft) {
+                            if (!team.editDraft(destination, draft, undefined, quote)) return
+                          } else selectReply({ location: inbox.location, quote })
+                          requestAnimationFrame(() =>
+                            composer.current?.focus({ preventScroll: true }),
+                          )
+                        }}
+                      >
+                        <CornerDownRight />
+                        <span className="team-action-label">Reply to this message</span>
+                      </Button>
+                    )}
+                  {recipient && (
                     <Button
-                      size="xs"
                       variant="ghost"
-                      title="Discuss thread"
-                      disabled={!!team.live}
+                      size="icon-xs"
+                      title={'Ask ' + p.author + ' about this update'}
                       onClick={() => {
-                        const thread = existingThread(p, team.posts, repo, channel)
-                        if (thread) plan(thread)
+                        const dest = { repo, channel: directChannel(recipient) }
+                        const old = team.drafts.find((d) => d.id === draftId(dest))
+                        if (
+                          old ||
+                          !team.editDraft(
+                            dest,
+                            '> ' + p.body.split(/[\r\n\u2028\u2029]+/).join('\n> ') + '\n\n',
+                          )
+                        ) {
+                          toast.info('Kept your existing conversation draft.')
+                        }
+                        navigate(dest.channel)
+                        requestAnimationFrame(() => composer.current?.focus())
                       }}
                     >
                       <MessagesSquare />
-                      <span className="team-action-label">Discuss thread</span>
+                      <span className="team-action-label">Ask {p.author} about this update</span>
                     </Button>
                   )}
-                {checkout &&
-                  !automated &&
-                  p.author !== 'Factory' &&
-                  savedRoots.has(p.parent ?? p.id) && (
+                  {mirror && task && (
+                    <Button
+                      variant="ghost"
+                      size="icon-xs"
+                      title="Open transcript"
+                      onClick={() =>
+                        show(task, 'Transcript', p.reply || discussion ? p : undefined)
+                      }
+                    >
+                      <FileCode2 />
+                      <span className="team-action-label">Transcript {sessionCode(task.id)}</span>
+                    </Button>
+                  )}
+                  {!automated && (
+                    <Button
+                      title={p.pinned ? 'Unpin message' : 'Pin message'}
+                      variant="ghost"
+                      size="icon-xs"
+                      aria-pressed={!!p.pinned}
+                      aria-disabled={team.pinPending(p)}
+                      onKeyDown={(event) => {
+                        if (event.repeat && (event.key === 'Enter' || event.key === ' '))
+                          event.preventDefault()
+                      }}
+                      onClick={(event) => {
+                        if (event.detail <= 1) team.change(p, { pinned: !p.pinned })
+                      }}
+                    >
+                      <Pin />
+                      <span className="team-action-label">{p.pinned ? 'Unpin' : 'Pin'}</span>
+                    </Button>
+                  )}
+                  {!automated && (
                     <Button
                       size="xs"
                       variant="ghost"
-                      title="Create delivery goal from thread"
-                      onClick={() => {
-                        const thread = threadSelection(p, team.posts)
-                        if (thread) propose(thread)
-                        else toast.error('Reopen the original Team message before planning a goal.')
-                      }}
+                      className="team-reaction"
+                      title="Acknowledge"
+                      aria-pressed={!!p.reaction}
+                      onClick={() => team.change(p, { reaction: !p.reaction })}
                     >
-                      <Target data-icon="inline-start" />
-                      <span className="team-action-label">Plan goal</span>
+                      <ThumbsUp />
+                      <span className="team-action-label">
+                        {p.reaction ? 'Acknowledged' : 'Acknowledge'}
+                      </span>
                     </Button>
                   )}
-                {canReference(p) && (
-                  <Button
-                    variant="ghost"
-                    size="icon-xs"
-                    title="Save to Knowledge"
-                    aria-label="Save to Knowledge"
-                    onClick={() => curate(referenceDraft(p, visible, crypto.randomUUID()))}
-                  >
-                    <BookPlus />
-                    <span className="team-action-label">Save to Knowledge</span>
-                  </Button>
-                )}
-                {!p.parent && (
+                  {!automated && !!eligible.length && (
+                    <Button
+                      size="xs"
+                      variant="ghost"
+                      title="Create acceptance check"
+                      onClick={() => review(p)}
+                    >
+                      <ClipboardCheck />
+                      <span className="team-action-label">Check</span>
+                    </Button>
+                  )}
                   <Button
                     size="xs"
                     variant="ghost"
-                    aria-pressed={!!thread}
-                    title={thread ? 'Unfollow thread' : 'Follow thread'}
-                    onClick={() => inbox.follow(p, !thread)}
+                    title="Delegate with thread context"
+                    onClick={() => {
+                      try {
+                        start(delegate(p, posts, team.posts))
+                      } catch {
+                        toast.error('Reopen the original Team message before delegating.')
+                      }
+                    }}
                   >
-                    {thread ? <BellRing /> : <Bell />}
-                    <span className="team-action-label">{thread ? 'Following' : 'Follow'}</span>
+                    <ArrowUpRight />
+                    <span className="team-action-label">Delegate</span>
+                  </Button>
+                  {!privateChat &&
+                    checkout &&
+                    !automated &&
+                    !p.parent &&
+                    !saved &&
+                    p.author === 'You' &&
+                    savedRoots.has(p.id) && (
+                      <Button
+                        size="xs"
+                        variant="ghost"
+                        title="Discuss thread"
+                        disabled={!!team.live}
+                        onClick={() => {
+                          const thread = existingThread(p, team.posts, repo, channel)
+                          if (thread) plan(thread)
+                        }}
+                      >
+                        <MessagesSquare />
+                        <span className="team-action-label">Discuss thread</span>
+                      </Button>
+                    )}
+                  {checkout &&
+                    !automated &&
+                    p.author !== 'Factory' &&
+                    savedRoots.has(p.parent ?? p.id) && (
+                      <Button
+                        size="xs"
+                        variant="ghost"
+                        title="Create delivery goal from thread"
+                        onClick={() => {
+                          const thread = threadSelection(p, team.posts)
+                          if (thread) propose(thread)
+                          else
+                            toast.error('Reopen the original Team message before planning a goal.')
+                        }}
+                      >
+                        <Target data-icon="inline-start" />
+                        <span className="team-action-label">Plan goal</span>
+                      </Button>
+                    )}
+                  {canReference(p) && (
+                    <Button
+                      variant="ghost"
+                      size="icon-xs"
+                      title="Save to Knowledge"
+                      aria-label="Save to Knowledge"
+                      onClick={() => curate(referenceDraft(p, visible, crypto.randomUUID()))}
+                    >
+                      <BookPlus />
+                      <span className="team-action-label">Save to Knowledge</span>
+                    </Button>
+                  )}
+                  {!p.parent && (
+                    <FollowThread
+                      following={!!thread}
+                      change={(enabled) => inbox.follow(p, enabled)}
+                      label
+                    />
+                  )}
+                </MessageActions>
+                {!!thread?.unread.length && (
+                  <Button
+                    size="xs"
+                    variant="secondary"
+                    onClick={() =>
+                      inbox.visit({ channel, parent: p.id, focus: thread.unread[0].id })
+                    }
+                  >
+                    {thread.unread.length} unread
                   </Button>
                 )}
-              </MessageActions>
-              {!!thread?.unread.length && (
-                <Button
-                  size="xs"
-                  variant="secondary"
-                  onClick={() => inbox.visit({ channel, parent: p.id, focus: thread.unread[0].id })}
-                >
-                  {thread.unread.length} unread
-                </Button>
-              )}
-              {mirror && (
-                <Button
-                  size="xs"
-                  variant="ghost"
-                  data-reply=""
-                  title="Open delivery thread"
-                  onClick={() => jump(p)}
-                >
-                  <MessageCircle />
-                  <span className="team-reply-label">Thread</span>
-                </Button>
-              )}
-              {!open && !mirror && !privateChat && (
-                <Button
-                  size="xs"
-                  variant="ghost"
-                  data-reply=""
-                  title="Reply to thread"
-                  onClick={(event) => replyTo(p, event.currentTarget)}
-                >
-                  <MessageCircle />
-                  {replies.length ? (
-                    [
-                      replyCount && replyCount + (replyCount === 1 ? ' reply' : ' replies'),
-                      noteCount && noteCount + (noteCount === 1 ? ' note' : ' notes'),
-                    ]
-                      .filter(Boolean)
-                      .join(' · ')
-                  ) : (
-                    <span className="team-reply-label">Reply</span>
-                  )}
-                </Button>
-              )}
-            </div>
+                {mirror && (
+                  <Button
+                    size="xs"
+                    variant="ghost"
+                    data-reply=""
+                    title="Open delivery thread"
+                    onClick={() => jump(p)}
+                  >
+                    <MessageCircle />
+                    <span className="team-reply-label">Thread</span>
+                  </Button>
+                )}
+                {!open && !mirror && !privateChat && (
+                  <Button
+                    size="xs"
+                    variant="ghost"
+                    data-reply=""
+                    title="Reply to thread"
+                    onClick={(event) => replyTo(p, event.currentTarget)}
+                  >
+                    <MessageCircle />
+                    {replies.length ? (
+                      [
+                        replyCount && replyCount + (replyCount === 1 ? ' reply' : ' replies'),
+                        noteCount && noteCount + (noteCount === 1 ? ' note' : ' notes'),
+                      ]
+                        .filter(Boolean)
+                        .join(' · ')
+                    ) : (
+                      <span className="team-reply-label">Reply</span>
+                    )}
+                  </Button>
+                )}
+              </div>
+            )}
           </header>
           {showQuote && p.quoted && (
             <ReplyTarget quote={p.quoted} jump={resolveQuote(p.quoted, p.parent)} />
@@ -1846,7 +1898,7 @@ export function Team({
               {preview}
             </div>
           )}
-          {!inline && !quote && !showQuote && !mirror && root && !attached && (
+          {!social && !inline && !quote && !showQuote && !mirror && root && !attached && (
             <Button
               size="xs"
               variant="ghost"
@@ -1898,6 +1950,7 @@ export function Team({
               {body}
             </WorkMessage>
           )}
+          <Reactions items={p.reactions ?? inbox.human.reactions.get(p)} />
           {checkout && !mirror && p.repo === repo && p.author === 'You' && p.skillReceipt && (
             <SkillNotice {...p.skillReceipt} />
           )}
@@ -2624,7 +2677,16 @@ export function Team({
                       )}
                     </div>
                   )}
-                  {visible.map(row)}
+                  {!parent && !filtered && !inbox.location?.focus ? (
+                    <ChannelHistoryRows
+                      rows={visible}
+                      renderRow={row}
+                      inbox={inbox}
+                      channel={channel}
+                    />
+                  ) : (
+                    visible.map(row)
+                  )}
                   {open && !filtered && (
                     <OnShift
                       thread
@@ -2704,7 +2766,9 @@ export function Team({
                   )}
                 </ConversationContent>
                 {open && !filtered && <FollowReplies />}
-                {!parent && !filtered && <ChannelReadMarker inbox={inbox} channel={channel} />}
+                {!parent && !filtered && inbox.location?.focus && (
+                  <ChannelReadMarker inbox={inbox} channel={channel} />
+                )}
                 {open && !filtered && <ThreadReadMarker inbox={inbox} root={open} />}
                 {/* Keep the jump control clear of approval and reply actions, even on a phone. */}
                 {headerJump &&
@@ -3304,10 +3368,49 @@ export function Team({
 }
 
 function ChannelUnread({ inbox, channel }: { inbox: Inbox; channel: string }) {
-  const count = inbox.unread.filter((p) => p.channel === channel).length
+  const count = inbox.channelUnread.get(channel)?.length
   return count ? (
     <small className="unread-count" aria-label={count + ' unread'}>
       <ChangingText>{count}</ChangingText>
     </small>
   ) : null
+}
+
+function FollowThread({
+  following,
+  change,
+  label = false,
+}: {
+  following: boolean
+  change: (enabled: boolean) => void
+  label?: boolean
+}) {
+  const lastTouch = useRef(-Infinity)
+  return (
+    <Button
+      size={label ? 'xs' : 'icon-xs'}
+      variant="ghost"
+      aria-pressed={following}
+      title={following ? 'Unfollow thread' : 'Follow thread'}
+      onKeyDown={(event) => {
+        if (event.repeat && (event.key === 'Enter' || event.key === ' ')) event.preventDefault()
+      }}
+      onClick={(event) => {
+        if (event.detail > 1) return
+        // Touch click counts can restart at one for each tap.
+        if (
+          event.nativeEvent instanceof PointerEvent &&
+          event.nativeEvent.pointerType === 'touch'
+        ) {
+          const previous = lastTouch.current
+          lastTouch.current = event.timeStamp
+          if (event.timeStamp - previous < 500) return
+        }
+        change(!following)
+      }}
+    >
+      {following ? <BellRing /> : <Bell />}
+      {label && <span className="team-action-label">{following ? 'Following' : 'Follow'}</span>}
+    </Button>
+  )
 }

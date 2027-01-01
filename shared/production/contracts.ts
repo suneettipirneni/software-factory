@@ -124,6 +124,14 @@ const action = z.discriminatedUnion('type', [
     expected: text.max(740).optional(),
   }),
   z.strictObject({ type: z.literal('forget'), id }),
+  z.strictObject({ type: z.literal('forgetLesson'), id, revision: z.number().int().positive() }),
+  z.strictObject({
+    type: z.literal('correctLesson'),
+    id,
+    revision: z.number().int().positive(),
+    previous: text.max(110),
+    check: text.min(3).max(110),
+  }),
   trainingChange,
   saveToolkit,
   forgetToolkit,
@@ -165,7 +173,7 @@ export type QaLayout = {
   width: 320
   warnings: ('viewport' | 'language' | 'overflow' | 'small-controls')[]
 }
-// Display-only updates. These never become Team prompts, commands or approval evidence.
+// Journal observations never grant permissions or count as approval evidence.
 export type WorkUpdate = {
   seq: number
   at: number
@@ -173,7 +181,20 @@ export type WorkUpdate = {
   agent: string
   name: string
   role: string
-  kind: 'started' | 'action' | 'finding' | 'handoff' | 'passed' | 'failed' | 'retry' | 'blocked'
+  kind:
+    | 'started'
+    | 'action'
+    | 'finding'
+    | 'handoff'
+    | 'passed'
+    | 'failed'
+    | 'retry'
+    | 'blocked'
+    | 'reply'
+    | 'social'
+    | 'reaction'
+  baselineNote?: boolean
+  replyTo?: number
   text: string
   to?: string
 }
@@ -238,7 +259,13 @@ export type Ticket = Omit<z.infer<typeof intake>, 'type' | 'origin' | 'start'> &
     summary?: string
     verdict?: 'passed' | 'failed' | 'inconclusive'
   }
-  acceptance?: { candidate: 0 | 1; summary: string; caveat?: string; ready: boolean }
+  acceptance?: {
+    lesson?: import('./lessons.ts').LessonDraft
+    candidate: 0 | 1
+    summary: string
+    caveat?: string
+    ready: boolean
+  }
   handover?: { commit: string; branch: string }
   preview?: string
   approval?: { commit: string; branch: string }

@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import type { Issue } from '../../shared/contracts'
 import type { NoticeRow } from '../../shared/friction'
 import { request, connected } from './storage'
@@ -35,28 +35,31 @@ export function useNotices(data: Issue[]) {
       clearTimeout(timer)
     }
   }, [])
-  const edits = new Map(data.map((i) => [i.id, i]))
-  const agentItems = feed.rows
-    .map(({ id, body: notice }): FrictionItem => {
-      const key = 'agent-' + id
-      const edit = edits.get(key)
-      edits.delete(key)
-      return {
-        id: key,
-        repo: notice.repo,
-        source: notice.source,
-        priority: edit?.priority ?? notice.priority,
-        done: edit?.done ?? false,
-        owner: edit?.owner,
-        fix: edit?.fix,
-        resolution: edit?.resolution,
-        notice,
-        body: [notice.summary, notice.evidence, notice.suggestion].join('\n\n'),
-      }
-    })
-    .reverse()
+  const all = useMemo(() => {
+    const edits = new Map(data.map((i) => [i.id, i]))
+    const agentItems = feed.rows
+      .map(({ id, body: notice }): FrictionItem => {
+        const key = 'agent-' + id
+        const edit = edits.get(key)
+        edits.delete(key)
+        return {
+          id: key,
+          repo: notice.repo,
+          source: notice.source,
+          priority: edit?.priority ?? notice.priority,
+          done: edit?.done ?? false,
+          owner: edit?.owner,
+          fix: edit?.fix,
+          resolution: edit?.resolution,
+          notice,
+          body: [notice.summary, notice.evidence, notice.suggestion].join('\n\n'),
+        }
+      })
+      .reverse()
+    return [...agentItems, ...edits.values()] as FrictionItem[]
+  }, [data, feed.rows])
   return {
     retrying: feed.phase === 'retrying',
-    all: [...agentItems, ...edits.values()] as FrictionItem[],
+    all,
   }
 }

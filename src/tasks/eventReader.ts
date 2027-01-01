@@ -70,7 +70,8 @@ function accept(line: string, cursor: Cursor, receiver: Receiver): End | 'duplic
     !event.verification &&
     !event.verificationGap &&
     !cursor.commands.size &&
-    (event.sessionCompletion === 'answered' || event.sessionCompletion === 'checked')
+    (event.sessionCompletion === 'answered' ||
+      (event.sessionCompletion === 'checked' && event.sessionReview === 'passed'))
   )
     cursor.completion = event.sessionCompletion
   if (cursor.terminal) throw Error('Unexpected record after turn completion.')

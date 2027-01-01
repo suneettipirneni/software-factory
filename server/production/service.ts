@@ -11,6 +11,8 @@ import {
   changeSkills,
   changeToolkit,
   correctFeedback,
+  correctLesson,
+  forgetLesson,
   forget,
   remember,
   prepareMemory,
@@ -33,6 +35,7 @@ import {
 } from '../../shared/production/contracts.ts'
 import { createLanding, enqueueLanding, exportLanding } from './lander.ts'
 import { dispatch, note, type Assignment } from './operations.ts'
+import { lifecycleContext } from '../../shared/production/lifecycleLearning.ts'
 import { execute, interrupt, type Execution } from './run.ts'
 import { lead } from './lead.ts'
 import { recordReview } from './review.ts'
@@ -68,7 +71,13 @@ function initial(): ProductionState {
   }
 }
 
-type Active = { ticket?: Ticket; startRevision: number; id: string; controller: AbortController }
+type Active = {
+  lifecycle?: string
+  ticket?: Ticket
+  startRevision: number
+  id: string
+  controller: AbortController
+}
 type Options = {
   cwd: string
   binary: string
@@ -243,6 +252,7 @@ export function productionService({
       )
       if (missing) throw Error(unavailableModel(missing))
       const run = {
+        lifecycle: token.lifecycle,
         cwd,
         binary,
         signal,
@@ -388,6 +398,14 @@ export function productionService({
     }
     if (action.type === 'saveToolkit' || action.type === 'forgetToolkit') {
       changeToolkit(cwd, action)
+      return state
+    }
+    if (action.type === 'forgetLesson') {
+      forgetLesson(cwd, action.id, action.revision)
+      return state
+    }
+    if (action.type === 'correctLesson') {
+      correctLesson(cwd, action)
       return state
     }
     if (action.type === 'correctFeedback') {
@@ -606,6 +624,7 @@ export function productionService({
       const worker = structuredClone(assignment)
       const token = {
         ticket: 'claim' in worker.item ? worker.item : undefined,
+        lifecycle: 'claim' in worker.item ? lifecycleContext(state, worker.item.claim) : undefined,
         startRevision: state.revision,
         id: assignment.item.id,
         controller: new AbortController(),

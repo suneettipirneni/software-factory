@@ -1,7 +1,8 @@
+import { humanChat } from './humanChat'
 import { useProjectWork } from '../production/ProjectWork'
 import { sessionCode } from '../../shared/sessionCode.ts'
 import type { FrictionItem } from '../workspace/useNotices'
-import { useState, useRef, useEffect } from 'react'
+import { useState, useRef, useEffect, useMemo } from 'react'
 import { NotificationToast } from '../notifications/NotificationToast'
 import { NotificationHistory, NotificationSettings } from '../notifications/NotificationViews'
 import { useNotifications } from '../notifications/useNotifications'
@@ -30,6 +31,7 @@ import { stored, persist } from '../workspace/storage'
 import {
   buildFeed,
   notices,
+  unreadByChannel,
   noticeKey,
   markNotices,
   threadOf,
@@ -55,17 +57,28 @@ export function useInbox(
   const [read, setRead] = useState(() => stored<string[]>('teamRead', []))
   const latestRead = useRef(read)
   const [place, select] = useState<{ repo: string; location: Location } | undefined>(initial)
-  const rows = buildFeed(repo, posts, tasks, goals, issues)
-  for (const { anchor } of comparisons.rooms.values()) {
-    if (anchor.repo === repo) rows.unshift(anchor)
-  }
-  const relays = discussionLinks(repo, rows, tasks)
-  const updates = notices(rows).filter((p) => !relays.echoes.has(p))
+  // Ordinary worklog appends replace the comparisons snapshot without
+  // adding channel anchors. They leave the underlying inbox feed intact.
+  const rooms = comparisons.rooms.size ? comparisons.rooms : undefined
+  const rows = useMemo(() => {
+    const feed = buildFeed(repo, posts, tasks, goals, issues)
+    for (const { anchor } of rooms?.values() ?? []) {
+      if (anchor.repo === repo) feed.unshift(anchor)
+    }
+    return feed
+  }, [repo, posts, tasks, goals, issues, rooms])
+  const human = useMemo(() => humanChat(repo, posts, tasks), [repo, posts, tasks])
+  const relays = useMemo(() => discussionLinks(repo, rows, tasks), [repo, rows, tasks])
+  const updates = useMemo(() => notices(rows).filter((p) => !relays.echoes.has(p)), [rows, relays])
   const actions = attentionQueue(repo, rows, tasks, goals)
-  const seen = new Set(read)
-  const unread = updates.filter((p) => !seen.has(noticeKey(p)))
+  const seen = useMemo(() => new Set(read), [read])
+  const unread = useMemo(() => updates.filter((p) => !seen.has(noticeKey(p))), [updates, seen])
+  const channelUnread = useMemo(() => unreadByChannel(unread), [unread])
   const { ids, follow } = useFollowing(repo)
-  const following = followedThreads(repo, rows, ids, unread)
+  const following = useMemo(
+    () => followedThreads(repo, rows, ids, unread),
+    [repo, rows, ids, unread],
+  )
   const responses = [...following.values()].flatMap((t) => t.unread)
   function mark(items: Update[]) {
     const next = items.filter((p) => p.repo === repo && !seen.has(noticeKey(p)))
@@ -87,6 +100,7 @@ export function useInbox(
     }
   }
   return {
+    human,
     comparisons,
     following,
     follow,
@@ -97,6 +111,7 @@ export function useInbox(
     updates,
     actions,
     unread,
+    channelUnread,
     mark,
     visit,
     location: place?.repo === repo ? place.location : undefined,

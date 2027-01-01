@@ -1,6 +1,8 @@
+import { reviewPhase } from '../../shared/production/productReview.ts'
+import { testedChanges, acceptanceReport } from './acceptance.ts'
 import { preview } from './preview.ts'
 import { learningContext } from '../../shared/production/learning.ts'
-import { suggestedCheck, learning, learn } from './learning.ts'
+import { suggestedCheck, learning, learn, saveLesson } from './learning.ts'
 import type { ProductionState, Ticket } from '../../shared/production/contracts.ts'
 
 // Experience is optional. An unavailable memory file must never turn a
@@ -18,6 +20,23 @@ export function advice(cwd: string, task = '') {
 export function learned(cwd: string, ticket: Ticket) {
   try {
     learn(cwd, ticket)
+    if (
+      ticket.phase !== 'landed' ||
+      !ticket.result ||
+      !ticket.acceptance?.lesson ||
+      ticket.research?.verdict === 'blocked' ||
+      reviewPhase(ticket) !== 'passed' ||
+      ticket.pendingBrowser
+    )
+      return
+    const report = acceptanceReport.safeParse(ticket.acceptance).data
+    if (
+      report &&
+      'lesson' in report &&
+      report.lesson &&
+      testedChanges(ticket, ticket.result).some((c) => c.candidate === report.candidate)
+    )
+      saveLesson(cwd, { kind: 'landing', source: ticket.id }, report.lesson)
   } catch {
     /* The landing journal is authoritative. */
   }

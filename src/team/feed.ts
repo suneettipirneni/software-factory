@@ -15,6 +15,7 @@ import { taskName } from '../tasks/identity.ts'
 
 export type Location = { channel: string; parent?: string; focus?: string; fix?: { id: string } }
 export type Update = TeamPost & {
+  reactions?: { agent?: string; author: string; body: string }[]
   entryIndex?: number
   sessionResult?: string
   reviewSummary?: { goal: string; label: string }
@@ -341,7 +342,44 @@ export function buildFeed(
   }
   rows.push(...assigned.values())
   routeDelegations(rows, routes, scoped)
-  return rows.sort((a, b) => a.created - b.created)
+  return attachReactions(rows.sort((a, b) => a.created - b.created))
+}
+
+// Resolve only after routing. A journal replay can arrive before its parent,
+// and a reaction never becomes an independent reply or inbox destination.
+function attachReactions(rows: Update[]) {
+  if (!rows.some((row) => row.reply?.type === 'note' && row.reply.update.replyTo)) return rows
+  const index = uniqueRows(rows)
+  const seen = new Set<string>()
+  return rows.filter((row) => {
+    if (row.reply?.type !== 'note' || !row.reply.update.replyTo) return true
+    const social = row.reply.state === 'conversation'
+    const { update } = row.reply
+    const target = index.get('team-update-' + update.replyTo)
+    const root = row.parent && index.get(row.parent)
+    if (
+      !root ||
+      root.parent ||
+      root.channel !== row.channel ||
+      target?.reply?.type !== 'note' ||
+      target.reply.state === 'conversation' ||
+      target.reply.state === 'history' ||
+      (social && target.reply.update.kind === 'blocker') ||
+      target.parent !== row.parent ||
+      target.channel !== row.channel ||
+      target.task === row.task ||
+      target.author === row.author ||
+      target.created > row.created
+    )
+      return false
+    if (!social) return true
+    const key = JSON.stringify([target.id, row.author])
+    if (seen.has(key)) return false
+    seen.add(key)
+    if (update.kind === 'social') return true
+    ;(target.reactions ??= []).push({ author: row.author, body: row.body })
+    return false
+  })
 }
 
 export function threadOf(post: TeamPost): Location {
@@ -376,11 +414,27 @@ export function notices(rows: Update[]) {
       if (p.builder) return p.builder.phase === 'approval'
       // The session already contributes its own completion notice.
       if (p.reply?.type === 'result') return false
-      if (p.issue || p.reply?.type === 'note') return true
+      if (p.reply?.type === 'note') {
+        const { state, update } = p.reply
+        return state !== 'conversation' && (!update.replyTo || update.kind === 'blocker')
+      }
+      if (p.issue) return true
       if (p.work) return p.phase !== 'Handed off'
       return p.author !== 'You' && p.author !== 'Factory'
     })
     .reverse()
+}
+
+// Inbox notices arrive newest first. Keep their identity and order for
+// navigation, and let every channel badge share the same pass over the feed.
+export function unreadByChannel(unread: Update[]) {
+  const channels = new Map<string, Update[]>()
+  for (const row of unread) {
+    const entries = channels.get(row.channel)
+    if (entries) entries.push(row)
+    else channels.set(row.channel, [row])
+  }
+  return channels
 }
 
 export type Steering =

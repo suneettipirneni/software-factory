@@ -42,6 +42,7 @@ import {
   MessageAction,
 } from '@/components/ai-elements/message'
 
+import { LearnedLessonNotice } from '../team/LearnedLessonNotice'
 import { RunStatus } from './RunStatus'
 
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible'
@@ -58,6 +59,8 @@ const animation = {
 } as const
 const components = { img: ({ alt }: { alt?: string }) => <span>{alt}</span> }
 const noteKinds = {
+  reaction: { label: 'Reaction', icon: MessagesSquare },
+  social: { label: 'Reply', icon: MessagesSquare },
   progress: { label: 'Progress', icon: CircleDashed },
   finding: { label: 'Finding', icon: Lightbulb },
   blocker: { label: 'Blocker', icon: TriangleAlert },
@@ -420,7 +423,12 @@ export function Log({
             Show newer messages
           </Button>
         )}
-        {!historical && !query && !entries.at(-1)?.reconnecting && <RunStatus task={task} />}
+        {!historical && !query && !entries.at(-1)?.reconnecting && (
+          <>
+            <LearnedLessonNotice task={task} />
+            <RunStatus task={task} />
+          </>
+        )}
       </ConversationContent>
       {historical ? (
         <Button

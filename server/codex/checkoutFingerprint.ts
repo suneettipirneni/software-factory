@@ -1,4 +1,6 @@
 import { createHash } from 'node:crypto'
+import { lstat, readdir } from 'node:fs/promises'
+import { join } from 'node:path'
 import { stamp } from '../fileStamp.ts'
 import { checkoutStatus, git } from '../workingTree.ts'
 
@@ -6,12 +8,39 @@ import { checkoutStatus, git } from '../workingTree.ts'
 // change the code being tested. Include the entire local index, even gitlinks.
 async function snapshot(cwd: string, check: () => void) {
   check()
-  const [{ tree }, index] = await Promise.all([
-    checkoutStatus(cwd),
-    git(cwd, ['--no-replace-objects', 'ls-files', '-v', '--stage', '-z'], 8 * 1024 * 1024),
-  ])
+  const { tree } = await checkoutStatus(cwd)
+  if (!tree.repository) {
+    if (
+      await lstat(join(cwd, '.git')).catch((e) => {
+        if (e.code !== 'ENOENT') throw e
+      })
+    )
+      throw Error()
+    const files: { path: string; scope: string; state: string }[] = []
+    const walk = async (dir: string) => {
+      check()
+      for (const item of await readdir(join(cwd, dir), { withFileTypes: true })) {
+        if (item.name === 'node_modules' || item.name === '.git') continue
+        const path = join(dir, item.name)
+        if (item.isDirectory()) await walk(path)
+        else {
+          if (!item.isFile() || files.length >= 4096) throw Error()
+          const state = await stamp(cwd, path)
+          if (!state) throw Error()
+          files.push({ path, scope: 'local', state })
+        }
+      }
+    }
+    await walk('')
+    const digest = createHash('sha256').update(JSON.stringify(files)).digest('hex')
+    return { digest, tree: { repository: false as const, commit: undefined, files } }
+  }
+  const index = await git(
+    cwd,
+    ['--no-replace-objects', 'ls-files', '-v', '--stage', '-z'],
+    8 * 1024 * 1024,
+  )
   if (
-    !tree.repository ||
     tree.omitted ||
     tree.files.length > 256 ||
     index
@@ -35,11 +64,15 @@ async function snapshot(cwd: string, check: () => void) {
     hash.update(JSON.stringify([path, scope, status, state]))
   }
   check()
-  return hash.digest('hex')
+  return { digest: hash.digest('hex'), tree }
+}
+
+export async function checkoutObservation(cwd: string, check: () => void) {
+  const before = await snapshot(cwd, check)
+  if ((await snapshot(cwd, check)).digest !== before.digest) throw Error()
+  return before
 }
 
 export async function checkoutFingerprint(cwd: string, check: () => void) {
-  const before = await snapshot(cwd, check)
-  if ((await snapshot(cwd, check)) !== before) throw Error()
-  return before
+  return (await checkoutObservation(cwd, check)).digest
 }

@@ -1,6 +1,6 @@
 import { completedResult, type SessionResult } from '../../shared/sessionResult.ts'
 import { canGuide } from '../transcript/steeringDelivery.ts'
-import type { TeamUpdate } from '../../shared/teamUpdate.ts'
+import { isSocial, type TeamUpdate } from '../../shared/teamUpdate.ts'
 import type { Entry, Task } from '../tasks/types.ts'
 import type { Update } from './feed.ts'
 
@@ -11,7 +11,7 @@ export type SessionReply =
       type: 'note'
       update: TeamUpdate
       answeredBy?: string
-      state: 'history' | 'current' | 'superseded'
+      state: 'history' | 'current' | 'superseded' | 'conversation'
     }
 
 // The inbox also renders on clock and selection changes. Index immutable
@@ -143,6 +143,8 @@ export function sessionReplies(
     if (entry.kind !== 'status' || !note || note.source !== task.id || note.repo !== task.repo)
       continue
     const history = index < task.entries.length && index < (task.base ?? 0)
+    if (note.human) continue
+    if (history && isSocial(note)) continue
     if (!history && task.profile && note.author !== task.profile) continue
     if (history ? note.job === task.job : note.job !== task.job) continue
     const id = 'team-update-' + note.id
@@ -151,10 +153,10 @@ export function sessionReplies(
     const reply: Extract<SessionReply, { type: 'note' }> = {
       type: 'note',
       update: note,
-      state: history ? 'history' : 'current',
+      state: isSocial(note) ? 'conversation' : history ? 'history' : 'current',
     }
     if (note.kind === 'blocker') blockers.set(note.id, reply)
-    if (!history) {
+    if (reply.state === 'current') {
       // A partial replay may be followed by older goal checkpoint notes.
       if (latest && latest.update.created > note.created) reply.state = 'superseded'
       else {
@@ -171,7 +173,7 @@ export function sessionReplies(
       created: note.created,
       reply,
     }
-    if (history) prior.set(index, row)
+    if (reply.state === 'history') prior.set(index, row)
     replies.push(row)
   }
   const result = completedResult(task)

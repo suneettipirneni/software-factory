@@ -11,7 +11,6 @@ const hooks = registerHooks({
   resolve(name, context, next) {
     if (
       [
-        'zod',
         './turn.ts',
         './candidatesGit.ts',
         '../../shared/production/contracts.ts',

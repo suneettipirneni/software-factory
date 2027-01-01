@@ -90,12 +90,16 @@ export function admissionRow(input: Admission, rows: Rows, job: string, now: num
     side: input.side,
     outcome: 'running',
     resumable: false,
-    acceptance: prior?.acceptance?.map((c) => ({ ...c, done: false })),
-    decision: undefined,
-    evidence: undefined,
-    failureNote: undefined,
-    snooze: undefined,
-    plan: undefined,
+    ...(input.retryReview
+      ? {}
+      : {
+          acceptance: prior?.acceptance?.map((c) => ({ ...c, done: false })),
+          decision: undefined,
+          evidence: undefined,
+          failureNote: undefined,
+          snooze: undefined,
+          plan: undefined,
+        }),
   }
   if (delegationState(admitted) === 'invalid')
     throw Error('The Team delegation must belong to this project and a standalone session.')
@@ -129,6 +133,8 @@ function evidence(row: Session) {
   for (let index = 0; index < limit; index++) {
     const entry = row.entries[index]
     if (entry.kind !== 'user') continue
+    if (entry.previousHuman)
+      prompts.push([index, 'human', entry.previousHuman.job, entry.previousHuman.note])
     const pin = entry.previousResult
     // Preserve existing launch digests for ordinary and pre-upgrade prompts.
     if (!pin) prompts.push([index, entry.text])

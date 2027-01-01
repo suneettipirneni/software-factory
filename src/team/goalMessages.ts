@@ -89,6 +89,7 @@ export function channelReplies(
     if (
       !row.parent ||
       row.assignment ||
+      (row.reply?.type === 'note' && row.reply.state === 'conversation') ||
       receipts.has(row) ||
       echoes.has(row) ||
       (row.author === 'Factory' && !row.reply && !row.builder && !row.delivery)

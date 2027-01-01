@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useEffectEvent, useState } from 'react'
+import { useCallback, useEffect, useEffectEvent, useMemo, useState } from 'react'
 import type { z } from 'zod'
 import { readPoint } from '../team/channelRead'
 import type { Inbox } from '../team/Inbox'
@@ -56,7 +56,23 @@ export function useNotifications(inbox: Inbox, quiet: boolean, ready: boolean) {
   const paused = options.pausedUntil > now
   const [loaded, setLoaded] = useState(ready)
   if (!loaded && ready) setLoaded(true)
-  const current = signals(inbox)
+  const { repo, rows, unread, updates, following, relays } = inbox
+  const actions = inbox.actions.length ? inbox.actions : undefined
+  const requests = inbox.comparisons.requests.length ? inbox.comparisons.requests : undefined
+  const current = useMemo(
+    () =>
+      signals({
+        repo,
+        rows,
+        unread,
+        updates,
+        following,
+        relays,
+        actions: actions ?? [],
+        comparisons: { requests: requests ?? [] },
+      }),
+    [repo, rows, unread, updates, following, relays, actions, requests],
+  )
   const next = transition(state, {
     type: 'observe',
     signals: current,

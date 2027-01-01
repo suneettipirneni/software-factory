@@ -157,3 +157,53 @@ test('checking global memory preserves the local feedback draft', async ({ page 
   await button('Save feedback').click()
   await expect(page.getByText('Keep the footer compact.')).toBeVisible()
 })
+
+test('independent lessons can be corrected and forgotten across reloads', async ({
+  page,
+  baseURL,
+}) => {
+  const { saveLesson } = await import('../server/production/learning')
+  const info = await page.request.post('/api/info', {
+    headers: { Origin: baseURL!, 'X-Factory': '1' },
+    data: {},
+  })
+  const { cwd } = await info.json()
+  expect(process.env.FACTORY_DB).toBe(':memory:')
+  const original = {
+    scope: 'project' as const,
+    trigger: 'offline barcode replay after reconnect',
+    failure: 'a repeated scan duplicates the inventory adjustment',
+    check: 'verify each barcode scan changes inventory once',
+  }
+  saveLesson(cwd, { kind: 'session', source: 'observed' }, original)
+  const button = (name: string) => page.getByRole('button', { name, exact: true })
+  const open = async () => {
+    await page.goto('/')
+    await page.getByTitle('Team', { exact: true }).click()
+    await button('Team memory').click()
+  }
+  await open()
+  const lessons = page.getByRole('region', { name: 'Lessons from independent review' })
+  await expect(lessons).toContainText('Verify each barcode scan changes inventory once.')
+  await button('Correct lesson').click()
+  const correction = page.getByRole('textbox', { name: 'Check for next time' })
+  const draft = 'Verify inventory after replay and restart.'
+  await correction.fill(draft)
+  await button('Global memory').click()
+  await expect(lessons).toHaveCount(0)
+  await button('Project memory').click()
+  await expect(correction).toHaveValue(draft)
+  await button('Save check').click()
+  await expect(lessons).toContainText('Edited by you')
+  await open()
+  await expect(lessons).toContainText(draft)
+  await button('Global memory').click()
+  await expect(lessons).toHaveCount(0)
+  await button('Project memory').click()
+  await button('Forget lesson').click()
+  await expect(lessons).toHaveCount(0)
+  saveLesson(cwd, { kind: 'session', source: 'observed' }, original)
+  await open()
+  await expect(page.getByRole('region', { name: 'Project memory' })).toBeVisible()
+  await expect(lessons).toHaveCount(0)
+})

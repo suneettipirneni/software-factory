@@ -80,7 +80,7 @@ function parseReview(message: string) {
 }
 const candidates = [0, 1] as const
 const local =
-  'Work only inside this local copy. No other directories, commits, merges or publication. Do not mention model or author identities.'
+  'Work only inside this local copy. No other directories, commits, merges or publication. Do not mention model or author identities. Use provisioned private node_modules/.bin tools and Node directly for real tests. Keep the inherited private TMPDIR outside all checkouts. If dependencies are missing use only frozen installs with scripts and pnpmfile hooks disabled. Report unresolved setup blockers.'
 
 function focus(options: CandidateOptions, slot: number) {
   const specialty = options.specialties?.[slot]?.trim()
@@ -210,7 +210,7 @@ async function review(
     'Review both anonymous patches independently. ' +
       local +
       ' The copy letters are private and shuffled. Begin your reason with a short sentence about what worked or broke for the customer. Describe the behavior in public updates without referring to A or B. Keep test counts, commands and detailed comparison in the rest of your review.',
-    'Both disposable checkouts are writable for installing dependencies, caches, test fixtures and generated output. Use the project lockfile and a frozen install in each copy when dependencies are missing. Direct package caches to the private TMPDIR if needed. Keep generated files ignored or remove only your own generated files. Never edit the proposed source, configuration, lockfiles or tests. Report defects to engineering. Both patches are checked after review.',
+    'Both disposable checkouts are writable for installing dependencies, caches, test fixtures and generated output. Use the project lockfile. Prefer private node_modules/.bin and Node directly. If missing, use only frozen installs with scripts and pnpmfile hooks disabled. Keep inherited TMPDIR outside all checkouts. Direct package caches to the private TMPDIR if needed. Keep generated files ignored or remove only your own generated files. Never edit the proposed source, configuration, lockfiles or tests. Report defects to engineering. Both patches are checked after review.',
     ...focus(options, slot),
     teamUpdates,
     verificationGuide(options.task, 'review'),

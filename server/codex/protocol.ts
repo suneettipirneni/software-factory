@@ -3,7 +3,7 @@ export type Access = 'read-only' | 'workspace-write'
 export type Effort = Runtime['effort']
 export type Request = {
   goalTool?: 'milestones' | 'baseline'
-  teamParents?: string[]
+  teamParents?: string[] | { work: string[]; social: string[]; posted: string[] }
   origin?: import('../../shared/friction.ts').NoticeOrigin
   prompt: string
   browser?: import('../../shared/contracts.ts').PreviewGrant

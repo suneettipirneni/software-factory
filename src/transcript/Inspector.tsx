@@ -150,11 +150,7 @@ export function Inspector({
     visual?: import('../tasks/types').ReviewSignoff,
   ) => Promise<void>
   finish: (next?: Task, approved?: boolean) => void
-  send: (
-    task: Task,
-    text: string,
-    browser?: import('../../shared/contracts').PreviewGrant,
-  ) => Promise<void>
+  send: ReturnType<typeof import('../tasks/useTasks').useTasks>['send']
   retry: () => void
   duplicate: () => void
   saveBook: () => void
@@ -233,6 +229,7 @@ export function Inspector({
   }, [search, tab, quote])
   const [file, setFile] = useState<{ name: string; content: string }>()
   const [busy, setBusy] = useState(false)
+  const [stopping, setStopping] = useState<string>()
   // A filtered review queue may span labels. Related work always stays in the session's project.
   const tasks = useMemo(() => inbox.filter((t) => t.repo === task.repo), [inbox, task.repo])
   const delivery = useMemo(() => deliveryState(task, tasks, goals), [task, tasks, goals])
@@ -267,7 +264,16 @@ export function Inspector({
     task.outcome === 'completed' &&
     task.resumable &&
     !replacement
-  const steerable = live && task.job && task.steerableJob === task.job && !file
+  const retryReview =
+    codex &&
+    task.job &&
+    task.resumable &&
+    !live &&
+    task.stage === 'Review' &&
+    (task.outcome === 'failed' || task.outcome === 'stopped') &&
+    task.entries.at(-1)?.reviewRetry
+  const steerable =
+    live && stopping !== task.job && task.job && task.steerableJob === task.job && !file
   const memory = steerable ? memoryIntent(text) : undefined
   const preview =
     memory && work.data?.experience && resolveMemory(memory, work.data.experience.preferences)
@@ -282,11 +288,7 @@ export function Inspector({
     if (!steerable || blocked || busy) return
     setBusy(true)
     try {
-      if (await deliver(text)) {
-        setSearch(false)
-        setQuery('')
-        setTab('Transcript')
-      }
+      await deliver(text)
     } finally {
       setBusy(false)
     }
@@ -325,9 +327,6 @@ export function Inspector({
           .join('\n\n'),
         attachment?.grant,
       )
-      setSearch(false)
-      setQuery('')
-      setTab('Transcript')
       clearDraft(text)
       setFile((current) => (current === file ? undefined : current))
     } catch (e) {
@@ -345,10 +344,20 @@ export function Inspector({
           {live ? (
             <Button
               variant="outline"
-              onClick={() => stop(task.job!).catch(() => toast.error('Could not stop Codex'))}
+              onKeyDown={(e) => {
+                if (e.repeat) e.preventDefault()
+              }}
+              disabled={stopping === task.job}
+              onClick={() => {
+                setStopping(task.job)
+                void stop(task.job!).catch(() => {
+                  setStopping((current) => (current === task.job ? undefined : current))
+                  toast.error('Could not stop Codex')
+                })
+              }}
             >
               <Square data-icon="inline-start" />
-              Stop
+              {stopping === task.job ? 'Stopping…' : 'Stop'}
             </Button>
           ) : (
             !done &&
@@ -628,6 +637,28 @@ export function Inspector({
             key={query}
             query={query}
           />
+          {retryReview && (
+            <Button
+              className="mx-3 mb-2 self-start"
+              variant="outline"
+              onKeyDown={(e) => {
+                if (e.repeat) e.preventDefault()
+              }}
+              disabled={busy || blocked}
+              onClick={async () => {
+                setBusy(true)
+                try {
+                  await send(task, 'Retry independent review', undefined, true)
+                } catch (error) {
+                  toast.error(error instanceof Error ? error.message : 'Could not retry review')
+                } finally {
+                  setBusy(false)
+                }
+              }}
+            >
+              Retry independent review
+            </Button>
+          )}
         </TabsContent>
         <TabsContent value="Commands" className="overflow-auto p-4">
           <Commands entries={task.entries} />

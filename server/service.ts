@@ -1,3 +1,5 @@
+import { sessionChecks } from '../shared/production/lifecycleLearning.ts'
+import { discussionParents } from './codex/teamContext.ts'
 import { builderRoutingError, canAgentWrite } from '../shared/pipelines.ts'
 import { checkoutSetup } from './production/initialize.ts'
 import { deliveryContext } from '../shared/production/routing.ts'
@@ -669,7 +671,16 @@ export async function startFactory(
           handoff && access === 'read-only'
             ? deliveryContext(storage.readProduction(project), handoff.channel)
             : ''
-        const decisions = [skillContext(storage.decisions(project)), advice(cwd, prompt), status]
+        const lifecycle =
+          !id && !side && access === 'workspace-write'
+            ? sessionChecks(() => storage.readProduction(project), input.session?.title ?? prompt)
+            : ''
+        const decisions = [
+          skillContext(storage.decisions(project)),
+          advice(cwd, handoff?.topic || input.session?.instructions || prompt),
+          lifecycle,
+          status,
+        ]
           .filter(Boolean)
           .join('\n\n')
         const next = runner.start(
@@ -681,6 +692,7 @@ export async function startFactory(
             browser,
             side,
             origin,
+            ...(handoff && { teamParents: discussionParents(input, storage) }),
             thread: job?.thread,
           },
           requestId,

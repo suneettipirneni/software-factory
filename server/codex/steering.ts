@@ -1,4 +1,4 @@
-import type { TeamUpdate } from '../../shared/teamUpdate.ts'
+import { isSocial, type TeamUpdate } from '../../shared/teamUpdate.ts'
 
 // Keep receipts for the lifetime of a steered job so an HTTP
 // retry cannot silently deliver the same instruction twice.
@@ -27,7 +27,7 @@ export function steering(
   type Blocker = { phase: 'clear' } | { phase: 'waiting'; id: string }
   let blocker: Blocker = { phase: 'clear' }
   function observeNote(note: Pick<TeamUpdate, 'id' | 'kind'>) {
-    if (state.phase === 'closed') return
+    if (state.phase === 'closed' || isSocial(note)) return
     blocker = note.kind === 'blocker' ? { phase: 'waiting', id: note.id } : { phase: 'clear' }
   }
   const receipts = new Map<

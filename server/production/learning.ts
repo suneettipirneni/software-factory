@@ -1,3 +1,12 @@
+import {
+  prepareLessons,
+  readLessons,
+  recordLesson,
+  retireLesson,
+  reviseLesson,
+  type Evidence,
+} from './lessons.ts'
+import type { LessonDraft } from '../../shared/production/lessons.ts'
 import { prepareSkills, readSkills, writeSkills } from './training.ts'
 import type { TrainingChange } from '../../shared/production/training.ts'
 import {
@@ -87,6 +96,7 @@ function store<T>(run: (db: DatabaseSync) => T): T {
       CREATE TABLE IF NOT EXISTS memory(id TEXT PRIMARY KEY, owner TEXT, kind TEXT, text TEXT, UNIQUE(owner,kind,text));
       CREATE TABLE IF NOT EXISTS stacks(receipt TEXT, stack TEXT, PRIMARY KEY(receipt,stack));
       CREATE TABLE IF NOT EXISTS landings(receipt TEXT PRIMARY KEY, tool TEXT, prototypes INTEGER, review INTEGER, correction INTEGER, timing INTEGER, audit INTEGER);`)
+    prepareLessons(db)
     prepareToolkits(db)
     prepareSkills(db)
     return run(db)
@@ -104,8 +114,9 @@ export function moveProjectKnowledge(cwd: string, previous: string, next: string
   store((db) => {
     db.exec('BEGIN IMMEDIATE')
     try {
-      for (const table of ['memory', 'agent_skills', 'toolkits'])
+      for (const table of ['memory', 'agent_skills', 'toolkits', 'lessons'])
         db.prepare('UPDATE ' + table + ' SET owner=? WHERE owner=?').run(to, from)
+      db.prepare('UPDATE lesson_evidence SET project=? WHERE project=?').run(to, from)
       db.prepare('UPDATE toolkit_usage SET project=? WHERE project=?').run(to, from)
       db.exec('COMMIT')
     } catch (error) {
@@ -363,9 +374,9 @@ export function correctFeedback(
 
 export function forget(cwd: string, id: string): void {
   const project = scope(cwd)
-  store((db) =>
-    db.prepare("DELETE FROM memory WHERE id=? AND owner IN ('personal',?)").run(id, project),
-  )
+  store((db) => {
+    db.prepare("DELETE FROM memory WHERE id=? AND owner IN ('personal',?)").run(id, project)
+  })
 }
 
 export function learning(cwd: string): Learning {
@@ -431,6 +442,7 @@ export function learning(cwd: string): Learning {
       )
     return {
       preferences,
+      ...readLessons(db, project),
       stack,
       stacks,
       ...totals,
@@ -506,4 +518,23 @@ export function changeSkills(cwd: string, action: TrainingChange, source: 'agent
 export function skillsFor(cwd: string, agent: string) {
   const project = scope(cwd)
   return store((db) => readSkills(db, project).filter((s) => s.agent === agent))
+}
+
+export function saveLesson(cwd: string, evidence: Evidence, draft: LessonDraft) {
+  const project = scope(cwd)
+  store((db) => recordLesson(db, project, evidence, draft))
+}
+export function correctLesson(
+  cwd: string,
+  action: Extract<ProductionAction, { type: 'correctLesson' }>,
+) {
+  const project = scope(cwd)
+  store((db) =>
+    reviseLesson(db, project, action.id, action.revision, action.previous, action.check),
+  )
+}
+
+export function forgetLesson(cwd: string, id: string, revision: number) {
+  const project = scope(cwd)
+  store((db) => retireLesson(db, project, id, revision))
 }

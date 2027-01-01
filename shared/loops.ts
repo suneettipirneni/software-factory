@@ -1,4 +1,5 @@
 import { canRepeat } from './cycleLimit.ts'
+import { latestWorkNote } from './teamUpdate.ts'
 import { pendingSuites } from './rechecks.ts'
 import {
   resumeRevision,
@@ -340,7 +341,7 @@ function unanswered(g: Goal) {
 
 export function waitingQuestion(g: Goal) {
   const step = g.steps.at(-1)
-  const note = step?.teamUpdates?.at(-1)
+  const note = latestWorkNote(step?.teamUpdates)
   if (
     g.status === 'blocked' &&
     unanswered(g) &&

@@ -1,3 +1,5 @@
+import { relatedWork } from '../../shared/production/lifecycleLearning'
+import { LifecycleLearning } from './LifecycleLearning'
 import { GoalCheckout, useGoalCheckout } from './GoalCheckout'
 import { triageBrief } from '../../shared/issueTriage'
 import { useBoard } from '../board/useBoard'
@@ -56,6 +58,7 @@ export function useChatGoal(project: string, agents: RecordItem[], offer?: GoalO
       }
   }
   const owner = issue?.assignee
+  const prior = relatedWork(data, issue ? issue.title + ' ' + offer.action : offer.action)
   const team = staffProject(
     agents.filter((a) => !a.repo || a.repo === project),
     offer.triage && issue
@@ -72,6 +75,7 @@ export function useChatGoal(project: string, agents: RecordItem[], offer?: GoalO
     data.staffing,
     data.experience?.skills,
     owner,
+    prior.builders,
   )
   if (
     offer.triage &&
@@ -124,6 +128,7 @@ export function useChatGoal(project: string, agents: RecordItem[], offer?: GoalO
     openBoard,
     team,
     noBuilder,
+    hints: prior.hints,
     checkout,
     loading: load || checkout.state.phase === 'checking',
     busy,
@@ -218,6 +223,9 @@ export function ChatGoal({
               </Button>
             )}
             <AssignedTeam crew={goal.team} />
+            {typed !== 'decline' && !goal.busy && goal.verify && (
+              <LifecycleLearning hints={goal.hints} />
+            )}
           </div>
           <div className="flex items-center gap-1">
             {typed !== 'accept' && (

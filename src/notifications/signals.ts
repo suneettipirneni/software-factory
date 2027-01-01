@@ -27,8 +27,8 @@ export type Signal = {
 }
 type Feed = Pick<
   Inbox,
-  'repo' | 'rows' | 'updates' | 'actions' | 'unread' | 'comparisons' | 'following' | 'relays'
->
+  'repo' | 'rows' | 'updates' | 'actions' | 'unread' | 'following' | 'relays'
+> & { comparisons: Pick<Inbox['comparisons'], 'requests'> }
 
 // Only retain a version stamp. Finding keys and question text can contain
 // private details. Read all previews and routes from the current inbox.

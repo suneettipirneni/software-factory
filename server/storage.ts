@@ -342,10 +342,37 @@ export function openStore(
     bindRepository: (next: string) => bindCheckout(db, cwd, next),
     readWorkspace,
     snapshot: () => readWorkspace().data,
+    sessionForJob: (id: string) =>
+      (collection('tasks') as LocalState['tasks'] | undefined)?.find((row) => row.job === id),
     save,
     compareAndSave,
     revision: (key: StateChange['key']) => revisionOf(collection(key)),
     goalPosts,
+    recentReactions(repo: string, channel: string) {
+      const rows = client
+        .prepare(
+          `SELECT e.body FROM events e JOIN jobs j ON j.id=e.job
+        WHERE instr(e.body,'"human"')>0 AND json_valid(e.body)
+        AND json_extract(e.body,'$.type')='team.update' AND json_extract(e.body,'$.update.kind')='reaction'
+        AND json_extract(e.body,'$.update.repo')=? AND json_extract(e.body,'$.update.human.channel')=?
+        AND json_extract(e.body,'$.update.job')=j.id AND json_extract(j.owner,'$.repo')=?
+        AND json_extract(j.owner,'$.kind')='delivery'
+        AND json_extract(j.owner,'$.id')=json_extract(e.body,'$.update.source')
+        ORDER BY e.rowid DESC LIMIT 24`,
+        )
+        .all(repo, channel, repo)
+      return rows.map((row) => JSON.parse(String(row.body)).update as unknown)
+    },
+    reacted(repo: string, agent: string, post: string) {
+      return !!client
+        .prepare(
+          `SELECT 1 FROM events WHERE instr(body, '"human"') > 0
+        AND json_valid(body) AND json_extract(body,'$.type')='team.update'
+        AND json_extract(body,'$.update.repo')=? AND json_extract(body,'$.update.human.agent')=?
+        AND json_extract(body,'$.update.replyTo')=? LIMIT 1`,
+        )
+        .get(repo, agent, post)
+    },
     profiles: () =>
       (collection('library') as LocalState['library'] | undefined)?.filter(
         (a) => a.kind === 'Agents',

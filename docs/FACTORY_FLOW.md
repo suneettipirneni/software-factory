@@ -1,5 +1,13 @@
 # Reviewed delivery
 
+## Independent review in coding sessions
+
+In an ordinary **Workspace write** session, Factory checks proposed edits before handoff. The conversation shows each independent read-only review, its commands and findings, and any correction by the original engineer. A pass needs an executable check beyond the builder’s initial passing checks, reruns of outstanding failures, and a matching project snapshot. The receipt describes the checkout at review time. Later edits can change it.
+
+**Stop** interrupts the active turn. When **Retry independent review** appears, it starts a fresh review of the current checkout in the same conversation. Repeated findings or unchanged corrections stop the loop. There is no fixed cycle limit. The project stays read-only during independent review. Only private scratch is writable for tests. A missing or unstable checkout leaves verification unconfirmed. Managed goals keep their own review workflow.
+
+## Team goals
+
 In **New goal**, choose **Team workflow** for automatic or standard delivery, or [Compare builds](PRODUCTION.md) for independent implementations, blind comparisons and a shared landing queue. Goals lists both kinds of work. New team goals retain a snapshot of the decisions in **Knowledge → Project skills**.
 
 Start in Team, select **Plan goal**, choose the messages or excerpts that matter, then enter one observable requirement per check. For manual checkpoints, choose **Use standard delivery** and enable **Review Builder handoffs**. Allow workspace edits only if you want the Builder to change files. Saving the draft starts no jobs.

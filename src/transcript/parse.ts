@@ -127,6 +127,58 @@ export function parseTranscript(input: string, patches = patchJournal()) {
       payload = object(event.payload)
     const type = event.type
     patches.boundary(type === 'event_msg' ? payload.type : type)
+    const phase = event.sessionReview
+    const cycle = Number.isSafeInteger(event.cycle) ? ' · Cycle ' + event.cycle : ''
+    if (type === 'turn.started' && (phase === 'reviewing' || phase === 'correcting')) {
+      started.clear()
+      stage = phase === 'reviewing' ? 'Testing' : 'Building'
+      entries.push({
+        kind: 'status',
+        sessionReview: phase,
+        time,
+        text:
+          (phase === 'reviewing'
+            ? 'Independent review · Read only'
+            : 'Addressing review findings · Workspace write') + cycle,
+      })
+      continue
+    }
+    if (
+      type === 'turn.completed' &&
+      phase === 'passed' &&
+      event.sessionCompletion === 'checked' &&
+      !event.verification &&
+      !event.verificationGap
+    ) {
+      stage = 'Review'
+      entries.push({
+        kind: 'status',
+        sessionReview: phase,
+        time,
+        text: 'Independent review passed' + cycle,
+      })
+      continue
+    }
+    if (
+      type === 'error' &&
+      (phase === 'blocked' || phase === 'failed' || phase === 'stopped' || phase === 'stalled')
+    ) {
+      stage = 'Review'
+      const title = {
+        blocked: 'Review blocked',
+        failed: 'Review failed',
+        stopped: 'Review stopped',
+        stalled: 'Review stalled',
+      }[phase]
+      entries.push({
+        kind: 'status',
+        sessionReview: phase,
+        time,
+        reviewRetry: !!event.reviewRetry,
+        text: title + cycle + '. ' + str(event.message),
+      })
+      continue
+    }
     if (type === 'assistant' || type === 'user') {
       agent = 'Claude'
       message(object(event.message), time)
@@ -217,7 +269,13 @@ export function parseTranscript(input: string, patches = patchJournal()) {
       }
       const pending = started.get(itemId)
       const count = entries.length
-      if (item.type === 'agent_message') add('assistant', str(item.text), undefined, time)
+      if (item.type === 'agent_message')
+        add(
+          'assistant',
+          phase === 'reviewing' ? reviewText(str(item.text), false) : str(item.text),
+          undefined,
+          time,
+        )
       if (item.type === 'command_execution')
         add('tool', 'Run  ' + str(item.command), str(item.aggregated_output) || str(item.status))
       if (item.type === 'mcp_tool_call') call(str(item.tool), item.result ?? item.arguments)
@@ -240,11 +298,16 @@ export function parseTranscript(input: string, patches = patchJournal()) {
       }
     } else if (type === 'turn.completed' || payload.type === 'task_complete') {
       if (event.verification === 'unconfirmed') {
-        const reason = verificationGap.safeParse(event.verificationGap).data ?? 'unchecked'
+        const reason = verificationGap.safeParse(event.verificationGap).data
+        const blocked = phase === 'blocked' && str(event.message)
         entries.push({
           kind: 'status',
-          verificationGap: reason,
-          text: 'Behavioral verification incomplete. ' + gapReason[reason],
+          ...(blocked && { sessionReview: 'blocked' }),
+          verificationGap: reason ?? 'unchecked',
+          text:
+            blocked && !reason
+              ? blocked
+              : 'Behavioral verification incomplete. ' + gapReason[reason ?? 'unchecked'],
         })
       }
       stage = 'Review'
@@ -259,4 +322,18 @@ export function parseTranscript(input: string, patches = patchJournal()) {
     } else if (event.role === 'assistant' || event.role === 'user') message(event, time)
   }
   return { entries, agent: agent as Agent, stage: stage as Stage, skipped }
+}
+
+// This is a display projection only. Keep the complete reviewer event for
+// verification and hide partial protocol prefixes between stream chunks.
+export function reviewText(text: string, streaming: boolean) {
+  const newline = text.lastIndexOf('\n', text.trimEnd().length)
+  if (newline < 0) return text
+  const suffix = text.slice(newline + 1).trim()
+  if (
+    /^Lesson:\s*(?:none|\{.*\})$/.test(suffix) ||
+    (streaming && ('Lesson:'.startsWith(suffix) || suffix.startsWith('Lesson:')))
+  )
+    return text.slice(0, newline).trimEnd()
+  return text
 }

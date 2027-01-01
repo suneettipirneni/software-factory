@@ -1,4 +1,5 @@
 import { workLabel } from './workMessages'
+import { Reactions, WorkContext } from './Reactions'
 import { ArrowRight } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { teamMembers } from '../../shared/production/staffing'
@@ -7,14 +8,16 @@ import { Portrait } from '../workspace/Crew'
 import { MessageTime } from './MessageTime'
 import { WorkMessage as Body } from './WorkCards'
 import { resolveLinks, type WorkIndex } from './workLinks'
-import type { WorkMessage, ActivityFilter } from './workMessages'
+import { workConversation, type WorkMessage, type ActivityFilter } from './workMessages'
 import { useProjectWork } from '../production/ProjectWork'
 
 export function WorkMessageRow({
+  adjacent,
   message,
   links,
   consecutive,
 }: {
+  adjacent: boolean
   message: WorkMessage
   links: WorkIndex
   consecutive: boolean
@@ -32,11 +35,11 @@ export function WorkMessageRow({
       <div className="portrait" data-person={row.name}>
         {!consecutive && <Portrait name={person?.role ?? row.role} />}
       </div>
-      <div>
+      <div className="min-w-0">
         <header className={consecutive ? 'sr-only' : 'team-message-heading'}>
           <div className="team-byline">
             <strong>{row.name}</strong>
-            {row.to && (
+            {row.to && !message.original && (
               <>
                 <ArrowRight size={12} aria-label="to" />
                 <strong>{row.to}</strong>
@@ -46,6 +49,7 @@ export function WorkMessageRow({
             <MessageTime timestamp={new Date(row.at)} />
           </div>
         </header>
+        {row.kind === 'reply' && !adjacent && <WorkContext original={message.original} />}
         {tool ? (
           <p
             className={
@@ -59,6 +63,7 @@ export function WorkMessageRow({
             {row.text}
           </Body>
         )}
+        <Reactions items={message.reactions} />
       </div>
     </article>
   )
@@ -74,7 +79,8 @@ export function ActivityControls({
   change: (next: ActivityFilter) => void
 }) {
   const { desk, run } = useProjectWork()
-  const speakers = new Map(ticket.worklog?.map((row) => [row.agent, row.name]))
+  const { rows } = workConversation(ticket.worklog ?? [])
+  const speakers = new Map(rows.map((row) => [row.agent, row.name]))
   const current =
     filter?.ticket === ticket.id ? filter : { ticket: ticket.id, agent: '', details: false }
   const active = ticket.phase === 'researching' || ticket.phase === 'building'

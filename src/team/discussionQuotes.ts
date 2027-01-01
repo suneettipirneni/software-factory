@@ -147,6 +147,42 @@ export function discussionLinks(repo: string, posts: Update[], tasks: Task[]) {
   // available in the thread once the corresponding full answer arrives.
   const supporting = new Set<Update>()
   const echoes = new Set<Update>()
+  // The full answer remains in the saved discussion and job journal.
+  // Collapse only the exact acknowledgment of that same human message.
+  for (const [job, answer] of answers) {
+    const task = answer.task !== undefined && sessions.get(answer.task)
+    const root = finalReplies.get(answer) ?? parents.get(answer)
+    if (!task || !root || root.author !== 'You' || task.handoff?.discussion !== root.id) continue
+    if (
+      task.entries.slice(task.base ?? 0).some((entry) => {
+        const n = entry.teamUpdate
+        const h = n?.human
+        return (
+          entry.kind === 'status' &&
+          n &&
+          h &&
+          (n.kind === 'reaction' || n.kind === 'social') &&
+          n.source === task.id &&
+          n.job === job &&
+          n.author === answer.author &&
+          (!task.profileId || h.agent === task.profileId) &&
+          n.repo === repo &&
+          n.replyTo === root.id &&
+          h.channel === root.channel &&
+          h.parent === root.parent &&
+          h.body === root.body &&
+          h.created === root.created &&
+          n.created >= root.created &&
+          n.created <= answer.created &&
+          entry.text === n.body &&
+          n.body === answer.body.trim()
+        )
+      })
+    ) {
+      echoes.add(answer)
+      supporting.add(answer)
+    }
+  }
   const recipients = new Map<string, string>()
   for (const p of byId.values()) {
     if (!p || p.reply?.type !== 'note') continue

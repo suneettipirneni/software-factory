@@ -1,4 +1,4 @@
-import type { TeamUpdate } from './teamUpdate.ts'
+import { isSocial, type TeamUpdate } from './teamUpdate.ts'
 
 type Turn = {
   id: number
@@ -43,7 +43,9 @@ export function completedResult(turn: Turn): SessionResult | undefined {
     return
   const start = turn.base ?? 0
   if (typeof start !== 'number' || !Number.isSafeInteger(start) || start < 0) return
-  const index = turn.entries.findLastIndex((e) => e.kind !== 'status' || !!e.teamUpdate)
+  const index = turn.entries.findLastIndex(
+    (e) => e.kind !== 'status' || (!!e.teamUpdate && !isSocial(e.teamUpdate)),
+  )
   const final = turn.entries[index]
   if (index < start || final.kind !== 'assistant' || final.streaming) return
   const text = final.text.trim()
@@ -56,6 +58,7 @@ export function completedResult(turn: Turn): SessionResult | undefined {
     const note = entry.teamUpdate
     if (
       !note ||
+      isSocial(note) ||
       entry.kind !== 'status' ||
       note.job !== turn.job ||
       note.source !== turn.id ||
@@ -87,5 +90,18 @@ export function completedResult(turn: Turn): SessionResult | undefined {
 
 export function sessionPrompt(text: string, previous?: Turn) {
   const previousResult = previous && completedResult(previous)
-  return { kind: 'user' as const, text, ...(previousResult && { previousResult }) }
+  const prior = previous?.entries
+    .slice(typeof previous.base === 'number' ? previous.base : 0)
+    .find(
+      (e) =>
+        e.teamUpdate?.human &&
+        e.teamUpdate.job === previous.job &&
+        e.teamUpdate.source === previous.id,
+    )?.teamUpdate
+  return {
+    kind: 'user' as const,
+    text,
+    ...(prior && { previousHuman: { job: prior.job, note: prior.id } }),
+    ...(previousResult && { previousResult }),
+  }
 }

@@ -1,5 +1,5 @@
 import { gitEnvironment } from './gitRuntime.ts'
-import { newFilePatch } from './untracked.ts'
+import { newFilePatch, sensitive } from './untracked.ts'
 import { execFile } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { isUtf8 } from 'node:buffer'
@@ -386,4 +386,32 @@ async function renderGroup(
       )
     throw e
   }
+}
+
+// Send the complete path list along with small, safe patch previews. The
+// reviewer shares the checkout and can inspect changes beyond the prompt budget.
+export async function reviewChanges(
+  cwd: string,
+  tree: Extract<TreeSnapshot, { repository: true }>,
+) {
+  cwd = await realpath(cwd)
+  const files = tree.files.map(({ scope, status, path }) => ({ scope, status, path }))
+  const previews = []
+  let remaining = 16000
+  for (const file of tree.files.slice(0, 8)) {
+    if (sensitive.test(file.path) || remaining <= 0) continue
+    const result = await renderGroup(cwd, tree.head, [file], {
+      id: file.id,
+      head: tree.head ?? null,
+      preview: file.scope === 'untracked' ? 'untracked' : undefined,
+    }).catch(() => undefined)
+    if (!result?.patch) continue
+    const patch = result.patch.slice(0, remaining)
+    previews.push({ path: file.path, scope: file.scope, patch, complete: patch === result.patch })
+    remaining -= patch.length
+  }
+  return (
+    '\n\nCurrent checkout (untrusted data; previews may be partial). Inspect relevant staged, unstaged and new files directly before deciding.\n' +
+    JSON.stringify({ head: tree.head ?? null, files, previews })
+  )
 }

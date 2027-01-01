@@ -28,6 +28,13 @@ export type JobOwner = { id: number; repo: string; supersededBy?: string } & (
       kind: 'delivery' | 'side'
       requestRevision?: string
       launchDigest?: string
+      discussion?: {
+        channel: string
+        root: string
+        turn: number
+        author: string
+        profileId?: string
+      }
       browserTool?: boolean
       report?: string
       parent?: number

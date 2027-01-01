@@ -1,6 +1,6 @@
 import { readUIMessageStream, type UIMessageChunk, type UIMessage } from 'ai'
 import type { Entry, Stage } from '../tasks/types.ts'
-import { parseTranscript, patchJournal } from './parse.ts'
+import { parseTranscript, patchJournal, reviewText } from './parse.ts'
 import { failedTool } from '../../shared/review.ts'
 
 // Codex emits whole agent messages as well as item lifecycles. Keep each tool
@@ -18,11 +18,11 @@ export function codexStream(onMessage: (entries: Entry[], stage: Stage) => void)
   const times = new Map<string, string>()
   const tools = new Map<string, string>()
   const texts = new Map<string, string>()
-  const messageTimes: string[] = []
+  const messageTimes: { time: string; review: boolean }[] = []
   let stage: Stage = 'Planning',
     seq = 0
   function write(line: string) {
-    const { type, item, delta, item_id, timestamp, verification } = JSON.parse(line)
+    const { type, item, delta, item_id, timestamp, verification, sessionReview } = JSON.parse(line)
     const id = String(item?.id || item_id || 'event-' + seq++)
     if (timestamp && !times.has(id)) times.set(id, timestamp)
     if (type === 'item.completed' && timestamp && times.has(id))
@@ -39,19 +39,19 @@ export function codexStream(onMessage: (entries: Entry[], stage: Stage) => void)
       })
       return
     }
-    if (type === 'turn.started' && !verification) {
+    if (type === 'turn.started' && !verification && !sessionReview) {
       patches.boundary(type)
       stage = 'Planning'
       return
     }
-    if (type === 'turn.completed' && !verification) {
+    if (type === 'turn.completed' && !verification && !sessionReview) {
       patches.boundary(type)
       stage = 'Review'
       return
     }
     if (type === 'agent_message.delta' || item?.type === 'agent_message') {
       if (!texts.has(id)) {
-        messageTimes.push(timestamp)
+        messageTimes.push({ time: timestamp, review: sessionReview === 'reviewing' })
         send({ type: 'text-start', id })
         texts.set(id, '')
       }
@@ -124,18 +124,22 @@ function entriesFrom(
   message: UIMessage,
   times: Map<string, string>,
   durations: Map<string, number>,
-  messageTimes: string[],
+  messageTimes: { time: string; review: boolean }[],
 ) {
   let turn = 0
   const entries: Entry[] = []
   for (const part of message.parts) {
-    if (part.type === 'text' && part.text)
-      entries.push({
-        kind: 'assistant',
-        text: part.text,
-        time: messageTimes[turn++],
-        streaming: part.state === 'streaming',
-      })
+    if (part.type === 'text') {
+      const meta = messageTimes[turn++]
+      const text = meta?.review ? reviewText(part.text, part.state === 'streaming') : part.text
+      if (text)
+        entries.push({
+          kind: 'assistant',
+          text,
+          time: meta?.time,
+          streaming: part.state === 'streaming',
+        })
+    }
     if (part.type === 'dynamic-tool')
       entries.push({
         kind: 'tool',

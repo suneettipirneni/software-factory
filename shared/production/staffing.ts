@@ -107,6 +107,7 @@ export function staffProject(
   staffing?: Staffing,
   skills?: Skill[],
   owner?: string,
+  priorBuilders?: ReadonlyMap<string, string>,
 ): Crew {
   const goal = staffingTerms(brief)
   const explicit = new Set(brief.toLowerCase().match(/[a-z0-9]+/g))
@@ -130,7 +131,8 @@ export function staffProject(
         if (goal.has(keyword)) score += 4
         if (tech.has(keyword)) score++
       }
-      return [{ member, score }]
+      const continuity = member.role === 'Builder' && priorBuilders?.get(member.id) === member.name
+      return [{ member, score, continuity }]
     })
     .sort((a, b) => {
       // A ticket owner takes the first seat in their own discipline.
@@ -138,7 +140,7 @@ export function staffProject(
         if (a.member.id === owner) return -1
         if (b.member.id === owner) return 1
       }
-      return b.score - a.score
+      return b.score - a.score || Number(b.continuity) - Number(a.continuity)
     })
     .map((row) => row.member)
   const managers = ranked.filter((a) => a.role === 'Lead')

@@ -1,4 +1,4 @@
-import { observeWork, type Report } from './activity.ts'
+import { observeWork, type Report, type workConversation } from './activity.ts'
 import { suiteCoverage } from '../codex/verification.ts'
 import { cases } from '../codex/testCases.ts'
 import type { Candidate, CandidateEvidence } from '../../shared/production/candidates.ts'
@@ -21,6 +21,7 @@ export type Trial = {
   models: readonly string[]
   check?: () => void
   reportFor?: (slot: number) => Report
+  conversationFor?: (slot: number, signal: AbortSignal) => ReturnType<typeof workConversation>
 }
 
 export type TrialJournal = {
@@ -288,13 +289,24 @@ export async function trialTurn(
   for (;;) {
     options.signal.throwIfAborted()
     options.check?.()
+    const conversation = options.conversationFor?.(slot, options.signal)
     const events = await isolatedTurn(
-      { ...options, observe: share && observeWork(share, options.verify) },
+      {
+        ...options,
+        observe:
+          share &&
+          observeWork(share, options.verify, 'verify', (line) =>
+            conversation?.receive(
+              line,
+              reviewer ? (text) => reviewLabels(text, checks) : undefined,
+            ),
+          ),
+      },
       directory,
       'workspace-write',
       options.models[slot],
-      request,
-    )
+      conversation ? request.replace('\n', () => '\n' + conversation.prompt + '\n') : request,
+    ).finally(() => conversation?.close())
     // Only replace the partial records once the follow-up actually returned.
     journal.evidence.length = start
     const result = assess(

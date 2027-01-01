@@ -1,4 +1,5 @@
-import { observeWork, reporter } from './activity.ts'
+import { lessonGuide, verifiedDraft } from './lessons.ts'
+import { observeWork, reporter, workConversation } from './activity.ts'
 import { verificationGuide } from '../codex/verificationGuide.ts'
 import { join } from 'node:path'
 import { z } from 'zod'
@@ -129,8 +130,13 @@ export const acceptanceReport = z
     ready: z.boolean(),
     summary: plain,
     caveat: plain.optional(),
+    lesson: z.unknown().optional(),
   })
   .refine((report) => !(report.ready && report.blocked))
+  .transform(({ lesson, ...report }) => {
+    const draft = report.ready && !report.caveat && verifiedDraft(lesson, report.summary)
+    return draft ? { ...report, lesson: draft } : report
+  })
 
 export async function assessAcceptance(
   ticket: Ticket,
@@ -163,6 +169,7 @@ export async function assessAcceptance(
       'Each offered change passed its builder and both independent reviewers’ required test. Read each diff using exactly these separate commands before deciding:',
       ...copies.map((c) => 'Candidate ' + c.candidate + '\n' + c.command),
       'Return only JSON with candidate (the offered integer 0 or 1), ready (boolean), summary (one or two short plain sentences for the customer) and optional caveat (one short sentence). No markdown. Start with the customer-visible outcome or missing requirement. For two passing changes choose one and explain the benefit without internal candidate names or numbers. Only include a caveat for a concrete limitation of the result. Omit process disclaimers about tests or browsers, as interactive QA follows separately. The app reports test provenance separately. Reject scope creep, missing functionality and weakened tests. Do not claim browser testing, publication or real-world validation. State material limits honestly.',
+      'Only when ready you may add a lesson object. ' + lessonGuide,
       'For customer-facing software, look for broken journeys, inaccessible controls, lost state, confusing feedback and layouts that fail on small screens. Distinguish gaps introduced by the change from pre-existing conditions outside the request. Give a concrete example of the expected outcome or remaining failure. Omit generic descriptions of your process.',
       'Judge the result as the customer will use it. Check what survives a reload and what is shared across devices or users when the feature tracks real-world state. If a material boundary is visible in the diff, explain its practical effect in the caveat, even if out of scope. Never infer persistence or sharing from the preview. Do not expand the brief. For actions that disable themselves, replace a control or move focus, scrutinize held keys, double-clicks that could trigger another transition, whether confirmation stays visible and how the user recovers.',
       verificationGuide(ticket.claim, 'review'),
@@ -207,13 +214,19 @@ export async function assessAcceptance(
     let change: Change
     for (;;) {
       run.check?.()
+      const conversation = workConversation(
+        ticket,
+        run.signal,
+        selection === undefined ? 'QA' : 'Product review',
+        manager,
+      )
       const events = await isolatedTurn(
-        { ...run, observe: observeWork(share, ticket.verify) },
+        { ...run, observe: observeWork(share, ticket.verify, 'verify', conversation?.receive) },
         root,
         'read-only',
         ticket.models[selection === undefined ? 3 : 2],
-        correction ? prompt + '\n\n' + correction : prompt,
-      )
+        [prompt, correction, conversation?.prompt].filter(Boolean).join('\n\n'),
+      ).finally(() => conversation?.close())
       const inspected = new Set<string>()
       let text = ''
       for (const event of events) {

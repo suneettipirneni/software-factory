@@ -84,15 +84,20 @@ export function patchTask(
     !finished.plan?.some((s) => s.status !== 'completed')
   ) {
     const turn = finished.entries.slice(finished.base ?? 0)
-    const last = turn.at(-1)
+    // Earlier failed probes remain in the transcript. A fresh, successful review
+    // can clear them only after the service verifies the required reruns.
+    const reviewed = completion === 'checked' && turn.at(-1)?.sessionReview === 'passed'
+    const reviewStart = reviewed ? turn.findLastIndex((e) => e.sessionReview === 'reviewing') : -1
+    const last = reviewed ? turn.at(-2) : turn.at(-1)
     if (
+      (completion === 'answered' || reviewStart >= 0) &&
       last?.kind === 'assistant' &&
       last.text.trim() &&
       !last.streaming &&
       !turn.some(
-        (e) =>
+        (e, index) =>
           e.verificationGap ||
-          e.toolState === 'output-error' ||
+          (index >= reviewStart && e.toolState === 'output-error') ||
           e.teamUpdate?.kind === 'blocker' ||
           (completion === 'answered' && e.kind === 'diff'),
       )

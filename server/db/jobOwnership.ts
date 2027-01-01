@@ -9,6 +9,16 @@ type Row = LocalState['tasks'][number]
 export function admittedOwner(row: Row, input: Admission): JobOwner {
   return {
     kind: row.side ? 'side' : 'delivery',
+    ...(input.session?.handoff &&
+      input.origin && {
+        discussion: {
+          channel: input.session.handoff.channel,
+          root: input.session.handoff.discussion,
+          turn: input.session.handoff.turn,
+          author: input.origin.reporter,
+          profileId: input.session.profileId,
+        },
+      }),
     requestRevision: revisionOf(input),
     launchDigest: launchDigest(row),
     id: row.id,

@@ -70,8 +70,10 @@ const defaults: Limits = { startup: 90000, idle: 600000, total: 3600000, bytes: 
 type Options = {
   artifact?: (call: string, input: unknown) => Promise<import('../shared/artifacts.ts').Artifact>
   ephemeral?: boolean
+  independentReview?: boolean
   // Candidate copies authenticate with the source checkout, always in a fresh thread.
   profileCwd?: string
+  human?: ReturnType<typeof import('./codex/humanChat.ts').humanChat>
   trialScratch?: string
   history?: import('./codex/verificationHistory.ts').VerificationHistory
   tickets?: ReturnType<typeof boardCalls>
@@ -98,6 +100,24 @@ export function launch(
   )
   const params = sessionParams(cwd, request)
   Object.assign(params.config, network.config)
+  if (options.independentReview) {
+    if (
+      request.access !== 'workspace-write' ||
+      request.thread ||
+      !options.ephemeral ||
+      !options.profileCwd ||
+      !options.trialScratch ||
+      options.trialScratch === cwd ||
+      cwd === options.profileCwd
+    )
+      throw Error('Independent review requires a fresh private scratch directory.')
+    Object.assign(params.config, {
+      'features.memories': false,
+      'features.external_agent_memory_import': false,
+      'features.apps': false,
+      'features.hooks': false,
+    })
+  }
   const ephemeral = options.ephemeral && !request.thread
   // Turn events and interruption still use a thread ID, even when no resume
   // handle should be persisted or advertised after the process exits.
@@ -113,6 +133,7 @@ export function launch(
             return !job.done
           },
           request.teamParents,
+          options.human,
         )
       : undefined
   const coach =
@@ -155,9 +176,10 @@ export function launch(
     ]
       .filter(Boolean)
       .join('\n')
-  const computer = options.profileCwd
-    ? undefined
-    : computerCalls(cwd, request.access === 'workspace-write' && !request.side)
+  const computer =
+    options.profileCwd || options.independentReview
+      ? undefined
+      : computerCalls(cwd, request.access === 'workspace-write' && !request.side)
   if (computer)
     policy.developerInstructions = [
       policy.developerInstructions,
@@ -581,7 +603,8 @@ export function launch(
             const sandbox = result.sandbox
             const write = request.access === 'workspace-write'
             if (
-              result.model !== request.model ||
+              ((!options.independentReview || request.model !== undefined) &&
+                result.model !== request.model) ||
               result.approvalPolicy !== 'never' ||
               sandbox?.type !== (write ? 'workspaceWrite' : 'readOnly') ||
               sandbox.networkAccess !== network.config['sandbox_workspace_write.network_access'] ||
@@ -619,7 +642,19 @@ export function launch(
             })
           }
           const skills = options.skills?.context(request.prompt)
-          startTurn(3, thread, request.prompt + (skills ? '\n\n' + skills : ''))
+          // Keep the assignment and final operator message intact.
+          const prompt = request.prompt + (skills ? '\n\n' + skills : '')
+          const marker = prompt.lastIndexOf('\n\nLatest message from the operator:')
+          const context = options.human?.prompt
+          startTurn(
+            3,
+            thread,
+            !context
+              ? prompt
+              : marker < 0
+                ? prompt + '\n\n' + context
+                : prompt.slice(0, marker) + '\n\n' + context + prompt.slice(marker),
+          )
           return
         }
         if (!method || (p?.threadId && p.threadId !== activeThread)) return

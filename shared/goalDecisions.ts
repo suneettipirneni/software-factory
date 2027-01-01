@@ -1,5 +1,5 @@
 import type { Goal, Step } from './loops.ts'
-import { teamUpdate } from './teamUpdate.ts'
+import { latestWorkNote, teamUpdate } from './teamUpdate.ts'
 
 // Resolve against the original journal assignment. A later copy of the
 // question in a transcript or a Team quote is never a source of guidance.
@@ -26,7 +26,7 @@ export function goalDecisions(goal: Goal) {
         )
       )
         return []
-      const note = teamUpdate.safeParse(step.teamUpdates?.at(-1)).data
+      const note = teamUpdate.safeParse(latestWorkNote(step.teamUpdates)).data
       const text = goal.feedback[guide.index]
       if (
         !note ||

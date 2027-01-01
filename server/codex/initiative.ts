@@ -269,6 +269,9 @@ export function verificationHistory(
   const coach = workCoach(access, checkpoint.optional().parse(first.verificationHistory), cwd)
   for (let i = 1; i < lines.length; i++) {
     const event = JSON.parse(lines[i])
+    // A reviewer's deliberate counterexample belongs to the review transcript.
+    // Only builder turns contribute failures to the resumed engineer's checklist.
+    if (event.sessionReview === 'reviewing') continue
     if (event.type === 'plan') coach.plan(event.steps)
     if (event.type === 'item.started' || event.type === 'item.completed')
       coach.observe(event.type === 'item.started' ? 'started' : 'completed', event.item)

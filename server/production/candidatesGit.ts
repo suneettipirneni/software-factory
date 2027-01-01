@@ -1,3 +1,4 @@
+import { privateDependencies } from './privateDependencies.ts'
 import { gitEnvironment } from '../gitRuntime.ts'
 import { execFile } from 'node:child_process'
 import { lstat, readFile, mkdtemp, mkdir, rm, writeFile, unlink } from 'node:fs/promises'
@@ -72,6 +73,11 @@ export async function checkout(
     await git(dir, signal, 'apply', '--index', '--whitespace=nowarn', path)
     await unlink(path)
   }
+  if (await git(dir, signal, 'check-ignore', 'node_modules/.pnpm/lock.yaml').catch(() => '')) {
+    if (!(await git(dir, signal, 'ls-files', '--', 'node_modules')))
+      await privateDependencies(cwd, dir, signal)
+  }
+  signal.throwIfAborted()
   const pointer = join(dir, '.git')
   const marker = await readFile(pointer, 'utf8')
   const tree = (await git(dir, signal, 'write-tree')).trim()

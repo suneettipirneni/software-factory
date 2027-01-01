@@ -448,21 +448,68 @@ export function useTasks() {
     task: Task,
     text: string,
     browser?: import('../../shared/contracts').PreviewGrant,
+    retryReview?: boolean,
   ) {
     if (task.source === 'Codex') {
-      const next = await run(
-        {
-          prompt: text,
-          browser,
-          origin: { source: task.id, repo: task.repo, reporter: task.profile || task.agent },
-          access: task.access!,
-          model: task.model,
-          side: task.side,
-          effort: task.effort || 'medium',
-        },
-        task,
-      )
-      update(task.id, next)
+      const current = (row: Task) =>
+        row.id === task.id &&
+        row.job === task.job &&
+        !row.following &&
+        row.entries === task.entries &&
+        row.stage === task.stage &&
+        row.outcome === task.outcome
+      if (launching.current.has(task.id) || task.following || !persisted.current.some(current))
+        throw Error('This session has already moved on.')
+      launching.current.add(task.id)
+      try {
+        const next = await run(
+          {
+            prompt: text,
+            retryReview,
+            browser,
+            origin: { source: task.id, repo: task.repo, reporter: task.profile || task.agent },
+            access: task.access!,
+            model: task.model,
+            side: task.side,
+            effort: task.effort || 'medium',
+          },
+          task,
+        )
+        setTasks((rows) => {
+          const active = rows.find(current)
+          if (!active) return rows
+          if (!retryReview) {
+            const fresh = { ...next }
+            // Operator edits made while the service was acknowledging the turn win.
+            for (const key of [
+              'acceptance',
+              'evidence',
+              'decision',
+              'snooze',
+              'failureNote',
+              'repairProof',
+              'visualDecision',
+            ] as const)
+              if (active[key] !== task[key]) delete fresh[key]
+            return patchTask(rows, task.id, fresh)
+          }
+          const { job, startedAt, lastEvent, outcome, stage, entries, following, resumable, base } =
+            next
+          return patchTask(rows, task.id, {
+            job,
+            startedAt,
+            lastEvent,
+            outcome,
+            stage,
+            entries,
+            following,
+            resumable,
+            base,
+          })
+        })
+      } finally {
+        launching.current.delete(task.id)
+      }
       return
     }
     const messages: Entry[] = [

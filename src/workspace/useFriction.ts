@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useMemo, useState } from 'react'
 import { useNotices } from './useNotices'
 import { stored, persist } from './storage'
 import type { Issue } from '../../shared/contracts'
@@ -14,12 +14,16 @@ export function useFriction(scope: string) {
     set(next)
     persist('friction', next)
   }
+  const items = useMemo(
+    () => all.filter((i) => scope === 'All projects' || i.repo === scope),
+    [all, scope],
+  )
   return {
     scope,
     focus,
     highlight,
     retrying,
-    items: all.filter((i) => scope === 'All projects' || i.repo === scope),
+    items,
     source,
     draft,
     save,

@@ -213,7 +213,10 @@ export default function App() {
     () => !matchMedia('(prefers-reduced-motion: reduce)').matches,
   )
   const library = useLibrary(modal === 'New session' && draft.repo ? draft.repo : target, store)
-  const project = store.tasks.filter((t) => repo === 'All projects' || t.repo === repo)
+  const project = useMemo(
+    () => store.tasks.filter((t) => repo === 'All projects' || t.repo === repo),
+    [store.tasks, repo],
+  )
   const scopedConnection = available && connection?.project === target ? connection : undefined
   const goalConnection = connection?.project === target ? connection : undefined
   const localWriter = store.tasks.some(

@@ -1,6 +1,8 @@
+import { discussionTarget } from '../../shared/teamUpdate.ts'
 import type { Goal, Step } from '../../shared/loops.ts'
 import { sessionCode } from '../../shared/sessionCode.ts'
-import { teamUpdate, type TeamUpdate } from '../../shared/teamUpdate.ts'
+import { isSocial, teamUpdate, type TeamUpdate } from '../../shared/teamUpdate.ts'
+import { publicationKey } from './team.ts'
 
 // Only the dedicated journal event carries server-assigned identity. Neither a
 // model message nor a tool result (even one containing JSON) can author a note.
@@ -18,6 +20,34 @@ export function admittedUpdate(value: unknown, step: Step, repo: string) {
 }
 
 type Candidate = { step: Step; note: TeamUpdate; position: number }
+
+// Keep work follow-ups possible after acknowledgment. Only the server knows
+// the admitted author, and only IDs included in this exact prompt can qualify.
+export function replyTargets(g: Goal, ids: string[], author: string) {
+  const work = new Set<string>()
+  const social = new Set<string>()
+  const acknowledged = new Set<string>()
+  const posted = new Set<string>()
+  for (const step of g.steps.slice(-6)) {
+    if (!step.outcome || step.cycle < g.cycle - 1 || step.cycle > g.cycle) continue
+    for (const value of step.teamUpdates ?? []) {
+      const note = admittedUpdate(value, step, g.repo)
+      if (!note) continue
+      if (note.author === author) {
+        if (note.replyTo && isSocial(note)) acknowledged.add(note.replyTo)
+        if (note.replyTo && ids.includes(note.replyTo)) posted.add(publicationKey(note))
+      } else if (ids.includes(note.id) && !isSocial(note) && step.outcome !== 'stopped') {
+        work.add(note.id)
+        if (step.outcome === 'completed' && note.kind !== 'blocker') social.add(note.id)
+      }
+    }
+  }
+  return {
+    work: ids.filter((id) => work.has(id)),
+    social: ids.filter((id) => social.has(id) && !acknowledged.has(id)),
+    posted: [...posted],
+  }
+}
 
 function record({ step, note }: Candidate, replyTo?: string) {
   return JSON.stringify({
@@ -59,6 +89,7 @@ export function teamContext(g: Goal, budget: number, targets: string[]) {
           const note = admittedUpdate(value, step, g.repo)
           if (!note) return []
           counts.set(note.id, (counts.get(note.id) ?? 0) + 1)
+          if (isSocial(note)) return []
           return [{ step, note, position }]
         })
       notes.sort((a, b) => Number(a.note.kind === 'progress') - Number(b.note.kind === 'progress'))
@@ -125,4 +156,66 @@ export function teamContext(g: Goal, budget: number, targets: string[]) {
     lines.push(plain)
   }
   return lines.join('\n')
+}
+
+// A renderer prompt can narrow the offer, never mint a target. Read the
+// original server-side binding and journal even after reconnecting.
+export function discussionParents(
+  input: import('../db/admissions.ts').Admission,
+  storage: Pick<
+    ReturnType<typeof import('../storage.ts').openStore>,
+    'find' | 'events' | 'snapshot'
+  >,
+) {
+  const h = input.session?.handoff
+  const origin = input.origin
+  if (!origin || !h?.previous || input.side || input.id || input.access !== 'read-only') return
+  const prior = storage
+    .snapshot()
+    .tasks?.filter((t) => t.id === h.previous && t.repo === origin.repo)
+  if (prior?.length !== 1 || !prior[0].job || prior[0].id === origin.source) return
+  const job = storage.find(prior[0].job)
+  const owner = job?.owner
+  if (
+    !job ||
+    job.outcome !== 'completed' ||
+    job.access !== 'read-only' ||
+    owner?.kind !== 'delivery' ||
+    owner.supersededBy ||
+    owner.id !== h.previous ||
+    owner.repo !== origin.repo
+  )
+    return
+  const d = owner.discussion
+  if (
+    !d ||
+    d.root !== h.discussion ||
+    d.channel !== h.channel ||
+    d.turn + 1 !== h.turn ||
+    d.author !== h.from ||
+    d.author === origin.reporter ||
+    (d.profileId && d.profileId === input.session?.profileId)
+  )
+    return
+  const lines = new Set(input.prompt.split('\n'))
+  const work: string[] = [],
+    social: string[] = []
+  for (const line of storage.events(job.id)) {
+    const event = JSON.parse(line)
+    if (event.type !== 'team.update') continue
+    const note = teamUpdate.safeParse(event.update).data
+    if (
+      !note ||
+      isSocial(note) ||
+      note.job !== job.id ||
+      note.source !== owner.id ||
+      note.repo !== owner.repo ||
+      note.author !== d.author ||
+      !lines.has(discussionTarget(note))
+    )
+      continue
+    work.push(note.id)
+    if (note.kind !== 'blocker') social.push(note.id)
+  }
+  return { work, social, posted: [] }
 }

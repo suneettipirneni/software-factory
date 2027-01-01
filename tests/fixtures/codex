@@ -1,12 +1,21 @@
 #!/usr/bin/env node
+import assert from 'node:assert/strict'
+import {spawnSync} from 'node:child_process'
+import {writeFileSync} from 'node:fs'
 import {createInterface} from 'node:readline'
 if(process.argv.includes('--version')){console.log('codex-cli test-fixture');process.exit()}
 if(process.argv[2]==='login'&&process.argv[3]==='status'){console.error('Not logged in');process.exit(1)}
 const emit=event=>console.log(JSON.stringify(event))
+let carryReview, writable
 let boardTool,planTool,policy,artifacts,paired,verificationCase
+let socialAnswer='The requested check is complete.'
 let resumed=false,preview=false,active,team=false
 createInterface({input:process.stdin}).on('line',line=>{
  const {method,id,params,result,error}=JSON.parse(line)
+ if(id===787 && result){
+  if(socialAnswer) emit({method:'item/completed',params:{item:{type:'agentMessage',id:'result',text:socialAnswer}}})
+  return emit({method:'turn/completed',params:{turn:{id:'fixture-live',status:'completed'}}})
+ }
  if(id>=71&&id<=75){
   const expected=team&&id>=74
   if(!!result?.success!==expected || (id<73&&!error)) return emit({method:'turn/completed',params:{turn:{status:'failed'}}})
@@ -63,6 +72,25 @@ createInterface({input:process.stdin}).on('line',line=>{
  preview=!!params.dynamicTools?.some(t=>t.name==='factory_browser')
  team=!!params.dynamicTools?.some(t=>t.name==='factory_team_update')
  resumed=method==='thread/resume'
+ writable=params.sandbox==='workspace-write'
+ if(params.ephemeral && writable && params.config?.['sandbox_workspace_write.writable_roots']?.length){
+  const config=params.config
+  const roots=config['sandbox_workspace_write.writable_roots']
+  assert.equal(resumed,false)
+  assert.equal(params.approvalPolicy,'never')
+  assert.deepEqual(roots,[process.env.TMPDIR])
+  assert.equal(config['shell_environment_policy.set'].TMPDIR,process.env.TMPDIR)
+  carryReview=crypto.randomUUID()
+  return emit({id,result:{
+   thread:{id:carryReview,ephemeral:true},model:params.model??'fixture-default',
+   approvalPolicy:params.approvalPolicy,sandbox:{
+    type:'workspaceWrite',writableRoots:roots,
+    networkAccess:config['sandbox_workspace_write.network_access'],
+    excludeTmpdirEnvVar:config['sandbox_workspace_write.exclude_tmpdir_env_var'],
+    excludeSlashTmp:config['sandbox_workspace_write.exclude_slash_tmp']
+   }
+  }})
+ }
  emit({id,result:{thread:{id:params.threadId||crypto.randomUUID(),ephemeral:params.ephemeral===true}}})
  }
  if(method==='turn/steer'){
@@ -78,6 +106,26 @@ createInterface({input:process.stdin}).on('line',line=>{
  }
  if(method!=='turn/start')return
  const prompt=params.input[0].text
+ if((prompt.includes('Which edge case matters?')&&prompt.split('Optional Team context.')[1]?.includes('Unrelated scheduled maintenance')) ||
+    (prompt.includes('Which assertion would fail?')&&prompt.split('Optional Team context.')[1]?.includes('Exclude this detail'))) {
+   return emit({method:'turn/completed',params:{turn:{id:'fixture-live',status:'failed'}}})
+ }
+ if(prompt.includes('Who hearted that fixture?')){
+  emit({method:'turn/started',params:{threadId:params.threadId,turn:{id:'fixture-live'}}})
+  if(prompt.includes('{"author":"Lead","emoji":"🌮"}'))emit({method:'item/completed',params:{item:{type:'agentMessage',id:'who',text:'Lead reacted with a taco.'}}})
+  return emit({method:'turn/completed',params:{turn:{id:'fixture-live',status:'completed'}}})
+ }
+ if(prompt.includes('Check existing request fixture') || prompt.includes('Six days chasing that one') || prompt.split('Latest message from the operator:').at(-1).includes('Tacos it is')){
+  active=params.threadId
+  emit({method:'turn/started',params:{threadId:active,turn:{id:'fixture-live'}}})
+  const line=prompt.split('\n').find(x=>x.startsWith('{"replyId":')&&(x.includes('green at last')||x.includes('Tacos it is')))
+  if(!line||prompt.includes('silent fixture'))return emit({method:'turn/completed',params:{turn:{id:'fixture-live',status:'completed'}}})
+  const replyTo=JSON.parse(line).replyId
+  const args=prompt.includes('banter fixture')||prompt.includes('Six days chasing that one')?{replyTo,kind:'social',body:'Worth the wait!'}:{replyTo,kind:'reaction',body:'🎉'}
+  if(prompt.includes('Tacos it is'))socialAnswer=args.body='🌮'
+  if(prompt.includes('Quiet fixture'))socialAnswer=''
+  return emit({method:'item/tool/call',id:787,params:{threadId:active,turnId:'fixture-live',callId:'celebrate',tool:'factory_team_update',arguments:args}})
+ }
  if(prompt.startsWith('Handoff from ') && prompt.includes('Topic from the operator: @Builder @Reviewer Audit the cart adjustments')){
   const turn = Number(prompt.match(/\n\nTurn (\d+)\. Stop if/)?.[1])
   const text = [
@@ -102,10 +150,34 @@ createInterface({input:process.stdin}).on('line',line=>{
   emit({method:'item/tool/call',id:93,params:read})
   return
  }
- if(prompt.includes('Carry fixture ')){
+ const firstReview=prompt.includes('Depth fixture review refund')
+ if(prompt.includes('Carry fixture ')||(firstReview&&prompt.startsWith('Factory independent review.'))){
   const turnId='carry'
   const event=(method,item)=>emit({method,params:{threadId:params.threadId,turnId,item}})
   emit({method:'turn/started',params:{threadId:params.threadId,turn:{id:turnId}}})
+  // The review includes the initial failed request as well as the current fix.
+  if(prompt.startsWith('Factory independent review.')){
+   assert.equal(params.threadId,carryReview)
+   if(!firstReview)assert.match(prompt,/Carry fixture fixed/)
+   const cwd=JSON.parse(prompt.split('Protected project directory (JSON): ').at(-1))
+   assert.notEqual(cwd,process.cwd())
+   assert.ok(!process.env.TMPDIR.startsWith(cwd+'/'))
+   function check(id,bin,args,command){
+    const item={type:'commandExecution',id,command}
+    event('item/started',item)
+    const result=spawnSync(bin,args,{cwd,encoding:'utf8'})
+    event('item/completed',{...item,exitCode:result.status,aggregatedOutput:result.stdout+result.stderr})
+    assert.equal(result.status,0)
+   }
+   check('inspect','cat',['carry-refund.json'],'cat carry-refund.json')
+   const probe='const assert=require("node:assert/strict"); const {minimum}=require("./carry-refund.json"); assert.equal(Math.max(minimum,-1),0)'
+   check('boundary',process.execPath,['-e',probe],`node -e '${probe}'`)
+   event('item/completed',{type:'agentMessage',id:'verdict',text:'Verdict: PASS\nNegative refund expected zero, observed zero.\nLesson: none'})
+   return emit({method:'turn/completed',params:{threadId:params.threadId,turn:{id:turnId,status:'completed'}}})
+  }
+  if(writable && prompt.includes('Carry fixture fixed')){
+   writeFileSync('carry-refund.json','{"minimum":0}\n',{flag:'wx'})
+  }
   const failed=prompt.includes('Carry fixture fail')
   if(failed)event('item/completed',{type:'fileChange',id:'change',changes:[{path:'cart.ts',kind:{type:'update'},diff:'@@ -1 +1 @@\n-a\n+b'}]})
   if(!prompt.includes('Carry fixture explain')){
@@ -132,7 +204,11 @@ createInterface({input:process.stdin}).on('line',line=>{
    plan(turnId,second&&!verificationCase.includes('open')?'completed':'inProgress')
    if(second)plan('build','pending')
   }
-  if(!second)event('item/completed',{type:'fileChange',id:'patch',changes:[{path:'cart.ts',kind:{type:'update'},diff:'@@ -1 +1 @@\n-a\n+b'}]})
+  if(!second&&firstReview){
+   assert.ok(writable)
+   writeFileSync('carry-refund.json','{"minimum":0}\n',{flag:'wx'})
+   event('item/completed',{type:'fileChange',id:'patch',changes:[{path:'carry-refund.json',kind:{type:'add'},diff:'@@ -0,0 +1 @@\n+{"minimum":0}'}]})
+  }else if(!second)event('item/completed',{type:'fileChange',id:'patch',changes:[{path:'cart.ts',kind:{type:'update'},diff:'@@ -1 +1 @@\n-a\n+b'}]})
   if(verificationCase.includes('already checked')||(second&&!verificationCase.includes('unresolved'))){
    const item={type:'commandExecution',id:'suite',command:'node --test cart.test.js'}
    event('item/started',item)

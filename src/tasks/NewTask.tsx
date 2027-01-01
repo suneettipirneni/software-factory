@@ -683,9 +683,7 @@ export function NewTask({
                             {access !== 'Read only' &&
                               !draft.queued &&
                               !manual &&
-                              !draft.browser &&
-                              !sharedPage &&
-                              ' Factory keeps checking edits while making progress.'}
+                              ' Factory can run independent read-only reviews and make corrections with the same write access. These turns use Codex quota. You can stop at any time.'}
                           </FieldDescription>
                         </Field>
                       ) : (

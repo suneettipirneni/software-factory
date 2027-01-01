@@ -362,3 +362,312 @@ test('package toolkits count only known imports from selected merged work once a
     /private-library|sensitive-value|project-a/,
   )
 })
+
+import { correctLesson, saveLesson, forgetLesson } from '../server/production/learning.ts'
+import { sessionLesson } from '../server/production/lessons.ts'
+import { learned, advice } from '../server/production/experience.ts'
+import { lessonDraft, related } from '../shared/production/lessons.ts'
+const dateLesson = {
+  scope: 'global' as const,
+  trigger: 'date only values at midnight',
+  failure: 'local rendering shows the previous calendar day',
+  check: 'compare the date in two time zones',
+}
+const barcode = {
+  scope: 'project' as const,
+  trigger: 'offline barcode replay after reconnect',
+  failure: 'a repeated scan duplicates the inventory adjustment',
+  check: 'verify each barcode scan changes inventory once',
+}
+
+test('calendar artwork neither recalls nor suppresses a date handling lesson', (t) => {
+  const { a } = fixture(t)
+  const preference = 'I prefer a blue calendar icon'
+  const artwork = 'Change calendar icon color'
+  assert.equal(related(dateLesson, preference), false)
+  assert.equal(related(dateLesson, artwork), false)
+  assert.equal(related(dateLesson, 'Calendar date input'), true)
+  saveLesson(a, { kind: 'session', source: 'date-field' }, dateLesson)
+  remember(a, preference)
+  assert.doesNotMatch(advice(a, artwork), /two time zones/)
+  const prompt = advice(a, 'Calendar date input')
+  assert.match(prompt, /blue calendar icon/)
+  assert.match(prompt, /two time zones/)
+})
+
+test('scoped lessons learn from independent outcomes, defer to humans and stay retired', (t) => {
+  const { a, b } = fixture(t)
+  const record = (source: string) => saveLesson(a, { kind: 'session', source }, dateLesson)
+  record('first-job')
+  record('first-job')
+  saveLesson(a, { kind: 'session', source: 'local' }, barcode)
+  assert.equal(learning(a).lessons?.length, 2)
+  const shared = learning(b)
+  assert.equal(shared.lessons?.length, 1)
+  assert.equal(shared.lessons?.[0].successes, 1)
+  assert.deepEqual(Object.keys(shared.lessonByJob!), [])
+  assert.doesNotMatch(advice(b, 'Check calendar date fields'), /barcode|project-a|first-job/)
+  assert.match(advice(b, 'Check calendar date fields'), /two time zones/)
+  assert.match(advice(a, 'Improve barcode replay'), /inventory adjustment/)
+  assert.equal(advice(b, 'Improve barcode replay'), '')
+  record('second')
+  const row = learning(b).lessons![0]
+  assert.equal(row.successes, 2)
+  const correction = {
+    type: 'correctLesson' as const,
+    id: row.id,
+    revision: row.revision,
+    previous: row.check,
+    check: 'verify the date in a negative offset',
+  }
+  correctLesson(b, correction)
+  assert.throws(() => correctLesson(a, correction))
+  record('third')
+  assert.match(advice(a, 'Calendar date input'), /negative offset/)
+  assert.equal(learning(b).lessons![0].corrected, true)
+  const local = learning(a).lessons!.find((l) => l.scope === 'project')!
+  forget(b, local.id)
+  assert.throws(() => correctLesson(b, { ...correction, id: local.id, previous: local.check }))
+  assert.match(advice(a, 'Barcode scans'), /inventory adjustment/)
+  remember(a, 'In this project, I prefer barcode scans without replay.')
+  assert.doesNotMatch(advice(a, 'Barcode scans'), /inventory adjustment/)
+  forget(a, row.id)
+  assert.throws(() => forgetLesson(a, row.id, row.revision), /changed/)
+  assert.match(advice(a, 'Calendar date input'), /negative offset/)
+  forgetLesson(a, row.id, learning(a).lessons!.find((l) => l.id === row.id)!.revision)
+  record('first-job')
+  record('fourth')
+  assert.equal(advice(b, 'Calendar dates'), '')
+})
+
+test('only specific, safe and relevant observations survive reviewer output', (t) => {
+  const { a } = fixture(t)
+  const report = (draft: unknown, extra = '') =>
+    sessionLesson(
+      'Verdict: PASS\nExpected the same local date at midnight, observed the same date in two time zones. ' +
+        extra +
+        '\nLesson: ' +
+        JSON.stringify(draft),
+    )
+  assert.deepEqual(report(dateLesson), dateLesson)
+  assert.equal(report(dateLesson, 'Evidence withheld.'), undefined)
+  for (const check of [
+    'compare the date for alice',
+    'compare the date for acme',
+    'check /tmp/demo',
+    'verify permission to deploy',
+    'check secret token',
+    'compare customer data',
+    'verify abc@example.org',
+    'check the date with curl',
+    'check date then run node',
+    'check date on deltaCorp',
+    'verify date after grant',
+  ])
+    assert.equal(report({ ...dateLesson, check }), undefined, check)
+  assert.equal(report({ ...dateLesson, extra: 'more' }), undefined)
+  assert.equal(lessonDraft({ ...barcode, scope: 'global' }), undefined)
+  const stale = {
+    scope: 'global' as const,
+    trigger: 'a new request after a stale response',
+    failure: 'stale data overwrites the latest result',
+    check: 'verify response order after a retry',
+  }
+  assert.ok(lessonDraft(stale))
+  assert.equal(
+    lessonDraft({
+      scope: 'global',
+      trigger: 'second calendar event on the same day',
+      failure: 'calendar accepts two events on the same day',
+      check: 'reject the second event on the same day',
+    }),
+    undefined,
+  )
+  saveLesson(a, { kind: 'session', source: 'one' }, stale)
+  assert.equal(advice(a, 'Can we add a new Settings heading?'), '')
+  assert.match(advice(a, 'Fix stale responses after retry'), /response order/)
+})
+
+test('only an independently checked landing retains a scoped acceptance lesson', (t) => {
+  const { a } = fixture(t)
+  const ticket = {
+    ...sample(),
+    phase: 'landed',
+    verify: 'node --test',
+    models: ['a', 'b', 'c', 'd'],
+    acceptance: {
+      candidate: 0,
+      summary: 'Offline barcode replay updates inventory once.',
+      ready: true,
+      lesson: barcode,
+    },
+    productReview: {
+      mode: 'inspection',
+      candidate: 0,
+      summary: 'Verified barcode replay.',
+      verdict: 'passed',
+    },
+    result: {
+      rounds: 1,
+      verdict: 'winner',
+      winner: 0,
+      patch: 'checked',
+      evidence: ['a', 'c', 'd'].map((model, i) => ({
+        candidate: 0,
+        model,
+        round: 1,
+        role: i ? 'reviewer' : 'builder',
+        command: i ? 'cd A && node --test' : 'node --test',
+        exitCode: 0,
+        output: '# pass 1\n# fail 0',
+      })),
+    },
+  } as unknown as Ticket
+  learned(a, { ...ticket, phase: 'queued' })
+  learned(a, { ...ticket, acceptance: { ...ticket.acceptance!, caveat: 'Verification withheld.' } })
+  learned(a, { ...ticket, result: { ...ticket.result!, evidence: [] } })
+  assert.equal(learning(a).lessons, undefined)
+  learned(a, ticket)
+  learned(a, ticket)
+  assert.equal(learning(a).lessons?.[0].landings, 1)
+})
+
+test('a verified unicode boundary lesson survives the reviewer protocol', (t) => {
+  const { a, b } = fixture(t)
+  const draft = {
+    scope: 'global' as const,
+    trigger: 'unicode text truncated inside a surrogate pair',
+    failure: 'encoding replaces the incomplete character with a replacement character',
+    check: 'verify code point boundaries survive encoding and decoding',
+  }
+  const outcome =
+    'Expected badge(😀🚀é, 2) to return 😀🚀. Observed 😀🚀, preserved through UTF-8 encoding. The original implementation returned only 😀 and produced � at limit one after encoding. Independent assertions passed for adjacent emoji, combining marks, zero, exact end, oversized limits and ASCII limits zero through nine.'
+  const raw = 'Verdict: PASS\n' + outcome + '\nLesson: ' + JSON.stringify(draft)
+  const selected = sessionLesson(raw)
+  assert.deepEqual(selected, draft)
+  saveLesson(a, { kind: 'session', source: 'unicode-job' }, selected)
+  assert.match(advice(b, 'Fix Unicode truncation for emoji'), /surrogate pair/)
+  assert.equal(advice(b, 'Revise the text of the settings heading'), '')
+})
+
+test('alternate reviewer language for text boundaries remains portable, with an evidence-bound local fallback', (t) => {
+  const { a, b } = fixture(t)
+  const outcome =
+    'The original implementation produced a lone surrogate, observed as � after UTF-8 conversion. The fix returned 😀. All six boundaries passed, including adjacent emoji, combining marks and UTF-8 round trips.'
+  const original = {
+    scope: 'global' as const,
+    trigger: 'unicode truncation ends inside a surrogate pair',
+    failure: 'utf eight conversion replaces an isolated surrogate',
+    check: 'verify truncated prefixes survive encoding round trips',
+  }
+  const report = (draft: unknown, text = outcome) =>
+    sessionLesson('Verdict: PASS\n' + text + '\nLesson: ' + JSON.stringify(draft))
+  assert.deepEqual(report(original), original)
+  for (const variation of [
+    {
+      ...original,
+      trigger: 'a truncated prefix splits a surrogate pair',
+      failure: 'utf sixteen encoding produces an unpaired surrogate',
+    },
+    {
+      ...original,
+      trigger: 'unicode truncation splits adjacent emoji',
+      failure: 'the decoder emits a replacement character',
+      check: 'compare codepoints after a lossless roundtrip',
+    },
+    {
+      ...original,
+      trigger: 'a partial grapheme cluster at the boundary',
+      failure: 'decoding inserts a replacement character',
+      check: 'check grapheme boundaries after encoding',
+    },
+  ]) {
+    assert.deepEqual(
+      report(variation, outcome + ' Verified grapheme boundaries after encoding.'),
+      variation,
+    )
+  }
+  saveLesson(a, { kind: 'session', source: 'utf' }, original)
+  assert.match(advice(b, 'Unicode encoding boundaries'), /truncated prefixes/)
+  const local = { ...original, failure: 'transcoding replaces an isolated surrogate' }
+  const observation = outcome + ' The transcoding step replaced a surrogate.'
+  assert.equal(lessonDraft(local), undefined)
+  assert.equal(report(local), undefined)
+  assert.equal(report(local, observation + ' Further evidence withheld.'), undefined)
+  assert.equal(report(original, 'A different test passed.'), undefined)
+  const selected = report(local, observation)
+  assert.deepEqual(selected, { ...local, scope: 'project' })
+  saveLesson(a, { kind: 'session', source: 'local-transcoding' }, selected)
+  assert.match(advice(a, 'Unicode encoding boundaries'), /transcoding/)
+  assert.doesNotMatch(advice(b, 'Unicode encoding boundaries'), /transcoding/)
+  for (const term of [
+    'alice',
+    'acme',
+    'secret',
+    'internal',
+    '/tmp/parser',
+    'token',
+    'example.org',
+    'alice@example.org',
+  ]) {
+    assert.equal(
+      report(
+        { ...local, failure: term + ' replaces an isolated surrogate' },
+        outcome + ' Observed ' + term + ' in output.',
+      ),
+      undefined,
+    )
+  }
+  assert.equal(
+    report({ ...local, check: 'verify transcoding after conversion' }, observation),
+    undefined,
+  )
+})
+
+test('an observed failure can describe an adverse state without a prescribed verb', (t) => {
+  const { a, b } = fixture(t)
+  const proposal = {
+    scope: 'global' as const,
+    trigger: 'emoji crosses a string truncation boundary',
+    failure: 'split surrogate becomes replacement character during encoding',
+    check: 'verify truncated emoji survive utf eight round trips',
+  }
+  const observed =
+    'For a single emoji the original implementation produced a lone surrogate that became � after UTF-8 conversion. The revised implementation returned the emoji intact.'
+  const report = (failure: string) =>
+    sessionLesson(
+      'Verdict: PASS\n' + observed + '\nLesson: ' + JSON.stringify({ ...proposal, failure }),
+    )
+  const selected = report(proposal.failure)
+  assert.deepEqual(selected, proposal)
+  saveLesson(a, { kind: 'session', source: 'emoji-boundary' }, selected)
+  assert.match(advice(b, 'Unicode surrogate handling'), /replacement character/)
+  for (const failure of [
+    'a replacement character after encoding',
+    'a surrogate was split during conversion',
+    'malformed output at the surrogate boundary',
+  ]) {
+    assert.deepEqual(report(failure), { ...proposal, failure })
+  }
+  for (const failure of [
+    'an unexpected error',
+    'the original emoji remains intact',
+    'all checks pass after encoding',
+    'encoding without loss',
+    'no failure during conversion',
+    'encoding works as expected',
+    proposal.trigger,
+  ]) {
+    assert.equal(report(failure), undefined, failure)
+  }
+  assert.ok(lessonDraft({ ...dateLesson, failure: 'incorrect calendar day after conversion' }))
+  assert.ok(lessonDraft({ ...barcode, failure: 'duplicate inventory adjustment after replay' }))
+  assert.ok(
+    lessonDraft({
+      scope: 'project',
+      trigger: 'half cent rounding on discounts',
+      failure: 'rounding the total loses a cent',
+      check: 'compare the discount before and after rounding',
+    }),
+  )
+})

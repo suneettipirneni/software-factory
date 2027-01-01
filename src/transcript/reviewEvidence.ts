@@ -2,6 +2,28 @@ import { sessionCode } from '../../shared/sessionCode.ts'
 import type { Task } from '../tasks/types'
 import { commandLabel } from '../tasks/activity.ts'
 
+// Keep every failed command in History. Only a completed independent review
+// retires earlier failures. Reopening for manual review restores its safeguards.
+export function pendingFailures(task: Task, evidence: ReturnType<typeof reviewEvidence>) {
+  if (
+    task.source === 'Codex' &&
+    task.access === 'workspace-write' &&
+    !task.goal &&
+    !task.following &&
+    task.stage === 'Done' &&
+    task.outcome === 'completed' &&
+    task.entries.at(-1)?.sessionReview === 'passed'
+  ) {
+    const start = task.entries.findLastIndex((e) => e.sessionReview === 'reviewing')
+    if (
+      start >= (task.base ?? 0) &&
+      !task.entries.slice(start).some((e) => e.toolState === 'output-error' || e.verificationGap)
+    )
+      return 0
+  }
+  return evidence.filter((e) => e.failed).length
+}
+
 // Traverse this handoff chain only. Earlier cycles have different implementations.
 export function reviewEvidence(task: Task, tasks: Task[]) {
   const sources = [task]

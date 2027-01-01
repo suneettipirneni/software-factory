@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react'
+import { useMemo, useRef, useState } from 'react'
 import type { TeamFollow } from '../../shared/contracts'
 import { stored, persist } from '../workspace/storage'
 import { subscriptions, updateFollows } from './following'
@@ -14,5 +14,6 @@ export function useFollowing(repo: string) {
     render(next)
     persist('teamFollows', next)
   }
-  return { ids: subscriptions(rows, repo), follow }
+  const ids = useMemo(() => subscriptions(rows, repo), [rows, repo])
+  return { ids, follow }
 }

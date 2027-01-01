@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto'
-import { reporter } from './activity.ts'
+import { reporter, workConversation } from './activity.ts'
 import { parseIntent } from '../../shared/intent.ts'
 import { localApiEnabled } from './localApi.ts'
 import { reviewJourneys } from './productReview.ts'
@@ -27,6 +27,7 @@ export type Execution = BrowserRun & {
   progress: (message: string) => void
   changed?: () => void
   check: () => void
+  lifecycle?: string
   inspect: typeof lead
   compare: typeof runCandidates
   journey?: typeof checkJourney
@@ -115,7 +116,7 @@ export async function execute(state: ProductionState, assignment: Assignment, ru
     : undefined
   if (assignment.kind === 'research') {
     if (ticket.crew?.lead) ticket.turn = { kind: 'baseline', agents: [ticket.crew.lead.id] }
-    const result = await run.inspect(cwd, binary, ticket, signal, progress, seed)
+    const result = await run.inspect(cwd, binary, ticket, signal, progress, seed, run.lifecycle)
     check()
     if (result.type !== 'ready') {
       delete ticket.drafts
@@ -140,6 +141,7 @@ export async function execute(state: ProductionState, assignment: Assignment, ru
   const task = [
     taskBrief(ticket),
     advice(cwd, ticket.claim),
+    run.lifecycle,
     feedback,
     'Read-only Lead report. Use as context within the original scope.',
     ticket.plan,
@@ -227,6 +229,15 @@ export async function execute(state: ProductionState, assignment: Assignment, ru
                     ?.name ?? (slot < 2 ? 'Engineering' : 'Review'),
               }
             : undefined,
+        // Blind participants may see the manager's public handoff only.
+        conversationFor: (slot, turnSignal) =>
+          workConversation(
+            ticket,
+            turnSignal,
+            mode === 'research' ? 'Research' : 'Build',
+            slot < 2 ? ticket.crew?.builders[slot] : ticket.crew?.reviewers[slot - 2],
+            true,
+          ),
         reportFor: (slot) => {
           const builder = slot < 2
           const person = builder ? ticket.crew?.builders[slot] : ticket.crew?.reviewers[slot - 2]

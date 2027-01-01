@@ -32,7 +32,7 @@ import { toast } from 'sonner'
 import type { TeamDraft, TeamPost } from '../../shared/contracts'
 import { stop } from '../tasks/codex'
 import { checkpoint, recoverDiscussion, restoreTurn, replyPost, saveTurn } from './recovery'
-import { persist, stored, flushWrites } from '../workspace/storage'
+import { persist, stored, flushWrites, waitForPendingWrites } from '../workspace/storage'
 import { PendingSession, type useTasks } from '../tasks/useTasks'
 
 export function useTeam(store: ReturnType<typeof useTasks>) {
@@ -83,9 +83,26 @@ export function useTeam(store: ReturnType<typeof useTasks>) {
     save([...latest.current, row])
     return row
   }
+  const pinWrites = useRef(new Set<string>())
+  const [pendingPins, setPendingPins] = useState(() => new Set<string>())
+  function pinKey(post: TeamPost) {
+    return JSON.stringify([post.repo, post.id])
+  }
   function change(post: TeamPost, patch: Parameters<typeof editPost>[2]) {
+    const pin = patch.pinned === undefined ? undefined : pinKey(post)
+    if (pin && pinWrites.current.has(pin)) return
     const updated = editPost(latest.current, post, patch)
-    if (updated !== latest.current) save(updated)
+    if (updated === latest.current) return
+    save(updated)
+    if (pin) {
+      pinWrites.current.add(pin)
+      setPendingPins(new Set(pinWrites.current))
+      // Wait for the existing journal attempt. Save recovery owns failures.
+      void waitForPendingWrites().then(() => {
+        pinWrites.current.delete(pin)
+        setPendingPins(new Set(pinWrites.current))
+      })
+    }
   }
   function note(root: TeamPost, body: string) {
     post({
@@ -176,6 +193,7 @@ export function useTeam(store: ReturnType<typeof useTasks>) {
         ? event.task
         : undefined
     const reply =
+      !(next.phase === 'finished' && next.quiet) &&
       observed &&
       'turn' in prior &&
       !(
@@ -231,6 +249,7 @@ export function useTeam(store: ReturnType<typeof useTasks>) {
     active.current = next
     update(next)
     save(saveTurn(latest.current, turn, progress, reply))
+    if (next.phase === 'finished' && next.quiet) return
     if ('message' in next) {
       // The inline receipt is actionable until confirmed. A permanent failure
       // post would contradict the answer when the original job is recovered.
@@ -428,6 +447,7 @@ export function useTeam(store: ReturnType<typeof useTasks>) {
     shareCi,
     shareBranch,
     change,
+    pinPending: (post: TeamPost) => pendingPins.size > 0 && pendingPins.has(pinKey(post)),
     discuss,
     channelSend,
     queued,

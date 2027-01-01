@@ -164,6 +164,7 @@ const writes = writeQueue(
   guardUnsaved,
 )
 export const flushWrites = writes.flush
+export const waitForPendingWrites = writes.drain
 // A late conflict can belong to a superseded edit. Only the exact snapshot
 // being reviewed must stay out of the ordinary retry path.
 function conflicted(key: keyof LocalState, conflicts = recovery.conflicts()) {

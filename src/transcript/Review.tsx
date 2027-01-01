@@ -18,7 +18,7 @@ import { correctionFor } from './demoFeedback'
 import { acceptanceChecks } from '../../shared/rechecks'
 import { sessionCode } from '../../shared/sessionCode.ts'
 import { reviewScope, reviewDecision } from './delivery'
-import { reviewEvidence } from './reviewEvidence'
+import { pendingFailures, reviewEvidence } from './reviewEvidence'
 import { DecisionSource } from '../team/Decision'
 import { Notes, reviewDraft } from './reviewNotes'
 import { useState, useRef, useLayoutEffect } from 'react'
@@ -115,7 +115,8 @@ function ReviewDesk({
   const outputs = tools.filter((e) => e.detail && e.toolState !== 'input-available')
   const gap = pendingVerification(task)
   const evidence = reviewEvidence(task, tasks)
-  const failed = evidence.filter((e) => e.failed).length
+  const failed = pendingFailures(task, evidence)
+  const historicalFailures = evidence.filter((e) => e.failed).length
   const [showAll, expand] = useState(false)
   const [more, read] = useState(false)
   const [advance, setAdvance] = useState(false)
@@ -228,7 +229,7 @@ function ReviewDesk({
   const queue = discussionQueue(task.comments)
   const [history, setHistory] = useState(false)
   const [failuresOnly, setFailuresOnly] = useState(false)
-  const filtering = failuresOnly && failed > 0
+  const filtering = failuresOnly && historicalFailures > 0
   const results = filtering ? evidence.filter((e) => e.failed) : evidence
   const newResults = results
     .filter((e) => (log === 'expanded' || !e.failed) && !task.evidence?.includes(e.note))
@@ -400,7 +401,11 @@ function ReviewDesk({
               <CircleAlert className="mt-0.5 size-3.5 shrink-0 text-amber-400" />
               <div className="min-w-0 flex-1 leading-5">
                 <strong>Verification needed</strong>
-                <div>{gapReason[gap]}</div>
+                <div>
+                  {task.entries.at(-1)?.sessionReview === 'blocked'
+                    ? task.entries.at(-1)?.text
+                    : gapReason[gap]}
+                </div>
                 {gap === 'plan' &&
                   task.plan
                     ?.filter((s) => s.status !== 'completed')
@@ -741,20 +746,22 @@ function ReviewDesk({
                         Command history
                       </Button>
                     </CollapsibleTrigger>
-                    {log === 'expanded' && failed > 0 && failed < evidence.length && (
-                      <Button
-                        variant="ghost"
-                        size="xs"
-                        className="desk-filter"
-                        aria-pressed={filtering}
-                        onClick={() => {
-                          setFailuresOnly(!filtering)
-                          expand(false)
-                        }}
-                      >
-                        <CircleAlert /> Failed only
-                      </Button>
-                    )}
+                    {log === 'expanded' &&
+                      historicalFailures > 0 &&
+                      historicalFailures < evidence.length && (
+                        <Button
+                          variant="ghost"
+                          size="xs"
+                          className="desk-filter"
+                          aria-pressed={filtering}
+                          onClick={() => {
+                            setFailuresOnly(!filtering)
+                            expand(false)
+                          }}
+                        >
+                          <CircleAlert /> Failed only
+                        </Button>
+                      )}
                     {!done && (log === 'expanded' || newResults.length > 0) && (
                       <Button
                         size="xs"
@@ -779,6 +786,7 @@ function ReviewDesk({
                               {e.failed && <span className="sr-only">Failed command</span>}
                               {e.failed ? <CircleAlert className="text-red-300" /> : <Terminal />}
                               <span className="truncate">{e.command}</span>
+                              {e.failed && !failed && <small>Earlier failure</small>}
                               {task.goal && (
                                 <small className="truncate" title={e.source}>
                                   {e.source.split(' · ')[0]}

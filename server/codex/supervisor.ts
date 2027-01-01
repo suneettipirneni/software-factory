@@ -1,3 +1,4 @@
+import { humanChat } from './humanChat.ts'
 import { skillCalls } from './skillTool.ts'
 import { boardCalls } from './boardTool.ts'
 import { verificationHistory } from './initiative.ts'
@@ -6,10 +7,21 @@ import { randomUUID } from 'node:crypto'
 import { EventEmitter } from 'node:events'
 import type { ServerResponse } from 'node:http'
 import { journalFailure, launch, type Job, type Request } from '../harness.ts'
+import { launchReviewed } from './sessionReview.ts'
+import { checkpoint } from './verificationHistory.ts'
+import { z } from 'zod'
 import type { openStore } from '../storage.ts'
 
 type Journal = ReturnType<typeof openStore>
 type JournalStatus = { phase: 'clear' | 'pending'; pending: number }
+const retryReceipt = z.object({
+  prompt: z.string().min(1),
+  cycle: z.number().int().positive(),
+  history: checkpoint.optional(),
+  findings: z.array(z.string()).optional(),
+  snapshots: z.array(z.string()).optional(),
+  probes: z.array(z.string().regex(/^[0-9a-f]{64}$/)).optional(),
+})
 export function supervisor(
   cwd: string,
   binary: string,
@@ -190,6 +202,48 @@ export function supervisor(
     )
       throw Error('Workspace is busy. Wait for the current run to finish.')
     verifyCheckout?.()
+    // A resumed turn can omit launch context. Recover its workflow from the
+    // admitted session before deciding whether it already has a reviewer.
+    const previous = admission?.id && admission.origin ? db.sessionForJob(admission.id) : undefined
+    const interactive =
+      !!admission &&
+      !input.side &&
+      input.teamParents === undefined &&
+      !admission.session?.handoff &&
+      !admission.session?.automation &&
+      !previous?.automation &&
+      !previous?.handoff &&
+      !previous?.goal &&
+      admission.queueId === undefined
+    const reviewed = interactive && input.access === 'workspace-write'
+    let retry: Parameters<typeof launchReviewed>[4]
+    if (admission?.retryReview) {
+      if (
+        !reviewed ||
+        !input.thread ||
+        !admission.id ||
+        !previous ||
+        input.browser ||
+        db.find(admission.id)?.thread !== input.thread ||
+        previous.id !== admission.origin?.source ||
+        previous.repo !== admission.origin?.repo
+      )
+        throw Error('Reopen the original session to retry its review.')
+      const last = db.events(admission.id).at(-1)
+      const event = last && JSON.parse(last)
+      const receipt = retryReceipt.safeParse(event?.type === 'error' && event.reviewRetry)
+      if (!receipt.success) throw Error('This turn has no independent review to retry.')
+      const context = receipt.data
+      retry = {
+        reviewOnly: true,
+        cycle: context.cycle,
+        history: context.history,
+        probes: context.probes,
+        findings: context.findings,
+        snapshots: context.snapshots,
+      }
+      input = { ...input, prompt: context.prompt }
+    }
     const history =
       admission?.origin &&
       admission.id &&
@@ -202,6 +256,36 @@ export function supervisor(
       !input.side &&
       input.origin &&
       board?.agentFor(admission?.session?.profileId, input.origin.reporter)
+    const author = input.origin?.reporter
+    const repo = input.origin?.repo
+    const human =
+      member &&
+      board &&
+      author &&
+      repo &&
+      admission?.origin &&
+      !input.thread &&
+      !session?.automation &&
+      !session?.delegation &&
+      !session?.investigation &&
+      admission.queueId === undefined &&
+      board.agentFor(undefined, author) === member
+        ? humanChat(
+            repo,
+            member,
+            {
+              posts: db.goalPosts,
+              reactions: (channel) => db.recentReactions(repo, channel),
+              current: () =>
+                !closed &&
+                !job.done &&
+                active.get(id) === job &&
+                board.agentFor(undefined, author) === member,
+              spent: (post) => db.reacted(repo, member, post),
+            },
+            handoff,
+          )
+        : undefined
     const skills =
       member && board
         ? skillCalls(cwd, member, () => {
@@ -233,9 +317,10 @@ export function supervisor(
       throw error
     }
     try {
-      job = launch(cwd, input, binary, {
+      const options: NonNullable<Parameters<typeof launch>[3]> = {
         id,
         browser,
+        human,
         tickets,
         skills,
         history,
@@ -244,12 +329,7 @@ export function supervisor(
         ephemeral:
           !input.thread && (input.teamParents !== undefined || !!admission?.session?.handoff),
         workSession: !!admission && !input.side && !admission.session?.handoff,
-        interactive:
-          !!admission &&
-          !input.side &&
-          !admission.session?.handoff &&
-          !admission.session?.automation &&
-          admission.queueId === undefined,
+        interactive,
         report:
           input.origin && !input.side ? noticeReporter(input.origin, id, db.fileNotice) : undefined,
         artifact:
@@ -262,7 +342,23 @@ export function supervisor(
                 })
             : undefined,
         record: append,
-      })
+      }
+      const first = previous?.entries[0]
+      const conversationRequest = !retry && first?.kind === 'user' ? first.text : undefined
+      job = reviewed
+        ? launchReviewed(
+            cwd,
+            input,
+            binary,
+            {
+              ...options,
+              conversationRequest,
+              operatorRequest: retry ? undefined : admission?.prompt,
+            },
+            retry,
+            verifyCheckout,
+          )
+        : launch(cwd, input, binary, options)
     } catch {
       browser?.release()
       // Admission is durable, even when process creation fails synchronously.

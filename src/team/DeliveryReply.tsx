@@ -52,6 +52,13 @@ export function DeliveryReply({
         <span>
           Cycle <ChangingText>{cycle}</ChangingText>
         </span>
+        {total === undefined && testers > 0 && (
+          <Progress
+            value={Math.min(100, (checked * 100) / testers)}
+            className="max-w-24"
+            aria-label="Tester checks completed"
+          />
+        )}
         {total !== undefined && (
           <Progress
             value={Math.min(100, (completed * 100) / total)}

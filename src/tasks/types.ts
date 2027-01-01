@@ -3,8 +3,12 @@ export type Station = (typeof stations)[number]
 export type Stage = Station | 'Queued' | 'Done'
 export type Agent = 'Claude' | 'Codex'
 export type Entry = {
+  sessionReview?:
+    'reviewing' | 'correcting' | 'passed' | 'blocked' | 'stalled' | 'failed' | 'stopped'
+  reviewRetry?: boolean
   skill?: import('../../shared/production/training').InstalledSkill
   verificationGap?: import('../../shared/verificationGap').VerificationGap
+  previousHuman?: { job: string; note: string }
   previousResult?: import('../../shared/sessionResult').SessionResult
   artifact?: import('../../shared/artifacts').Artifact
   teamUpdate?: import('../../shared/teamUpdate').TeamUpdate

@@ -1,3 +1,4 @@
+import { ReviewLessons } from './ReviewLessons'
 import { useEffect, useEffectEvent } from 'react'
 import { FolderOpen, Globe, ArrowUpRight } from 'lucide-react'
 import { Button } from '@/components/ui/button'
@@ -92,6 +93,18 @@ export function MemoryPage({ scope, agents }: { scope: Memory['scope']; agents: 
             </div>
           ))}
         </section>
+        {(['project', 'personal'] as const).map((key) => (
+          <div key={key} hidden={key !== scope} className={key === scope ? 'contents' : undefined}>
+            <ReviewLessons
+              active={key === scope}
+              lessons={
+                history.lessons?.filter(
+                  (l) => l.scope === (key === 'project' ? 'project' : 'global'),
+                ) ?? []
+              }
+            />
+          </div>
+        ))}
         {project && (
           <section className="grid gap-2">
             <div className="flex flex-wrap items-center justify-between gap-1">

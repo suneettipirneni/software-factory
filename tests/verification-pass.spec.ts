@@ -1,7 +1,18 @@
 import { test } from './fixtures/workspace'
-import { expect } from '@playwright/test'
+import { expect, type Locator } from '@playwright/test'
 
-test('an unverified patch gets one visible verification pass in the same session', async ({
+async function expectReviewed(log: Locator) {
+  await expect(
+    log.getByText('Independent review · Read only · Cycle 1', { exact: true }),
+  ).toBeVisible({ timeout: 15000 })
+  await expect(log).toContainText('Verdict: PASS')
+  await expect(log).toContainText('Negative refund expected zero, observed zero.')
+  await expect(log.getByText('Independent review passed · Cycle 1', { exact: true })).toBeVisible()
+  await expect(log.getByText('Completed', { exact: true })).toBeVisible()
+  await expect(log).not.toContainText('Verification needed')
+}
+
+test('an unverified patch gets one visible verification pass and independent review in the same session', async ({
   page,
 }) => {
   let launches = 0
@@ -10,16 +21,21 @@ test('an unverified patch gets one visible verification pass in the same session
   })
   await page.goto('/')
   await page.getByLabel('New session', { exact: true }).click()
-  await page.getByLabel('Session title').fill('Depth fixture normal')
+  await page.getByLabel('Session title').fill('Depth fixture review refund')
   await page.getByLabel('Access', { exact: true }).click()
   await page.getByRole('option', { name: 'Workspace write' }).click()
-  await expect(page.getByText(/one extra turn to verify edits/)).toBeVisible()
+  await expect(
+    page.getByText(/independent read-only reviews and make corrections with the same write access/),
+  ).toBeVisible()
+  await expect(
+    page.getByText(/These turns use Codex quota\. You can stop at any time\./),
+  ).toBeVisible()
   await page.getByText('Run with Codex', { exact: true }).click()
   const log = page.locator('.inspector .log')
   await expect(log).toContainText('Checked boundaries.', { timeout: 15000 })
-  await expect(log).toContainText('Checking the latest changes')
+  await expect(log.getByText(/Checking the latest changes/)).toHaveCount(1)
+  await expectReviewed(log)
   await expect(log).not.toContainText('Behavioral verification incomplete')
-  await expect(log).toContainText('Completed')
   await expect(page.getByLabel('Message', { exact: true })).toBeVisible()
   expect(launches).toBe(1)
   if (process.env.FACTORY_EVIDENCE)
@@ -38,6 +54,7 @@ test('an unverified patch stays visible in review after the agent claims success
   const log = page.locator('.inspector .log')
   await expect(log).toContainText('Checked boundaries.', { timeout: 15000 })
   await expect(log).toContainText('Verification needed')
+  await expect(log).not.toContainText('Independent review')
   await expect(log).not.toContainText('Ready for review')
   await page.getByRole('tab', { name: 'Review' }).click()
   await expect(page.locator('.delivery-scroll')).toContainText('No passing behavioral check')
@@ -75,6 +92,7 @@ test('a question preserves failed verification until a matching rerun', async ({
   await page.getByText('Run with Codex', { exact: true }).click()
   const log = page.locator('.inspector .log')
   await expect(log).toContainText('Verification needed', { timeout: 15000 })
+  await expect(log).not.toContainText('Independent review')
   const ask = async (text: string) => {
     await page.getByLabel('Message', { exact: true }).fill(text)
     await page.getByLabel('Send to Codex').click()
@@ -82,6 +100,7 @@ test('a question preserves failed verification until a matching rerun', async ({
   await ask('Carry fixture explain')
   await expect(log).toContainText('The refund case failed.')
   await expect(log).toContainText('Verification needed')
+  await expect(log).not.toContainText('Independent review')
   const review = page.getByRole('tab', { name: 'Review' })
   await review.click()
   await expect(page.locator('.delivery-scroll')).toContainText(
@@ -92,8 +111,9 @@ test('a question preserves failed verification until a matching rerun', async ({
   await page.getByRole('tab', { name: 'Transcript' }).click()
   await ask('Carry fixture fixed')
   await expect(log).toContainText('The refund case passed.')
-  await expect(log).toContainText('Completed')
+  await expectReviewed(log)
   await review.click()
+  await expect(page.getByRole('button', { name: 'Reopen for review' })).toBeVisible()
   await expect(page.locator('.delivery-scroll')).not.toContainText('Verification needed')
 })
 test('combined shell writes show separate command inputs without inventing a patch', async ({
@@ -186,12 +206,16 @@ test('a completed read-only answer stays conversational without granting approva
   await page.getByLabel('Session title').fill('Carry fixture answer')
   await page.getByText('Run with Codex', { exact: true }).click()
   const panel = page.locator('.inspector')
-  await expect(panel).toContainText('Completed')
+  await expect(panel).toContainText('I checked the result.')
+  await expect(panel.locator('.log').getByText('Completed', { exact: true })).toBeVisible()
   await expect(panel).not.toContainText('Approved')
+  await expect(panel).not.toContainText('Independent review')
   await page.getByLabel('Message', { exact: true }).fill('Carry fixture fixed')
   await page.getByLabel('Send to Codex').click()
   await expect(panel).toContainText('The refund case passed.')
-  await expect(panel).toContainText('Completed')
+  await expect(panel.locator('.log').getByText('Completed', { exact: true })).toBeVisible()
+  await expect(panel).not.toContainText('Independent review')
+  await expect(panel).not.toContainText('Approved')
   await page.getByRole('tab', { name: 'Review' }).click()
   await page.getByText('Reopen for review').click()
   await expect(panel).toContainText('In review')

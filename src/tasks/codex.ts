@@ -63,10 +63,11 @@ export function useConnection() {
 }
 export type ConnectionCheck = ReturnType<typeof useConnection>
 export async function run(
-  input: Request & Partial<Launch> & { dispatchId?: string },
+  input: Request & Partial<Launch> & { dispatchId?: string; retryReview?: boolean },
   previous?: Task,
 ) {
   const payload = {
+    retryReview: input.retryReview,
     queueId: input.queueId,
     session: input.title
       ? {

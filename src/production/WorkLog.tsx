@@ -1,3 +1,5 @@
+import { Reactions, WorkContext } from '../team/Reactions'
+import { workConversation } from '../team/workMessages'
 import { useId, useLayoutEffect, useRef, useState } from 'react'
 import {
   ArrowDown,
@@ -58,7 +60,7 @@ export function WorkLog({
   disconnected: boolean
   refresh?: () => void
 }) {
-  const rows = ticket.worklog ?? []
+  const { rows, originals, reactions, targets } = workConversation(ticket.worklog ?? [])
   const activeGoal = ticket.phase === 'researching' || ticket.phase === 'building'
   const live = activeGoal && !disconnected && !refresh
   const [expanded, expand] = useState<boolean>()
@@ -73,7 +75,9 @@ export function WorkLog({
   const speakers = new Map(rows.map((row) => [row.agent, row.name]))
   const selected = speakers.has(filter) ? filter : ''
   const working = new Set(ticket.turn?.agents)
-  const latestByAgent = new Map(rows.map((row) => [row.agent, row]))
+  const latestByAgent = new Map(
+    rows.filter((row) => row.kind !== 'social').map((row) => [row.agent, row]),
+  )
   // Keep the complete activity trail and individual filters. The summary
   // needs a finding just once when a reviewer repeats it on a retry.
   const recent = new Map<string, string>()
@@ -82,7 +86,7 @@ export function WorkLog({
     : rows.filter((row) => {
         if (row.kind !== 'finding') return true
         const key = row.stage + '/' + row.agent
-        if (recent.get(key) === row.text) return false
+        if (recent.get(key) === row.text && !targets.has(row)) return false
         recent.set(key, row.text)
         return true
       })
@@ -91,6 +95,8 @@ export function WorkLog({
       (!selected || row.agent === selected) &&
       (showActivity ||
         keyFinding(row) ||
+        originals.has(row) ||
+        targets.has(row) ||
         (!stopped && (row.kind === 'handoff' || row.kind === 'retry')) ||
         (live && working.has(row.agent) && latestByAgent.get(row.agent) === row)),
   )
@@ -205,6 +211,8 @@ export function WorkLog({
               const newStage = prior?.stage !== row.stage
               const heading =
                 newStage ||
+                originals.has(row) ||
+                originals.has(prior) ||
                 (row.kind === 'finding' &&
                   (prior.kind === 'action' ||
                     prior.kind === 'passed' ||
@@ -235,7 +243,7 @@ export function WorkLog({
                           <Portrait name={person?.role ?? row.role} />
                         </span>
                         <span className="font-semibold wrap-anywhere">{row.name}</span>
-                        {row.to && (
+                        {row.to && !originals.has(row) && (
                           <>
                             <ArrowRight
                               aria-label="to"
@@ -259,7 +267,11 @@ export function WorkLog({
                         </time>
                       </div>
                     )}
+                    {row.kind === 'reply' && prior !== originals.get(row) && (
+                      <WorkContext original={originals.get(row)} />
+                    )}
                     <Line row={row} />
+                    <Reactions items={reactions.get(row)} />
                     {active && selected && (
                       <div className="text-[11px] text-emerald-400">Working now</div>
                     )}
