@@ -48,6 +48,7 @@ export type CandidateOptions = Trial & {
   commit: string
   mode: 'split' | 'research' | 'instructions'
   instructions?: readonly [string, string]
+  reviewRenders?: import('./reviewRenders.ts').ReviewRenders
   correctingReview?: boolean
   prototype?: string
   specialties?: readonly string[]
@@ -288,8 +289,16 @@ async function review(
       record(order[label === 'A' ? 0 : 1], label, reason)
       defects.set(label, reasons)
     }
+    const rendered = new Map<Candidate, Map<string, Buffer>>()
     const message = await trialTurn(
-      options,
+      {
+        ...options,
+        rendered: options.reviewRenders
+          ? (candidate, files) => {
+              rendered.set(candidate, files)
+            }
+          : undefined,
+      },
       root,
       slot,
       round,
@@ -337,6 +346,11 @@ async function review(
       const reasons = [...defects.values()].flatMap((items) => [...items])
       report.reason = [...new Set(reasons)].join(' ')
     }
+    // A contaminated trial may retry the same round. Retain nothing from
+    // that run until both copies and the independent ballot are verified.
+    if (report.decision === 'pass')
+      for (const [candidate, files] of rendered)
+        options.reviewRenders?.retain(round, candidate, patches[candidate], files)
     const summary = report.repair
       ? repairHeadline(report.reason, report.repair, order, publicDefects)
       : reviewLabels(

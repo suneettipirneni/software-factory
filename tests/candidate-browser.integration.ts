@@ -1,3 +1,4 @@
+import { ReviewRenders } from '../server/production/reviewRenders.ts'
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { realpathSync } from 'node:fs'
@@ -187,3 +188,53 @@ for (const width of [320, 1440])
       }
     },
   )
+
+test('the actual Factory bundle opens for QA and product review with fresh browser state and separate evidence', async () => {
+  const stop = new AbortController()
+  const renders = new ReviewRenders()
+  const source = candidateBrowser(
+    realpathSync(process.cwd()),
+    0,
+    [1],
+    stop.signal,
+    () => {},
+    (candidate, files) => renders.retain(2, candidate, 'patch', files),
+  )!
+  try {
+    await source.call({ action: 'read', text: 'desktop' })
+  } finally {
+    source.release()
+  }
+  const sessions = new Set<string>()
+  for (const adversary of [false, true]) {
+    const review = renders.forReview(
+      2,
+      [{ candidate: 1, patch: 'patch' }],
+      stop.signal,
+      (slot, run, candidate, frame) => {
+        assert.equal(candidate, 1)
+        assert.equal(slot, adversary ? 5 : 4)
+        if (frame) sessions.add(run)
+      },
+      adversary,
+    )!
+    assert.match(review.missing(1)!, /1440 and 320/)
+    const browser = review.open()
+    try {
+      for (const width of ['desktop', 'narrow']) {
+        const view = await browser.call({ action: 'read', text: 'B ' + width })
+        assert.ok(view.some((row) => row.type === 'inputImage'))
+        assert.ok(review.missing(1))
+        await browser.call({ action: 'hover', x: 30, y: 40 })
+        assert.ok(review.missing(1))
+        await browser.call({ action: 'press', text: 'Tab' })
+        if (width === 'desktop') assert.match(review.missing(1)!, /at 320px/)
+      }
+      assert.equal(review.missing(1), undefined)
+      assert.ok(review.missing(0))
+    } finally {
+      browser.release()
+    }
+  }
+  assert.equal(sessions.size, 4)
+})

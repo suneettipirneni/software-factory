@@ -39,6 +39,7 @@ export type Trial = {
   teamSpace?: import('./teamSpace.ts').TeamSpace
   independentSessions?: boolean
   preview?: PreviewUpdate
+  rendered?: (candidate: Candidate, files: Map<string, Buffer>) => void
   manager?: Manager
   models: readonly string[]
   check?: () => void
@@ -337,6 +338,7 @@ export async function trialTurn(
             checks.map((c) => c.candidate),
             options.signal,
             options.preview,
+            reviewer ? options.rendered : undefined,
           )
         : undefined
     const instructions = [

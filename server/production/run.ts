@@ -1,3 +1,4 @@
+import { ReviewRenders } from './reviewRenders.ts'
 import { seatPerson } from '../../shared/production/agentRuntime.ts'
 import { repairDecision, revalidationChecks } from './reviewRecovery.ts'
 import { diagnose } from './recovery.ts'
@@ -205,7 +206,12 @@ export async function execute(state: ProductionState, assignment: Assignment, ru
     }
   }
   let pendingSlots = 0
+  let reviewRenders: ReviewRenders | undefined
   const compare = async (checkpoint?: TicketDrafts) => {
+    reviewRenders =
+      mode === 'split' && ticket.conversational && run.preview && !ticket.localApiRequired
+        ? new ReviewRenders()
+        : undefined
     const repair = checkpoint?.repair
     const finding = repair?.finding
     const restored = checkpoint?.copies
@@ -276,6 +282,7 @@ export async function execute(state: ProductionState, assignment: Assignment, ru
         catalog: run.catalog,
         personFor: (slot) => seatPerson(stageCrew, slot),
         preview: run.preview,
+        reviewRenders,
         manager:
           ticket.conversational && ticket.crew?.lead
             ? {
@@ -379,7 +386,7 @@ export async function execute(state: ProductionState, assignment: Assignment, ru
         )
       delete ticket.productReview
       const { report, patch, html, server } =
-        resumed ?? (await assessAcceptance(ticket, result, run))
+        resumed ?? (await assessAcceptance(ticket, result, { ...run, reviewRenders }))
       resumed = undefined
       check()
       reporter(ticket, signal, 'QA', ticket.crew.quality, 'QA')('finding', report.summary)
@@ -423,7 +430,12 @@ export async function execute(state: ProductionState, assignment: Assignment, ru
           (reviewer?.name ?? 'Independent reviewer') +
             ' is challenging the result against your brief',
         )
-        const { report: challenged } = await assessAcceptance(ticket, result, run, report.candidate)
+        const { report: challenged } = await assessAcceptance(
+          ticket,
+          result,
+          { ...run, reviewRenders },
+          report.candidate,
+        )
         check()
         reporter(
           ticket,

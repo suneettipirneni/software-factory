@@ -295,7 +295,15 @@ export function productionService({
           return
         }
         if (signal.aborted) return
-        const tester = (slot < 2 ? item.crew?.builders[slot] : item.crew?.reviewers[slot - 2])?.name
+        const tester = (
+          slot === 4
+            ? item.crew?.quality
+            : slot === 5
+              ? item.crew?.reviewers[0]
+              : slot < 2
+                ? item.crew?.builders[slot]
+                : item.crew?.reviewers[slot - 2]
+        )?.name
         previews.set(slot, {
           comparison: true,
           slot,
