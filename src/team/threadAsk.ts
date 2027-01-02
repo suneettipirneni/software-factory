@@ -2,23 +2,8 @@ import type { TeamPost, QuotedReply } from '../../shared/contracts.ts'
 import { threadBrief, type ThreadBrief } from '../../shared/discussionCheckpoint.ts'
 import { validChannel } from '../../shared/branchDiscussion.ts'
 
-export function quoteReply(p: TeamPost): QuotedReply {
-  return {
-    id: p.id,
-    author: p.author,
-    created: p.created,
-    body: p.body.slice(0, 1800).replace(/[\uD800-\uDBFF]$/, ''),
-  }
-}
-
-export function matchesQuote(p: TeamPost, quote: QuotedReply) {
-  return (
-    p.id === quote.id &&
-    p.author === quote.author &&
-    p.created === quote.created &&
-    quoteReply(p).body === quote.body
-  )
-}
+import { matchesQuote } from '../../shared/quoteReply.ts'
+export { matchesQuote, quoteReply } from '../../shared/quoteReply.ts'
 
 export type ThreadContext =
   { phase: 'unavailable'; reason: string } | { phase: 'ready'; brief: ThreadBrief; omitted: number }

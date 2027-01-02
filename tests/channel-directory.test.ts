@@ -120,6 +120,13 @@ test('only verified public answers and published issue findings, cached across a
   for (let i = 0; i < 50; i++) assert.match(JSON.stringify(d.read({})), /Verified answer/)
   assert.equal(reads, 1)
   assert.equal(issues, 1)
+  const answer = d.read({ query: 'Verified answer' }).messages?.[0]
+  assert.ok(answer?.replyTo)
+  assert.deepEqual(
+    d.read({ ref: answer.ref }).messages?.map((m) => m.text),
+    ['Question', 'Verified answer'],
+  )
+  assert.equal(d.read({ ref: answer.replyTo }).messages?.[0].text, 'Question')
   const matches = d.read({ query: 'corrected checkout' })
   assert.ok(matches.messages)
   assert.equal(matches.messages[0].channel, 'iss-2')
@@ -171,4 +178,92 @@ test('an older decision remains discoverable and a long source can be read on de
   assert.ok(end.messages)
   assert.equal(start.messages[0].text + end.messages[0].text, text)
   assert.equal(end.messages.length, 1)
+})
+
+test('short answers follow their verified source across busy threads and stale quotes lose their link', () => {
+  const topic = post(1, 'Cart behavior')
+  const question = post(2, 'Keep the empty cart?', { parent: topic.id })
+  const { id, created, author, body } = question
+  const yes = post(30, 'Yes please', { parent: topic.id, quoted: { id, created, author, body } })
+  const rows = [
+    yes,
+    ...Array.from({ length: 22 }, (_, i) => post(i + 3, 'Unrelated traffic')),
+    question,
+    topic,
+  ]
+  const d = channelDirectory(project, {
+    posts: () => rows,
+    tasks: () => [],
+    issues: () => ({ tickets: [] }),
+  })
+  const answer = d.read({ query: 'Yes please' }).messages?.[0]
+  assert.ok(answer?.replyTo)
+  for (const ref of [answer.ref, answer.replyTo]) {
+    assert.deepEqual(
+      d.read({ ref }).messages?.map((m) => m.text),
+      [topic.body, question.body, yes.body],
+    )
+  }
+  question.body = 'Delete the cart?'
+  d.invalidate('team')
+  assert.deepEqual(d.read({ ref: answer.ref }), { unavailable: true })
+  assert.deepEqual(d.read({ query: 'Yes please' }), { messages: [] })
+  assert.doesNotMatch(JSON.stringify(d.read({})), /Keep the empty cart/)
+})
+
+test('issue room references carry only valid public exchanges and the latest four direct replies', () => {
+  const ticket = {
+    id: 't',
+    boardIssue: 'ISS-8',
+    title: 'Delivery options',
+    phase: 'building',
+    worklog: [
+      {
+        seq: 1,
+        at: 1,
+        kind: 'finding',
+        agent: 'qa',
+        name: 'Uma',
+        text: 'Check the selected pipeline',
+      },
+      { seq: 2, at: 2, kind: 'action', agent: 'qa', name: 'Uma', text: 'private output' },
+      {
+        seq: 3,
+        at: 3,
+        kind: 'reply',
+        agent: 'eng',
+        name: 'Ben',
+        text: 'invalid reply',
+        replyTo: 2,
+      },
+      ...Array.from({ length: 9 }, (_, i) => ({
+        seq: i + 4,
+        at: i + 4,
+        kind: 'reply',
+        agent: 'eng',
+        name: 'Ben',
+        text: 'Result ' + i,
+        replyTo: 1,
+      })),
+    ],
+  } as Ticket
+  const d = channelDirectory(project, {
+    posts: () => [],
+    tasks: () => [],
+    issues: () => ({ tickets: [ticket] }),
+  })
+  const result = d.read({ channel: 'iss-8', query: 'Result 8' }).messages?.[0]
+  assert.ok(result?.replyTo)
+  assert.deepEqual(
+    d.read({ ref: result.ref }).messages?.map((m) => m.text),
+    ['Check the selected pipeline', 'Result 8'],
+  )
+  assert.deepEqual(
+    d.read({ ref: result.replyTo }).messages?.map((m) => m.text),
+    ['Check the selected pipeline', 'Result 5', 'Result 6', 'Result 7', 'Result 8'],
+  )
+  assert.deepEqual(d.read({ query: 'invalid reply' }), { messages: [] })
+  ticket.worklog!.shift()
+  d.invalidate('issues')
+  assert.deepEqual(d.read({ ref: result.ref }), { unavailable: true })
 })
