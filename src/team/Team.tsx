@@ -11,7 +11,8 @@ import { direction, steeringTarget, sessionIntent } from './steering'
 import { staffProject, teamMembers } from '../../shared/production/staffing'
 import { AgentQuestion } from './AgentQuestion'
 import { parseQuestion } from '../../shared/production/questions'
-import { resolveTeamBrief, teamBrief } from './teamBrief'
+import { starterOverview } from '../workspace/storage'
+import { projectBrief, resolveTeamBrief, teamBrief, usesProjectBrief } from './teamBrief'
 import { ProjectPeople } from './ProjectPeople'
 import { leadQuestion } from '../../shared/production/contracts'
 import { useLeadReply } from '../production/Clarifications'
@@ -330,7 +331,12 @@ export function Team({
   const later = useLocalList(repo, 'later')
   const { favorites, toggle: star } = useFavorites(repo)
   const channelsRef = useRef<HTMLElement>(null)
-  const [teamRequest, requestTeam] = useState<{ repo: string; id: string; brief: string }>()
+  const [teamRequest, requestTeam] = useState<{
+    repo: string
+    id: string
+    brief: string
+    detected: boolean
+  }>()
   const [channelsOpen, showChannels] = useState(false)
   const channelButton = useRef<HTMLButtonElement>(null)
   // Keep the current channel visible when opening the narrow list.
@@ -1257,10 +1263,17 @@ export function Team({
     if (heldTarget || localMemory.blocked) return
     if (brief !== undefined && rowDraft && !run) {
       if (!team.posting(rowDraft)) return
-      const requirements = resolveTeamBrief(brief, team.posts, repo, channel, parent)
+      const requirements = resolveTeamBrief(
+        brief,
+        team.posts,
+        repo,
+        channel,
+        parent,
+        projectBrief(starterOverview, workbench.desk.data?.experience?.stack),
+      )
       const post = team.post({ author: 'You', channel, repo, body: rowDraft.body.trim(), parent })
       sentHere.current = { key, id: post.id }
-      requestTeam({ repo, id: post.id, brief: requirements })
+      requestTeam({ repo, id: post.id, brief: requirements, detected: usesProjectBrief(brief) })
       void team.acknowledge(rowDraft)
       return
     }

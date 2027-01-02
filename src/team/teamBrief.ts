@@ -18,6 +18,30 @@ export function teamBrief(text: string) {
   return (ask[1] ?? '').trim().replace(/[?!.]$/, '')
 }
 
+// Only the fixed labels from the active checkout's overview are used.
+// Descriptions, paths and README instructions never enter the draft.
+export function projectBrief(overview: readonly string[], stack: readonly string[] = []) {
+  const labels = new Map<string, string>()
+  for (const raw of [...overview, ...stack]) {
+    const label = raw.trim()
+    const key = label.toLowerCase()
+    if (!label || labels.has(key)) continue
+    if (key === 'website' && labels.has('web')) continue
+    labels.set(key, key === 'desktop' ? 'desktop app' : key === 'web' ? 'web app' : label)
+  }
+  const scope = new Intl.ListFormat('en').format([...labels.values()])
+  return scope ? 'Plan for the detected stack including ' + scope + '.' : ''
+}
+
+export function usesProjectBrief(brief: string) {
+  return (
+    !brief ||
+    /^(?:this|the|our|my|current|the current) (?:project|repo|repository|codebase|workspace)$/i.test(
+      brief,
+    )
+  )
+}
+
 // Resolve a conversational reference only when the operator actually sends.
 // The result stays in the editable local preview and cannot staff a goal.
 export function resolveTeamBrief(
@@ -26,9 +50,11 @@ export function resolveTeamBrief(
   repo: string,
   channel: string,
   parent?: string,
+  projectSummary = '',
 ) {
+  if (usesProjectBrief(brief)) return projectSummary
   if (
-    !/^(?:this|that|it|(?:this|that) (?:project|app|idea)|what we (?:just )?(?:discussed|talked about)|the above)$/i.test(
+    !/^(?:this|that|it|(?:this|that) (?:app|idea)|what we (?:just )?(?:discussed|talked about)|the above)$/i.test(
       brief,
     )
   )

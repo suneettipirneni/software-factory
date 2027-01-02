@@ -97,15 +97,20 @@ export async function hydrate() {
   // Preserve a pinned destination through a transient journal read failure.
   // Consume its one-shot address only after successful hydration.
   if (!fragment.has('root')) remember(workspaceId)
-  const { data, revisions, overview } = await readWorkspace()
+  const { data, revisions, overview } = await readWorkspace(undefined, true)
   starterOverview = overview
   recovery.hydrate(data, revisions)
   Object.assign(state, data)
   if (treeLanding || teamLanding || landing?.phase === 'discussion' || landing?.phase === 'repair')
     remember(workspaceId)
 }
-async function readWorkspace(signal?: AbortSignal) {
-  const response = await fetch('/api/state', { method: 'POST', headers, body: '{}', signal })
+async function readWorkspace(signal?: AbortSignal, includeOverview = false) {
+  const response = await fetch('/api/state', {
+    method: 'POST',
+    headers: includeOverview ? { ...headers, 'X-Factory-Overview': '1' } : headers,
+    body: '{}',
+    signal,
+  })
   const data = await response.json()
   if (!response.ok) throw Error(data.error || 'Could not read workspace state.')
   const overview: unknown = JSON.parse(response.headers.get('X-Factory-Overview') || '[]')

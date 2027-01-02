@@ -1,3 +1,5 @@
+import { starterOverview } from '../workspace/storage'
+import { projectBrief } from './teamBrief'
 import { useInheritedModel } from '../workspace/inheritedModel'
 import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select'
 import { OrgChart } from './OrgChart'
@@ -24,7 +26,7 @@ type Props = {
   library: Library
   repo: string
   label?: string
-  request?: { id: string; brief: string }
+  request?: { id: string; brief: string; detected?: boolean }
   onRequestHandled?: () => void
 }
 export function ProjectPeople(props: Props) {
@@ -40,10 +42,20 @@ function People({ agents, library, repo, label, request, onRequestHandled }: Pro
   const { desk, run } = useProjectWork()
   const staffing = desk.data?.staffing
   const handled = useRef<string | undefined>(undefined)
-  const [replacement, ask] = useState<string>()
-  function preview(brief: string) {
+  const [replacement, ask] = useState<Props['request']>()
+  function currentBrief(input: NonNullable<Props['request']>) {
+    return input.detected
+      ? projectBrief(starterOverview, desk.data?.experience?.stack)
+      : input.brief.trim()
+  }
+  function preview(input: NonNullable<Props['request']>) {
     if (!desk.data || state.phase === 'saving') return
-    send({ type: 'edit', brief })
+    const brief = currentBrief(input)
+    if (!brief && input.detected) {
+      ask(undefined)
+      return
+    }
+    send({ type: 'edit', brief, detected: input.detected })
     if (brief.trim())
       send({ type: 'generate', plan: planTeam(library.data, repo, brief, desk.data) })
     ask(undefined)
@@ -59,9 +71,9 @@ function People({ agents, library, repo, label, request, onRequestHandled }: Pro
       return
     changeView('generate')
     handled.current = request.id
-    const brief = request.brief.trim()
-    if (brief && state.brief.trim() && brief !== state.brief.trim()) ask(brief)
-    else if (brief && state.phase === 'brief') preview(brief)
+    const brief = currentBrief(request)
+    if (brief && state.brief.trim() && brief !== state.brief.trim()) ask(request)
+    else if (brief && state.phase === 'brief') preview(request)
     setOpen(true)
     onRequestHandled?.()
     void run({ type: 'read' })
@@ -134,10 +146,14 @@ function People({ agents, library, repo, label, request, onRequestHandled }: Pro
                 <div className="mb-3 grid gap-2 border-b pb-3 text-sm">
                   <p role="alert">Replace your draft with this chat request?</p>
                   <p className="max-h-24 overflow-y-auto text-muted-foreground wrap-anywhere">
-                    {replacement}
+                    {currentBrief(replacement) || 'No project requirements detected.'}
                   </p>
                   <div className="flex flex-wrap gap-2">
-                    <Button size="sm" onClick={() => preview(replacement)}>
+                    <Button
+                      size="sm"
+                      disabled={!currentBrief(replacement)}
+                      onClick={() => preview(replacement)}
+                    >
                       Use chat request
                     </Button>
                     <Button size="sm" variant="outline" onClick={() => ask(undefined)}>

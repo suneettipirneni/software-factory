@@ -5,7 +5,8 @@ import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
 import { Textarea } from '@/components/ui/textarea'
 import type { Library } from '../workspace/library'
-import { flushWrites } from '../workspace/storage'
+import { projectBrief } from './teamBrief'
+import { flushWrites, starterOverview } from '../workspace/storage'
 import { Portrait } from '../workspace/Crew'
 import { useProjectWork } from '../production/ProjectWork'
 import { teamMembers } from '../../shared/production/staffing'
@@ -49,8 +50,14 @@ export function TeamPlanner({
     if (state.phase === 'brief' && previous.current !== 'brief') prompt.current?.focus()
     previous.current = state.phase
   }, [state.phase])
+  const detected = projectBrief(starterOverview, data.experience?.stack)
+  const draft = state.detected ? detected : state.brief
+  const automatic = !draft.trim() && !!detected
   function generate() {
-    send({ type: 'generate', plan: planTeam(library.data, project, state.brief, data) })
+    const brief = automatic ? detected : draft
+    if (!brief.trim()) return
+    if (automatic || state.detected) send({ type: 'edit', brief, detected: true })
+    send({ type: 'generate', plan: planTeam(library.data, project, brief, data) })
   }
   if (state.phase === 'brief')
     return (
@@ -61,7 +68,7 @@ export function TeamPlanner({
         <Textarea
           ref={prompt}
           id="team-brief"
-          value={state.brief}
+          value={draft}
           onChange={(e) => send({ type: 'edit', brief: e.target.value })}
           maxLength={6000}
           className="max-h-36 min-h-16 text-sm"
@@ -69,11 +76,11 @@ export function TeamPlanner({
         />
         <div className="flex flex-wrap items-center gap-2">
           <span className="min-w-0 flex-[1_1_180px] text-xs text-muted-foreground">
-            Match your requirements to skills and your project stack.
+            {automatic ? detected : 'Match your requirements to skills and your project stack.'}
           </span>
-          <Button type="button" size="sm" disabled={!state.brief.trim()} onClick={generate}>
+          <Button type="button" size="sm" disabled={!automatic && !draft.trim()} onClick={generate}>
             <Sparkles />
-            Generate team
+            {automatic ? 'Use this project' : 'Generate team'}
           </Button>
         </div>
       </div>
@@ -136,7 +143,7 @@ export function TeamPlanner({
           variant="ghost"
           size="sm"
           disabled={saving}
-          onClick={() => send({ type: 'edit', brief: state.brief })}
+          onClick={() => send({ type: 'edit', brief: state.brief, detected: state.detected })}
         >
           <ArrowLeft />
           Edit requirements
@@ -229,12 +236,20 @@ export function TeamPlanner({
               onClick={async () => {
                 const token = ++request.current
                 const updated = await run({ type: 'read' })
-                if (updated && request.current === token)
+                if (updated && request.current === token) {
+                  const detectedBrief = projectBrief(starterOverview, updated.experience?.stack)
                   send({
                     type: 'refresh',
                     previous: plan,
-                    plan: planTeam(library.data, project, state.brief, updated),
+                    detectedBrief,
+                    plan: planTeam(
+                      library.data,
+                      project,
+                      state.detected ? detectedBrief : state.brief,
+                      updated,
+                    ),
                   })
+                }
               }}
             >
               Refresh team

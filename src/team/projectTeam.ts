@@ -145,16 +145,17 @@ export function selection({ picks }: Plan) {
   return { crew, hires }
 }
 
-export type Planning =
+export type Planning = { detected?: boolean } & (
   | { phase: 'brief'; brief: string }
   | { phase: 'preview'; brief: string; plan: Plan }
   | { phase: 'saving'; brief: string; plan: Plan; token: number }
   | { phase: 'failed'; brief: string; plan: Plan; error: string }
+)
 
 type Event =
-  | { type: 'edit'; brief: string }
+  | { type: 'edit'; brief: string; detected?: boolean }
   | { type: 'generate'; plan: Plan }
-  | { type: 'refresh'; previous: Plan; plan: Plan }
+  | { type: 'refresh'; previous: Plan; plan: Plan; detectedBrief?: string }
   | { type: 'pick'; duty: Duty; id: string }
   | { type: 'save'; token: number; context: string; library: RecordItem[] }
   | { type: 'saved'; token: number }
@@ -164,14 +165,28 @@ export function planTransition(state: Planning, event: Event): Planning {
   if (state.phase === 'saving') {
     if (event.type === 'saved' && event.token === state.token) return startPlan
     if (event.type === 'failed' && event.token === state.token)
-      return { phase: 'failed', brief: state.brief, plan: state.plan, error: event.error }
+      return {
+        phase: 'failed',
+        detected: state.detected,
+        brief: state.brief,
+        plan: state.plan,
+        error: event.error,
+      }
     return state
   }
-  if (event.type === 'edit') return { phase: 'brief', brief: event.brief }
-  if (event.type === 'refresh' && state.phase !== 'brief' && state.plan === event.previous)
-    return { phase: 'preview', brief: state.brief, plan: restorePicks(state.plan, event.plan) }
+  if (event.type === 'edit') return { phase: 'brief', brief: event.brief, detected: event.detected }
+  if (event.type === 'refresh' && state.phase !== 'brief' && state.plan === event.previous) {
+    const brief = state.detected ? event.detectedBrief : state.brief
+    if (!brief?.trim()) return startPlan
+    return {
+      phase: 'preview',
+      detected: state.detected,
+      brief,
+      plan: restorePicks(state.plan, event.plan),
+    }
+  }
   if (event.type === 'generate' && state.phase === 'brief' && state.brief.trim())
-    return { phase: 'preview', brief: state.brief, plan: event.plan }
+    return { ...state, phase: 'preview', plan: event.plan }
   if (state.phase !== 'preview') return state
   const { plan } = state
   if (

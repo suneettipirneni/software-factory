@@ -196,3 +196,33 @@ test('customer journeys select complementary specialists without technical vocab
     assert.ok(staffProject(rows, need, []).builders.some((p) => p.jobTitle === 'Backend engineer'))
   }
 })
+
+test('desktop and web requirements do not recruit mobile engineers for React alone', () => {
+  const builders = (text: string) =>
+    selection(planTeam(openLibrary(), project, text, { revision })).crew.builders.map((b) => b.id)
+  assert.deepEqual(
+    builders('desktop app, web app, React, Vite, TypeScript, Electron').sort(),
+    ['build-desktop', 'build'].sort(),
+  )
+  assert.ok(!builders('React Vite TypeScript').includes('build-mobile'))
+  assert.ok(builders('React Native mobile app').includes('build-mobile'))
+})
+
+test('only detected previews follow a refreshed stack until the operator edits', () => {
+  const library = openLibrary()
+  const plan = planTeam(library, project, brief, { revision })
+  const fresh = planTeam(library, project, 'Electron', { revision })
+  const refresh = {
+    type: 'refresh' as const,
+    previous: plan,
+    plan: fresh,
+    detectedBrief: 'Electron',
+  }
+  const detected = planTransition(startPlan, { type: 'edit', brief, detected: true })
+  const generate = { type: 'generate' as const, plan }
+  const preview = planTransition(detected, generate)
+  assert.equal(planTransition(preview, refresh).brief, 'Electron')
+  assert.equal(planTransition(preview, { ...refresh, detectedBrief: '' }), startPlan)
+  const edited = planTransition(preview, { type: 'edit', brief: 'My requirements' })
+  assert.equal(planTransition(planTransition(edited, generate), refresh).brief, 'My requirements')
+})

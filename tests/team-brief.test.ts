@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { resolveTeamBrief, teamBrief } from '../src/team/teamBrief.ts'
+import { projectBrief, resolveTeamBrief, teamBrief } from '../src/team/teamBrief.ts'
 test('ordinary project requests open a preview without commandeering staffing or product work', () => {
   assert.equal(
     teamBrief('Can you put together a team for an iOS app with a Python API?'),
@@ -94,4 +94,40 @@ test('channel planning carries additive requirements without crossing threads or
   )
   assert.equal(read([{ ...root, body: 'x'.repeat(6000) }, pickup]), '')
   assert.equal(teamBrief('Set up a team chat app'), undefined)
+})
+
+test('a project-wide staffing request uses the detected stack, never an unrelated chat or a guessed brief', () => {
+  const posts = [
+    {
+      id: 'a',
+      author: 'You',
+      repo: 'shop',
+      channel: 'general',
+      created: 1,
+      body: 'Where is Settings?',
+    },
+  ]
+  const summary = projectBrief(
+    ['desktop', 'web', 'website', 'React', 'Electron'],
+    ['react', 'TypeScript'],
+  )
+  assert.equal(
+    summary,
+    'Plan for the detected stack including desktop app, web app, React, Electron, and TypeScript.',
+  )
+  for (const input of [
+    'Build a team for this project',
+    'Generate a team for our repo',
+    'Assemble a team',
+  ]) {
+    const brief = teamBrief(input)!
+    assert.equal(resolveTeamBrief(brief, posts, 'shop', 'general', undefined, summary), summary)
+    assert.equal(resolveTeamBrief(brief, posts, 'shop', 'general'), '')
+  }
+  assert.equal(projectBrief([]), '')
+  assert.equal(
+    resolveTeamBrief('a mobile app', posts, 'shop', 'general', undefined, summary),
+    'a mobile app',
+  )
+  assert.equal(resolveTeamBrief('that', [], 'shop', 'general', undefined, summary), '')
 })

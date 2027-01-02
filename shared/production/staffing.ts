@@ -148,6 +148,8 @@ export function staffProject(
       if (member.role === 'Builder' && specialty && explicit.has(specialty)) score += 16
       for (const keyword of new Set(
         member.expertise
+          // React Native alone is not evidence of React web experience.
+          .map((label) => label.replace(/\breact native\b/gi, 'mobile'))
           .join(' ')
           .toLowerCase()
           .match(/[a-z0-9]+/g) ?? [],

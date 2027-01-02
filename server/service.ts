@@ -459,7 +459,7 @@ export async function startFactory(
           return
         }
         const { data: snapshot, revisions } = storage.readWorkspace()
-        if (snapshot.library === undefined)
+        if (snapshot.library === undefined || req.headers['x-factory-overview'] === '1')
           res.setHeader('X-Factory-Overview', JSON.stringify(projectOverview(cwd)))
         res.setHeader('X-Factory-Revisions', JSON.stringify(revisions))
         res.end(JSON.stringify(snapshot))
