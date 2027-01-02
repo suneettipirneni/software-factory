@@ -59,6 +59,7 @@ export function delegate(p: Update, rows: Update[], posts: TeamPost[]) {
     throw Error('Reopen the original Team message before delegating.')
   const candidates = rows.filter(
     (row) =>
+      !row.localOnly &&
       row.id.trim() &&
       row.repo === p.repo &&
       feed.get(row.id) === row &&

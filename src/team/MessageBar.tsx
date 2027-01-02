@@ -339,13 +339,15 @@ export function MessageBar({
                 ? teamAction + ' (Enter)'
                 : memoryList
                   ? 'Show saved notes locally (Enter)'
-                  : automatic || ask || holdSend
-                    ? 'Post without an agent reply'
-                    : direct
-                      ? direct === 'queue'
-                        ? 'Queue for agent (Enter)'
-                        : 'Send to agent (Enter)'
-                      : 'Post a message locally (Enter)'
+                  : postOnly
+                    ? 'Save a local note outside automatic agent context'
+                    : automatic || ask || holdSend
+                      ? 'Post to the channel without asking for a reply'
+                      : direct
+                        ? direct === 'queue'
+                          ? 'Queue for agent (Enter)'
+                          : 'Send to agent (Enter)'
+                        : 'Post without asking for a reply (Enter)'
             }
             disabled={!draft.trim() || orphan || locked || blocked}
             onClick={send}

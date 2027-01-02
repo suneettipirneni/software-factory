@@ -58,6 +58,23 @@ function draft() {
   }
 }
 
+test('local replies stay out of automatic context unless explicitly quoted', () => {
+  const note = { ...question, localOnly: true as const }
+  const rows = [original, note]
+  const view = preview(rows)
+  assert.equal(view.phase, 'ready')
+  assert.deepEqual(
+    view.brief.messages.map((m) => m.id),
+    [original.id],
+  )
+  const explicit = threadContext('cart', 'general', original.id, rows, quoteReply(note))
+  assert.equal(explicit.phase, 'ready')
+  assert.deepEqual(
+    explicit.brief.messages.map((m) => m.id),
+    [original.id, note.id],
+  )
+})
+
 test('thread preview bounds excerpts, omits unrelated rows and fails closed on ambiguous identities', () => {
   const view = preview([
     original,

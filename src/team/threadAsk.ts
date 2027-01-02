@@ -51,7 +51,12 @@ export function threadContext(
   const root = rows.find((p) => p.id === parent)
   if (!root || root.parent !== undefined) return unavailable
   const replies = rows.filter(
-    (p) => p.parent === parent && !p.assignment && p.author !== 'Factory' && p.body.trim(),
+    (p) =>
+      (!p.localOnly || quote?.id === p.id) &&
+      p.parent === parent &&
+      !p.assignment &&
+      p.author !== 'Factory' &&
+      p.body.trim(),
   )
   const selected = quote ? replies.filter((p) => matchesQuote(p, quote)) : replies.slice(-6)
   if (quote && selected.length !== 1)

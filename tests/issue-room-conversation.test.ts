@@ -505,6 +505,7 @@ test('issue workers see and answer new human messages in the same public room on
   const posts = [
     first,
     post('Private', { channel: '@qa' }),
+    post('Local note', { localOnly: true }),
     post('Foreign', { repo: 'other' }),
     post('Thread', { parent: first.id }),
     post('Unrelated', { channel: 'general' }),
@@ -518,7 +519,7 @@ test('issue workers see and answer new human messages in the same public room on
   const signal = new AbortController().signal
   const builder = workConversation(ticket, signal, 'Build', engineer, false, undefined, source)!
   assert.match(builder.prompt, /updated draft/)
-  assert.doesNotMatch(builder.prompt, /Private|Foreign|Thread|Unrelated/)
+  assert.doesNotMatch(builder.prompt, /Private|Foreign|Thread|Unrelated|Local note/)
   const anonymous = workConversation(ticket, signal, 'Build', tester, true, undefined, source)
   assert.equal(anonymous, undefined)
   const second = post('It happens when I use another window.')

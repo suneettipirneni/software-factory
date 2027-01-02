@@ -275,92 +275,94 @@ export function Navigation({
         collapsible
         collapsedSize={72}
       >
-        <nav className={'rail' + (labels ? ' named' : ' chat-rail')} aria-label="Workspace">
-          <Button
-            variant="ghost"
-            className="logo"
-            aria-label="Factory · Toggle navigation labels"
-            aria-expanded={labels}
-            disabled={focused}
-            title="Toggle navigation labels"
-            onClick={toggle}
-          >
-            <img src="/factory.svg" width="26" height="26" alt="" />
-            <span>Factory</span>
-            <PanelLeftClose />
-          </Button>
-          <div className="rail-links">
-            {(labels ? groups : groups.slice(0, 1)).map(([section, items]) => (
-              <div key={section} className="nav-group">
-                <h3>{section}</h3>
-                {items
-                  .filter((name) => labels || pins[name])
-                  .map((name) => {
-                    const Icon = pages[name]
-                    return (
-                      <Tooltip key={name}>
-                        <TooltipTrigger asChild>
-                          <Button
-                            variant="ghost"
-                            size="icon"
-                            title={name}
-                            aria-current={view === name ? 'page' : undefined}
-                            onClick={() => navigate(name)}
-                          >
-                            {view === name && (
-                              <b ref={indicator} aria-hidden="true" className="rail-highlight" />
-                            )}
-                            <Icon />
-                            <span>
-                              {labels ? (name === 'Team' ? 'Team chat' : name) : pins[name]}
-                            </span>
-                            {!!counts[name] && (
-                              <small>
-                                {' '}
-                                <ChangingText>{counts[name] ?? 0}</ChangingText>
-                              </small>
-                            )}
-                          </Button>
-                        </TooltipTrigger>
-                        <TooltipContent side="right">
-                          {name === 'Team' ? 'Team chat' : name}
-                        </TooltipContent>
-                      </Tooltip>
-                    )
-                  })}
-              </div>
-            ))}
-            {!labels && <ViewPicker navigate={navigate} view={view} counts={counts} />}
-          </div>
-          <Button
-            variant="ghost"
-            size="icon"
-            aria-label="Settings"
-            title="Settings"
-            onClick={() => open('Settings')}
-          >
-            <Settings />
-            <span>Settings</span>
-          </Button>
-          <Button
-            className="local-info"
-            data-health={health.tone}
-            aria-label={folder + ' ' + status + ' · Workspace details'}
-            variant="ghost"
-            title="Workspace details"
-            onClick={() => open('Workspace')}
-          >
-            {health.tone === 'normal' ? <Monitor /> : <TriangleAlert />}
-            <span>
-              {folder}
-              <small>
-                {' '}
-                <ChangingText>{status}</ChangingText>
-              </small>
-            </span>
-            <i data-connected={!!workspace} />
-          </Button>
-        </nav>
+        {!mobile && (
+          <nav className={'rail' + (labels ? ' named' : ' chat-rail')} aria-label="Workspace">
+            <Button
+              variant="ghost"
+              className="logo"
+              aria-label="Factory · Toggle navigation labels"
+              aria-expanded={labels}
+              disabled={focused}
+              title="Toggle navigation labels"
+              onClick={toggle}
+            >
+              <img src="/factory.svg" width="26" height="26" alt="" />
+              <span>Factory</span>
+              <PanelLeftClose />
+            </Button>
+            <div className="rail-links">
+              {(labels ? groups : groups.slice(0, 1)).map(([section, items]) => (
+                <div key={section} className="nav-group">
+                  <h3>{section}</h3>
+                  {items
+                    .filter((name) => labels || pins[name])
+                    .map((name) => {
+                      const Icon = pages[name]
+                      return (
+                        <Tooltip key={name}>
+                          <TooltipTrigger asChild>
+                            <Button
+                              variant="ghost"
+                              size="icon"
+                              title={name}
+                              aria-current={view === name ? 'page' : undefined}
+                              onClick={() => navigate(name)}
+                            >
+                              {view === name && (
+                                <b ref={indicator} aria-hidden="true" className="rail-highlight" />
+                              )}
+                              <Icon />
+                              <span>
+                                {labels ? (name === 'Team' ? 'Team chat' : name) : pins[name]}
+                              </span>
+                              {!!counts[name] && (
+                                <small>
+                                  {' '}
+                                  <ChangingText>{counts[name] ?? 0}</ChangingText>
+                                </small>
+                              )}
+                            </Button>
+                          </TooltipTrigger>
+                          <TooltipContent side="right">
+                            {name === 'Team' ? 'Team chat' : name}
+                          </TooltipContent>
+                        </Tooltip>
+                      )
+                    })}
+                </div>
+              ))}
+              {!labels && <ViewPicker navigate={navigate} view={view} counts={counts} />}
+            </div>
+            <Button
+              variant="ghost"
+              size="icon"
+              aria-label="Settings"
+              title="Settings"
+              onClick={() => open('Settings')}
+            >
+              <Settings />
+              <span>Settings</span>
+            </Button>
+            <Button
+              className="local-info"
+              data-health={health.tone}
+              aria-label={folder + ' ' + status + ' · Workspace details'}
+              variant="ghost"
+              title="Workspace details"
+              onClick={() => open('Workspace')}
+            >
+              {health.tone === 'normal' ? <Monitor /> : <TriangleAlert />}
+              <span>
+                {folder}
+                <small>
+                  {' '}
+                  <ChangingText>{status}</ChangingText>
+                </small>
+              </span>
+              <i data-connected={!!workspace} />
+            </Button>
+          </nav>
+        )}
       </ResizablePanel>
       <ResizableHandle
         aria-label="Resize navigation"

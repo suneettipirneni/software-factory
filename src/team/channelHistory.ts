@@ -27,9 +27,9 @@ export function channelHistory(
   const scope = rows.filter((p) => p.repo === repo && p.channel === channel)
   const end = beforeThread ? scope.findIndex((p) => p.id === beforeThread) : scope.length
   if (end <= 0) return
-  const eligible = new Set(scope.slice(0, end))
+  const eligible = new Set(scope.slice(0, end).filter((p) => !p.localOnly))
   const ids = new Map<string, number>()
-  for (const post of eligible) ids.set(post.id, (ids.get(post.id) ?? 0) + 1)
+  for (const post of scope.slice(0, end)) ids.set(post.id, (ids.get(post.id) ?? 0) + 1)
   const included = new Set<Update>()
   const exchanges: Exchange[] = []
   // Conversations in an issue room get the admitted board topic, never the
@@ -69,6 +69,7 @@ export function channelHistory(
   const remaining = 12000 - (topic ? topic.length + 1 : 0)
   for (let i = end - 1; i >= 0; i--) {
     const answer = scope[i]
+    if (answer.localOnly) continue
     // Carry the same verified manager note and card title the room saw.
     // The Board tool can retrieve the private working details if needed.
     const issue = verifiedTriage(board, answer)

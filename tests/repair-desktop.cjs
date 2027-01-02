@@ -77,7 +77,7 @@ module.exports = async function checkDesktop({ temp, project, out, log }) {
     const errors = []
     page.on('pageerror', (error) => errors.push(error.message))
     await button('Team inbox').click()
-    await button('Project fixes').click()
+    await button('Project fixes from inbox').click()
     const inbox = page.getByRole('dialog', { name: 'Project fixes' })
     await expect(inbox).toContainText('Approved locally')
     const saved = await inbox.getByText(/^Snapshot /).getAttribute('title')

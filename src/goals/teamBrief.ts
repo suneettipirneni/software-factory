@@ -22,6 +22,7 @@ export function threadSelection(p: TeamPost, posts: TeamPost[]): ThreadSelection
       row.repo === p.repo &&
       counts.get(row.id) === 1 &&
       row.channel === p.channel &&
+      (!row.localOnly || row.id === p.id) &&
       !row.assignment &&
       (row.id === root || row.parent === root),
   )

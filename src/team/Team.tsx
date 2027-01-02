@@ -1203,6 +1203,7 @@ export function Team({
     automatic?.phase === 'unavailable' ||
     (ask?.phase === 'ready' && context?.phase === 'unavailable')
   )
+  const postOnly = holdSend || !!quotedGoal || !!waitingForAnswer || ask?.phase === 'ready'
   const confirming = useRef<string | undefined>(undefined)
   // Follow the admission only from the conversation that confirmed it. A
   // late response must never take the operator out of a new conversation.
@@ -1361,6 +1362,7 @@ export function Team({
       repo,
       body: draft.trim(),
       locations: rowDraft.locations,
+      localOnly: !run && postOnly ? true : undefined,
       quoted:
         rowDraft.quoted ??
         (run?.thread?.focus === suggested?.id && run?.thread ? suggested : undefined),
@@ -1871,6 +1873,14 @@ export function Team({
                 </Pressable>
               )}
               <MessageTime timestamp={timestamp} />
+              {p.localOnly && (
+                <span
+                  className="text-xs text-muted-foreground"
+                  title="Excluded from automatic agent context"
+                >
+                  Local note
+                </span>
+              )}
               {(directReply ||
                 (!quote &&
                   relays.parents.has(p) &&
@@ -3626,9 +3636,7 @@ export function Team({
                         ? { repo, agents }
                         : undefined
                     }
-                    postOnly={
-                      holdSend || !!quotedGoal || !!waitingForAnswer || ask?.phase === 'ready'
-                    }
+                    postOnly={postOnly}
                     direct={
                       privateChat && !memoryOnly && !replying && !typed
                         ? canQueue

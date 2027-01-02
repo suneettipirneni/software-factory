@@ -213,12 +213,13 @@ test('a standalone observation stays available without a previous answer or priv
   const links = { parents: new Map(), finalReplies: new Map() }
   const rows = [
     post,
+    teamPost.parse({ ...post, id: crypto.randomUUID(), body: 'Local note', localOnly: true }),
     { ...post, id: crypto.randomUUID(), body: 'Do not include', channel: '@private' },
     { ...post, id: crypto.randomUUID(), body: 'Other thread', parent: 'missing' },
   ]
   const history = channelHistory('web', 'general', rows, links)!
   assert.match(history, /Focus leaves/)
-  assert.doesNotMatch(history, /Do not include|Other thread/)
+  assert.doesNotMatch(history, /Do not include|Other thread|Local note/)
   assert.equal(channelHistory('web', 'general', [post, { ...post }], links), undefined)
 })
 

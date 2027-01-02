@@ -208,7 +208,7 @@ module.exports = async function fix({
   assert.equal((await api('projects', { action: 'list' })).selected, 'root')
   await openView(page, 'Working tree')
   await button('Team inbox').click()
-  await button('Project fixes').click()
+  await button('Project fixes from inbox').click()
   await expect(fixes).toContainText('Builder approval needed')
   await fixes.getByRole('radio', { name: 'Needs you', exact: true }).click()
   await expect(fixes).toContainText(title)

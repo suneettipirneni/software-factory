@@ -64,6 +64,7 @@ export function resolveTeamBrief(
   const anchor = parent ? roots.find((p) => p.id === parent) : roots.at(-1)
   if (!anchor) return ''
   const usable = (p: TeamPost) =>
+    !p.localOnly &&
     p.author === 'You' &&
     !p.memoryReceipt &&
     !p.skillReceipt &&

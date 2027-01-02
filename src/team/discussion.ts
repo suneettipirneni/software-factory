@@ -569,6 +569,7 @@ export function discussionContext(root: TeamPost, posts: TeamPost[]) {
   return posts
     .filter(
       (p) =>
+        !p.localOnly &&
         p.repo === root.repo &&
         p.channel === root.channel &&
         p.parent === root.id &&

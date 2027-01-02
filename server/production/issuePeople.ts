@@ -37,6 +37,7 @@ export function issuePeople(
           !!p &&
           p.channel === room.anchor.channel &&
           p.author === 'You' &&
+          !p.localOnly &&
           !p.parent &&
           !p.assignment &&
           p.task === undefined &&
