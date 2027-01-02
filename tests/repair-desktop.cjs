@@ -1,5 +1,6 @@
 // Reopen the Chromium fixture's real journals in the packaged desktop app.
 // No launches are permitted during this portion of the workflow.
+const { openView } = require('./fixtures/openView.ts')
 const { _electron, expect } = require('@playwright/test')
 const { join, resolve } = require('node:path')
 const { pathToFileURL } = require('node:url')
@@ -95,7 +96,7 @@ module.exports = async function checkDesktop({ temp, project, out, log }) {
     await expect(deliveries).toBeHidden()
     await inbox.getByRole('button', { name: 'View thread' }).click()
     await expect(status).toContainText(saved.slice(0, 10))
-    await page.getByTitle('Working tree', { exact: true }).click()
+    await openView(page, 'Working tree')
     await button('Compare branch').click()
     await page.getByRole('checkbox', { name: 'Select discount.mjs' }).click()
     await button('Open Team thread').click()

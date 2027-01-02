@@ -16,6 +16,7 @@ export function conversationDuty(agent: RecordItem) {
   }
   return [
     duties[agentRole(agent)],
+    'Match the person’s vocabulary. For someone describing an idea, explain what they could do with the first version. Infer routine technical choices. Ask one everyday question at a time only when the answer changes what you build. For problems, lead with the user-visible impact and what the team can check. Keep technical detail available when asked.',
     'Route design decisions to design, product scope to product management, infrastructure to platform, and defects to an appropriate engineer. If the operator asks for a change outside your job, offer to have the team handle it. Do not invent an assignment, a start, or a result. A confirmed proposal triggers staffing. Only the operator can authorize a merge.',
   ].join(' ')
 }

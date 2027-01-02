@@ -13,15 +13,16 @@ test('first chat keeps the idea through sign-in and never replaces an existing d
       contents: `
 import {createRoot} from 'react-dom/client'
 import {useState,useReducer} from 'react'
-import {FirstChat,Connect} from './src/team/FirstChat'
+import {FirstChat,ChatConnection} from './src/team/FirstChat'
 import {profileState} from './src/workspace/profileState'
 function App(){
 const [posted,post]=useState(false)
 const [draft,insert]=useState('')
 const [connected,connect]=useState(true)
 const [state,send]=useReducer(profileState,{phase:'signed-out',attempt:1,id:'a'.repeat(24)})
-const setup={profile:{state,send},runner:{info:{project:'Lessons'}},returnToProject:()=>connect(true)}
-return <>{posted?<Connect compact profile={setup.profile}/>:<div className="team-welcome"><FirstChat channel="general" repo={connected?'Lessons':'Filter'} connected={connected} setup={setup} draft={draft} insert={insert}/></div>}
+const [missing,missingChanged]=useState(false)
+const setup={profile:{state,send},runner:{retry:()=>missingChanged(false),info:{project:'Lessons',runnerStatus:missing?{phase:'unavailable',reason:'Codex CLI not found.'}:{phase:'ready'}}},returnToProject:()=>connect(true)}
+return <><button hidden id="missing" onClick={()=>missingChanged(true)}/> {posted?<ChatConnection setup={setup} connected={!missing} repo="Lessons"/>:<div className="team-welcome"><FirstChat channel="general" repo={connected?'Lessons':'Filter'} connected={connected&&!missing} setup={setup} draft={draft} insert={insert}/></div>}
 <button hidden id="post" onClick={()=>post(true)}>Post</button>
 <button hidden id="retry" onClick={()=>send({type:'result',attempt:state.attempt,profile:{phase:'signed-out',id:'a'.repeat(24)}})}>Retry</button>
 <button hidden id="miss" onClick={()=>send({type:'result',attempt:state.attempt,profile:null})}>Miss</button>
@@ -54,6 +55,11 @@ createRoot(document.querySelector('main')).render(<App/>)
         .locator('.team-welcome')
         .screenshot({ path: join(process.env.FACTORY_EVIDENCE, 'first-chat-' + width + '.png') })
   }
+  const download = page.getByRole('link', { name: 'Get the desktop app' })
+  await page.locator('#missing').evaluate((el: HTMLElement) => el.click())
+  await expect(download).toHaveAttribute('href', 'https://learn.chatgpt.com/docs/app')
+  await expect(button('Sign in with Codex')).toHaveCount(0)
+  await button('Check again').click()
   await button('Help me plan').press('Enter')
   const draft = page.getByLabel('Draft')
   await expect(draft).toHaveValue(/one question at a time/)
@@ -62,9 +68,17 @@ createRoot(document.querySelector('main')).render(<App/>)
   await button('Sign in with Codex').click()
   await expect(button('Cancel sign-in')).toBeVisible()
   await button('Cancel sign-in').click()
-  await page.locator('#retry').evaluate((el: HTMLElement) => el.click())
   await page.locator('#post').evaluate((el: HTMLElement) => el.click())
+  await page.locator('#miss').evaluate((el: HTMLElement) => el.click())
+  await expect(page.getByRole('status')).toContainText('couldn’t check')
+  await button('Check again').click()
+  await page.locator('#retry').evaluate((el: HTMLElement) => el.click())
   await button('Sign in with Codex').click()
+  await page.locator('#missing').evaluate((el: HTMLElement) => el.click())
+  await expect(download).toBeVisible()
+  await button('Check again').click()
+  await expect(download).toHaveCount(0)
+  await expect(draft).toHaveValue('I need to manage piano lessons')
   await page.locator('#miss').evaluate((el: HTMLElement) => el.click())
   await expect(page.getByRole('status')).toContainText('didn’t finish')
   await button('Sign in with Codex').click()

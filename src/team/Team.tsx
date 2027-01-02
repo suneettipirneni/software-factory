@@ -1,4 +1,4 @@
-import { Connect, FirstChat, type ChatSetup } from './FirstChat'
+import { ChatConnection, FirstChat, type ChatSetup } from './FirstChat'
 import { CatchUp, SaveMessage, useLocalList } from './CatchUp'
 import { profileInfo, workingOn } from '../../shared/profileInfo'
 import { RoomTools, roomNames, useFavorites } from './RoomTools'
@@ -3121,13 +3121,12 @@ export function Team({
                     streaming={composing}
                   />
                 )}
-                {checkout &&
-                  chatSetup &&
+                {chatSetup &&
                   (!!visible.length ||
                     filtered ||
                     privateChat ||
-                    (!!pendingRequest && channel === 'general')) && (
-                    <Connect compact profile={chatSetup.profile} />
+                    (checkout && !!pendingRequest && channel === 'general')) && (
+                    <ChatConnection setup={chatSetup} connected={!!checkout} repo={repo} />
                   )}
                 <div className="team-composer">
                   {live && (!inDiscussion || filtered) && (

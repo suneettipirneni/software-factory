@@ -27,12 +27,7 @@ export function Connect({
   compact?: boolean
 }) {
   const { state, send } = profile
-  if (
-    state.phase === 'signed-in' ||
-    state.phase === 'checking' ||
-    (compact && (state.phase === 'unknown' || state.phase === 'failed'))
-  )
-    return null
+  if (state.phase === 'signed-in' || state.phase === 'checking') return null
   const pending = state.phase === 'authorizing'
   const login = state.phase === 'signed-out' || state.phase === 'incomplete'
   return (
@@ -50,7 +45,9 @@ export function Connect({
             ? 'Finish signing in, then return to chat.'
             : state.phase === 'incomplete'
               ? 'Sign-in didn’t finish. Try again.'
-              : 'Sign in to get replies from your team.'
+              : login
+                ? 'Sign in to get replies from your team.'
+                : 'We couldn’t check your sign-in.'
           : pending
             ? 'Finish signing in on this computer, then come back here. Your draft will stay in chat.'
             : state.phase === 'incomplete'
@@ -80,6 +77,70 @@ export function Connect({
   )
 }
 
+function needsRecovery(runner: ConnectionCheck) {
+  return !!runner.error || runner.info?.runnerStatus?.phase === 'unavailable'
+}
+
+function RecoverConnection({
+  runner,
+  compact = false,
+}: {
+  runner: ConnectionCheck
+  compact?: boolean
+}) {
+  const status = runner.info?.runnerStatus
+  const missing =
+    !runner.error && status?.phase === 'unavailable' && status.reason.includes('not found')
+  return (
+    <section
+      aria-label="Connect your team"
+      className={compact ? 'flex flex-wrap items-center gap-2 px-4 py-1 text-xs' : 'space-y-3'}
+    >
+      {!compact && <h2>Connect your team</h2>}
+      <p role="status" className={compact ? 'min-w-0 flex-1 basis-48' : 'max-w-lg'}>
+        {runner.error
+          ? 'Factory lost its connection. Try again in a moment.'
+          : missing
+            ? 'Factory couldn’t find Codex. On Mac, move the ChatGPT desktop app to Applications, then quit and reopen Factory.'
+            : 'Factory couldn’t start Codex. Check that it opens on this computer, then try again.'}
+      </p>
+      <div className="flex flex-wrap items-center gap-2">
+        {missing && (
+          <Button asChild size="sm">
+            <a href="https://learn.chatgpt.com/docs/app" target="_blank" rel="noopener noreferrer">
+              Get the desktop app <ArrowUpRight />
+            </a>
+          </Button>
+        )}
+        <Button
+          size="sm"
+          variant={missing ? 'ghost' : 'outline'}
+          disabled={runner.pending}
+          onClick={runner.retry}
+        >
+          <RefreshCw />
+          {runner.pending ? 'Checking…' : 'Check again'}
+        </Button>
+      </div>
+    </section>
+  )
+}
+
+export function ChatConnection({
+  setup,
+  connected,
+  repo,
+}: {
+  setup: ChatSetup
+  connected: boolean
+  repo: string
+}) {
+  if (connected) return <Connect compact profile={setup.profile} />
+  const { runner } = setup
+  if (runner.info && runner.info.project !== repo) return null
+  return needsRecovery(runner) ? <RecoverConnection compact runner={runner} /> : null
+}
+
 export function FirstChat({
   channel,
   repo,
@@ -107,24 +168,7 @@ export function FirstChat({
           </Button>
         </>
       )
-    if (runner && (runner.error || runner.info?.runnerStatus?.phase === 'unavailable'))
-      return (
-        <>
-          <h2>Connect your team</h2>
-          <p>
-            {runner.error
-              ? 'Factory lost its connection. Try again in a moment.'
-              : runner.info?.runnerStatus?.phase === 'unavailable' &&
-                  runner.info.runnerStatus.reason.includes('not found')
-                ? 'Factory couldn’t find Codex. On Mac, install Codex in Applications and reopen Factory.'
-                : 'Factory couldn’t start Codex. Check that it opens on this computer, then try again.'}
-          </p>
-          <Button disabled={runner.pending} onClick={runner.retry}>
-            <RefreshCw />
-            {runner.pending ? 'Checking…' : 'Check again'}
-          </Button>
-        </>
-      )
+    if (runner && needsRecovery(runner)) return <RecoverConnection runner={runner} />
     if (runner?.pending) return <p role="status">Connecting to your team…</p>
     return (
       <>

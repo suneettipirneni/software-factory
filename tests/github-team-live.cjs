@@ -1,5 +1,6 @@
 // Opt-in public GitHub read. --signed-in spends two read-only turns, or one for --investigation.
 // Keep screenshots private. No GitHub write and no remote body in the agent brief.
+const { openView } = require('./fixtures/openView.ts')
 const { chromium, expect } = require('@playwright/test')
 const assert = require('node:assert/strict')
 const {
@@ -52,7 +53,7 @@ async function boot() {
     signed ? 'codex' : resolve('tests/fixtures/codex'),
   )
   await page.goto(service.url)
-  await page.getByTitle('GitHub', { exact: true }).click()
+  await openView(page, 'GitHub')
 }
 async function verifyInvestigation() {
   const title = 'Triage the WebContainer failure'
@@ -78,7 +79,7 @@ async function verifyInvestigation() {
   await page.goto('about:blank')
   service.close()
   await boot()
-  await page.getByTitle('Reports', { exact: true }).click()
+  await openView(page, 'Reports')
   await page.getByRole('tab', { name: 'Queue', exact: true }).click()
   await page.locator('.queue-item').getByText(title).click()
   await expect(card).toContainText('Queued')
