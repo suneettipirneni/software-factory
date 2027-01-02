@@ -40,6 +40,8 @@ export type CandidateResult = {
   reports?: CandidateReport[]
   assessment: string
   rounds: number
+  /** Builder failures caught before dispatch to either reviewer. */
+  deferredReviews?: number[]
   evidence: CandidateEvidence[]
 }
 

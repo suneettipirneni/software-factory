@@ -179,6 +179,18 @@ createInterface({ input: process.stdin }).on('line', (line) => {
         pending: false,
         summary: 'The change is ready.',
       })
+    if (prompt.includes('Sequential checks fixture')) {
+      const first = 'I checked mobile editing. Next I’ll check desktop keyboard focus.'
+      const next = 'Desktop focus is correct. I still need to check recovery on another desk.'
+      if (!prompt.includes('Continue verification for candidate') || !prompt.includes(next)) {
+        text = JSON.stringify({
+          candidate: offered.at(-1),
+          ready: false,
+          pending: true,
+          summary: prompt.includes('Continue verification for candidate') ? next : first,
+        })
+      } else if (!prompt.includes(JSON.stringify({ observations: [first, next] }))) process.exit(2)
+    }
     if (prompt.includes('Confirm defect fixture')) {
       const clarify = prompt.includes('Clarify the prior rejection')
       text = JSON.stringify({

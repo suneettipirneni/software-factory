@@ -103,6 +103,14 @@ test('quality manager inspects only the winner after independent comparisons', a
   await build()
   assert.equal(ticket.phase, 'queued')
   assert.equal(ticket.acceptance?.candidate, ticket.result?.winner)
+  assert.ok(
+    ticket.worklog?.some(
+      (r) =>
+        r.kind === 'finding' &&
+        r.name === 'Pat' &&
+        r.text.startsWith('Both reviewers chose version ' + (ticket.result!.winner! + 1)),
+    ),
+  )
   assert.equal(ticket.acceptance?.ready, true)
   assert.equal(eligibleForApproval(state, ticket), true)
   prepareApproval(cwd, state, ticket)
@@ -119,6 +127,10 @@ test('distinct tie keeps the blind verdict and requires two verified alternative
   ticket.claim = 'Split QA fixture'
   await build()
   assert.equal(ticket.result?.verdict, 'tie')
+  assert.equal(
+    ticket.worklog?.some((r) => r.text.includes('Both reviewers chose')),
+    false,
+  )
   assert.notEqual(ticket.result!.alternatives![0], ticket.result!.alternatives![1])
   assert.equal(ticket.acceptance?.candidate, 1)
   assert.equal(state.landing.queue[0].patch, ticket.result?.alternatives?.[1])
@@ -794,7 +806,7 @@ test('a partial visual rejection must be clarified, never silently passed or sen
   assert.equal(ticket.attempts?.length ?? 0, 0)
   const retries = ticket.worklog?.filter((r) => r.kind === 'retry').map((r) => r.text)
   assert.match(retries?.[0] ?? '', /separate what failed/)
-  assert.match(retries?.[1] ?? '', /finish the remaining checks/)
+  assert.match(retries?.[1] ?? '', /cross-desk recovery journeys still need verification/)
   ticket.claim += ' · Retract rejection fixture'
   await assert.rejects(build, /did not distinguish/)
   assert.equal(state.landing.queue.length, 0)
@@ -852,4 +864,26 @@ test('a clarified reproducible defect cannot disappear as unfinished verificatio
   assert.equal(ticket.phase, 'failed')
   assert.equal(ticket.attempts?.[0].error, 'Discard stays active during a refresh.')
   assert.equal(state.landing.queue.length, 0)
+})
+
+test('successive QA checks retain the actual handoff in order without restarting a build', async (t) => {
+  const { ticket, run, build } = fixture(t)
+  ticket.claim = 'Sequential checks fixture'
+  let builds = 0
+  run.compare = (options) => {
+    builds++
+    return runCandidates(options)
+  }
+  await build()
+  assert.equal(ticket.phase, 'queued')
+  assert.equal(builds, 1)
+  for (const stage of ['QA', 'Product review']) {
+    const messages = ticket.worklog
+      ?.filter((r) => r.kind === 'retry' && r.stage === stage)
+      .map((r) => r.text)
+    assert.deepEqual(messages, [
+      'I checked mobile editing. Next I’ll check desktop keyboard focus.',
+      'Desktop focus is correct. I still need to check recovery on another desk.',
+    ])
+  }
 })

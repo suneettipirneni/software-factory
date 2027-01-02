@@ -1,3 +1,4 @@
+import { testedChanges } from '../server/production/acceptance.ts'
 import assert from 'node:assert/strict'
 import { test, type TestContext } from 'node:test'
 import { execFileSync } from 'node:child_process'
@@ -207,7 +208,8 @@ createInterface({input:process.stdin}).on('line',line=>{
   run('A')
   if(partial)writeFileSync(__filename+'.defect','')
   else run('B')
-  const vote=text.includes('TIE')?'A':readFileSync('A/answer.cjs','utf8').includes('42')?'A':'B'
+  const preferredCode=text.includes('PREFER-PEER')?'6*7':'42'
+  const vote=text.includes('TIE')?'A':readFileSync('A/answer.cjs','utf8').includes(preferredCode)?'A':'B'
   const repair=['A','B'].filter(label=>{
     const answer=readFileSync(label+'/answer.cjs','utf8')
     if(text.includes('REPHRASED'))return answer.includes('42')&&!answer.includes('reconciled')
@@ -878,14 +880,48 @@ test('a reviewer file edit discards its trial and both checks run on new copies'
 
 test('managed red builds repair only the failed copy before paying for independent comparisons', async (t) => {
   const notes: string[] = []
+  const options = setup(t)
   const result = await runCandidates({
-    ...setup(t),
+    ...options,
     task: 'REPAIR VERBOSE',
     manager: management(notes),
   })
   assert.equal(result.winner, 0)
   assert.equal(result.rounds, 2)
   assert.match(result.assessment, /Deferred both blind reviews/)
+  const ticket = { models: options.models, verify: options.verify } as Ticket
+  assert.deepEqual(
+    testedChanges(ticket, result).map((c) => c.candidate),
+    [0],
+  )
+  for (const check of result.evidence.filter((e) => e.candidate === 0)) {
+    assert.deepEqual(
+      testedChanges(ticket, { ...result, evidence: result.evidence.filter((e) => e !== check) }),
+      [],
+    )
+  }
+  assert.deepEqual(result.deferredReviews, [1])
+  for (const deferredReviews of [undefined, [], [1, 1], [1, 2], [2], [0, 1]])
+    assert.deepEqual(testedChanges(ticket, { ...result, deferredReviews }), [])
+  const noFailure = structuredClone(result)
+  for (const e of noFailure.evidence) e.exitCode = 0
+  assert.deepEqual(testedChanges(ticket, noFailure), [])
+  const peer = await runCandidates({
+    ...options,
+    task: 'REPAIR VERBOSE PREFER-PEER',
+    manager: management([]),
+  })
+  assert.equal(peer.winner, 1)
+  assert.deepEqual(
+    testedChanges(ticket, peer).map((c) => c.candidate),
+    [1],
+  )
+  const partial = structuredClone(result)
+  partial.evidence.push({ ...result.evidence.find((e) => e.role === 'reviewer')!, round: 1 })
+  assert.deepEqual(testedChanges(ticket, partial), [])
+  const missingReplay = structuredClone(result)
+  delete missingReplay.evidence.find((e) => e.candidate === 0 && e.role === 'reviewer')!.replayed
+  assert.deepEqual(testedChanges(ticket, missingReplay), [])
   assert.equal(result.evidence.filter((e) => e.round === 1 && e.role === 'reviewer').length, 0)
   assert.equal(result.evidence.filter((e) => e.round === 2 && e.role === 'builder').length, 1)
   assert.equal(result.evidence.filter((e) => e.round === 2 && e.role === 'reviewer').length, 4)

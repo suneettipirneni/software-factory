@@ -585,6 +585,7 @@ export async function runCandidates(options: CandidateOptions): Promise<Candidat
     throw Error('Invalid trial roster or missing instruction variants.')
   const patches: [string, string] = ['', '']
   const evidence: CandidateEvidence[] = []
+  const deferredReviews: number[] = []
   const journal: TrialJournal = {
     evidence,
     requiredCases: [
@@ -697,6 +698,7 @@ export async function runCandidates(options: CandidateOptions): Promise<Candidat
           failures = red
           builders = affected
           phase = candidateTransition(phase, 'repairBuild')
+          deferredReviews.push(round)
           notes.push(
             'Round ' +
               round +
@@ -937,6 +939,7 @@ export async function runCandidates(options: CandidateOptions): Promise<Candidat
         winner,
         unanimous: winner !== null && votes.every((vote) => vote === winner),
         rounds: round,
+        ...(deferredReviews.length ? { deferredReviews } : {}),
         reports,
         assessment: notes.join('\n'),
         evidence,
