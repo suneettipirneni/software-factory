@@ -522,3 +522,40 @@ test('a narrow web or desktop layout is not a request to staff a native applicat
   assert(staffingTerms('A website and a mobile app').has('mobile'))
   assert(staffingTerms('An app on mobile').has('mobile'))
 })
+
+test('staffing follows the selected platform rather than alternatives in a lead question', () => {
+  const rows = openLibrary()
+  for (const question of [
+    'Which platform?\n- An iOS or Android mobile app\n- Desktop app\n- A website',
+    'Should we add an iOS or Android mobile app, a desktop app or a website?',
+  ]) {
+    const ticket = {
+      title: 'Booking service',
+      claim: 'Build a booking page.',
+      clarifications: [{ question, answer: 'A website.' }],
+    } as ProductionState['tickets'][number]
+    const brief = staffingContext(ticket, 'Bring in the right specialists')
+    assert.doesNotMatch(brief, /android|ios|desktop/i)
+    const updated = staffProject(rows, brief, ['mobile', 'SwiftUI'])
+    assert.ok(updated.builders.some((p) => p.jobTitle === 'Frontend engineer'))
+    assert.ok(!teamMembers(updated).some((p) => p.jobTitle?.startsWith('Mobile')))
+  }
+})
+test('a later scope change retires an earlier platform request and allows reinstatement', () => {
+  const rows = openLibrary()
+  const ticket = {
+    title: 'Booking service',
+    claim: 'Build a mobile app for iOS and Android with an API and database.',
+    clarifications: [
+      { question: 'Requested changes', answer: 'Skip mobile. Build a website instead.' },
+    ],
+  } as ProductionState['tickets'][number]
+  const brief = staffingContext(ticket, 'Bring in the right specialists')
+  const crew = staffProject(rows, brief, ['mobile', 'SwiftUI'])
+  assert.ok(!teamMembers(crew).some((p) => p.jobTitle?.startsWith('Mobile')))
+  assert.ok(staffingTerms(brief).has('api'))
+  assert.ok(staffingTerms(brief + '\nAlso add Android.').has('mobile'))
+  assert.ok(staffingTerms('Include Android. No iOS.').has('mobile'))
+  assert.ok(staffingTerms('No payments appear on the invoice.').has('security'))
+  assert.equal(ticket.claim, 'Build a mobile app for iOS and Android with an API and database.')
+})

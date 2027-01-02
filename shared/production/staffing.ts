@@ -92,17 +92,46 @@ function platformScope(text: string) {
   )
 }
 
+// Rank the current scope, even if an older message explicitly requested
+// something the customer later dropped. Match whole subjects only. Avoid
+// subtracting shared dependencies (e.g. an API is still useful without billing).
+function scopeWords(subject: string) {
+  switch (subject.toLowerCase()) {
+    case 'mobile':
+      return ['mobile', 'ios', 'iphone', 'android', 'swiftui', 'kotlin']
+    case 'payment':
+    case 'payments':
+    case 'billing':
+      return ['payment', 'payments', 'billing', 'stripe']
+    default:
+      return [subject.toLowerCase()]
+  }
+}
+
 export function staffingScope(brief: string) {
   const omitted: string[] = []
+  const withdrawn = new Map<string, number>()
+  const positive = brief.replace(omittedWork, (original, scope: string, offset: number) => {
+    const list = scope
+      .split(/\s+(?:and|or|nor)\s+/i)
+      .map((part) => specialtyPhrase.exec(part.trim())?.[1])
+    if (!list.every((term): term is string => !!term)) return original
+    omitted.push(...list)
+    for (const subject of list) {
+      for (const word of scopeWords(subject)) withdrawn.set(word, offset)
+    }
+    return ' '.repeat(original.length)
+  })
   const requested = platformScope(
-    brief.replace(omittedWork, (original, scope: string) => {
-      const list = scope
-        .split(/\s+(?:and|or|nor)\s+/i)
-        .map((part) => specialtyPhrase.exec(part.trim())?.[1])
-      if (!list.every((term): term is string => !!term)) return original
-      omitted.push(...list)
-      return ' '
-    }),
+    withdrawn.size
+      ? positive.replace(
+          /\b(?:react native|account recovery|sales reports?|pivot tables?|csv files?|[a-z0-9]+)\b/gi,
+          (word, offset: number) => {
+            const key = word.toLowerCase() === 'react native' ? 'mobile' : word.toLowerCase()
+            return offset < (withdrawn.get(key) ?? 0) ? ' ' : word
+          },
+        )
+      : positive,
   )
   const explicit = new Set(requested.toLowerCase().match(/[a-z0-9]+/g))
   const terms = expandTerms(requested)

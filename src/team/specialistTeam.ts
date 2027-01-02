@@ -1,3 +1,4 @@
+import { parseQuestion } from '../../shared/production/questions.ts'
 import type { Ticket } from '../../shared/production/contracts.ts'
 import type { ComparisonLink } from './comparisonThreads.ts'
 import type { RecordItem, TeamPost } from '../../shared/contracts.ts'
@@ -40,6 +41,19 @@ export function channelAssignment(
   return active ?? (paused.size === 1 ? [...paused.values()][0] : undefined)
 }
 
+// Alternatives proposed by the lead are not project requirements. Keep
+// the topic of a yes/no question when the answer relies on it.
+function staffingAnswer(question: string, answer: string) {
+  const topic = parseQuestion(question)?.question ?? question
+  if (
+    question === 'Requested changes' ||
+    /\bor\b/i.test(topic) ||
+    /^(?:no|nope|not now|skip it)\b/i.test(answer.trim())
+  )
+    return answer
+  return topic + '\n' + answer
+}
+
 // Match the accepted brief, including quoted Team context. Never import
 // unrelated channel chatter or unapproved changes to an issue description.
 export function staffingContext(ticket: Ticket, request: string) {
@@ -50,7 +64,9 @@ export function staffingContext(ticket: Ticket, request: string) {
     ticket.boardSnapshot?.description,
     ticket.goal,
     ticket.principle,
-    ...(ticket.clarifications ?? []).flatMap(({ question, answer }) => [question, answer]),
+    ...(ticket.clarifications ?? []).map(({ question, answer }) =>
+      staffingAnswer(question, answer),
+    ),
     request,
   ]
     .filter(Boolean)
