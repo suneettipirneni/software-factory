@@ -38,7 +38,7 @@ import {
   type ActivityFilter,
   type WorkMessage as ActivityMessage,
 } from './workMessages'
-import { ComparisonLinks } from './ComparisonLinks'
+import { BrowserPreviews, ComparisonLinks } from './ComparisonLinks'
 import { FollowReplies } from './FollowReplies'
 import { channelReplies, goalMessages } from './goalMessages'
 import { threadProgress } from './threadProgress'
@@ -3101,6 +3101,15 @@ export function Team({
                         </div>
                       </article>
                     )}
+                    {issueRoom &&
+                      (!parent || parent === issueRoom.anchor.id) &&
+                      !filtered &&
+                      (issueRoom.ticket.qaBrowser ||
+                        !!issueRoom.ticket.comparisonBrowsers?.length) && (
+                        <div className="min-w-0 px-3 py-1" key={issueRoom.ticket.id}>
+                          <BrowserPreviews ticket={issueRoom.ticket} />
+                        </div>
+                      )}
                   </ConversationContent>
                   {open && !filtered && <FollowReplies />}
                   {!parent && !filtered && inbox.location?.focus && (

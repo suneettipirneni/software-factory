@@ -14,6 +14,26 @@ import { ArrowUpRight, GitCompareArrows } from 'lucide-react'
 import { useProjectWork } from '../production/ProjectWork'
 import type { ComparisonLink } from './comparisonThreads'
 
+export function BrowserPreviews({ ticket }: { ticket: ComparisonLink['ticket'] }) {
+  if (!ticket.qaBrowser && !ticket.comparisonBrowsers?.length) return null
+  return (
+    <section
+      aria-label="QA previews"
+      className="grid min-w-0 gap-2 [grid-template-columns:repeat(auto-fit,minmax(min(100%,15rem),1fr))] max-w-2xl [&_button.qa-thumbnail-trigger]:max-w-xs"
+    >
+      {ticket.comparisonBrowsers?.map((preview) => (
+        <QaBrowser
+          key={ticket.startRevision + '-' + preview.slot}
+          ticket={ticket}
+          preview={preview}
+          inline
+        />
+      ))}
+      {ticket.qaBrowser && <QaBrowser ticket={ticket} inline />}
+    </section>
+  )
+}
+
 function resumeLabel(ticket: ComparisonLink['ticket']) {
   return ticket.pendingBrowser
     ? 'Recheck browser'
@@ -163,15 +183,7 @@ export function ComparisonLinks({
             </div>
           )}
           {!issueRoom && <ActivityControls ticket={ticket} filter={filter} change={change} />}
-          {ticket.comparisonBrowsers?.map((preview) => (
-            <QaBrowser
-              key={ticket.startRevision + '-' + preview.slot}
-              ticket={ticket}
-              preview={preview}
-              inline
-            />
-          ))}
-          {ticket.qaBrowser && <QaBrowser ticket={ticket} inline />}
+          {!issueRoom && <BrowserPreviews ticket={ticket} />}
           {(ticket.approval || ticket.handover) && <SignOff ticket={ticket} />}
         </div>
       ))}
