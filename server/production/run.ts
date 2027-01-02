@@ -1,6 +1,7 @@
 import { ReviewRenders } from './reviewRenders.ts'
 import { seatPerson } from '../../shared/production/agentRuntime.ts'
 import {
+  interruptedObservations,
   repairDecision,
   repairHistory,
   restoreAssignment,
@@ -222,7 +223,8 @@ export async function execute(state: ProductionState, assignment: Assignment, ru
         : undefined
     const repair =
       mode === 'split' ? restoreAssignment(ticket, checkpoint?.repair) : checkpoint?.repair
-    const finding = repair?.finding
+    const observations = interruptedObservations(ticket, checkpoint)
+    const finding = observations.length ? undefined : repair?.finding
     const history = repairHistory(ticket.attempts)
     const correction = repair && history.count
     const restored = checkpoint?.copies
@@ -288,7 +290,11 @@ export async function execute(state: ProductionState, assignment: Assignment, ru
         seed: repair?.seed ?? prototype?.patch ?? seed,
         correctingReview: !!repair,
         repairTarget: mode === 'split' ? repair?.target : undefined,
-        earlierFindings: repair ? history.earlier : retryObservations(history),
+        earlierFindings: observations.length
+          ? retryObservations({ ...history, current: [...observations, ...history.current] })
+          : repair
+            ? history.earlier
+            : retryObservations(history),
         builderChannels: run.channels,
         drafts: restored ? structuredClone(drafts.copies) : undefined,
         onDraft(candidate, copy) {

@@ -1,6 +1,48 @@
 import { createHash } from 'node:crypto'
 import type { Ticket, TicketDrafts } from '../../shared/production/contracts.ts'
 
+// A blocked ballot can still contain useful public observations. Only
+// return them to the assigned builder after a single-version review.
+export function interruptedObservations(ticket: Ticket, drafts?: TicketDrafts) {
+  const target = drafts?.repair?.target
+  const log = ticket.worklog
+  if (
+    target === undefined ||
+    !log ||
+    !ticket.crew ||
+    ticket.attempts?.at(-1)?.stage !== 'split' ||
+    !drafts?.repair?.seed ||
+    drafts.copies[target]?.patch !== drafts.repair.seed
+  )
+    return []
+  const builder = ticket.crew.builders[target]
+  const start = log.findLastIndex(
+    (row) => row.kind === 'passed' && row.stage === 'Build' && row.agent === builder.id,
+  )
+  if (start < 0) return []
+  const review = log.slice(start + 1)
+  if (
+    !review.some((row) => row.kind === 'started') ||
+    review.some(
+      (row) =>
+        row.stage !== 'Build' ||
+        (row.kind === 'started' &&
+          !ticket.crew?.reviewers.some((member) => member.id === row.agent)),
+    )
+  )
+    return []
+  return review
+    .filter(
+      (row) =>
+        (row.kind === 'finding' || row.kind === 'reply') &&
+        (row.agent === ticket.crew?.quality?.id ||
+          ticket.crew?.reviewers.some((member) => member.id === row.agent)),
+    )
+    .slice(-12)
+    .reverse()
+    .map((row) => row.text)
+}
+
 // Older checkpoints predate per-version assignments. Only restore a seat
 // from the exact reviewed patch and finding after compatibleDrafts validated
 // the checkpoint. No verdict or test evidence carries over.

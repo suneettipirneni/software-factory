@@ -250,6 +250,7 @@ export async function openQaBrowser(
   server?: string,
   bundle?: Map<string, Buffer>,
   onClose?: () => void,
+  mode?: import('./qaWorkspace.ts').PreviewMode,
 ): Promise<ReturnType<PreviewService['claim']> & { verifyRestart: () => Promise<boolean> }> {
   signal.throwIfAborted()
   if (bundle && server) throw Error('Build previews are offline.')
@@ -321,7 +322,7 @@ export async function openQaBrowser(
     // BroadcastChannel events. Reuse the otherwise unused probe page.
     const narrow = await context.newPage()
     check()
-    workspace = bundle && bundleWorkspace(bundle)
+    workspace = bundle && bundleWorkspace(bundle, mode)
     if (workspace) {
       narrow.once('close', release)
       narrow.once('crash', release)
@@ -463,6 +464,7 @@ export async function openQaBrowser(
         timeout(9000)
         try {
           if (op.action === 'read' && op.text?.startsWith('desk ')) await switchDesk(op.text)
+          if (workspace && op.action === 'read' && op.text === 'reload') await active.page.reload()
           const { app, page, body, validate, diagnostics } = active
           validate()
           const name = await actionName(app, op, typed)

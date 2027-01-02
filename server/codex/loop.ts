@@ -894,7 +894,7 @@ export function advance(g: Goal, step: Step) {
 export function createLoops(
   db: Pick<ReturnType<typeof openStore>, 'goals' | 'saveGoal'> &
     Partial<Pick<ReturnType<typeof openStore>, 'find' | 'goalPosts' | 'reviseGoal' | 'decisions'>>,
-  runner: Pick<Supervisor, 'find' | 'start'>,
+  runner: Pick<Supervisor, 'find' | 'start'> | 'admission-only',
   workspace?: TestWorkspace,
 ) {
   const goals: Goal[] = []
@@ -1038,6 +1038,7 @@ export function createLoops(
     const step = pendingStep(g)
     if (!step) return 'ready'
     try {
+      if (runner === 'admission-only') return 'unavailable'
       const found = runner.find(step.job)
       // A repair may have discovered an already committed terminal event.
       // Re-read it through the supervisor instead of using the live error.
@@ -1209,6 +1210,9 @@ export function createLoops(
     candidate: Goal = g,
     approval?: { proposal: BuilderProposal; job: string },
   ) {
+    // Isolated UI review stops at the durable receipt. No worker or job
+    // is created, even for a writable brief or a replayed request.
+    if (runner === 'admission-only') return
     const status = goalTransition(candidate, 'dispatch')
     if (closing || !status) return
     assertPlanPolicy(candidate)
@@ -1403,7 +1407,10 @@ export function createLoops(
         slot: 0,
         next: request.input.pipeline?.steps[0].role || 'Lead',
         status: 'running',
-        note: 'Scoping acceptance criteria.',
+        note:
+          runner === 'admission-only'
+            ? 'Offline QA · Admitted without executing work.'
+            : 'Scoping acceptance criteria.',
       }
       assertPlanPolicy(g)
       if (g.visualReview || g.factoryFlow || g.source || g.repair || g.pipeline?.flow)

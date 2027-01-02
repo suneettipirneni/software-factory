@@ -246,3 +246,66 @@ test('the actual Factory bundle opens for QA and product review with fresh brows
   }
   assert.equal(sessions.size, 4)
 })
+
+test('goal admission uses real SQLite and pause with no worker, including lost acknowledgments', async () => {
+  const files = await captureBundle(realpathSync(process.cwd()), '')
+  const browser = await launch(true)
+  try {
+    for (const mode of ['goals', 'disconnect'] as const) {
+      const workspace = bundleWorkspace(files, mode)!
+      const page = await browser.newPage({ offline: true, serviceWorkers: 'block' })
+      try {
+        await mountBundle(
+          page,
+          'https://qa.invalid/',
+          files,
+          () => {},
+          () => void page.close(),
+          workspace,
+        )
+        const btn = (name: string) => page.getByRole('button', { name, exact: true })
+        await page.getByTitle('Goals', { exact: true }).click({ timeout: 15000 })
+        await btn('New goal').click()
+        await btn('Delivery options').click()
+        await page.getByRole('button', { name: 'Use standard delivery' }).click()
+        await page.getByLabel('Goal title').fill('Launch check')
+        await page.getByLabel('Desired result', { exact: true }).fill('Count units')
+        await page.getByLabel('Success criteria', { exact: true }).fill('Total is 12')
+        const request = page.waitForRequest(
+          (r) => r.url().endsWith('/api/goals') && r.postDataJSON()?.action === 'start',
+        )
+        await btn('Start goal').dblclick()
+        const start = await request
+        assert.equal((await start.response())?.status(), mode === 'disconnect' ? undefined : 200)
+        if (mode === 'disconnect') {
+          await page.reload()
+          await page.getByTitle('Goals', { exact: true }).click({ timeout: 15000 })
+        }
+        await btn('Pause after turn').click()
+        await btn('Pause after turn').waitFor({ state: 'hidden' })
+        const result = await page.evaluate(
+          async ({ headers, body }) => {
+            const res = await fetch('/api/goals', { method: 'POST', headers, body })
+            return res.json()
+          },
+          {
+            headers: {
+              'x-factory-root': start.headers()['x-factory-root'],
+              'content-type': 'application/json',
+            },
+            body: start.postData()!,
+          },
+        )
+        assert.equal(result.length, 1)
+        assert.equal(result[0].title, 'Launch check')
+        assert.equal(result[0].status, 'paused')
+        assert.deepEqual(result[0].steps, [])
+      } finally {
+        await page.close()
+        workspace.close()
+      }
+    }
+  } finally {
+    await browser.close()
+  }
+})

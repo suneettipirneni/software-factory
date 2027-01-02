@@ -85,9 +85,12 @@ export async function captureBundle(root: string, copy: 'A' | 'B' | '') {
   return files
 }
 
-export function bundleWorkspace(files: Map<string, Buffer>) {
+export function bundleWorkspace(
+  files: Map<string, Buffer>,
+  mode?: import('./qaWorkspace.ts').PreviewMode,
+) {
   return files.get('/index.html')?.includes('<meta name="factory-server">')
-    ? qaWorkspace()
+    ? qaWorkspace(mode)
     : undefined
 }
 

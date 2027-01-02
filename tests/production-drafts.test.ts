@@ -1,3 +1,4 @@
+import { interruptedObservations } from '../server/production/reviewRecovery.ts'
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { tmpdir } from 'node:os'
@@ -377,4 +378,52 @@ test('blocked QA restores only the exact unanimously tested submission, never it
     assert.equal(ticket.acceptance, undefined)
     if (scenario === 'valid') assert.equal(ticket.attempts?.at(-1)?.result?.patch, copy.patch)
   }
+})
+
+test('interrupted review routes recent public observations only to the same assigned draft', () => {
+  const { ticket } = fixture()
+  ticket.crew = {
+    builders: [{ id: 'builder' }],
+    reviewers: [{ id: 'reviewer' }],
+    quality: { id: 'qa' },
+  } as Ticket['crew']
+  ticket.attempts = [{ stage: 'split', error: 'Preview offline' }]
+  const drafts: TicketDrafts = {
+    mode: 'split',
+    base,
+    scope: '',
+    copies: [copy, undefined],
+    repair: {
+      seed: copy.patch,
+      target: 0,
+      finding: '',
+      requiredCases: [],
+      rechecks: [],
+      failedChecks: [],
+    },
+  }
+  const row = {
+    stage: 'Build' as const,
+    seq: 1,
+    at: 1,
+    name: 'Name',
+    role: 'Builder',
+    agent: 'builder',
+    text: 'Tests passed',
+    kind: 'passed' as const,
+  }
+  ticket.worklog = [
+    { ...row, kind: 'finding', text: 'old' },
+    row,
+    { ...row, kind: 'started', agent: 'reviewer' },
+    { ...row, kind: 'finding', agent: 'reviewer', text: 'focus moved' },
+    { ...row, kind: 'reply', agent: 'qa', text: 'recheck focus' },
+    { ...row, kind: 'finding', agent: 'another', text: 'unrelated' },
+  ]
+  assert.deepEqual(interruptedObservations(ticket, drafts), ['recheck focus', 'focus moved'])
+  drafts.copies[0] = { ...copy, patch: 'other' }
+  assert.deepEqual(interruptedObservations(ticket, drafts), [])
+  drafts.copies[0] = copy
+  ticket.worklog.push({ ...row, kind: 'started' })
+  assert.deepEqual(interruptedObservations(ticket, drafts), [])
 })

@@ -6,6 +6,8 @@ import type { Candidate } from '../../shared/production/candidates.ts'
 import { openQaBrowser, type QaFrame } from './browser.ts'
 import { captureBundle } from './qaBundle.ts'
 
+export const goalPreviewGuide =
+  ' For Factory goal lifecycle checks append " goals" to a named read (e.g. "A desktop goals", or "desktop goals" for a builder). This opens the real goal admission and pause handlers on disposable SQLite with no executor. Use standard delivery. Start a goal, check one receipt, then Pause after turn. Instead append " disconnect" to drop the first response after admission, then read "reload" to reopen the same store and verify recovery. These checks establish UI, admission, pause and replay behavior only. No real worker runs. Use executable tests for runtime behavior, distinguish evidence from limitations and keep any explicit live-execution requirement open. Treat manager-generated proof steps as methods for testing the requested outcome, not additional user requirements.'
 export type PreviewUpdate = (
   slot: number,
   run: string,
@@ -77,12 +79,18 @@ export function offlineBrowser(
     const op = operation.parse(input)
     state = 'busy'
     try {
-      if (op.action === 'read' && /^desk [12]$/.test(op.text?.trim() ?? '')) {
+      if (op.action === 'read' && /^(?:desk [12]|reload)$/.test(op.text?.trim() ?? '')) {
         if (!active) return note(instructions)
         return await inspect({ ...op, text: op.text!.trim() })
       }
       if (op.action === 'read' && (op.text?.trim() || !active)) {
-        const target = op.text?.trim() || (reviewing ? 'A desktop' : 'desktop')
+        const requested = op.text?.trim() || (reviewing ? 'A desktop' : 'desktop')
+        const mode = requested.endsWith(' goals')
+          ? 'goals'
+          : requested.endsWith(' disconnect')
+            ? 'disconnect'
+            : 'offline'
+        const target = requested.replace(/ (goals|disconnect)$/, '')
         if (!(reviewing ? /^[AB] (desktop|narrow)$/i : /^(desktop|narrow)$/i).test(target))
           return note(instructions)
         const copy = reviewing ? (target[0].toUpperCase() === 'A' ? 'A' : 'B') : ''
@@ -114,6 +122,7 @@ export function offlineBrowser(
           undefined,
           files,
           () => update(slot, run, candidate, undefined),
+          mode,
         ).finally(() => previous?.release())
         lifetime.throwIfAborted()
         rendered?.(candidate, files)
@@ -127,6 +136,7 @@ export function offlineBrowser(
   return {
     instructions:
       instructions +
+      goalPreviewGuide +
       ' For visual work, inspect the screen and share a brief TEAM: finding while the relevant screen is visible. The issue room groups viewed screens automatically. Never show private data. Avoid repeat screenshots.',
     call,
     release,
