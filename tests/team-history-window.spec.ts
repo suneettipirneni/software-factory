@@ -67,3 +67,46 @@ for (const width of [320, 1440]) {
     await expect(messages.first().locator('button:focus')).toHaveCount(1)
   })
 }
+
+test.describe('long channel', () => {
+  test.use({ legacyAgents: true })
+  test('only mounts nearby rows, keeps the focused chip and restores the newest messages', async ({
+    page,
+    baseURL,
+  }) => {
+    const headers = { Origin: baseURL!, 'X-Factory': '1' }
+    const { project, rootPin } = await (
+      await page.request.post('/api/info', { headers, data: {} })
+    ).json()
+    const value = Array.from({ length: 500 }, (_, i) => ({
+      id: 'chat-' + i,
+      repo: project,
+      channel: 'general',
+      author: 'You',
+      created: 1700000000000 + i,
+      body:
+        i === 499
+          ? '@Reviewer, check this. \x60@Reviewer\x60 [**@Reviewer**](https://example.org)'
+          : 'Log ' + i + ' ' + 'with detail '.repeat(i % 10),
+    }))
+    expect(
+      (await page.request.post('/api/state', { headers, data: { key: 'team', value } })).ok(),
+    ).toBeTruthy()
+    await page.goto('/#root=' + rootPin + '&team=1')
+    const log = page.getByRole('log')
+    const chip = log.locator('button.team-mention')
+    await expect(chip).toHaveCount(1)
+    await expect(chip).toBeInViewport()
+    await chip.focus()
+    const viewport = page.locator('.team-conversation .scroll-fade-y')
+    await viewport.evaluate((el) => (el.scrollTop = 0))
+    await expect(log.locator('[data-chat-key="chat-0"]')).toBeInViewport()
+    await expect(chip).toBeFocused()
+    expect(await log.locator('[data-chat-key]').count()).toBeLessThan(80)
+    await page.setViewportSize({ width: 320, height: 780 })
+    await viewport.evaluate((el) => (el.scrollTop = el.scrollHeight))
+    await expect(chip).toBeInViewport()
+    await chip.press('Enter')
+    await expect(page.getByRole('dialog', { name: 'Teammate profile' })).toContainText('Reviewer')
+  })
+})

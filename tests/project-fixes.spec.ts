@@ -161,7 +161,7 @@ test('closing a project fix while it is opening cancels a late switch', async ({
   })
   await page.goto('/')
   await page.getByRole('button', { name: 'Team inbox', exact: true }).click()
-  await page.getByRole('button', { name: 'Project fixes', exact: true }).click()
+  await page.getByRole('button', { name: 'Project fixes from inbox', exact: true }).click()
   const dialog = page.getByRole('dialog', { name: 'Project fixes' })
   const open = dialog.getByRole('button', { name: 'Open fix' })
   try {

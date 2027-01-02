@@ -7,7 +7,15 @@ import { readOnVisit } from './following'
 
 // A rendered channel can include mirrored work from other channels. Only
 // acknowledge visible chat replies here. Followed threads have their own cursor.
-export function ChannelReadMarker({ inbox, channel }: { inbox: Inbox; channel: string }) {
+export function ChannelReadMarker({
+  inbox,
+  channel,
+  range,
+}: {
+  inbox: Inbox
+  channel: string
+  range?: string
+}) {
   const { scrollRef } = useStickToBottomContext()
   const pending = readOnVisit(inbox.unread, { channel }, inbox.following).filter(
     (p) => p.repo === inbox.repo && needsReading(p),
@@ -75,6 +83,6 @@ export function ChannelReadMarker({ inbox, channel }: { inbox: Inbox; channel: s
       document.removeEventListener('visibilitychange', schedule)
       document.removeEventListener('focusin', schedule)
     }
-  }, [key, scrollRef])
+  }, [key, scrollRef, range])
   return null
 }

@@ -5,6 +5,7 @@ import {
   retain,
   type Experiment,
 } from './repairLearning.ts'
+import { reviewedBuild } from './reviewRenders.ts'
 import { reviewSummary } from './activity.ts'
 import { repairHeadline } from './repairHeadline.ts'
 import { verificationGuide } from '../codex/verificationGuide.ts'
@@ -348,9 +349,11 @@ async function review(
     }
     // A contaminated trial may retry the same round. Retain nothing from
     // that run until both copies and the independent ballot are verified.
-    if (report.decision === 'pass')
-      for (const [candidate, files] of rendered)
+    for (const [candidate, files] of rendered) {
+      const label = candidate === order[0] ? 'A' : 'B'
+      if (reviewedBuild(report, label))
         options.reviewRenders?.retain(round, candidate, patches[candidate], files)
+    }
     const summary = report.repair
       ? repairHeadline(report.reason, report.repair, order, publicDefects)
       : reviewLabels(

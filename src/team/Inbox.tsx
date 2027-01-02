@@ -431,7 +431,7 @@ function ProjectInbox({ inbox, openTeam, viewFixes }: InboxProps) {
           <div className="alert-buttons">
             {panel === 'inbox' && viewFixes && (
               <Button
-                aria-label="Project fixes"
+                aria-label="Project fixes from inbox"
                 size="xs"
                 variant="outline"
                 onClick={() => {

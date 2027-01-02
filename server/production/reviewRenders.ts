@@ -1,6 +1,23 @@
 import type { Candidate } from '../../shared/production/candidates.ts'
 import { offlineBrowser, type PreviewUpdate } from './candidateBrowser.ts'
 
+type Label = 'A' | 'B'
+type Ballot = { decision: 'pass' | 'continue' | 'blocked'; vote: Label | 'tie'; repair?: Label[] }
+
+// A request to fix the losing alternative need not discard the chosen app.
+// This only retains a render. The final vote and testedChanges still decide
+// which exact patch, if any, may proceed to acceptance.
+export function reviewedBuild(ballot: Ballot, label: Label) {
+  if (ballot.decision === 'pass') return true
+  const other = label === 'A' ? 'B' : 'A'
+  return (
+    ballot.decision === 'continue' &&
+    ballot.vote === label &&
+    ballot.repair?.length === 1 &&
+    ballot.repair[0] === other
+  )
+}
+
 type Render = { round: number; patch: string; files: Map<string, Buffer> }
 type Choice = { candidate: Candidate; patch: string }
 

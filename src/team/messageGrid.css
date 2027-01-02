@@ -10,11 +10,11 @@
     [reply] var(--face) var(--space) [body] minmax(0, 1fr) var(--inset);
   align-content: start;
 }
-.team-timeline > * {
+:is(.team-timeline, .team-virtual-row) > * {
   grid-column: 1 / -1;
   min-width: 0;
 }
-.team-page .team-conversation .team-timeline > article.team-message {
+.team-page .team-conversation :is(.team-timeline, .team-virtual-row) > article.team-message {
   display: grid;
   grid-template-columns: subgrid;
   align-items: start;
@@ -23,7 +23,7 @@
   line-height: 1.48;
   position: relative;
 }
-.team-timeline > .team-message > .portrait {
+:is(.team-timeline, .team-virtual-row) > .team-message > .portrait {
   grid-column: avatar;
   grid-row: 1;
   width: var(--face);
@@ -31,21 +31,21 @@
   margin: 0;
   border-radius: 8px;
 }
-.team-timeline > .team-message > .portrait + div {
+:is(.team-timeline, .team-virtual-row) > .team-message > .portrait + div {
   grid-column: reply / -2;
   grid-row: 1;
   min-width: 0;
 }
-.team-timeline > .team-message.reply > .portrait {
+:is(.team-timeline, .team-virtual-row) > .team-message.reply > .portrait {
   grid-column: reply;
   width: calc(var(--face) - 3px);
   height: calc(var(--face) - 3px);
   justify-self: center;
 }
-.team-timeline > .team-message.reply > .portrait + div {
+:is(.team-timeline, .team-virtual-row) > .team-message.reply > .portrait + div {
   grid-column: body / -2;
 }
-.team-timeline > .team-delivery-row {
+:is(.team-timeline, .team-virtual-row) > .team-delivery-row {
   position: relative;
   display: grid;
   grid-template-columns: subgrid;
@@ -157,10 +157,21 @@
   }
 }
 
-.team-page .team-conversation .team-timeline > .team-message[data-continuation] {
+.team-page
+  .team-conversation
+  :is(.team-timeline, .team-virtual-row)
+  > .team-message[data-continuation] {
   padding-top: 0;
 }
-.team-timeline > .team-message[data-continuation] > .portrait {
+:is(.team-timeline, .team-virtual-row) > .team-message[data-continuation] > .portrait {
   visibility: hidden;
   height: 0;
+}
+
+.team-virtual-row {
+  display: grid;
+  grid-template-columns: subgrid;
+  align-content: start;
+  min-width: 0;
+  overflow-anchor: none;
 }

@@ -39,6 +39,7 @@ import {
   type WorkMessage as ActivityMessage,
 } from './workMessages'
 import { BrowserPreviews, ComparisonLinks } from './ComparisonLinks'
+import { VirtualMessages } from './VirtualMessages'
 import { FollowReplies } from './FollowReplies'
 import { channelReplies, goalMessages } from './goalMessages'
 import { threadProgress } from './threadProgress'
@@ -406,6 +407,7 @@ export function Team({
           recentTrigger.current?.focus({ preventScroll: true })
           return
         }
+        conversation.current?.stopScroll()
         view.scrollTop += row.getBoundingClientRect().top - request.top
         row.querySelector<HTMLButtonElement>('[data-reply]')?.focus({ preventScroll: true })
       } else {
@@ -1048,6 +1050,24 @@ export function Team({
     </Button>
   )
   const filtered = !!search || pinned
+  // Keep one renderer for this visit. Crossing the size threshold while a
+  // message is focused must not remount its controls or lose the scroll anchor.
+  const visit = JSON.stringify([
+    channel,
+    parent,
+    search,
+    pinned,
+    inbox.location?.focus,
+    activityFilter?.details,
+    activityFilter?.agent,
+  ])
+  const historyMode = useRef<{ visit: string; virtual: boolean } | undefined>(undefined)
+  const virtualHistory =
+    historyMode.current?.visit === visit ? historyMode.current.virtual : visible.length > 144
+  useLayoutEffect(() => {
+    if (visible.length) historyMode.current = { visit, virtual: virtualHistory }
+    else historyMode.current = undefined
+  }, [visit, virtualHistory, visible.length])
   const lastVisible = visible.at(-1)
   const liveInline =
     live &&
@@ -1119,21 +1139,30 @@ export function Team({
     if (!container || container.closest('[data-motion="off"]')) return
     event.ids.forEach((id, i) => {
       const el = container.querySelector<HTMLElement>(
-        '.team-timeline > article[data-message-id="' + CSS.escape(id) + '"]',
+        '.team-timeline article[data-message-id="' + CSS.escape(id) + '"]',
       )
-      if (el)
+      if (el) {
+        el.querySelector('.portrait')?.animate(
+          [
+            { scale: '.74', rotate: '-7deg', opacity: 0 },
+            { scale: '1.07', rotate: '2deg', opacity: 1, offset: 0.64 },
+            { scale: '1', rotate: '0deg', opacity: 1 },
+          ],
+          { duration: 360, delay: i * 45, fill: 'backwards', easing: 'ease-out' },
+        )
         el.animate(
           [
-            { opacity: 0.4, transform: 'translateY(6px)' },
+            { opacity: 0.15, transform: 'translateY(11px)' },
             { opacity: 1, transform: 'translateY(0)' },
           ],
           {
-            duration: 220,
-            delay: i * 35,
+            duration: 320,
+            delay: i * 45,
             fill: 'backwards',
             easing: 'cubic-bezier(0.2, 0.8, 0.2, 1)',
           },
         )
+      }
     })
   })
   function navigate(name: string, id?: string) {
@@ -2646,7 +2675,14 @@ export function Team({
             />
             <Following inbox={inbox} />
             {viewFixes && (
-              <Button size="sm" variant="ghost" onClick={viewFixes}>
+              <Button
+                className="room-fixes"
+                size="sm"
+                variant="ghost"
+                aria-label="Project fixes"
+                title="Project fixes"
+                onClick={viewFixes}
+              >
                 <GitBranch />
                 Project fixes
               </Button>
@@ -3024,7 +3060,15 @@ export function Team({
                         )}
                       </div>
                     )}
-                    {!parent && !filtered && !inbox.location?.focus ? (
+                    {virtualHistory ? (
+                      <VirtualMessages
+                        rows={visible}
+                        renderRow={row}
+                        focus={inbox.location?.focus}
+                        channel={channel}
+                        inbox={!parent && !filtered ? inbox : undefined}
+                      />
+                    ) : !parent && !filtered && !inbox.location?.focus ? (
                       <ChannelHistoryRows
                         rows={visible}
                         renderRow={row}
@@ -3111,8 +3155,8 @@ export function Team({
                         </div>
                       )}
                   </ConversationContent>
-                  {open && !filtered && <FollowReplies />}
-                  {!parent && !filtered && inbox.location?.focus && (
+                  {!filtered && !inbox.location?.focus && <FollowReplies />}
+                  {!virtualHistory && !parent && !filtered && inbox.location?.focus && (
                     <ChannelReadMarker inbox={inbox} channel={channel} />
                   )}
                   {open && !filtered && <ThreadReadMarker inbox={inbox} root={open} />}

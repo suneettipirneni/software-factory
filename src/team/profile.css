@@ -207,3 +207,23 @@
 .person-full .person-training {
   margin-top: 20px;
 }
+
+.team-message .team-mention,
+.team-mention.person-link,
+span.team-mention {
+  display: inline;
+  padding: 1px 4px;
+  line-height: inherit;
+  font-size: inherit;
+  overflow-wrap: anywhere;
+  color: #d6caff;
+  background: #342c4c;
+  box-shadow: none;
+  border-radius: 4px;
+}
+.person-link.team-mention:is(:hover, :focus-visible) {
+  background: #504074;
+  color: white;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}

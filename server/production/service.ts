@@ -1,4 +1,4 @@
-import { teamPolicy, type TeamUsage } from '../../shared/teamUsage.ts'
+import { teamPolicy, usageModels, type TeamUsage } from '../../shared/teamUsage.ts'
 import { unavailableModel } from '../../shared/production/runnerGuidance.ts'
 import { agentRole } from '../../shared/pipelines.ts'
 import { landingHold, sameBrief } from '../../shared/board.ts'
@@ -118,12 +118,19 @@ export function productionService({
   compare = runCandidates,
 }: Options) {
   const project = 'local/' + basename(cwd)
-  function teamProfiles(rows: RecordItem[]) {
+  function teamProfiles(rows: RecordItem[], seats?: readonly string[]) {
     const policy = teamPolicy(catalog.latest?.() ?? [], storage.teamUsage?.() ?? 'Everyday')
     if (policy.blocked)
       throw Error(
         'No available model fits ' + policy.usage + '. Choose another preset in Manage team.',
       )
+    // A stale window may submit current people but old comparison models.
+    // Existing tickets keep their admitted seats through repairs and restarts.
+    if (seats) {
+      const allowed = policy.supported ? policy.allowed : usageModels(seats, policy.usage)
+      if (seats.some((id) => !allowed.includes(id)))
+        throw Error('The team assignment changed. Refresh to use ' + policy.usage + ' models.')
+    }
     return rows.map(policy.assign)
   }
   const head = () => currentCommit(cwd)
@@ -680,7 +687,12 @@ export function productionService({
       checkCrew(action.crew, storage.profiles(), project, experience(cwd)?.skills)
     }
     if ((action.type === 'intake' || action.type === 'steer') && action.crew && storage.profiles)
-      checkCrew(action.crew, teamProfiles(storage.profiles()), project, experience(cwd)?.skills)
+      checkCrew(
+        action.crew,
+        teamProfiles(storage.profiles(), action.type === 'intake' ? action.models : undefined),
+        project,
+        experience(cwd)?.skills,
+      )
     if (action.type === 'intake' && (action.boardIssue || action.boardSnapshot)) {
       if (!boardIssue || !action.conversational || !action.boardIssue || !action.boardSnapshot)
         throw Error('Confirm this issue in Team.')

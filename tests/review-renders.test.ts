@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { ReviewRenders } from '../server/production/reviewRenders.ts'
+import { ReviewRenders, reviewedBuild } from '../server/production/reviewRenders.ts'
 
 test('review handoffs require matching version, patch and round and no private state is serialized', async () => {
   const builds = new ReviewRenders()
@@ -21,4 +21,24 @@ test('review handoffs require matching version, patch and round and no private s
   assert.match(qa.missing(1)!, /1440 and 320/)
   browser.release()
   await assert.rejects(browser.call({ action: 'read', text: 'B desktop' }))
+})
+
+test('a repair ballot retains only the explicitly chosen unaffected preview in either blind order', () => {
+  for (const label of ['A', 'B'] as const) {
+    const other = label === 'A' ? 'B' : 'A'
+    assert.equal(reviewedBuild({ decision: 'pass', vote: 'tie' }, label), true)
+    assert.equal(reviewedBuild({ decision: 'blocked', vote: label }, label), false)
+    for (const vote of ['A', 'B', 'tie'] as const) {
+      assert.equal(
+        reviewedBuild({ decision: 'continue', vote, repair: [other] }, label),
+        vote === label,
+      )
+      assert.equal(reviewedBuild({ decision: 'continue', vote, repair: [label] }, label), false)
+      assert.equal(
+        reviewedBuild({ decision: 'continue', vote, repair: [label, other] }, label),
+        false,
+      )
+      assert.equal(reviewedBuild({ decision: 'continue', vote }, label), false)
+    }
+  }
 })

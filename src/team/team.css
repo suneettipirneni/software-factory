@@ -607,6 +607,7 @@
   line-height: 24px;
   padding-block: 3px;
 }
+.team-mention,
 .team-work-code,
 .team-editable
   :is([data-item='profile'], [data-item='channel'], [data-item='source'], [data-item='work']) {

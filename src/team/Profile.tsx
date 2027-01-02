@@ -28,6 +28,10 @@ const Profiles = createContext<
   | undefined
 >(undefined)
 
+export function useMentionRoster() {
+  return useContext(Profiles)?.people ?? []
+}
+
 export function ProfileRuntime({ person }: { person: RecordItem }) {
   const directory = useContext(Profiles)
   return <RuntimeLabel person={person} edit={directory?.edit} />
@@ -152,11 +156,13 @@ export function Profile({
   children,
   asChild = false,
   preview = false,
+  mention,
 }: {
   id?: string
   children: ReactElement
   asChild?: boolean
   preview?: boolean
+  mention?: string
 }) {
   const directory = useContext(Profiles)
   const onMessage = useContext(ProfileExit)
@@ -171,9 +177,9 @@ export function Profile({
         ) : (
           <Pressable
             type="button"
-            className="person-link"
+            className={mention ? 'person-link team-mention' : 'person-link'}
             tabIndex={preview ? -1 : 0}
-            aria-label={'View profile for ' + person.name}
+            aria-label={mention ? mention + ', view profile' : 'View profile for ' + person.name}
             aria-description={[
               profileInfo(person).title,
               directory.working.has(person.id)

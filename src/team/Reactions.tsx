@@ -1,9 +1,41 @@
+import { useLayoutEffect, useRef } from 'react'
 import type { Update } from './feed'
 
 export function Reactions({ items }: { items: Update['reactions'] }) {
+  const bar = useRef<HTMLDivElement>(null)
+  const previous = useRef<Set<string> | undefined>(undefined)
+  useLayoutEffect(() => {
+    const before = previous.current
+    const next = new Set<string>()
+    previous.current = next
+    const root = bar.current
+    if (!root) return
+    const animate =
+      before &&
+      !root.closest('[data-motion="off"]') &&
+      !matchMedia('(prefers-reduced-motion: reduce)').matches
+    for (const badge of root.children) {
+      const key = badge.getAttribute('aria-label')!
+      next.add(key)
+      if (animate && !before.has(key)) {
+        badge.animate(
+          [
+            { opacity: 0, scale: '.7', translate: '0 4px' },
+            { opacity: 1, scale: '1.08', translate: '0 -1px', offset: 0.62 },
+            { opacity: 1, scale: '1', translate: '0 0' },
+          ],
+          { duration: 330, easing: 'ease-out' },
+        )
+        badge.firstElementChild?.animate(
+          [{ rotate: '-16deg' }, { rotate: '14deg' }, { rotate: '0deg' }],
+          { duration: 390, easing: 'ease-out' },
+        )
+      }
+    }
+  })
   if (!items?.length) return null
   return (
-    <div className="mt-1 flex flex-wrap gap-1">
+    <div ref={bar} className="mt-1 flex flex-wrap gap-1">
       {items.map(({ agent, author, body }) => (
         <span
           key={agent ?? author}
@@ -12,7 +44,7 @@ export function Reactions({ items }: { items: Update['reactions'] }) {
           aria-label={author + ' reacted ' + body}
           title={author + ' reacted ' + body}
         >
-          {body}
+          <span>{body}</span>
           <span className="truncate text-muted-foreground">{author}</span>
         </span>
       ))}

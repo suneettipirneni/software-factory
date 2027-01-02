@@ -726,6 +726,15 @@ test('future assignments can change over worker checkpoints without changing a r
   assert.equal(read().tickets[0].phase, 'decision')
 })
 
+test('a cold catalog cannot admit stale Frontier seats for an Everyday team', (t) => {
+  const { db, act, read } = setup(t, [])
+  db.save({ key: 'library', value: openLibrary() })
+  const crew = staffProject(db.profiles(), 'UI design', [])
+  const stale = ['gpt-6-astra', 'gpt-6-sol', 'gpt-6-terra', 'gpt-6-luna']
+  assert.throws(() => act({ ...request, start: undefined, models: stale, crew }), /Everyday models/)
+  assert.equal(read().tickets.length, 0)
+})
+
 test('team usage persists separately and validates projected seats against the current roster', (t) => {
   const ids = ['gpt-6-astra', 'gpt-6-sol', 'gpt-6-terra', 'gpt-6-luna', 'gpt-5-luna']
   const { db, act } = setup(t, ids)
@@ -741,8 +750,11 @@ test('team usage persists separately and validates projected seats against the c
   const intake = { ...request, start: undefined, models: ids.slice(1), crew }
   assert.throws(() => act(intake), /assignment changed/)
   db.save({ key: 'teamUsage', value: 'Everyday' })
+  // A current roster alone must not admit an older Frontier ballot.
+  assert.throws(() => act({ ...intake, models: ids.slice(0, 4) }), /Everyday models/)
   const ticket = act(intake).tickets[0]
   assert.equal(ticket.crew?.builders[0].model, 'gpt-6-sol')
+  assert.deepEqual(ticket.models, ids.slice(1))
   db.save({ key: 'teamUsage', value: 'Frontier' })
   assert.equal(roster().builders[0].model, 'gpt-6-astra')
   assert.equal(ticket.crew?.builders[0].model, 'gpt-6-sol')

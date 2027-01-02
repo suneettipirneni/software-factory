@@ -1,6 +1,8 @@
 import { defaultComponents } from 'streamdown'
 import { MessageResponse } from '@/components/ai-elements/message'
-import { createContext, useContext, type ComponentProps } from 'react'
+import { Profile, useMentionRoster } from './Profile'
+import { mentionRanges } from '../../shared/teammateMentions'
+import { Children, type ReactNode, createContext, useContext, type ComponentProps } from 'react'
 import { Pressable } from '@/components/ui/button'
 import type { WorkLink } from './workLinks'
 import type { WorkMessageProps } from './WorkCards'
@@ -26,7 +28,61 @@ function WorkAnchor(props: ComponentProps<typeof defaultComponents.a>) {
     </Pressable>
   )
 }
-const components = { img: () => null, a: WorkAnchor }
+const Quoted = createContext(false)
+const groups = ['everyone', 'here', 'channel'].map((name) => ({ id: '', name }))
+
+function MentionText({ text }: { text: string }) {
+  const people = useMentionRoster()
+  const quoted = useContext(Quoted)
+  if (quoted) return text
+  const pieces: ReactNode[] = []
+  let offset = 0
+  for (const { person, start, end } of mentionRanges(text, [...people, ...groups])) {
+    const name = text.slice(start, end)
+    pieces.push(
+      text.slice(offset, start),
+      person.id ? (
+        <Profile key={start} id={person.id} mention={name}>
+          <span>{name}</span>
+        </Profile>
+      ) : (
+        <span key={start} className="team-mention">
+          {name}
+        </span>
+      ),
+    )
+    offset = end
+  }
+  return pieces.length ? [...pieces, text.slice(offset)] : text
+}
+
+function prose(children: ReactNode) {
+  return Children.map(children, (child) =>
+    typeof child === 'string' && child.includes('@') ? <MentionText text={child} /> : child,
+  )
+}
+
+// Only decorate prose. Never introduce a second action inside Markdown links,
+// buttons, code samples or quoted messages.
+const components: NonNullable<WorkMessageProps['components']> = {
+  img: () => null,
+  a: (props) => (
+    <Quoted.Provider value={true}>
+      <WorkAnchor {...props} />
+    </Quoted.Provider>
+  ),
+  p: (props) => <defaultComponents.p {...props}>{prose(props.children)}</defaultComponents.p>,
+  li: (props) => <defaultComponents.li {...props}>{prose(props.children)}</defaultComponents.li>,
+  strong: (props) => (
+    <defaultComponents.strong {...props}>{prose(props.children)}</defaultComponents.strong>
+  ),
+  em: ({ node, children, ...props }) => <em {...props}>{prose(children)}</em>,
+  blockquote: (props) => (
+    <Quoted.Provider value={true}>
+      <defaultComponents.blockquote {...props} />
+    </Quoted.Provider>
+  ),
+}
 
 export default function RichMessage({ references, ...props }: WorkMessageProps) {
   return (

@@ -26,7 +26,11 @@ export function ChatTrace({
     previous.current = signature
     const el = label.current
     if (!changed || !el || reduced || el.closest('[data-motion="off"]')) return
-    const motion = animate(el, { opacity: [0.5, 1], y: [3, 0] }, { duration: 0.18 })
+    const motion = animate(
+      el,
+      { opacity: [0.2, 1], y: [6, 0], x: [-3, 0] },
+      { duration: 0.28, ease: 'easeOut' },
+    )
     return () => motion.stop()
   }, [signature, reduced])
   if (!latest) return null

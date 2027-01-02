@@ -115,8 +115,8 @@ export function Following({ inbox }: { inbox: Inbox }) {
         variant="ghost"
         aria-label={
           inbox.responseCount > 0
-            ? 'Following ' + inbox.responseCount + ' unread'
-            : 'Following ' + inbox.following.size + ' threads'
+            ? 'Threads ' + inbox.responseCount + ' unread · Following'
+            : 'Threads ' + inbox.following.size + ' · Following'
         }
         onClick={() => setOpen(true)}
       >
