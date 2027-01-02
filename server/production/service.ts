@@ -94,6 +94,7 @@ type Options = {
   storage: ReturnType<typeof productionStore> & {
     readBoard: (project: string) => BoardJournal | undefined
     goalPosts: () => TeamPost[]
+    readChannels?: (project: string, input: unknown) => unknown
     teamUsage?: () => TeamUsage
     profiles?: () => RecordItem[]
   }
@@ -327,6 +328,13 @@ export function productionService({
         catalog: available,
         preview,
         lifecycle: token.lifecycle,
+        channels:
+          'claim' in item && item.conversational && storage.readChannels
+            ? (input: unknown) => {
+                current()
+                return storage.readChannels!(project, input)
+              }
+            : undefined,
         issuePeople:
           'claim' in item && item.conversational
             ? issuePeople(

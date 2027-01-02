@@ -7,11 +7,16 @@ if(process.argv.includes('--version')){console.log('codex-cli test-fixture');pro
 if(process.argv[2]==='login'&&process.argv[3]==='status'){console.error('Not logged in');process.exit(1)}
 const emit=event=>console.log(JSON.stringify(event))
 let carryReview, writable
-let boardTool,planTool,policy,artifacts,paired,verificationCase
+let channelsTool,boardTool,planTool,policy,artifacts,paired,verificationCase
 let socialAnswer='The requested check is complete.'
 let resumed=false,preview=false,active,team=false
 createInterface({input:process.stdin}).on('line',line=>{
  const {method,id,params,result,error}=JSON.parse(line)
+ if(id===792 && result?.success){
+  const channel=JSON.parse(result.contentItems[0].text).channels[0].channel
+  emit({method:'item/completed',params:{item:{type:'agentMessage',id:'channel',text:'Read '+channel}}})
+  return emit({method:'turn/completed',params:{turn:{id:'fixture-live',status:'completed'}}})
+ }
  if(id===787 && result){
   if(socialAnswer) emit({method:'item/completed',params:{item:{type:'agentMessage',id:'result',text:socialAnswer}}})
   return emit({method:'turn/completed',params:{turn:{id:'fixture-live',status:'completed'}}})
@@ -66,6 +71,7 @@ createInterface({input:process.stdin}).on('line',line=>{
  if(method==='initialize')emit({id,result:{}})
  if(method==='thread/start'||method==='thread/resume'){
  if(params.dynamicTools?.some(tool=>tool.type!=='function'))throw Error('Expected canonical function tools')
+ channelsTool=params.dynamicTools?.some(t=>t.name==='factory_channels')
  boardTool=params.dynamicTools?.some(t=>t.name==="factory_board")
  planTool=params.dynamicTools?.some(t=>t.name==="factory_plan")
  artifacts=params.dynamicTools?.some(t=>t.name==="factory_artifact")
@@ -225,6 +231,17 @@ createInterface({input:process.stdin}).on('line',line=>{
   emit({method:'turn/started',params:{threadId,turn:{id:turnId}}})
   emit({method:'item/completed',params:{item:{type:'commandExecution',id:'read',command:'cat cart.ts',exitCode:0,aggregatedOutput:'subtotal - coupon'}}})
   return emit({method:'item/tool/call',id:85,params:{threadId,turnId,callId:'baseline',tool:'factory_team_update',arguments:{kind:'handoff',body:'I found the missing clamp.'}}})
+ }
+ if(prompt==='Verify channel directory'){
+  const threadId=params.threadId,turnId='fixture-live'
+  emit({method:'turn/started',params:{threadId,turn:{id:turnId}}})
+  if(!channelsTool){
+   emit({method:'item/completed',params:{item:{type:'agentMessage',id:'channel',text:'No channels'}}})
+   return emit({method:'turn/completed',params:{turn:{id:turnId,status:'completed'}}})
+  }
+  const call={threadId,turnId,callId:'directory',tool:'factory_channels',arguments:{}}
+  emit({method:'item/tool/call',id:791,params:{...call,turnId:'old',callId:'stale'}})
+  return emit({method:'item/tool/call',id:792,params:call})
  }
  if(prompt==='Verify goal milestones'){
   const threadId=params.threadId,turnId='builder'

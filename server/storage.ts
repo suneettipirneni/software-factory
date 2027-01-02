@@ -1,3 +1,4 @@
+import { channelDirectory } from './codex/channelDirectory.ts'
 import { boardStore } from './db/board.ts'
 import { productionStore } from './db/production.ts'
 import { canRecheck } from '../shared/automaticReview.ts'
@@ -26,7 +27,7 @@ import { schedulePageSize, type LocalState } from '../shared/contracts.ts'
 import { DatabaseSync } from 'node:sqlite'
 import { mkdirSync } from 'node:fs'
 import { homedir } from 'node:os'
-import { dirname, join } from 'node:path'
+import { basename, dirname, join } from 'node:path'
 import { createHash } from 'node:crypto'
 import { drizzle } from 'drizzle-orm/node-sqlite'
 import { migrate } from 'drizzle-orm/node-sqlite/migrator'
@@ -78,6 +79,23 @@ export function openStore(
     owner?.close()
     throw error
   }
+  const boards = boardStore(db)
+  const assignments = productionStore(db)
+  const localProject = 'local/' + basename(cwd)
+  const channels = channelDirectory(localProject, {
+    posts: () => goalPosts(),
+    tasks: () => (collection('tasks') as LocalState['tasks'] | undefined) ?? [],
+    issues: () => {
+      const board = boards.readBoard(localProject)?.board
+      return {
+        tickets: assignments.readProduction(localProject)?.tickets ?? [],
+        board: board && {
+          project: localProject,
+          links: board.issues.flatMap(({ id, ticket }) => (ticket ? [{ id, ticket }] : [])),
+        },
+      }
+    },
+  })
   function receipts() {
     return db
       .select()
@@ -127,6 +145,7 @@ export function openStore(
       if (acknowledged?.length)
         tx.delete(admissions).where(inArray(admissions.job, acknowledged)).run()
     })
+    if (name === 'team' || name === 'tasks') channels.invalidate(name)
   }
   function collection(name: StateChange['key']) {
     return db.select().from(workspace).where(eq(workspace.name, name)).get()?.body
@@ -378,8 +397,19 @@ export function openStore(
       (collection('library') as LocalState['library'] | undefined)?.filter(
         (a) => a.kind === 'Agents',
       ) ?? [],
-    ...productionStore(db),
-    ...boardStore(db),
+    ...assignments,
+    ...boards,
+    saveProduction(...params: Parameters<typeof assignments.saveProduction>) {
+      assignments.saveProduction(...params)
+      if (params[0] === localProject) channels.invalidate('issues')
+    },
+    saveBoard(...params: Parameters<typeof boards.saveBoard>) {
+      boards.saveBoard(...params)
+      if (params[0] === localProject) channels.invalidate('issues')
+    },
+    readChannels(project: string, input: unknown) {
+      return project === localProject ? channels.read(input) : { unavailable: true }
+    },
     ...draftStore(db, goalPosts),
     ...repairStore(db),
     ...deliveryStore(db),

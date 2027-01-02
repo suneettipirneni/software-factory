@@ -54,12 +54,24 @@ export function changeStaffing(
 // Connectives in labels like “End-to-end features” aren't technical skills.
 const connectives = new Set(['a', 'an', 'and', 'for', 'in', 'of', 'on', 'the', 'to', 'with'])
 
+// Use the same vocabulary for ranking, specialist recruitment and the
+// highlighted skills in the team preview.
+function expertiseTerms(label: string) {
+  const text = label
+    .replace(/\breact native\b/gi, 'mobile')
+    .replace(/^native integration$/i, 'desktop')
+  return (text.toLowerCase().match(/[a-z0-9]+/g) ?? []).filter((word) => !connectives.has(word))
+}
+export function matchesExpertise(label: string, terms: ReadonlySet<string>) {
+  return expertiseTerms(label).some((term) => terms.has(term))
+}
+
 // Interpret only explicit lists of out-of-scope work. Keep the original brief
 // intact for the team. A bug report like “no payments appear” still needs QA.
 const omittedWork =
   /\b(?:no|without|not|skip|exclude|don['’]t (?:need|build|add))\s+([^,;.!?\n]{1,160}?)(?=(?:$|[,;.!?\n]|\b(?:but|needed|required|please|for now|this time|yet)\b))/gi
 const specialtyPhrase =
-  /^(?:(?:a|an|any|the)\s+)?(?:native\s+)?(mobile|ios|iphone|android|desktop|backend|frontend|web|ui|api|database|payments?|billing|redesign|design|docker|deployment|analytics)(?:\s+(?:apps?|work|changes?|redesign|support|version))?$/i
+  /^(?:(?:a|an|any|the)\s+)?(?:native\s+)?(mobile|ios|iphone|android|desktop|backend|frontend|web|ui|api|database|payments?|billing|redesign|design|docker|deployment|analytics|checkout|log[ -]?in|sign[ -]?(?:in|up)|auth(?:entication|orization)?|passwords?|account recovery|spreadsheets?|excel|csv files?|sales reports?|pivot tables?)(?:\s+(?:apps?|work|changes?|redesign|support|version))?$/i
 
 export function staffingScope(brief: string) {
   const omitted: string[] = []
@@ -99,6 +111,21 @@ function expandTerms(input: string) {
     /\b(?:double[- ]book(?:ing|ed)?|bookings?|reservations?|(?:book|reserve|schedule)\s+(?:(?:a|an|their|the)\s+)?(?:pickup|pick-up|appointment|table|slot|session|time)|(?:available|pickup|time|remaining) slots?)\b/i.test(
       input,
     )
+  const accounts =
+    /\b(?:log[ -]?in|sign[ -]?(?:in|up)|auth(?:entication|orization)?|passwords?|account recovery)\b/i.test(
+      input,
+    )
+  const storeCheckout =
+    /\bcheckout\b/i.test(input) && /\b(?:store|shop|orders?|cart|inventory)\b/i.test(input)
+  if (accounts || storeCheckout) add('security api sql node')
+  if (
+    /\b(?:landing page|(?:change|refresh|redo|improve|update) the (?:look|appearance)|look and feel|make (?:it|this) (?:prettier|easier to use))\b/i.test(
+      input,
+    )
+  )
+    add('typography design direction interaction prototyping')
+  if (/\b(?:spreadsheets?|excel|csv files?|sales reports?|pivot tables?)\b/i.test(input))
+    add('etl analytics')
   if (customerScreen) add('react css browser accessibility playwright ux web')
   if (payments || reservations) add('node sql api integration architecture contracts')
   if (payments) add('security')
@@ -178,20 +205,7 @@ export function staffProject(
       const specialty = member.jobTitle?.toLowerCase().match(/^(.+?) (?:engineer|developer)$/)?.[1]
       if (member.role === 'Builder' && specialty && explicit.has(specialty)) score += 16
       if (specialty && excluded.has(specialty)) score -= 16
-      for (const keyword of new Set(
-        member.expertise
-          // React Native alone is not evidence of React web experience.
-          .map((label) =>
-            label
-              .replace(/\breact native\b/gi, 'mobile')
-              // Native integration and API integration need different skills.
-              .replace(/^native integration$/i, 'desktop'),
-          )
-          .join(' ')
-          .toLowerCase()
-          .match(/[a-z0-9]+/g) ?? [],
-      )) {
-        if (connectives.has(keyword)) continue
+      for (const keyword of new Set(member.expertise.flatMap(expertiseTerms))) {
         // A named skill should outweigh incidental matches in the checkout stack.
         if (goal.has(keyword)) score += explicit.has(keyword) ? 6 : 4
         if (tech.has(keyword)) score++

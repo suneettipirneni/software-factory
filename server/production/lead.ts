@@ -118,6 +118,7 @@ export async function lead(
   seed?: string,
   lifecycle?: string,
   catalog?: readonly import('../../shared/models.ts').ModelChoice[],
+  channels?: import('../codex/channelDirectory.ts').ReadChannels,
 ) {
   const share = reporter(ticket, signal, 'Research', ticket.crew?.lead, 'Lead')
   const seen = new Set<string>()
@@ -174,6 +175,7 @@ export async function lead(
             binary,
             signal,
             catalog,
+            channels,
             person: ticket.crew?.lead,
             fixedModel: !ticket.conversational,
             observe: observeWork(share, ticket.verify, 'baseline'),

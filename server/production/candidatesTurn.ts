@@ -26,6 +26,7 @@ const ballotSchema = {
 export class ReviewMutation extends Error {}
 
 export type Trial = {
+  builderChannels?: import('../codex/channelDirectory.ts').ReadChannels
   catalog?: readonly import('../../shared/models.ts').ModelChoice[]
   personFor?: (slot: number) => import('../../shared/production/staffing.ts').Specialist | undefined
   cwd: string
@@ -359,6 +360,7 @@ export async function trialTurn(
         fixedModel: true,
         outputSchema: ballotOnly ? ballotSchema : undefined,
         teamSpace: !reviewer && conversation?.chat ? options.teamSpace : undefined,
+        channels: reviewer ? undefined : options.builderChannels,
         issueChat: conversation?.chat,
         issueNotice:
           !reviewer && conversation?.notify

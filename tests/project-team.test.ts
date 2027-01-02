@@ -1,8 +1,14 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
+import { specialistTeam } from '../src/team/specialistTeam.ts'
 import { openLibrary, legacyLibrary } from '../src/workspace/agentProfiles.ts'
 import { planTeam, planTransition, selection, startPlan } from '../src/team/projectTeam.ts'
-import { teamMembers, staffProject } from '../shared/production/staffing.ts'
+import {
+  teamMembers,
+  staffProject,
+  matchesExpertise,
+  staffingTerms,
+} from '../shared/production/staffing.ts'
 import { checkCrew } from '../shared/production/routing.ts'
 import { productionRequest, type ProductionState } from '../shared/production/contracts.ts'
 import { dispatch } from '../server/production/operations.ts'
@@ -260,4 +266,60 @@ test('out-of-scope specialties do not outrank project requirements or hide repor
   assert.equal(choose('No payments appear in the backend').builders[0].jobTitle, 'Backend engineer')
   assert.equal(choose('Android app, no iOS support').builders[0].jobTitle, 'Mobile engineer')
   assert.equal(choose('iOS only, no backend or database').builders[0].jobTitle, 'Mobile engineer')
+})
+
+test('moving from a native app to the web can fill reused pipeline slots from chat', () => {
+  const rows = openLibrary(undefined, project, ['mobile', 'Swift'])
+  const brief = 'Customers need a website where they can sign in.'
+  const preview = selection(planTeam(rows, project, brief, { revision }))
+  const chat = specialistTeam(rows, project, brief, [])
+  const titles = (team: typeof chat) =>
+    [...team.crew.builders, ...team.crew.reviewers].map((p) => p.jobTitle).sort()
+  assert.deepEqual(titles(chat), titles(preview))
+  assert.deepEqual(titles(chat), [
+    'Backend engineer',
+    'Browser tester',
+    'Frontend engineer',
+    'Security reviewer',
+  ])
+  assert.ok(chat.hires.every((p) => p.repo === project && !rows.some((r) => r.id === p.id)))
+  assert.equal(specialistTeam([...rows, ...chat.hires], project, brief, []).hires.length, 0)
+  const excluded = specialistTeam(rows, project, brief, [], {
+    included: [],
+    excluded: ['build', 'test'],
+  })
+  assert.ok(
+    !excluded.hires.some(
+      (p) => p.jobTitle === 'Frontend engineer' || p.jobTitle === 'Browser tester',
+    ),
+  )
+})
+test('plain language design, sales reports and account issues reach their specialists', () => {
+  const rows = openLibrary()
+  for (const [description, role] of [
+    ['Redo the look of my website and make it easier to use', 'Product designer'],
+    ['Build a landing page for our flower shop', 'Product designer'],
+    ['Create a dashboard from our Excel sales reports', 'Data engineer'],
+    ['Users cannot log in on our website', 'Security reviewer'],
+    ['An online store with checkout and inventory tracking', 'Security reviewer'],
+  ]) {
+    const crew = selection(planTeam(rows, project, description, { revision })).crew
+    assert.ok(
+      teamMembers(crew).some((p) => p.jobTitle === role),
+      description,
+    )
+    assert.deepEqual(crew.builders, staffProject(rows, description, []).builders)
+  }
+})
+
+test('omitted customer features do not count as expertise and broken sign-in still does', () => {
+  const brief = staffingTerms(
+    'An online store without checkout. No sign-in or passwords. Skip spreadsheets.',
+  )
+  assert.ok(!brief.has('security'))
+  assert.ok(!brief.has('analytics'))
+  assert.ok(staffingTerms('No login works on our website').has('security'))
+  assert.ok(!matchesExpertise('React Native', staffingTerms('React website')))
+  assert.ok(!matchesExpertise('End-to-end features', staffingTerms('I want to start')))
+  assert.ok(matchesExpertise('React Native', staffingTerms('Build an iOS client')))
 })

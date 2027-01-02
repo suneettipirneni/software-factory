@@ -1,5 +1,6 @@
 import { teamDirectory, type TeamSpace } from './production/teamSpace.ts'
 import { scratchEnvironment } from './production/scratchEnvironment.ts'
+import { channelTool, type ReadChannels } from './codex/channelDirectory.ts'
 import { peopleTool } from './codex/people.ts'
 import { computerCalls, computerTool } from './codex/computer.ts'
 import { skillTool, type skillCalls } from './codex/skillTool.ts'
@@ -91,6 +92,7 @@ type Options = {
   interactive?: boolean
   report?: ReturnType<typeof import('./codex/friction.ts').noticeReporter>
   people?: (args: unknown) => unknown
+  channels?: ReadChannels
   channelOnly?: boolean
   issueNotice?: (command: string) => import('./production/issueReader.ts').IssueNotice
   issueChat?: NonNullable<
@@ -229,6 +231,10 @@ export function launch(
     !options.issueChat
       ? registerGoalHistory(request, options.id)
       : undefined
+  const channels =
+    !options.independentReview && !options.channelOnly && !request.side
+      ? options.channels
+      : undefined
   const people =
     !options.independentReview && !options.trialScratch && !options.issueChat
       ? options.people
@@ -237,6 +243,7 @@ export function launch(
   // definition appear together. Normalize at the protocol boundary.
   const dynamicTools = [
     ...(people ? [peopleTool] : []),
+    ...(channels ? [channelTool] : []),
     ...(history ? [history.definition] : []),
     ...(options.issueChat
       ? [
@@ -495,6 +502,7 @@ export function launch(
           id != null &&
           (((browser || options.workSession) && p?.tool === 'factory_browser') ||
             (history && p?.tool === history.definition.name && !!turnId) ||
+            (channels && p?.tool === channelTool.name && !!turnId) ||
             (people && p?.tool === peopleTool.name && !!turnId) ||
             (options.issueChat && p?.tool === 'factory_issue_chat' && !!turnId) ||
             (computer && p?.tool === computerTool.name && !!turnId) ||
@@ -510,11 +518,13 @@ export function launch(
           p.threadId === activeThread &&
           (!turnId || turnId === p.turnId)
         ) {
-          if (people && p.tool === peopleTool.name) {
+          const lookup =
+            p.tool === channelTool.name ? channels : p.tool === peopleTool.name ? people : undefined
+          if (lookup) {
             heartbeat()
             let result: unknown = { unavailable: true }
             try {
-              result = people(p.arguments)
+              result = lookup(p.arguments)
             } catch {}
             send({
               id,

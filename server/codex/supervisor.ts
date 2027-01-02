@@ -349,6 +349,20 @@ export function supervisor(
         browser,
         human,
         tickets,
+        channels:
+          member && board && repo === 'local/' + basename(cwd)
+            ? (args: unknown) => {
+                if (
+                  closed ||
+                  job.done ||
+                  active.get(id) !== job ||
+                  board.agentFor(member, undefined) !== member
+                )
+                  return { unavailable: true }
+                verifyCheckout?.()
+                return db.readChannels(repo, args)
+              }
+            : undefined,
         people:
           member && board && repo === 'local/' + basename(cwd)
             ? (args: unknown) => {

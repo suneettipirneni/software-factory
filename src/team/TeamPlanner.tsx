@@ -9,7 +9,7 @@ import { projectBrief } from './teamBrief'
 import { flushWrites, starterOverview } from '../workspace/storage'
 import { Portrait } from '../workspace/Crew'
 import { useProjectWork } from '../production/ProjectWork'
-import { teamMembers } from '../../shared/production/staffing'
+import { matchesExpertise, teamMembers } from '../../shared/production/staffing'
 import {
   teamContext,
   duties,
@@ -195,10 +195,7 @@ export function TeamPlanner({
                       ? current.person.expertise.map((label, i) => (
                           <Fragment key={label}>
                             {i > 0 && ' · '}
-                            {label
-                              .toLowerCase()
-                              .match(/[a-z0-9]+/g)
-                              ?.some((term) => plan.matches.has(term)) ? (
+                            {matchesExpertise(label, plan.matches) ? (
                               <strong className="font-medium text-foreground">{label}</strong>
                             ) : (
                               label

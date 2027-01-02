@@ -153,3 +153,24 @@ export const specialistProfiles: Specialist[] = [
     body: 'Trace the renderer, native process and storage boundary. Validate startup, recovery and shutdown in the packaged app. Keep local access scoped.',
   },
 ]
+
+// Fresh projects reuse pipeline IDs for different specialties. A native
+// engineer in the build slot does not fill a web engineer's seat. New
+// colleagues still receive distinct IDs, names and project ownership.
+export function availableSpecialties(
+  library: RecordItem[],
+  project: string,
+  excluded: string[] = [],
+) {
+  return specialistProfiles.filter(
+    (template) =>
+      !excluded.includes(template.id) &&
+      !library.some(
+        (row) =>
+          row.kind === 'Agents' &&
+          (row.repo && row.repo !== project
+            ? row.id === template.id
+            : row.jobTitle?.trim().toLowerCase() === template.jobTitle.toLowerCase()),
+      ),
+  )
+}

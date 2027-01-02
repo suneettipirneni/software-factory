@@ -3,12 +3,13 @@ import type { ComparisonLink } from './comparisonThreads.ts'
 import type { RecordItem, TeamPost } from '../../shared/contracts.ts'
 import {
   staffProject,
+  matchesExpertise,
   staffingTerms,
   teamMembers,
   type Staffing,
 } from '../../shared/production/staffing.ts'
 import type { Skill } from '../../shared/production/training.ts'
-import { specialistProfiles } from '../workspace/specialistProfiles.ts'
+import { availableSpecialties } from '../workspace/specialistProfiles.ts'
 import { colleague } from '../workspace/agentProfiles.ts'
 
 // After a status exchange the last message may no longer be the goal.
@@ -75,19 +76,10 @@ export function specialistTeam(
     /\b(?:verification|verify|verified|unverified|review|browser|chromium|playwright|accessibility|regression|qa)\b/i.test(
       ticket.error ?? '',
     )
-  const templates = specialistProfiles.filter(
-    (t) =>
-      !staffing?.excluded.includes(t.id) &&
-      (t.role === 'Lead'
-        ? t.id === 'lead-quality' && needsQualityOwner
-        : t.expertise.some((e) =>
-            e
-              .toLowerCase()
-              .split(' ')
-              .some((k) => keywords.has(k)),
-          )) &&
-      !rows.some((a) => a.id === t.id && (a.repo || a.jobTitle)) &&
-      !available.some((a) => a.jobTitle === t.jobTitle),
+  const templates = availableSpecialties(rows, project, staffing?.excluded).filter((t) =>
+    t.role === 'Lead'
+      ? t.id === 'lead-quality' && needsQualityOwner
+      : t.expertise.some((label) => matchesExpertise(label, keywords)),
   )
   const candidates = templates.map((t) => ({
     ...t,

@@ -32,6 +32,7 @@ export type Execution = BrowserRun & {
   changed?: () => void
   check: () => void
   lifecycle?: string
+  channels?: import('../codex/channelDirectory.ts').ReadChannels
   inspect: typeof lead
   compare: typeof runCandidates
   journey?: typeof checkJourney
@@ -129,6 +130,7 @@ export async function execute(state: ProductionState, assignment: Assignment, ru
       seed,
       run.lifecycle,
       run.catalog,
+      run.channels,
     )
     check()
     if (result.type !== 'ready') {
@@ -263,6 +265,7 @@ export async function execute(state: ProductionState, assignment: Assignment, ru
         seed: repair?.seed ?? prototype?.patch ?? seed,
         correctingReview: !!repair,
         earlierFindings: history?.earlier,
+        builderChannels: run.channels,
         drafts: restored ? structuredClone(drafts.copies) : undefined,
         onDraft(candidate, copy) {
           signal.throwIfAborted()

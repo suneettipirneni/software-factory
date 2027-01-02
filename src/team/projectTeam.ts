@@ -8,7 +8,7 @@ import {
   type Specialist,
 } from '../../shared/production/staffing.ts'
 import { colleague } from '../workspace/agentProfiles.ts'
-import { specialistProfiles } from '../workspace/specialistProfiles.ts'
+import { availableSpecialties } from '../workspace/specialistProfiles.ts'
 
 export const duties = {
   delivery: 'Delivery',
@@ -61,15 +61,7 @@ export function planTeam(
   const rows = library.filter((row) => row.kind === 'Agents' && (!row.repo || row.repo === project))
   const excluded = staffing?.excluded ?? []
   const hires: RecordItem[] = []
-  for (const template of specialistProfiles) {
-    if (
-      excluded.includes(template.id) ||
-      // Fresh projects can use a different specialty in a built-in slot.
-      // Never duplicate the person; proposals get unique IDs on save.
-      library.some((row) => row.id === template.id && row.repo && row.repo !== project) ||
-      rows.some((row) => row.jobTitle?.toLowerCase() === template.jobTitle.toLowerCase())
-    )
-      continue
+  for (const template of availableSpecialties(library, project, excluded)) {
     hires.push(colleague([...library, ...hires], { ...template, repo: project }))
   }
   const pool = [...rows, ...hires].filter((row) => !excluded.includes(row.id))
