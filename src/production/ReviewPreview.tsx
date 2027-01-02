@@ -39,7 +39,7 @@ export function ReviewPreview({ backend, title, decision, children, onPreview }:
           {backend ? 'Try app' : 'Preview app'}
         </Button>
       </DialogTrigger>
-      <DialogContent className="grid h-[94dvh] min-w-0 p-0! max-sm:max-w-[calc(100%-12px)] grid-cols-[minmax(0,1fr)] grid-rows-[auto_minmax(0,1fr)_auto] gap-0 overflow-hidden sm:max-w-[min(96vw,1360px)]">
+      <DialogContent className="grid h-[calc(100dvh-32px)] max-sm:h-[calc(100dvh-12px)] min-w-0 p-0! max-sm:max-w-[calc(100%-12px)] grid-cols-[minmax(0,1fr)] grid-rows-[auto_minmax(0,1fr)_auto] gap-0 overflow-hidden sm:max-w-[calc(100vw-32px)]">
         <DialogHeader className="min-w-0 gap-1 border-b px-4 py-3 text-left">
           <div className="flex min-w-0 flex-wrap items-center gap-x-4 gap-y-2 pr-8">
             <DialogTitle

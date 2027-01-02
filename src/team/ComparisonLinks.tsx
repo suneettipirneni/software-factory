@@ -19,7 +19,7 @@ export function BrowserPreviews({ ticket }: { ticket: ComparisonLink['ticket'] }
   return (
     <section
       aria-label="QA previews"
-      className="grid min-w-0 gap-2 [grid-template-columns:repeat(auto-fit,minmax(min(100%,15rem),1fr))] max-w-2xl [&_button.qa-thumbnail-trigger]:max-w-xs"
+      className="grid min-w-0 gap-2 [grid-template-columns:repeat(auto-fit,minmax(min(100%,15rem),1fr))] max-w-6xl [&_button.qa-thumbnail-trigger]:max-w-md"
     >
       {ticket.comparisonBrowsers?.map((preview) => (
         <QaBrowser

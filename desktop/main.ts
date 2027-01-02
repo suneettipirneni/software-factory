@@ -8,7 +8,8 @@ import { buildFactory } from './sourceBuild.ts'
 import { desktopLifecycle, type Folder, type Workspace } from './lifecycle.ts'
 import { identity } from '../server/scopes.ts'
 import { isWorkspaceDocument, rendererHandshake } from './navigation.ts'
-import { app, BrowserWindow, dialog, Menu, shell } from 'electron'
+import { windowBounds } from './windowBounds.ts'
+import { app, BrowserWindow, dialog, Menu, screen, shell } from 'electron'
 import { join, resolve } from 'node:path'
 import { existsSync, realpathSync } from 'node:fs'
 import { startFactory } from '../server/service.ts'
@@ -70,12 +71,14 @@ async function prepare(target: Folder): Promise<Workspace> {
     }
   }
   try {
+    const previous = active && !active.window.isDestroyed() ? active.window : undefined
+    const maximized = previous?.isMaximized()
     const window = new BrowserWindow({
       show: false,
-      width: 1512,
-      height: 960,
-      minWidth: 800,
-      minHeight: 560,
+      ...windowBounds(
+        screen.getDisplayNearestPoint(screen.getCursorScreenPoint()).workArea,
+        previous?.getNormalBounds(),
+      ),
       ...(mac ? { titleBarStyle: 'hidden' as const, trafficLightPosition: { x: 14, y: 14 } } : {}),
       backgroundColor: '#0c0d10',
       title: 'Factory',
@@ -214,6 +217,7 @@ async function prepare(target: Folder): Promise<Workspace> {
           throw Error('Workspace changed while opening. Select the folder again.')
         active = { window, busy: backend.busy }
         if (mac && staged) detachApps = attachApps(grants.host)
+        if (staged && maximized) window.maximize()
         staged = false
         if (window.isMinimized()) window.restore()
         backend.resumeAfterShutdown()

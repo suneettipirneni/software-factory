@@ -186,6 +186,13 @@ test('simulated QA browser follows only its open session and distinguishes stale
   mode = 'saved'
   await retry.click()
   await expect(dialog.getByText('Last frame', { exact: true })).toBeVisible()
+  await page.setViewportSize({ width: 1920, height: 1080 })
+  await expect.poll(() => dialog.evaluate((el) => el.clientWidth)).toBeGreaterThan(1850)
+  await expect.poll(() => dialog.evaluate((el) => el.clientHeight)).toBeGreaterThan(1010)
+  await page.setViewportSize({ width: 320, height: 480 })
+  await expect
+    .poll(() => dialog.locator('.qa-viewport').evaluate((el) => el.clientWidth))
+    .toBeGreaterThan(270)
   await page.setViewportSize({ width: 320, height: 740 })
   await expect.poll(() => dialog.evaluate((el) => el.clientWidth >= el.scrollWidth)).toBe(true)
   await expect(dialog.locator('[aria-current="step"]')).toBeInViewport({ ratio: 0.98 })
