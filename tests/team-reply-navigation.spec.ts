@@ -178,6 +178,29 @@ for (const width of [1440, 320]) {
     await expect(respond).toBeFocused()
     await expect(respond).toBeInViewport()
     await expect(page.locator('.team-post')).toHaveText('Post')
+    // An immediate interaction during channel remount owns the focus,
+    // even if the return animation frame hasn't fired yet.
+    await respond.click()
+    await expect(composer).toBeFocused()
+    await page.getByTitle('Back to channel').evaluate((button) => {
+      const observer = new MutationObserver(() => {
+        if (button.isConnected) return
+        observer.disconnect()
+        const input = document.querySelector<HTMLElement>('[aria-label="Team message"]')!
+        input.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }))
+        input.focus()
+      })
+      observer.observe(document.body, { childList: true, subtree: true })
+      if (!(button instanceof HTMLButtonElement)) throw Error('Missing channel button')
+      button.click()
+    })
+    await page.evaluate(
+      () =>
+        new Promise<void>((resolve) =>
+          requestAnimationFrame(() => requestAnimationFrame(() => resolve())),
+        ),
+    )
+    await expect(composer).toBeFocused()
     expect(errors).toEqual([])
   })
 }

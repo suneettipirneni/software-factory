@@ -3,7 +3,7 @@ import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select'
 import { WorkControls } from '../production/WorkControls'
 import { ChannelDiagnostics } from './ChannelDiagnostics'
 import { Profile } from './Profile'
-import { workLabel } from './workMessages'
+import { workLabel, workPhase } from './workMessages'
 import { Reactions, WorkContext } from './Reactions'
 import { ArrowRight } from 'lucide-react'
 import { Button } from '@/components/ui/button'
@@ -19,6 +19,7 @@ import { useProjectWork } from '../production/ProjectWork'
 export function WorkMessageRow({
   actions,
   focusTarget,
+  jumpToOriginal,
   adjacent,
   message,
   links,
@@ -26,6 +27,7 @@ export function WorkMessageRow({
 }: {
   actions?: React.ReactNode
   focusTarget?: React.Ref<HTMLElement>
+  jumpToOriginal: (seq: number) => void
   adjacent: boolean
   message: WorkMessage
   links: WorkIndex
@@ -44,6 +46,7 @@ export function WorkMessageRow({
       data-continuation={consecutive || undefined}
       data-message-id={message.id}
       data-work-event={row.kind}
+      data-jump={focusTarget ? true : undefined}
       ref={focusTarget}
       tabIndex={focusTarget ? -1 : undefined}
     >
@@ -73,7 +76,9 @@ export function WorkMessageRow({
             <MessageTime timestamp={new Date(row.at)} />
           </div>
         </header>
-        {row.kind === 'reply' && !adjacent && <WorkContext original={message.original} />}
+        {!adjacent && message.original && (
+          <WorkContext original={message.original} jump={jumpToOriginal} />
+        )}
         {tool && message.trace ? (
           <ChatTrace
             steps={message.trace}
@@ -142,7 +147,7 @@ export function ActivityControls({
           ) : (
             <>
               <i aria-hidden />
-              {ticket.phase === 'researching' ? 'Research' : 'Build'}
+              {workPhase(ticket)}
             </>
           )}
         </span>

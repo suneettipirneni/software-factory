@@ -41,6 +41,12 @@ function detail(ticket: Ticket) {
         return turn.kind === 'review'
           ? 'Independent review in progress'
           : 'Engineering work in progress'
+      if (turn.correction) {
+        const action = turn.kind === 'review' ? 'checking correction ' : 'working on correction '
+        return (
+          names.join(' and ') + (names.length === 1 ? ' is ' : ' are ') + action + turn.correction
+        )
+      }
       const activity =
         turn.kind === 'review'
           ? 'checking both versions independently'

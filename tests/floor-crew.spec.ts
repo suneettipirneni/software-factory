@@ -1,6 +1,6 @@
 import { openView } from './fixtures/openView'
 import { expect } from '@playwright/test'
-import { test } from './fixtures/workspace'
+import { test } from './fixtures/fullRoster'
 
 test('the agent desk filters a full project team and opens a private draft without starting work', async ({
   page,

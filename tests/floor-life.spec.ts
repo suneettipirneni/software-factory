@@ -1,7 +1,6 @@
 import { openView } from './fixtures/openView'
-import { test } from './fixtures/workspace'
+import { fullRoster, test } from './fixtures/fullRoster'
 import { expect } from '@playwright/test'
-import { openLibrary } from '../src/workspace/agentProfiles'
 import { staffProject } from '../shared/production/staffing'
 import { createLanding } from '../server/production/lander'
 
@@ -15,7 +14,7 @@ test('a running delivery brings managers to the window table, tracks focus and r
 
   const errors: string[] = []
   page.on('pageerror', (e) => errors.push(e.message))
-  const crew = staffProject(openLibrary(), 'build an accessible web app', [])
+  const crew = staffProject(fullRoster, 'build an accessible web app', [])
   const ticket = {
     id: 'office-activity',
     phase: 'building',

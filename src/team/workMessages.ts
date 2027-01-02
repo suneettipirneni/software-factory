@@ -5,6 +5,22 @@ import type { ComparisonLink } from './comparisonThreads.ts'
 import type { Update } from './feed.ts'
 import type { TeamPost } from '../../shared/contracts.ts'
 
+export function workPhase({ phase, turn }: Pick<Ticket, 'phase' | 'turn'>) {
+  const fallback = phase === 'researching' ? 'Research' : 'Build'
+  if (!turn) return fallback
+  const stage = {
+    baseline: 'Checking the project',
+    building: fallback,
+    review: 'Independent review',
+    acceptance: 'QA',
+    browser: 'Browser testing',
+    adversary: 'Product review',
+  }[turn.kind]
+  if (!turn.correction) return stage
+  const correction = 'Correction ' + turn.correction
+  return turn.kind === 'review' ? correction + ' · Review' : correction
+}
+
 export type ActivityFilter = { ticket: string; agent: string; details: boolean }
 export type WorkMessage = Update & {
   activity: WorkUpdate
@@ -38,12 +54,17 @@ export function workConversation(log: WorkUpdate[]) {
   return { rows, originals, reactions, targets }
 }
 
+export function workMessageId(ticket: Ticket, seq: number) {
+  return 'work-' + ticket.id + '-' + seq
+}
+
 // Merge only for presentation. A progress event can't become a proposal,
 // reply target, saved post or part of the next prompt.
 export function workMessages(
   ticket: Ticket,
   source: TeamPost,
   filter?: ActivityFilter,
+  focus?: string,
 ): WorkMessage[] {
   const { rows, originals, reactions, targets } = workConversation(ticket.worklog ?? [])
   const current = filter?.ticket === ticket.id ? filter : undefined
@@ -54,8 +75,11 @@ export function workMessages(
   const working = ticket.phase === 'researching' || ticket.phase === 'building'
   const recent = new Map<string, string>()
   return rows.flatMap((row) => {
-    if (selected && row.agent !== selected) return []
-    if (!current?.details) {
+    // Jumping from a quote or a bookmark reveals just that message. Keep
+    // unrelated commands collapsed and preserve the teammate being followed.
+    const id = workMessageId(ticket, row.seq)
+    if (id !== focus && selected && row.agent !== selected) return []
+    if (id !== focus && !current?.details) {
       if (row.kind === 'finding') {
         const key = row.stage + '/' + row.agent
         if (recent.get(key) === row.text && !targets.has(row)) return []
@@ -69,7 +93,7 @@ export function workMessages(
     }
     return [
       {
-        id: 'work-' + ticket.id + '-' + row.seq,
+        id,
         author: row.name,
         created: row.at,
         body: row.text,
@@ -90,6 +114,7 @@ export function channelTimeline(
   rows: Update[],
   index: Map<TeamPost, ComparisonLink[]>,
   filter?: ActivityFilter | 'search',
+  focus?: string,
 ): (Update | WorkMessage)[] {
   const activity: WorkMessage[] = []
   const seen = new Set<string>()
@@ -102,6 +127,7 @@ export function channelTimeline(
         ticket,
         source,
         filter === 'search' ? { ticket: ticket.id, agent: '', details: true } : filter,
+        focus,
       )
       activity.push(...events)
     }

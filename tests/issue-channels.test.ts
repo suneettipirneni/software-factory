@@ -2,7 +2,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { comparisonThreads } from '../src/team/comparisonThreads.ts'
 import { channelHistory } from '../src/team/channelHistory.ts'
-import { channelTimeline, workMessages, workLabel } from '../src/team/workMessages.ts'
+import { channelTimeline, workMessages, workLabel, workPhase } from '../src/team/workMessages.ts'
 import { reviewItems } from '../src/production/reviews.ts'
 import { createLanding } from '../server/production/lander.ts'
 import type { ProductionState, Ticket, WorkUpdate } from '../shared/production/contracts.ts'
@@ -143,6 +143,15 @@ test('findings share the channel clock, commands stay optional and a stopped tur
   )
   assert.equal(workMessages(ticket, anchor, { ticket: 'old', agent: 'B', details: true }).length, 3)
   ticket.phase = 'cancelled'
+  const followB = { ticket: ticket.id, agent: 'B', details: false }
+  const focused = (id: string) =>
+    channelTimeline(original, state.timeline, followB, id)
+      .filter((row) => 'activity' in row)
+      .map((row) => row.body)
+  assert.deepEqual(focused('work-' + ticket.id + '-1'), ['Before', 'After'])
+  assert.deepEqual(focused('work-' + ticket.id + '-5'), ['After', 'Running'])
+  assert.deepEqual(focused('work-elsewhere-1'), ['After'])
+  assert.deepEqual(focused('work-' + ticket.id + '-999'), ['After'])
   assert.deepEqual(
     channelTimeline(original, state.timeline, 'search')
       .filter((row) => 'activity' in row)
@@ -231,4 +240,21 @@ test('a public chat goal follows its exact board ticket, without rewriting the b
   assert.equal(lookup([{ id: 'ISS-1', ticket: 'different' }]).size, 0)
   assert.equal(lookup([...links, { id: 'ISS-2', ticket: ticket.id }]).size, 0)
   assert.equal(lookup([]).size, 0)
+})
+
+test('the channel shows the current review and correction instead of a permanent Build label', () => {
+  const phase = 'building'
+  assert.equal(workPhase({ phase }), 'Build')
+  assert.equal(workPhase({ phase, turn: { kind: 'review', agents: [] } }), 'Independent review')
+  assert.equal(
+    workPhase({ phase, turn: { kind: 'building', agents: [], correction: 3 } }),
+    'Correction 3',
+  )
+  assert.equal(
+    workPhase({ phase, turn: { kind: 'review', agents: [], correction: 3 } }),
+    'Correction 3 · Review',
+  )
+  assert.equal(workPhase({ phase, turn: { kind: 'browser', agents: [] } }), 'Browser testing')
+  assert.equal(workPhase({ phase, turn: { kind: 'acceptance', agents: [] } }), 'QA')
+  assert.equal(workPhase({ phase, turn: { kind: 'adversary', agents: [] } }), 'Product review')
 })

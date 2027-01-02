@@ -1,3 +1,5 @@
+import { Pressable } from '@/components/ui/button'
+import { CornerDownRight } from 'lucide-react'
 import { useLayoutEffect, useRef } from 'react'
 import type { Update } from './feed'
 
@@ -52,11 +54,26 @@ export function Reactions({ items }: { items: Update['reactions'] }) {
   )
 }
 
-export function WorkContext({ original }: { original?: { name: string; text: string } }) {
+export function WorkContext({
+  original,
+  jump,
+}: {
+  original?: { name: string; text: string; seq: number }
+  jump?: (seq: number) => void
+}) {
   if (!original) return null
+  if (!jump)
+    return (
+      <div className="truncate border-l-2 pl-2 text-xs text-muted-foreground" title={original.text}>
+        <strong>{original.name}</strong> · {original.text}
+      </div>
+    )
   return (
-    <div className="truncate border-l-2 pl-2 text-xs text-muted-foreground" title={original.text}>
-      <strong>{original.name}</strong> · {original.text}
-    </div>
+    <Pressable className="quoted-note" title={original.text} onClick={() => jump(original.seq)}>
+      <CornerDownRight size={12} aria-hidden />
+      <span className="sr-only">Jump to message from </span>
+      <strong>{original.name}</strong>
+      <span className="truncate">{original.text}</span>
+    </Pressable>
   )
 }

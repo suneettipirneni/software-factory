@@ -5,8 +5,26 @@ import { tmpdir } from 'node:os'
 import { execFileSync } from 'node:child_process'
 import { join } from 'node:path'
 import { createProject } from '../desktop/newProject.ts'
-import { repairDecision } from '../server/production/reviewRecovery.ts'
+import { repairDecision, repairHistory } from '../server/production/reviewRecovery.ts'
 import { conversationalModels, separateSessions } from '../shared/production/modelAssignment.ts'
+
+test('repair history skips setup failures, deduplicates and bounds prior customer cases', () => {
+  const qa = (error: string) => ({ stage: 'Acceptance review', error })
+  const history = repairHistory([
+    qa('Duplicate draft'),
+    { stage: 'split', error: 'private command' },
+    qa('Stale list'),
+    qa('Duplicate draft'),
+    { stage: 'Browser QA', error: 'Focus lost' },
+  ])
+  assert.deepEqual(history, { count: 4, earlier: ['Duplicate draft', 'Stale list'] })
+  assert.deepEqual(repairHistory([qa('same'), qa('same')]).earlier, [])
+  assert.equal(
+    repairHistory(Array.from({ length: 20 }, (_, i) => qa(i + 'x'.repeat(1000)))).earlier.join('')
+      .length,
+    3200,
+  )
+})
 
 test('new project starts on a clean empty commit, never overwrites and rejects a nested repository', async (t) => {
   const root = mkdtempSync(join(tmpdir(), 'factory-setup-'))

@@ -1,3 +1,4 @@
+import { specialistProfiles } from '../src/workspace/specialistProfiles'
 import { expect } from '@playwright/test'
 import { test } from './fixtures/workspace'
 
@@ -73,9 +74,11 @@ test.describe('saved profiles', () => {
     const cards = page.locator('.library [data-slot="card"]')
     await expect(cards).toHaveCount(4)
     const add = page.getByRole('button', { name: /Add missing specialists/ })
-    await expect(add).toContainText('(16)')
+    const complete = specialistProfiles.length
+    expect(complete).toBeGreaterThanOrEqual(20)
+    await expect(add).toContainText('(' + (complete - 4) + ')')
     await add.press('Enter')
-    await expect(cards).toHaveCount(20)
+    await expect(cards).toHaveCount(complete)
     await expect(add).toHaveCount(0)
     await expect(page.getByTitle('Configure Builder', { exact: true })).toBeVisible()
     await page.evaluate(() =>
@@ -83,7 +86,7 @@ test.describe('saved profiles', () => {
     )
     await page.reload()
     await open()
-    await expect(cards).toHaveCount(20)
+    await expect(cards).toHaveCount(complete)
     await expect(add).toHaveCount(0)
     await page.getByRole('searchbox', { name: 'Search agents' }).fill('Delivery manager')
     await expect(cards).toHaveCount(1)

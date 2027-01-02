@@ -131,3 +131,35 @@ test('a project-wide staffing request uses the detected stack, never an unrelate
   )
   assert.equal(resolveTeamBrief('that', [], 'shop', 'general', undefined, summary), '')
 })
+
+test('a project description and staffing question in one turn use the supplied brief', () => {
+  const need = 'I run a bakery. Customers should book pickup slots and pay online.'
+  for (const question of [
+    'Can you put a team together for this?',
+    'Who would you put on this project?',
+    'What team do I need?',
+    'Could you suggest a team for it?',
+  ]) {
+    const brief = teamBrief(need + ' ' + question)!
+    assert.equal(brief, need)
+    assert.equal(teamBrief(need + '\n' + question), need)
+    assert.equal(
+      resolveTeamBrief(brief, [], 'bakery', 'general', undefined, 'Existing desktop stack'),
+      need,
+    )
+  }
+  assert.equal(teamBrief('Put a team together for a mobile app.'), 'a mobile app')
+  assert.equal(teamBrief('I need a team to build a booking site.'), 'a booking site')
+  assert.equal(teamBrief('What team do we need for a booking site?'), 'a booking site')
+  assert.equal(teamBrief('Can you put our crew together?'), '')
+  for (const text of [
+    'I need a team settings page.',
+    'No thanks. Build a team chat app.',
+    'Please write this copy: “What team do I need?”',
+    'Do not hire anyone. Create a team.',
+    'Who is on this project?',
+    'Hire more people for this task',
+    'Build a new website. Then deploy it.',
+  ])
+    assert.equal(teamBrief(text), undefined, text)
+})

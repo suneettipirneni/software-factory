@@ -1,6 +1,29 @@
 import { createHash } from 'node:crypto'
 import type { Ticket } from '../../shared/production/contracts.ts'
 
+// Only customer-facing findings from this ticket belong in the builder's
+// regression checklist. Never forward failed commands, votes or peer patches.
+export function repairHistory(
+  attempts: Pick<NonNullable<Ticket['attempts']>[number], 'stage' | 'error'>[] = [],
+) {
+  const reviews = attempts.filter((a) =>
+    ['Product review', 'Acceptance review', 'Browser QA'].includes(a.stage),
+  )
+  const latest = reviews.at(-1)?.error.trim()
+  const earlier: string[] = []
+  const seen = new Set([latest])
+  let remaining = 3200
+  for (let i = reviews.length - 2; i >= 0 && remaining > 0; i--) {
+    const text = reviews[i].error.trim()
+    if (!text || seen.has(text)) continue
+    seen.add(text)
+    const excerpt = text.slice(0, Math.min(remaining, 600))
+    earlier.push(excerpt)
+    remaining -= excerpt.length
+  }
+  return { count: reviews.length, earlier }
+}
+
 // A fresh baseline can supersede the research report between approval and
 // the next build. Carry the winning version's obligations through both phases,
 // never its verdict, even when its draft conflicts with the new checkout.

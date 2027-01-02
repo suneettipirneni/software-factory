@@ -37,6 +37,7 @@ import {
   channelTimeline,
   type ActivityFilter,
   type WorkMessage as ActivityMessage,
+  workMessageId,
 } from './workMessages'
 import { BrowserPreviews, ComparisonLinks } from './ComparisonLinks'
 import { VirtualMessages } from './VirtualMessages'
@@ -393,7 +394,7 @@ export function Team({
       composer.current?.focus({ preventScroll: true })
     }
     if (!location?.focus) return
-    const frame = requestAnimationFrame(() => {
+    const restore = () => {
       const row = target.current
       if (!row) return
       const view = conversation.current?.scrollRef.current
@@ -415,8 +416,30 @@ export function Team({
         if (request.phase !== 'opening' && row.hasAttribute('tabindex'))
           row.focus({ preventScroll: true })
       }
+    }
+    // The channel can change height as the thread closes and the message
+    // actions switch layouts. Keep the anchor until the reader moves away.
+    const frame = requestAnimationFrame(restore)
+    const view = conversation.current?.scrollRef.current
+    const content = view?.firstElementChild
+    if (!view || !content || request.phase !== 'returning' || request.top === undefined)
+      return () => cancelAnimationFrame(frame)
+    const top = request.top
+    const observer = new ResizeObserver(() => {
+      const row = target.current
+      if (row && view.contains(row)) view.scrollTop += row.getBoundingClientRect().top - top
     })
-    return () => cancelAnimationFrame(frame)
+    observer.observe(content)
+    const release = () => {
+      cancelAnimationFrame(frame)
+      observer.disconnect()
+    }
+    const events = ['wheel', 'pointerdown', 'keydown', 'touchstart']
+    for (const event of events) document.addEventListener(event, release, true)
+    return () => {
+      release()
+      for (const event of events) document.removeEventListener(event, release, true)
+    }
   }, [repo, inbox.location])
   const [adding, add] = useState(false)
   const [setup, plan] = useState<
@@ -950,13 +973,19 @@ export function Team({
   // Confirmed goals belong after the operator's reply in the conversation.
   const comparisons = open || pinned ? inbox.comparisons.byMessage : inbox.comparisons.timeline
   const [activityFilter, filterActivity] = useState<ActivityFilter>()
+  function changeActivity(next: ActivityFilter) {
+    filterActivity(next)
+    // The exception for a quoted message ends when the reader selects a new view.
+    if (inbox.location?.focus?.startsWith('work-')) inbox.visit({ channel, parent })
+  }
   const messages: (Update | ActivityMessage)[] =
     !checkout || pinned
       ? timeline
       : channelTimeline(
           timeline,
           comparisons,
-          search || inbox.location?.focus?.startsWith('work-') ? 'search' : activityFilter,
+          search ? 'search' : activityFilter,
+          inbox.location?.focus,
         )
   const query = search.toLowerCase()
   const visible = messages.filter(
@@ -1472,6 +1501,9 @@ export function Team({
       return (
         <WorkMessageRow
           focusTarget={p.id === inbox.location?.focus ? target : undefined}
+          jumpToOriginal={(seq) =>
+            inbox.visit({ channel, parent, focus: workMessageId(p.ticket, seq) })
+          }
           actions={<SaveMessage post={p} list={later} />}
           adjacent={
             !!prior &&
@@ -1498,7 +1530,7 @@ export function Team({
           <ComparisonLinks
             issueRoom
             filter={activityFilter}
-            change={filterActivity}
+            change={changeActivity}
             links={comparisons.get(p)}
             replying={replying ? leadTicket?.id : undefined}
           />
@@ -2267,7 +2299,7 @@ export function Team({
           {checkout && !mirror && comparisons.has(p) && (
             <ComparisonLinks
               filter={activityFilter}
-              change={filterActivity}
+              change={changeActivity}
               links={comparisons.get(p)}
               replying={replying ? leadTicket?.id : undefined}
               openThread={open ? undefined : jump}
@@ -2950,7 +2982,7 @@ export function Team({
                     <ActivityControls
                       ticket={issueRoom.ticket}
                       filter={activityFilter}
-                      change={filterActivity}
+                      change={changeActivity}
                     />
                   </div>
                 )}
@@ -2995,7 +3027,7 @@ export function Team({
                 )}
                 <Conversation
                   contextRef={conversation}
-                  resize={reducedMotion ? 'instant' : 'smooth'}
+                  resize={reducedMotion || virtualHistory ? 'instant' : 'smooth'}
                   key={JSON.stringify([channel, parent, search, pinned, inbox.location?.focus])}
                   initial={inbox.location?.focus ? false : 'instant'}
                   className="min-h-0"
@@ -3183,6 +3215,13 @@ export function Team({
                       headerJump,
                     )}
                 </Conversation>
+                {chatSetup &&
+                  (!!visible.length ||
+                    filtered ||
+                    privateChat ||
+                    (checkout && !!pendingRequest && channel === 'general')) && (
+                    <ChatConnection setup={chatSetup} connected={!!checkout} repo={repo} />
+                  )}
                 {!filtered && (
                   <ComposerPresence
                     key={'presence:' + key}
@@ -3196,13 +3235,6 @@ export function Team({
                     streaming={composing}
                   />
                 )}
-                {chatSetup &&
-                  (!!visible.length ||
-                    filtered ||
-                    privateChat ||
-                    (checkout && !!pendingRequest && channel === 'general')) && (
-                    <ChatConnection setup={chatSetup} connected={!!checkout} repo={repo} />
-                  )}
                 <div className="team-composer">
                   {live && (!inDiscussion || filtered) && (
                     <div

@@ -1,6 +1,6 @@
 import { ReviewRenders } from './reviewRenders.ts'
 import { seatPerson } from '../../shared/production/agentRuntime.ts'
-import { repairDecision, revalidationChecks } from './reviewRecovery.ts'
+import { repairDecision, repairHistory, revalidationChecks } from './reviewRecovery.ts'
 import { diagnose } from './recovery.ts'
 import { publicText, reporter, workConversation } from './activity.ts'
 import { parseIntent } from '../../shared/intent.ts'
@@ -214,6 +214,7 @@ export async function execute(state: ProductionState, assignment: Assignment, ru
         : undefined
     const repair = checkpoint?.repair
     const finding = repair?.finding
+    const history = repair ? repairHistory(ticket.attempts) : undefined
     const restored = checkpoint?.copies
     // JSON arrays encode an absent slot as null. Keep the other builder's
     // patch private, and never treat a restored copy as passing evidence.
@@ -261,6 +262,7 @@ export async function execute(state: ProductionState, assignment: Assignment, ru
         models,
         seed: repair?.seed ?? prototype?.patch ?? seed,
         correctingReview: !!repair,
+        earlierFindings: history?.earlier,
         drafts: restored ? structuredClone(drafts.copies) : undefined,
         onDraft(candidate, copy) {
           signal.throwIfAborted()
@@ -338,12 +340,28 @@ export async function execute(state: ProductionState, assignment: Assignment, ru
           const participants = slots.flatMap((i) =>
             pair[i] ? [{ id: pair[i].id, name: pair[i].name }] : [],
           )
-          ticket.turn = { kind, agents: participants.map((p) => p.id), participants }
+          ticket.turn = {
+            kind,
+            agents: participants.map((p) => p.id),
+            participants,
+            ...(history?.count ? { correction: history.count } : {}),
+          }
           // Stage entry is saved with the progress note. Finishing one parallel
           // assignment changes presence without adding another chat message.
           if (completedPeer) run.changed?.()
         },
-        onProgress: progress,
+        onProgress(message) {
+          if (!history?.count || !message.startsWith('Round ')) return progress(message)
+          const names = ticket.turn?.participants?.map((person) => person.name).join(' + ')
+          const stage =
+            ticket.turn?.kind === 'review' ? 'Independent review' : 'Fixing review findings'
+          const round = message.split(' · ')[0]
+          progress(
+            ['Correction ' + history.count, stage, names, round === 'Round 1' ? '' : round]
+              .filter(Boolean)
+              .join(' · '),
+          )
+        },
       })
     } finally {
       phase = 'closed'

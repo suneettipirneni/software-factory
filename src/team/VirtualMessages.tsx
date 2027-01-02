@@ -1,4 +1,4 @@
-import { Fragment, useCallback, useLayoutEffect, useState, type ReactNode } from 'react'
+import { Fragment, useCallback, useEffect, useState, type ReactNode } from 'react'
 import { defaultRangeExtractor, useVirtualizer } from '@tanstack/react-virtual'
 import { useStickToBottomContext } from 'use-stick-to-bottom'
 import { ChannelReadMarker } from './ChannelReadMarker'
@@ -21,18 +21,33 @@ export function VirtualMessages<T extends { id: string }>({
   inbox?: Inbox
   channel: string
 }) {
-  const { scrollRef } = useStickToBottomContext()
+  const { scrollRef, stopScroll, scrollToBottom } = useStickToBottomContext()
   const [view, setView] = useState<HTMLElement | null>(null)
   const [active, setActive] = useState<string>()
-  useLayoutEffect(() => {
+  // The parent attaches its scroll ref after child layout effects.
+  useEffect(() => {
     const node = scrollRef.current
     if (!node) return
     setView(node)
+    // A trip to the top can arrive during the first resize. Release the
+    // bottom lock before measuring the older rows changes the list height.
+    const onScroll = () => {
+      const end = node.scrollHeight - node.clientHeight
+      if (end <= 0) return
+      if (node.scrollTop <= 0) stopScroll()
+      // Rejoin the live edge before measuring newly mounted rows. A narrower
+      // viewport can make those rows much taller than their estimates.
+      else if (node.scrollTop >= end) void scrollToBottom('instant')
+    }
+    node.addEventListener('scroll', onScroll)
     const track = () =>
       setActive(document.activeElement?.closest<HTMLElement>('[data-chat-key]')?.dataset.chatKey)
     document.addEventListener('focusin', track)
-    return () => document.removeEventListener('focusin', track)
-  }, [scrollRef])
+    return () => {
+      node.removeEventListener('scroll', onScroll)
+      document.removeEventListener('focusin', track)
+    }
+  }, [scrollRef, stopScroll, scrollToBottom])
   const destination = focus ? rows.findIndex((row) => row.id === focus) : -1
   const pinned = active ? rows.findIndex((row) => row.id === active) : -1
   const virtual = useVirtualizer<HTMLElement, HTMLDivElement>({

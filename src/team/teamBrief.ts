@@ -4,11 +4,52 @@ import { threadSelection } from '../goals/teamBrief.ts'
 // Opens a local preview only. Live staffing, quoted text and an assignment
 // to build a team-related product still go through their existing routes.
 export function teamBrief(text: string) {
+  const direct = staffingRequest(text)
+  if (direct !== undefined) return direct
+
+  // A closing question can refer to the idea in this very message. Keep
+  // its constraints together instead of fetching an unrelated older topic.
+  const message = text.trim()
+  const head = message.slice(0, -1)
+  const boundary = Math.max(
+    head.lastIndexOf('.'),
+    head.lastIndexOf('!'),
+    head.lastIndexOf('?'),
+    head.lastIndexOf('\n'),
+  )
+  if (boundary < 0) return
+  const description = message.slice(0, boundary + 1).trim()
+  if (
+    description.length > 6000 ||
+    !/^(?:i(?:['’]m| am| run| have| want| need)|we(?:['’]re| are| run| have| want| need)|my|our|the app|customers|users)\b/i.test(
+      description,
+    )
+  )
+    return
+  const request = staffingRequest(message.slice(boundary + 1))
+  if (request !== undefined && (usesProjectBrief(request) || conversationalReference.test(request)))
+    return description
+}
+
+const conversationalReference =
+  /^(?:this|that|it|(?:this|that) (?:app|idea)|what we (?:just )?(?:discussed|talked about)|the above)$/i
+
+function staffingRequest(text: string) {
   const message = text
     .trim()
     .replace(
       /^(?:hey (?:team|folks)[,!]?\s+)?(?:(?:can|could|would) (?:you|we) |please,? |let['’]s )*/i,
       '',
+    )
+    .replace(/^put ((?:(?:a|the|our|my) )?(?:team|crew)) together\b/i, 'put together $1')
+    .replace(/^what team do (?:i|we) need\b/i, 'suggest a team')
+    .replace(
+      /^who would you put on (this|our|the) (?:team|project)\??$/i,
+      'suggest a team for this project',
+    )
+    .replace(
+      /^(?:i|we) need (?:a|an) (?=(?:development |engineering )?(?:team|crew)\b)/i,
+      'suggest a ',
     )
   const ask =
     /^(?:put together|spin up|set up|assemble|generate|auto[- ]?generate|suggest|recommend|staff|form|pick|build|create) (?:(?:me|us) )?(?:a |the |our |my )?(?:project |development |engineering )?(?:team|crew)(?:[.!?]?$|(?:\s+(?:for|to build|to work on|that can build)\s+|:\s*)([\s\S]+)$)/i.exec(
@@ -53,12 +94,7 @@ export function resolveTeamBrief(
   projectSummary = '',
 ) {
   if (usesProjectBrief(brief)) return projectSummary
-  if (
-    !/^(?:this|that|it|(?:this|that) (?:app|idea)|what we (?:just )?(?:discussed|talked about)|the above)$/i.test(
-      brief,
-    )
-  )
-    return brief
+  if (!conversationalReference.test(brief)) return brief
   const local = posts.filter((p) => p.repo === repo && p.channel === channel)
   const roots = local.filter((p) => !p.parent && p.author === 'You')
   const anchor = parent ? roots.find((p) => p.id === parent) : roots.at(-1)

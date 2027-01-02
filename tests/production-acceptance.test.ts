@@ -312,14 +312,21 @@ test('a blocked comparison on a small team keeps the same issue retryable withou
 test('a product counterexample blocks even a positive manager assessment and both reviewers', async (t) => {
   const { ticket, state, build, run } = fixture(t)
   ticket.claim = 'Adversary found defect'
+  const updates: string[] = []
+  run.progress = (message) => updates.push(message)
   let n = 0
   const compare = run.compare
   run.compare = async (options) => {
     assert.equal(options.correctingReview, n > 0)
-    if (n++) assert.match(options.task, /requested answer is missing/)
+    if (n++) {
+      assert.match(options.task, /requested answer is missing/)
+      assert.deepEqual(options.earlierFindings, [])
+    }
     return compare(options)
   }
   await build()
+  assert.ok(updates.some((message) => message.startsWith('Correction 1 · Fixing review findings')))
+  assert.ok(updates.some((message) => message.startsWith('Correction 1 · Independent review')))
   assert.equal(ticket.phase, 'failed')
   assert.equal(ticket.productReview?.verdict, 'failed')
   assert.equal(ticket.attempts?.[0].stage, 'Product review')
