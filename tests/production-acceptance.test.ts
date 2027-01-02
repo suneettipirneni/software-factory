@@ -14,7 +14,7 @@ import { prepareApproval, eligibleForApproval, approve } from '../server/product
 import { reviewPhase } from '../shared/production/productReview.ts'
 import { reviewItems } from '../src/production/reviews.ts'
 import { dispatch } from '../server/production/operations.ts'
-import { acceptanceReport } from '../server/production/acceptance.ts'
+import { acceptanceReport, testedChanges } from '../server/production/acceptance.ts'
 
 function fixture(t: TestContext, html?: string) {
   const cwd = mkdtempSync(join(tmpdir(), 'factory-qa-'))
@@ -737,4 +737,64 @@ test('a fresh split on the same ticket remembers QA without claiming an active c
   }
   await build()
   assert.equal(ticket.phase, 'failed')
+})
+
+test('unfinished acceptance and product verification stay with QA on the same patch', async (t) => {
+  const { ticket, run, build } = fixture(t)
+  ticket.claim = 'Unfinished QA fixture'
+  let builds = 0
+  run.compare = (options) => {
+    builds++
+    return runCandidates(options)
+  }
+  await build()
+  assert.equal(ticket.phase, 'queued')
+  assert.equal(builds, 1)
+  assert.equal(ticket.attempts?.length ?? 0, 0)
+  assert.deepEqual(
+    ticket.worklog?.filter((r) => r.kind === 'retry').map((r) => r.stage),
+    ['QA', 'Product review'],
+  )
+  assert.equal(
+    ticket.worklog?.some((r) => r.kind === 'handoff'),
+    false,
+  )
+})
+test('repeated unresolved QA cannot approve or dispatch a speculative patch', async (t) => {
+  const { ticket, state, build } = fixture(t)
+  ticket.claim = 'Unfinished QA fixture · Stuck QA fixture'
+  await assert.rejects(build, /QA could not finish this check/)
+  assert.equal(state.landing.queue.length, 0)
+  assert.equal(ticket.attempts?.length ?? 0, 0)
+})
+
+test('a partial visual rejection must be clarified, never silently passed or sent to builders', async (t) => {
+  const { ticket, state, run, build } = fixture(t)
+  ticket.claim = 'Unfinished QA fixture · Ambiguous visual fixture'
+  run.preview = () => {}
+  let builds = 0
+  run.compare = async (options) => {
+    builds++
+    const result = await runCandidates(options)
+    const changes = testedChanges(ticket, result)
+    assert.ok(changes.length && options.reviewRenders)
+    for (const change of changes)
+      options.reviewRenders.retain(
+        result.rounds,
+        change.candidate,
+        change.patch,
+        new Map([['/index.html', Buffer.from('<button>Verify</button>')]]),
+      )
+    return result
+  }
+  await assert.rejects(build, /Exercise the selected build/)
+  assert.equal(builds, 1)
+  assert.equal(state.landing.queue.length, 0)
+  assert.equal(ticket.attempts?.length ?? 0, 0)
+  const retries = ticket.worklog?.filter((r) => r.kind === 'retry').map((r) => r.text)
+  assert.match(retries?.[0] ?? '', /separate what failed/)
+  assert.match(retries?.[1] ?? '', /finish the remaining checks/)
+  ticket.claim += ' · Retract rejection fixture'
+  await assert.rejects(build, /did not distinguish/)
+  assert.equal(state.landing.queue.length, 0)
 })

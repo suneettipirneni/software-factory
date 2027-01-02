@@ -151,6 +151,32 @@ createInterface({ input: process.stdin }).on('line', (line) => {
           : {}),
       })
     }
+    if (
+      prompt.includes('Unfinished QA fixture') &&
+      (!prompt.includes('Continue verification for candidate') ||
+        prompt.includes('Stuck QA fixture'))
+    ) {
+      text = JSON.stringify({
+        candidate: offered.at(-1),
+        ready: false,
+        ...(prompt.includes('Ambiguous visual fixture') &&
+        !prompt.includes('Clarify the prior rejection')
+          ? {}
+          : { pending: true }),
+        summary:
+          'The compact goal editor saves and reopens a phone-width draft with Automatic review intact, and discard confirmation offers a safe return. Desktop and cross-desk recovery journeys still need verification before sign-off.',
+      })
+    }
+    if (
+      prompt.includes('Retract rejection fixture') &&
+      prompt.includes('Clarify the prior rejection')
+    )
+      text = JSON.stringify({
+        candidate: offered.at(-1),
+        ready: true,
+        pending: false,
+        summary: 'The change is ready.',
+      })
     if (prompt.includes('Blocked QA fixture'))
       text = JSON.stringify({
         candidate: offered.at(-1),
