@@ -1,3 +1,4 @@
+import { reviewJourneys } from '../server/production/productReview.ts'
 import { test, type TestContext } from 'node:test'
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
@@ -500,7 +501,7 @@ test('distinct browser findings can drive further repairs, preserving both gestu
   }
   await build()
   assert.equal(ticket.phase, 'queued')
-  assert.deepEqual(calls, [undefined, first, undefined, first, undefined, undefined, second])
+  assert.deepEqual(calls, [undefined, first, undefined, first, second])
   assert.deepEqual(
     ticket.attempts?.map((a) => [a.browser, a.candidate]),
     [
@@ -797,4 +798,32 @@ test('a partial visual rejection must be clarified, never silently passed or sen
   ticket.claim += ' · Retract rejection fixture'
   await assert.rejects(build, /did not distinguish/)
   assert.equal(state.landing.queue.length, 0)
+})
+
+test('grouped review covers each gesture once per width and never accepts duplicate session proof', async (t) => {
+  const { ticket, run } = fixture(t)
+  const calls: string[] = []
+  let reuse = false
+  run.journey = async (item, candidate, _html, _run, repeat, narrow = false) => {
+    calls.push([narrow, repeat].join('/'))
+    item.qaBrowser = {
+      candidate,
+      narrow,
+      run: reuse ? 'reused' : crypto.randomUUID(),
+      live: false,
+      actions: 3,
+    }
+    return { verdict: 'passed', summary: 'Verified' }
+  }
+  const cases = [
+    { summary: 'Edit', narrow: false },
+    { summary: 'Edit', narrow: true },
+    { summary: 'Cancel', narrow: false },
+    { summary: 'Edit', narrow: false },
+  ]
+  assert.equal((await reviewJourneys(ticket, 0, '', run, cases)).verdict, 'passed')
+  assert.deepEqual(calls, ['false/Edit', 'false/Cancel', 'true/Edit'])
+  reuse = true
+  assert.equal((await reviewJourneys(ticket, 0, '', run, cases)).verdict, 'inconclusive')
+  assert.equal(ticket.productReview, undefined)
 })

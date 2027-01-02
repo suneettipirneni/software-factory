@@ -9,14 +9,24 @@ export async function reviewJourneys(
   candidate: Candidate,
   html: string,
   run: BrowserRun & { journey?: typeof checkJourney },
-  repeat?: string,
-  repeatNarrow = false,
+  rechecks: readonly { summary: string; narrow: boolean }[] = [],
 ) {
   const journey = run.journey ?? checkJourney
   delete ticket.productReview
   delete ticket.qaBrowser
   const runs = new Set<string>()
-  async function inspect(narrow: boolean) {
+  // Reproduce every distinct failure in its own fresh browser. A failure
+  // on one width doesn't require another generic pass at the other width.
+  async function inspectWidth(narrow: boolean) {
+    const cases = [...new Set(rechecks.filter((r) => r.narrow === narrow).map((r) => r.summary))]
+    let result = await inspect(narrow, cases[0])
+    for (const summary of cases.slice(1)) {
+      if (result.finding.verdict !== 'passed' || !result.session) break
+      result = await inspect(narrow, summary)
+    }
+    return result
+  }
+  async function inspect(narrow: boolean, repeat?: string) {
     let prior: { run: string; summary: string } | undefined
     let actions = -1
     const incompleteSteps = new Set<string>()
@@ -29,7 +39,7 @@ export async function reviewJourneys(
         candidate,
         html,
         { ...run, remaining: prior?.summary },
-        repeatNarrow === narrow ? repeat : undefined,
+        repeat,
         narrow,
       )
       run.check()
@@ -60,9 +70,9 @@ export async function reviewJourneys(
       run.progress('QA requested a fresh browser to finish checking the same version.')
     }
   }
-  const { finding: desktop, session: first } = await inspect(false)
+  const { finding: desktop, session: first } = await inspectWidth(false)
   if (desktop.verdict !== 'passed' || !first) return desktop
-  const { finding: challenge, session, prior } = await inspect(true)
+  const { finding: challenge, session, prior } = await inspectWidth(true)
   if (!session) return challenge
   ticket.productReview = {
     candidate,

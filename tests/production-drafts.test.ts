@@ -267,3 +267,59 @@ test('a repair retry keeps the selected baseline, named cases and prior browser 
   assert.equal(recovered.tickets[0].phase, 'failed')
   assert.equal(recovered.landing.queue.length, 0)
 })
+
+test('legacy correction resumes the selected builder only on an exact review match, with both drafts retained', async () => {
+  for (const mismatch of ['none', 'seed', 'finding', 'candidate', 'stage', 'tie', 'newer']) {
+    const { ticket, state } = fixture()
+    const repair = {
+      seed: 'chosen',
+      finding: 'Discard is stale',
+      requiredCases: ['discard'],
+      rechecks: [],
+      failedChecks: [],
+    }
+    const copies: TicketDrafts['copies'] = [copy, { ...copy, patch: 'selected work in progress' }]
+    ticket.drafts = {
+      mode: 'split',
+      base,
+      repair,
+      copies,
+      scope: draftScope(ticket, 'split', repair, copies),
+    }
+    ticket.attempts = [
+      {
+        stage: mismatch === 'stage' ? 'research' : 'Acceptance review',
+        candidate: mismatch === 'candidate' ? 0 : 1,
+        error: mismatch === 'finding' ? 'Old issue' : repair.finding,
+        result: {
+          ...winner(mismatch === 'seed' ? 'stale' : repair.seed),
+          winner: 1,
+          verdict: mismatch === 'tie' ? 'tie' : 'winner',
+        },
+      },
+    ]
+    if (mismatch === 'newer') ticket.attempts.push({ stage: 'Revalidation', error: 'changed' })
+    interrupt(state, ticket, 'fail', 'Interrupted')
+    const recovered = reload(state)
+    const target = mismatch === 'none' ? 1 : undefined
+    let ran = false
+    await execute(
+      recovered,
+      retry(recovered),
+      execution(async (options) => {
+        ran = true
+        assert.equal(options.repairTarget, target, mismatch)
+        assert.deepEqual(options.drafts, copies)
+        assert.deepEqual(options.requiredCases, ['discard'])
+        options.onDraft!(1, { ...copy, patch: 'rechecked' })
+        return { ...winner(''), verdict: 'blocked', winner: null, assessment: 'No approval' }
+      }),
+    )
+    assert.ok(ran)
+    const saved = recovered.tickets[0].drafts!
+    assert.equal(saved.repair?.target, target)
+    assert.equal(saved.scope, draftScope(recovered.tickets[0], 'split', saved.repair, saved.copies))
+    assert.equal(saved.copies[1]?.patch, 'rechecked')
+    assert.equal(recovered.landing.queue.length, 0)
+  }
+})

@@ -137,7 +137,12 @@ createInterface({input:process.stdin}).on('line',line=>{
   }
   emit({type:'commandExecution',command:'/bin/zsh -lc "'+command+'"',status:result.status?'failed':'completed',exitCode:result.status,aggregatedOutput:output})
  }
- if(access==='workspace-write'&&text.startsWith('Build')){
+ if(access==='workspace-write'&&text.startsWith('Verify the submitted patch')){
+  if(!existsSync('answer.cjs'))process.exit(4)
+  if(existsSync(__filename+'.mutate'))writeFileSync('answer.cjs','module.exports=42 // unintended rewrite')
+  run('')
+  emit({type:'agentMessage',text:'Rechecked saved submission'})
+ }else if(access==='workspace-write'&&text.startsWith('Build')){
   if(text.includes('RESTORE-ME') && !existsSync('answer.cjs'))process.exit(2)
   if(text.includes('NO-CREDENTIALS')){
     emit({type:'agentMessage',text:'BLOCKED: NO-CREDENTIALS is missing.'})
@@ -893,4 +898,28 @@ test('a persistent failure goes to independent diagnosis instead of looping in p
   assert.equal(result.verdict, 'blocked')
   assert.ok(result.evidence.some((e) => e.role === 'reviewer'))
   assert.equal(result.assessment.match(/Deferred both blind reviews/g)?.length, 1)
+})
+
+test('resume rechecks submitted versions without rebuilding, discards changed verification copies and keeps both independent reviews', async (t) => {
+  const options = setup(t)
+  const drafts: NonNullable<CandidateOptions['drafts']> = [undefined, undefined]
+  await runCandidates({
+    ...options,
+    onDraft: (slot, draft) => {
+      drafts[slot] = draft
+    },
+  })
+  assert.ok(drafts.every((d) => d?.submitted))
+  const result = await runCandidates({ ...options, drafts })
+  assert.equal(result.reports?.filter((r) => r.text === 'Rechecked saved submission').length, 2)
+  assert.equal(result.evidence.filter((e) => e.role === 'builder').length, 2)
+  assert.equal(result.evidence.filter((e) => e.role === 'reviewer').length, 4)
+  writeFileSync(options.binary + '.mutate', '')
+  const recovered = await runCandidates({ ...options, drafts })
+  assert.equal(
+    recovered.reports?.some((r) => r.text === 'Rechecked saved submission'),
+    false,
+  )
+  assert.doesNotMatch(JSON.stringify(recovered), /unintended rewrite/)
+  assert.equal(recovered.evidence.length, 6)
 })

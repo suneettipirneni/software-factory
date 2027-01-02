@@ -8,6 +8,8 @@ export type RepairHistory = {
   strength?: 2 | 3
 }
 export type TrialDraft = {
+  // Routing only. All test evidence must be collected again after a restart.
+  submitted?: true
   history?: RepairHistory
   patch: string
   requiredCases: string[]

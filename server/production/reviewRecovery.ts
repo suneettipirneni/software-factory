@@ -1,5 +1,28 @@
 import { createHash } from 'node:crypto'
-import type { Ticket } from '../../shared/production/contracts.ts'
+import type { Ticket, TicketDrafts } from '../../shared/production/contracts.ts'
+
+// Older checkpoints predate per-version assignments. Only restore a seat
+// from the exact reviewed patch and finding after compatibleDrafts validated
+// the checkpoint. No verdict or test evidence carries over.
+export function restoreAssignment(ticket: Ticket, repair: TicketDrafts['repair']) {
+  if (!repair || repair.target !== undefined || !repair.seed || !repair.finding) return repair
+  const last = ticket.attempts?.at(-1)
+  if (
+    !last ||
+    !['Acceptance review', 'Browser QA', 'Product review'].includes(last.stage) ||
+    last.error !== repair.finding ||
+    (last.candidate !== 0 && last.candidate !== 1)
+  )
+    return repair
+  const result = last.result
+  if (
+    result?.verdict !== 'winner' ||
+    result.winner !== last.candidate ||
+    result.patch !== repair.seed
+  )
+    return repair
+  return { ...repair, target: last.candidate }
+}
 
 // Only customer-facing findings from this ticket belong in the builder's
 // regression checklist. Never forward failed commands, votes or peer patches.

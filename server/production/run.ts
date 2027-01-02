@@ -3,6 +3,7 @@ import { seatPerson } from '../../shared/production/agentRuntime.ts'
 import {
   repairDecision,
   repairHistory,
+  restoreAssignment,
   retryObservations,
   revalidationChecks,
 } from './reviewRecovery.ts'
@@ -219,7 +220,8 @@ export async function execute(state: ProductionState, assignment: Assignment, ru
       mode === 'split' && ticket.conversational && run.preview && !ticket.localApiRequired
         ? new ReviewRenders()
         : undefined
-    const repair = checkpoint?.repair
+    const repair =
+      mode === 'split' ? restoreAssignment(ticket, checkpoint?.repair) : checkpoint?.repair
     const finding = repair?.finding
     const history = repairHistory(ticket.attempts)
     const correction = repair && history.count
@@ -253,6 +255,19 @@ export async function execute(state: ProductionState, assignment: Assignment, ru
         )
     }
     assignStage()
+    let currentRound = ''
+    function correctionProgress() {
+      const names = ticket.turn?.participants?.map((person) => person.name).join(' + ')
+      const stage = ticket.turn?.kind === 'review' ? 'Independent review' : 'Fixing review findings'
+      return [
+        'Correction ' + correction,
+        stage,
+        names,
+        currentRound === 'Round 1' ? '' : currentRound,
+      ]
+        .filter(Boolean)
+        .join(' · ')
+    }
     let phase: 'active' | 'closed' = 'active'
     try {
       return await run.compare({
@@ -358,19 +373,15 @@ export async function execute(state: ProductionState, assignment: Assignment, ru
           }
           // Stage entry is saved with the progress note. Finishing one parallel
           // assignment changes presence without adding another chat message.
-          if (completedPeer) run.changed?.()
+          if (completedPeer) {
+            if (correction && currentRound) ticket.progress = correctionProgress()
+            run.changed?.()
+          }
         },
         onProgress(message) {
           if (!correction || !message.startsWith('Round ')) return progress(message)
-          const names = ticket.turn?.participants?.map((person) => person.name).join(' + ')
-          const stage =
-            ticket.turn?.kind === 'review' ? 'Independent review' : 'Fixing review findings'
-          const round = message.split(' · ')[0]
-          progress(
-            ['Correction ' + history.count, stage, names, round === 'Round 1' ? '' : round]
-              .filter(Boolean)
-              .join(' · '),
-          )
+          currentRound = message.split(' · ')[0]
+          progress(correctionProgress())
         },
       })
     } finally {
@@ -427,27 +438,23 @@ export async function execute(state: ProductionState, assignment: Assignment, ru
         ticket.acceptance = report
         // Replay every previously observed interaction on the selected patch.
         // A later failure must not displace an earlier obligation.
-        for (const prior of rechecks.length ? rechecks : [undefined]) {
-          const finding = await reviewJourneys(
-            ticket,
-            report.candidate,
-            html,
-            { ...run, server },
-            prior?.summary,
-            prior?.narrow,
-          )
-          check()
-          if (ticket.qaBrowser) Object.assign(ticket.qaBrowser, finding)
-          if (finding.verdict === 'inconclusive' || !ticket.qaBrowser) {
-            moveTicket(ticket, 'fail')
-            ticket.error = finding.summary
-            return
-          }
-          if (finding.verdict === 'failed') {
-            report.ready = false
-            report.summary = finding.summary
-            break
-          }
+        const finding = await reviewJourneys(
+          ticket,
+          report.candidate,
+          html,
+          { ...run, server },
+          rechecks,
+        )
+        check()
+        if (ticket.qaBrowser) Object.assign(ticket.qaBrowser, finding)
+        if (finding.verdict === 'inconclusive' || !ticket.qaBrowser) {
+          moveTicket(ticket, 'fail')
+          ticket.error = finding.summary
+          return
+        }
+        if (finding.verdict === 'failed') {
+          report.ready = false
+          report.summary = finding.summary
         }
         delete ticket.pendingBrowser
       }
