@@ -760,3 +760,35 @@ test('team usage persists separately and validates projected seats against the c
   assert.equal(ticket.crew?.builders[0].model, 'gpt-6-sol')
   assert.ok(db.profiles().every((p) => !p.model))
 })
+
+test('reassigning a paused goal keeps its pause and changes only its next workers', async (t) => {
+  const { act, read, project, db, workers } = setup(t)
+  db.save({ key: 'library', value: openLibrary() })
+  const rows = db.profiles()
+  const state = act({ ...request, start: undefined })
+  const item = state.tickets[0]
+  item.conversational = true
+  item.crew = staffProject(rows, 'A backend API', [])
+  db.saveProduction(project, state)
+  const id = item.id
+  act({ type: 'research', id })
+  await tick()
+  act({ type: 'pause', id })
+  const before = read().tickets[0]
+  const crew = staffProject(rows, 'An iPhone app', [])
+  const change = { type: 'staffGoal', id, crew, request: 'Bring in more specialists' } as const
+  assert.throws(() => act({ ...change, request: 'Deploy this' }))
+  act(change)
+  await tick()
+  const after = read().tickets[0]
+  assert.equal(after.phase, 'paused')
+  assert.equal(after.pauseReason, 'manual')
+  assert.equal(after.startRevision, before.startRevision)
+  assert.equal(after.teamUpdate?.request, change.request)
+  assert.deepEqual(after.crew, crew)
+  assert.equal(workers.length, 1)
+  act({ type: 'resume', id })
+  await tick()
+  assert.equal(workers.length, 2)
+  assert.deepEqual(read().tickets[0].crew, crew)
+})

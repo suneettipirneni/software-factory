@@ -28,7 +28,13 @@ import {
   requestsSpecialists,
 } from '../../shared/production/confirmation'
 import { flushWrites } from '../workspace/storage'
-import { channelAssignment, specialistTeam, staffingContext } from './specialistTeam'
+import {
+  channelAssignment,
+  goalStaffing,
+  specialistTeam,
+  staffingContext,
+  staffingPreview,
+} from './specialistTeam'
 import { declinedOffer, reversesDecline, confirmedGoal, goalOffer, retryOffer } from './goalRequest'
 import { Reactions } from './Reactions'
 import { ActivityControls, WorkMessageRow } from './WorkMessageRow'
@@ -816,7 +822,7 @@ export function Team({
       agents.filter((a) => !a.repo || a.repo === repo),
       staffingBrief,
       desk.data?.experience?.stack ?? [],
-      desk.data?.staffing,
+      goalStaffing(leadTicket, desk.data?.staffing),
       desk.data?.experience?.skills,
       staffingOwner,
     )
@@ -3523,15 +3529,7 @@ export function Team({
                           {sameTeam
                             ? 'These specialists are already assigned. No team change is needed.'
                             : specialists
-                              ? (specialists.hires.length
-                                  ? 'Hire ' +
-                                    new Intl.ListFormat('en').format(
-                                      specialists.hires.map((a) => a.jobTitle!.toLowerCase()),
-                                    )
-                                  : 'Use the current specialists') +
-                                (leadTicket.phase === 'failed'
-                                  ? ' when this goal resumes. It will stay paused.'
-                                  : ' for the next handoff. Current work continues.')
+                              ? staffingPreview(leadTicket, specialists)
                               : tooLong
                                 ? 'Keep changes within 2,000 characters.'
                                 : pauseChoice

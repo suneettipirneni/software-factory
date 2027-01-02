@@ -489,7 +489,10 @@ export function productionService({
     if (action.type === 'staffGoal') {
       const ticket = state.tickets.find((t) => t.id === action.id)
       const live = active?.ticket
-      const paused = ticket?.phase === 'failed' && !active && !ticket.pendingBrowser
+      const paused =
+        (ticket?.phase === 'failed' || ticket?.phase === 'paused') &&
+        !active &&
+        !ticket.pendingBrowser
       if (
         !ticket?.conversational ||
         !ticket.crew ||

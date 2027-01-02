@@ -24,7 +24,12 @@ export function channelAssignment(
   for (const [root, links] of roots) {
     if (root.channel !== channel || (thread && root !== thread)) continue
     for (const { ticket } of links) {
-      if (ticket.conversational && ticket.phase === 'failed' && !ticket.pendingBrowser)
+      if (
+        ticket.conversational &&
+        (ticket.phase === 'failed' || ticket.phase === 'paused') &&
+        ticket.crew &&
+        !ticket.pendingBrowser
+      )
         paused.set(ticket.id, ticket)
       if (!ticket.conversational || (ticket.phase !== 'researching' && ticket.phase !== 'building'))
         continue
@@ -50,6 +55,13 @@ export function staffingContext(ticket: Ticket, request: string) {
   ]
     .filter(Boolean)
     .join('\n')
+}
+
+// A deliberate team update belongs to this goal. Ordinary steering must
+// not undo it by applying the defaults for a future project assignment.
+export function goalStaffing(ticket: Ticket, staffing?: Staffing): Staffing | undefined {
+  if (!ticket.teamUpdate || !ticket.crew) return staffing
+  return { included: teamMembers(ticket.crew).map((p) => p.id), excluded: staffing?.excluded ?? [] }
 }
 
 export function specialistTeam(
@@ -87,11 +99,25 @@ export function specialistTeam(
     name: t.jobTitle,
     id: crypto.randomUUID(),
   }))
+  // An explicit request for a better fit reopens technical seats only.
+  // Keep the manager layer and prefer incumbents on equally good matches.
+  const current = teamMembers(ticket?.crew)
+  const incumbents = new Set(current.map((p) => p.id))
+  const preferred = new Set(staffing?.included)
+  function preference(person: RecordItem) {
+    return incumbents.has(person.id) ? 2 : preferred.has(person.id) ? 1 : 0
+  }
+  if (ticket?.crew) available.sort((a, b) => preference(b) - preference(a))
   const selected = staffProject(
     [...available, ...candidates.map(assign)],
     brief,
     stack,
-    staffing,
+    ticket?.crew
+      ? {
+          included: current.filter((p) => p.role === 'Lead').map((p) => p.id),
+          excluded: staffing?.excluded ?? [],
+        }
+      : staffing,
     skills,
     owner,
   )
@@ -105,4 +131,26 @@ export function specialistTeam(
     member.name = person.name
   }
   return { crew: selected, hires }
+}
+
+export function staffingPreview(ticket: Ticket, proposal: ReturnType<typeof specialistTeam>) {
+  const assigned = new Set(teamMembers(ticket.crew).map((person) => person.id))
+  const hired = new Set(proposal.hires.map((person) => person.id))
+  const additions = teamMembers(proposal.crew).filter((person) => !assigned.has(person.id))
+  const list = new Intl.ListFormat('en')
+
+  const names = additions.filter((person) => !hired.has(person.id)).map((person) => person.name)
+  const roles = proposal.hires.map((person) => {
+    const role = (person.jobTitle ?? person.role ?? 'specialist').toLowerCase()
+    return (/^[aeiou]/.test(role) ? 'an ' : 'a ') + role
+  })
+  const changes = []
+  if (names.length) changes.push('bring in ' + list.format(names))
+  if (roles.length) changes.push('hire ' + list.format(roles))
+  const summary = changes.join(' and ') || 'update assignments'
+  const action = summary[0].toUpperCase() + summary.slice(1)
+  if (ticket.phase === 'paused')
+    return action + '. The goal stays paused. Resume before revising the brief.'
+  if (ticket.phase === 'failed') return action + '. Work won’t restart until you retry.'
+  return action + '. The new team takes over at the next handoff.'
 }

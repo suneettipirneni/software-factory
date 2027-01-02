@@ -1,6 +1,12 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { specialistTeam } from '../src/team/specialistTeam.ts'
+import {
+  channelAssignment,
+  goalStaffing,
+  specialistTeam,
+  staffingContext,
+  staffingPreview,
+} from '../src/team/specialistTeam.ts'
 import { openLibrary, legacyLibrary } from '../src/workspace/agentProfiles.ts'
 import { planTeam, planTransition, selection, startPlan } from '../src/team/projectTeam.ts'
 import {
@@ -386,4 +392,133 @@ test('a pinned second builder does not crowd out the other recommended builder o
   assert(next.phase === 'preview')
   assert.equal(next.plan.picks.first, plan.picks.second)
   assert.equal(next.plan.picks.second, plan.picks.first)
+})
+
+test('a scoped request for specialists can override project priorities without changing other goals', () => {
+  const rows = openLibrary()
+  const crew = staffProject(
+    rows,
+    'Build a Python API with PostgreSQL analytics and login security',
+    [],
+  )
+  const staffing = { included: teamMembers(crew).map((p) => p.id), excluded: [] as string[] }
+  const defaults = structuredClone(staffing)
+  const ticket = {
+    title: 'Redesign the desktop app dialogs',
+    claim: 'Improve the React UI, typography, accessibility and keyboard focus.',
+    crew,
+  } as ProductionState['tickets'][number]
+  const context = staffingContext(ticket, 'Please bring in more specialists')
+  assert.equal(goalStaffing(ticket, staffing), staffing)
+  const { crew: updated, hires } = specialistTeam(
+    rows,
+    project,
+    context,
+    [],
+    staffing,
+    undefined,
+    undefined,
+    ticket,
+  )
+  assert.deepEqual(updated.builders.map((p) => p.jobTitle).sort(), [
+    'Desktop engineer',
+    'Product designer',
+  ])
+  assert.deepEqual(updated.reviewers.map((p) => p.jobTitle).sort(), [
+    'Accessibility reviewer',
+    'Browser tester',
+  ])
+  assert.deepEqual(
+    [updated.lead, updated.delivery, updated.quality],
+    [crew.lead, crew.delivery, crew.quality],
+  )
+  assert.deepEqual(hires, [])
+  const preview = staffingPreview({ ...ticket, phase: 'paused' }, { crew: updated, hires })
+  assert.match(preview, /goal stays paused/)
+  for (const member of [...updated.builders, ...updated.reviewers])
+    assert(preview.includes(member.name))
+  assert.match(
+    staffingPreview({ ...ticket, phase: 'building' }, { crew: updated, hires }),
+    /next handoff/,
+  )
+  assert.match(staffingPreview({ ...ticket, phase: 'failed' }, { crew: updated, hires }), /retry/)
+  const reassigned = {
+    ...ticket,
+    crew: updated,
+    teamUpdate: { revision: 4, request: 'Please bring in more specialists' },
+  }
+  const continued = staffProject(
+    rows,
+    'Also preserve the title',
+    [],
+    goalStaffing(reassigned, staffing),
+  )
+  const ids = (team: typeof crew) =>
+    teamMembers(team)
+      .map((p) => p.id)
+      .sort()
+  assert.deepEqual(ids(continued), ids(updated))
+  assert.deepEqual(staffing, defaults)
+  assert.deepEqual(ids(staffProject(rows, context, [], staffing)), ids(crew))
+  const owner = crew.builders[0].id
+  const excluded = [updated.builders[0].id]
+  const scoped = specialistTeam(
+    rows,
+    project,
+    context,
+    [],
+    { ...staffing, excluded },
+    undefined,
+    owner,
+    ticket,
+  )
+  assert.equal(scoped.crew.builders[0].id, owner)
+  assert(!ids(scoped.crew).includes(excluded[0]))
+})
+test('a paused ticket can receive a team update in its room without guessing between assignments', () => {
+  const post = {
+    id: 'p',
+    repo: project,
+    author: 'You',
+    body: 'Help with drafts',
+    channel: 'general',
+    created: 1,
+  }
+  const ticket = {
+    id: 'a',
+    phase: 'paused',
+    conversational: true,
+    crew: staffProject(openLibrary(), brief, []),
+  } as ProductionState['tickets'][number]
+  const link = { ticket, post, label: 'Drafts', detail: '' }
+  const links = [link]
+  const rooms = new Map([[post, links]])
+  assert.equal(channelAssignment(rooms, 'general'), ticket)
+  assert.equal(channelAssignment(rooms, 'elsewhere'), undefined)
+  links.push({ ...link, ticket: { ...ticket, id: 'b' } })
+  assert.equal(channelAssignment(rooms, 'general'), undefined)
+})
+
+test('a narrow web or desktop layout is not a request to staff a native application', () => {
+  const rows = openLibrary()
+  for (const phrase of [
+    'On mobile use a full-page canvas.',
+    'A mobile-friendly website',
+    'Check the mobile layout',
+    'Test at mobile widths',
+    'Mobile browser support',
+  ]) {
+    const brief =
+      'Redesign the desktop app modals with CSS and accessible keyboard focus. ' + phrase
+    const plan = planTeam(rows, project, brief, { revision })
+    assert(!plan.matches.has('mobile'), phrase)
+    assert(
+      !teamMembers(selection(plan).crew).some((person) => person.jobTitle?.startsWith('Mobile')),
+      phrase,
+    )
+  }
+  const split = staffProject(rows, 'A mobile-friendly website and an Android app.', [])
+  assert(split.builders.some((p) => p.id === 'build-mobile'))
+  assert(staffingTerms('A website and a mobile app').has('mobile'))
+  assert(staffingTerms('An app on mobile').has('mobile'))
 })

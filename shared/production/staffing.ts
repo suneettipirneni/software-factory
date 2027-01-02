@@ -73,16 +73,37 @@ const omittedWork =
 const specialtyPhrase =
   /^(?:(?:a|an|any|the)\s+)?(?:native\s+)?(mobile|ios|iphone|android|desktop|backend|frontend|web|ui|api|database|payments?|billing|redesign|design|docker|deployment|analytics|checkout|log[ -]?in|sign[ -]?(?:in|up)|auth(?:entication|orization)?|passwords?|account recovery|spreadsheets?|excel|csv files?|sales reports?|pivot tables?)(?:\s+(?:apps?|work|changes?|redesign|support|version))?$/i
 
+// A mobile breakpoint is a frontend constraint, not a request for a
+// separate native client. Preserve independent platform requirements.
+function platformScope(text: string) {
+  const responsive = text.replace(
+    /\bmobile(?:[- ](?:friendly|first|responsive)| (?:viewports?|breakpoints?|layouts?|widths?|screens?|web(?:site)?|browsers?))\b/gi,
+    'responsive web',
+  )
+  if (
+    !/\b(?:web(?:site)?|desktop|electron|responsive|css|html|modals?|dialogs?|viewport)\b/i.test(
+      responsive,
+    )
+  )
+    return responsive
+  return responsive.replace(
+    /\b(?:on|at) mobile\b(?! (?:apps?|devices?|platforms?|clients?|development)\b)/gi,
+    'at responsive web widths',
+  )
+}
+
 export function staffingScope(brief: string) {
   const omitted: string[] = []
-  const requested = brief.replace(omittedWork, (original, scope: string) => {
-    const list = scope
-      .split(/\s+(?:and|or|nor)\s+/i)
-      .map((part) => specialtyPhrase.exec(part.trim())?.[1])
-    if (!list.every((term): term is string => !!term)) return original
-    omitted.push(...list)
-    return ' '
-  })
+  const requested = platformScope(
+    brief.replace(omittedWork, (original, scope: string) => {
+      const list = scope
+        .split(/\s+(?:and|or|nor)\s+/i)
+        .map((part) => specialtyPhrase.exec(part.trim())?.[1])
+      if (!list.every((term): term is string => !!term)) return original
+      omitted.push(...list)
+      return ' '
+    }),
+  )
   const explicit = new Set(requested.toLowerCase().match(/[a-z0-9]+/g))
   const terms = expandTerms(requested)
   const excluded = expandTerms(omitted.join(' '))
