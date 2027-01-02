@@ -264,6 +264,7 @@ export async function execute(state: ProductionState, assignment: Assignment, ru
         models,
         seed: repair?.seed ?? prototype?.patch ?? seed,
         correctingReview: !!repair,
+        repairTarget: mode === 'split' ? repair?.target : undefined,
         earlierFindings: history?.earlier,
         builderChannels: run.channels,
         drafts: restored ? structuredClone(drafts.copies) : undefined,
@@ -607,6 +608,7 @@ export async function execute(state: ProductionState, assignment: Assignment, ru
       delete ticket.result
       delete ticket.turn
       const repair = {
+        target: report.candidate,
         seed: patch,
         finding: direction
           ? finding + '\nManager diagnosis to check independently: ' + direction

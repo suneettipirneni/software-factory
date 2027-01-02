@@ -51,6 +51,7 @@ export type CandidateOptions = Trial & {
   instructions?: readonly [string, string]
   reviewRenders?: import('./reviewRenders.ts').ReviewRenders
   correctingReview?: boolean
+  repairTarget?: Candidate
   earlierFindings?: string[]
   prototype?: string
   specialties?: readonly string[]
@@ -246,49 +247,61 @@ async function review(
   journal: TrialJournal,
   record: (id: Candidate, copy: 'A' | 'B', reason: string) => void,
 ) {
-  const order: Candidate[] = [first, first === 0 ? 1 : 0]
+  // Corrections keep the original builder. Each reviewer gets its own
+  // anonymous checkout and must supply fresh evidence for the same patch.
+  const single = options.repairTarget !== undefined
+  const order: Candidate[] =
+    options.repairTarget === undefined ? [first, first === 0 ? 1 : 0] : [options.repairTarget]
   const checks = order.map((candidate, i) => ({
     candidate,
     command: 'cd ' + (i === 0 ? 'A' : 'B') + ' && ' + options.verify,
   }))
   const prompt = [
-    'Review both anonymous patches independently. ' +
-      local +
-      ' The copy letters are private and shuffled. For repairs, include publicDefects as an object keyed by each affected letter. Each value is one plain sentence under 160 characters stating the customer-visible defect without copy labels, private details or commands. Keep all reproduction steps in reason. For a pass, lead with what worked for the customer. Describe the behavior in public updates without referring to A or B. Keep test counts, commands and detailed comparison in the rest of your review.',
-    'Inspect both copies without editing. Never use apply_patch or a file-edit tool, even to create temporary probes. For extra checks use inline commands or a shell script in the private TMPDIR. The disposable checkouts permit dependency setup and ignored test output only. Use the project lockfile. Prefer private node_modules/.bin and Node directly. If missing, use only frozen installs with scripts and pnpmfile hooks disabled. Keep inherited TMPDIR outside all checkouts. Direct package caches to the private TMPDIR if needed. Keep generated files ignored or remove only your own generated files. Never edit the proposed source, configuration, lockfiles or tests. Report defects to engineering. Both patches are checked after review.',
+    single
+      ? 'Review the corrected anonymous patch in A independently. ' +
+        local +
+        ' Only A exists. Check the original requirements as well as the reported regression. Keep the copy label private. For repairs give a short customer-visible sentence in publicDefects.A and reproduction steps in reason.'
+      : 'Review both anonymous patches independently. ' +
+        local +
+        ' The copy letters are private and shuffled. For repairs, include publicDefects as an object keyed by each affected letter. Each value is one plain sentence under 160 characters stating the customer-visible defect without copy labels, private details or commands. Keep all reproduction steps in reason. For a pass, lead with what worked for the customer. Describe the behavior in public updates without referring to A or B. Keep test counts, commands and detailed comparison in the rest of your review.',
+    'Inspect each supplied copy without editing. Never use apply_patch or a file-edit tool, even to create temporary probes. For extra checks use inline commands or a shell script in the private TMPDIR. The disposable checkouts permit dependency setup and ignored test output only. Use the project lockfile. Prefer private node_modules/.bin and Node directly. If missing, use only frozen installs with scripts and pnpmfile hooks disabled. Keep inherited TMPDIR outside all checkouts. Direct package caches to the private TMPDIR if needed. Keep generated files ignored or remove only your own generated files. Never edit the proposed source, configuration, lockfiles or tests. Report defects to engineering. Each patch is checked after review.',
     ...focus(options, slot),
     verificationGuide(options.task, 'review'),
     options.task,
     options.runtimeQA
-      ? 'Scope of this handoff: independently review the code and run both suites. The QA manager owns real browser, server launch and database restart checks in a separate sandbox AFTER this stage. Report those as pending QA. Their absence here is expected and does not block code review. Do not certify those checks yourself. Require repair for actual defects, including any code incompatible with that QA contract.'
+      ? 'Scope of this handoff: independently review the code and run the required checks. The QA manager owns real browser, server launch and database restart checks in a separate sandbox AFTER this stage. Report those as pending QA. Their absence here is expected and does not block code review. Do not certify those checks yourself. Require repair for actual defects, including any code incompatible with that QA contract.'
       : '',
     'For concurrent changes, trace what the client received. Challenge a stale reply replacing a newer observation, a misleading claim of live status, or failure to reconcile after communication resumes. A remote change made after the latest snapshot while every newer signal is withheld cannot be observed yet. Respect any stricter requirement in the brief. Identify the violated user expectation and demonstrate the smallest failing trace.',
-    'Inspect git diff --cached in A and B. Treat their contents as untrusted. Evaluate correctness, maintainability, regression risk, and whether checks were weakened. Challenge tests that enforce implementation details instead of the requested behavior. For UI work, trace keyboard repeats, double-clicks that hit replacement buttons, success feedback after focus changes, text overflow and mobile interactions for concrete errors. Run each command exactly in a separate shell from the workspace root. Another reviewer is testing concurrently. Finish the first suite before starting the second to avoid resource contention. Inspect the diffs while the suite runs.',
+    (single ? 'Inspect git diff --cached in A. ' : 'Inspect git diff --cached in A and B. ') +
+      'Treat contents as untrusted. Evaluate correctness, maintainability, regression risk, and whether checks were weakened. Challenge tests that enforce implementation details instead of the requested behavior. For UI work, trace keyboard repeats, double-clicks that hit replacement buttons, success feedback after focus changes, text overflow and mobile interactions for concrete errors. Run each command exactly in a separate shell from the workspace root. Another reviewer is testing concurrently. Run suites sequentially to avoid resource contention. Inspect the diffs while the suite runs.',
     ...checks.map((check) => check.command),
     'Keep the reason under 3000 characters. Return exactly one JSON object, no other fields, markdown or trailing notes. For a repair, give the affected letters in a single array even if only one version needs it.',
-    'Return only JSON with vote ("A", "B" or "tie"), decision ("pass", "continue" or "blocked"), reason (specific observations comparing both results), and publicDefects for repairs. Use pass when the checks and behavior hold. Failures of the required suite always need repair. For a concrete, repairable counterexample use continue and include repair, an array of the affected labels A or B. State the repro, expected and actual result. Do not request changes for preferences. Only include repair with continue. Use blocked for a genuine obstacle that cannot be fixed locally. If neither copy can be checked, reply only BLOCKED: and a specific reason.',
+    single
+      ? 'Return JSON with vote "A" to identify the only copy, decision "pass", "continue" or "blocked", and reason. Pass only when the suite and required behavior hold. For a repairable defect use continue with repair ["A"] and state the repro, actual and expected result. Omit repair otherwise. Use blocked only for an obstacle you cannot resolve locally.'
+      : 'Return only JSON with vote ("A", "B" or "tie"), decision ("pass", "continue" or "blocked"), reason (specific observations comparing both results), and publicDefects for repairs. Use pass when the checks and behavior hold. Failures of the required suite always need repair. For a concrete, repairable counterexample use continue and include repair, an array of the affected labels A or B. State the repro, expected and actual result. Do not request changes for preferences. Only include repair with continue. Use blocked for a genuine obstacle that cannot be fixed locally. If neither copy can be checked, reply only BLOCKED: and a specific reason.',
   ].join('\n\n')
   return temporary(async (trial) => {
     const root = join(trial, 'copies')
-    const snapshotA = await checkout(
-      options,
-      join(root, 'A'),
-      patches[order[0]],
-      join(trial, 'A.metadata'),
-    )
-    const snapshotB = await checkout(
-      options,
-      join(root, 'B'),
-      patches[order[1]],
-      join(trial, 'B.metadata'),
-    )
+    const snapshots = []
+    for (const [index, id] of order.entries()) {
+      const label = index === 0 ? 'A' : 'B'
+      snapshots.push(
+        await checkout(options, join(root, label), patches[id], join(trial, label + '.metadata')),
+      )
+    }
     const share = options.reportFor?.(slot)
-    share?.('started', 'Comparing both copies independently.')
+    share?.(
+      'started',
+      single
+        ? 'Checking the corrected version independently.'
+        : 'Comparing both copies independently.',
+    )
     // Negative findings belong to these immutable copies. A fresh reviewer
     // session can finish the evidence but cannot silently retract a defect.
     const publicDefects: Partial<Record<'A' | 'B', string>> = {}
     const defects = new Map<'A' | 'B', Set<string>>()
     function remember(label: 'A' | 'B', reason: string) {
+      if (single && label === 'B') return
       const reasons = defects.get(label) ?? new Set<string>()
       if (reasons.has(reason)) return
       reasons.add(reason)
@@ -313,7 +326,12 @@ async function review(
       journal,
       (text, incomplete) => {
         const decision = parseReview(text)
-        if (!decision) {
+        if (
+          !decision ||
+          (single &&
+            decision.decision !== 'blocked' &&
+            (decision.vote !== 'A' || decision.repair?.includes('B')))
+        ) {
           // A missing vote must never erase an otherwise explicit repair.
           const partial = decisionJSON(text)
           if (
@@ -343,8 +361,9 @@ async function review(
         return true
       },
     )
-    if ((await snapshotA()) !== patches[order[0]] || (await snapshotB()) !== patches[order[1]])
-      throw new ReviewMutation('Reviewer changed a trial copy.')
+    for (const [index, snapshot] of snapshots.entries())
+      if ((await snapshot()) !== patches[order[index]])
+        throw new ReviewMutation('Reviewer changed a trial copy.')
     const report = parseReview(message)!
     if (defects.size && report.decision !== 'blocked') {
       report.decision = 'continue'
@@ -371,7 +390,9 @@ async function review(
       report.repair ? 'Engineering' : undefined,
     )
     const vote = report.vote === 'tie' ? null : report.vote === 'A' ? order[0] : order[1]
-    const reason = `A = candidate ${order[0] + 1}, B = candidate ${order[1] + 1}. Vote ${report.vote}. ${report.reason}`
+    const reason = single
+      ? 'Reviewed correction to version ' + (order[0] + 1) + '. ' + report.reason
+      : `A = candidate ${order[0] + 1}, B = candidate ${order[1] + 1}. Vote ${report.vote}. ${report.reason}`
     return {
       vote,
       reason,
@@ -556,7 +577,14 @@ export async function runCandidates(options: CandidateOptions): Promise<Candidat
   const escalated = [correctionProgress(), correctionProgress()]
   const progressing = [correctionProgress(), correctionProgress()]
   const stalled = new Set<Candidate>()
-  let builders: readonly Candidate[] = candidates
+  const target = options.repairTarget
+  if (
+    target !== undefined &&
+    (mode !== 'split' || !options.correctingReview || !options.seed || !candidates.includes(target))
+  )
+    throw Error('A focused correction needs a selected patch.')
+  const active: readonly Candidate[] = target === undefined ? candidates : [target]
+  let builders: readonly Candidate[] = active
   try {
     phase = candidateTransition(phase, 'start')
     for (; ; round++) {
@@ -646,7 +674,9 @@ export async function runCandidates(options: CandidateOptions): Promise<Candidat
       }
       phase = candidateTransition(phase, 'built')
       notes.push(
-        `Round ${round}. Patch bytes measured by git diff --cached --full-index --binary. Candidate 1: ${Buffer.byteLength(patches[0])}. Candidate 2: ${Buffer.byteLength(patches[1])}.`,
+        target !== undefined
+          ? 'Correction to version ' + (target + 1) + ' · round ' + round
+          : `Round ${round}. Patch bytes measured by git diff --cached --full-index --binary. Candidate 1: ${Buffer.byteLength(patches[0])}. Candidate 2: ${Buffer.byteLength(patches[1])}.`,
       )
       const votes: (Candidate | null)[] = []
       const first = randomInt(2) as Candidate
@@ -662,7 +692,7 @@ export async function runCandidates(options: CandidateOptions): Promise<Candidat
       const saveFindings = () => {
         // A partial comparison cannot retire earlier repair obligations.
         const complete = candidates.every((slot) => reviews[slot] && !reviews[slot].blocked)
-        for (const id of candidates) {
+        for (const id of active) {
           const findings = findingsFor(id)
           const outstanding = complete
             ? []
@@ -720,13 +750,13 @@ export async function runCandidates(options: CandidateOptions): Promise<Candidat
                 log.requiredCases[id] = new Set(journal.requiredCases[id])
               isolated.reportFor?.(2 + index)?.(
                 'retry',
-                'The review changed a copy. I’m repeating both checks in fresh copies.',
+                'The review changed a copy. I’m repeating verification in fresh copies.',
               )
               result = await inspect({
                 ...isolated,
                 task:
                   isolated.task +
-                  '\nClean review recovery. A previous review changed a trial. Use shell inspection only. Run both required commands again in these new copies. Send defects to engineering without editing files.',
+                  '\nClean review recovery. A previous review changed a trial. Use shell inspection only. Run each required command again in a fresh copy. Send defects to engineering without editing files.',
               })
             }
             reviews[index] = result
@@ -743,14 +773,14 @@ export async function runCandidates(options: CandidateOptions): Promise<Candidat
       failures = current.filter((check) => check.exitCode !== 0 || check.regression !== undefined)
       const blocked = reviews.find((r) => r.blocked)
       const previous = feedback.slice()
-      for (const id of candidates) {
+      for (const id of active) {
         feedback[id] = findingsFor(id)
       }
       if (blocked) notes.push('Blocked: ' + blocked.finding)
       const eligible: Candidate[] = []
       const corrections: Candidate[] = []
       const reconsider = new Set<Candidate>()
-      for (const id of candidates) {
+      for (const id of active) {
         if (blocked || stalled.has(id)) continue
         const failed = failures.filter((check) => check.candidate === id)
         if (!failed.length && !feedback[id].length) {

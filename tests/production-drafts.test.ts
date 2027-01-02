@@ -226,6 +226,7 @@ test('stale commit, decisions, brief, replay obligations and assignment identiti
 test('a repair retry keeps the selected baseline, named cases and prior browser rechecks until fresh evidence exists', async () => {
   const { ticket, state } = fixture()
   const repair = {
+    target: 0 as const,
     seed: 'selected candidate',
     finding: 'Save lost work.',
     requiredCases: ['original failure'],
@@ -242,6 +243,10 @@ test('a repair retry keeps the selected baseline, named cases and prior browser 
   }
   interrupt(state, ticket, 'fail', 'Interrupted repair')
   const stale = reload(state)
+  const switched = reload(state)
+  switched.tickets[0].drafts!.repair!.target = 1
+  retry(switched)
+  assert.equal(switched.tickets[0].drafts, undefined)
   stale.tickets[0].drafts!.repair!.rechecks = []
   retry(stale)
   assert.equal(stale.tickets[0].drafts, undefined)
@@ -252,6 +257,7 @@ test('a repair retry keeps the selected baseline, named cases and prior browser 
     execution(async (options) => {
       assert.deepEqual(options.drafts, [copy, undefined])
       assert.deepEqual(options.requiredCases, repair.requiredCases)
+      assert.equal(options.repairTarget, 0)
       assert.equal(options.seed, repair.seed)
       assert.match(options.task, /Save lost work/)
       return { ...winner(''), verdict: 'blocked', winner: null, assessment: 'Still blocked' }

@@ -230,6 +230,7 @@ export type TicketDrafts = {
   scope: string
   copies: [TrialDraft | undefined, TrialDraft | undefined]
   repair?: {
+    target?: 0 | 1
     seed: string
     finding: string
     requiredCases: string[]

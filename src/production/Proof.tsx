@@ -302,6 +302,10 @@ function Proof({
   ticket?: Ticket
 }) {
   const winner = result.winner
+  const focused =
+    winner !== null &&
+    result.evidence.length > 0 &&
+    result.evidence.every((check) => check.candidate === winner)
   const identical = sharedPatch(result)
   return (
     <div className="proof-comparison">
@@ -325,9 +329,11 @@ function Proof({
           ) : (
             <>
               <Check />
-              {result.unanimous
-                ? 'Both reviewers chose ' + (winner === 0 ? 'A' : 'B')
-                : 'Candidate ' + (winner === 0 ? 'A' : 'B') + ' won'}
+              {focused
+                ? 'Reviewed correction · version ' + (winner + 1)
+                : result.unanimous
+                  ? 'Both reviewers chose ' + (winner === 0 ? 'A' : 'B')
+                  : 'Candidate ' + (winner === 0 ? 'A' : 'B') + ' won'}
             </>
           )}
         </span>
@@ -335,7 +341,7 @@ function Proof({
       {ticket && <TimingTable result={result} ticket={ticket} title={title} />}
       <div className="proof-files">
         {result.patch && (
-          <Disclosure icon={FileDiff} label="Winning patch">
+          <Disclosure icon={FileDiff} label={focused ? 'Reviewed patch' : 'Winning patch'}>
             <pre>{result.patch}</pre>
           </Disclosure>
         )}

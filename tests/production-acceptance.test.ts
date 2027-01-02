@@ -333,6 +333,8 @@ test('a product counterexample blocks even a positive manager assessment and bot
   assert.equal(ticket.phase, 'failed')
   assert.equal(ticket.productReview?.verdict, 'failed')
   assert.equal(ticket.attempts?.[0].stage, 'Product review')
+  const selected = ticket.attempts?.[0].candidate
+  assert.ok(selected === 0 || selected === 1)
   const log = ticket.worklog!
   const handoff = log.findIndex((row) => row.kind === 'handoff' && row.to === 'Engineering')
   assert.ok(handoff > 0)
@@ -345,7 +347,7 @@ test('a product counterexample blocks even a positive manager assessment and bot
       .filter((row) => row.kind === 'started' && row.text.startsWith('Rechecking'))
       .map((row) => row.text)
       .sort(),
-    ['Rechecking the reported issue in version 1.', 'Rechecking the reported issue in version 2.'],
+    ['Rechecking the reported issue in version ' + (selected + 1) + '.'],
   )
   assert.equal(n, 2)
   assert.equal(state.landing.queue.length, 0)
@@ -656,6 +658,15 @@ test('QA bundles related defects into one correction and revisits each before si
   await build()
   assert.equal(tasks.length, 2)
   assert.equal(ticket.phase, 'queued')
+  const checks = ticket.result!.evidence
+  assert.equal(checks.length, 3)
+  assert.equal(checks.filter((c) => c.role === 'builder').length, 1)
+  assert.equal(new Set(checks.filter((c) => c.role === 'reviewer').map((c) => c.model)).size, 2)
+  assert.ok(checks.every((c) => c.candidate === ticket.attempts?.[0].candidate))
+  assert.equal(eligibleForApproval(state, ticket), true)
+  const removed = checks.pop()!
+  assert.equal(eligibleForApproval(state, ticket), false)
+  checks.push(removed)
   assert.equal(ticket.attempts?.length, 1)
   assert.deepEqual(ticket.attempts[0].cases, [
     'Cancel loses the edited amount.',
@@ -667,4 +678,22 @@ test('QA bundles related defects into one correction and revisits each before si
   assert.ok(
     ticket.worklog?.some((row) => row.kind === 'handoff' && row.text.includes('3 related cases')),
   )
+})
+
+test('a correction to version 1 stays with its original builder and requires both reviewers', async (t) => {
+  const { ticket, state, build } = fixture(t)
+  ticket.models = ['two', 'one', 'three', 'four']
+  ticket.claim = 'Related cases fixture'
+  await build()
+  assert.equal(ticket.phase, 'queued')
+  assert.equal(ticket.attempts?.[0].candidate, 0)
+  assert.equal(ticket.result?.winner, 0)
+  const evidence = ticket.result!.evidence
+  assert.deepEqual(evidence.map((c) => c.model).sort(), ['four', 'three', 'two'])
+  assert.ok(evidence.every((c) => c.candidate === 0))
+  assert.equal(eligibleForApproval(state, ticket), true)
+  for (const reviewer of evidence.filter((c) => c.role === 'reviewer')) {
+    ticket.result!.evidence = evidence.filter((c) => c !== reviewer)
+    assert.equal(eligibleForApproval(state, ticket), false)
+  }
 })

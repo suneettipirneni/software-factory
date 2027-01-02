@@ -221,11 +221,13 @@ createInterface({ input: process.stdin }).on('line', (line) => {
     if (prompt.includes('Use numeric literals.') || prompt.includes('The answer is now 42.'))
       process.exit(1)
     suite('A')
-    suite('B')
+    const single = prompt.startsWith('Review the corrected anonymous patch')
+    if (single && require('node:fs').existsSync('B')) throw Error('Unexpected peer copy')
+    if (!single) suite('B')
     const direct = readFileSync('A/answer.cjs', 'utf8').includes('42')
     text = JSON.stringify({
       decision: 'pass',
-      vote: prompt.includes('Split QA fixture') ? 'A' : direct ? 'A' : 'B',
+      vote: single || prompt.includes('Split QA fixture') ? 'A' : direct ? 'A' : 'B',
       reason: 'Use the literal value.',
     })
     if (prompt.includes('Runner limit fixture')) {
