@@ -11,6 +11,7 @@ export function earlierContext(
   included: Set<number>,
   query: string,
   member: string,
+  priority?: number,
 ) {
   const terms = words(query)
   const counts = new Map<string, number>()
@@ -26,6 +27,9 @@ export function earlierContext(
       for (const token of tokens)
         if (terms.has(token)) score += Math.log((1 + docs.length) / (1 + counts.get(token)!))
       if (row.to === member) score += 3
+      // Reserve room for a direct request the worker missed, including its
+      // later replies. Other older messages still compete on topical relevance.
+      if (row.seq === priority) return [{ row, score: Number.MAX_SAFE_INTEGER }]
       if (score <= 0) return []
       return [{ row, score: score / Math.sqrt(tokens.size || 1) }]
     })

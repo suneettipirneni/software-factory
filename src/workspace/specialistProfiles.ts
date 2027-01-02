@@ -121,7 +121,7 @@ export const specialistProfiles: Specialist[] = [
     id: 'build-full',
     role: 'Builder',
     jobTitle: 'Full-stack engineer',
-    expertise: ['Next.js', 'GraphQL', 'End-to-end features'],
+    expertise: ['Next.js', 'GraphQL', 'API development', 'End-to-end features'],
     body: 'Deliver a complete feature across the client, API and persistence layer. Keep data contracts consistent. Verify the visible result, reload behavior and recovery after a failed request.',
   },
   {

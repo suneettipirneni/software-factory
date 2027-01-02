@@ -61,7 +61,14 @@ export function RoomTools({
       {!direct && roster.length > 0 && (
         <Popover>
           <PopoverTrigger asChild>
-            <Button variant="ghost" size="xs" title="Project members" aria-label="Project members">
+            <Button
+              variant="ghost"
+              size="xs"
+              title="Project members"
+              aria-label={
+                roster.length + (roster.length === 1 ? ' project member' : ' project members')
+              }
+            >
               <span className="room-stack">
                 {roster.slice(0, 3).map((a) => (
                   <Portrait key={a.id} name={agentRole(a)} />

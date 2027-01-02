@@ -275,6 +275,62 @@ test('builders can catch up during a turn without exposing live notes to blind r
   assert.deepEqual(room.read!('first').messages, [])
 })
 
+test('a returning worker sees a buried direct question, its correction and the full intervening history', () => {
+  const ticket = issue()
+  const stop = new AbortController()
+  const post = reporter(ticket, stop.signal, 'Build', lead, 'Lead')
+  post('finding', '@Maya can you confirm the currency?')
+  client(ticket, tester).say('TEAM REPLY ticket-one/1: Euros only.')
+  for (let i = 1; i <= 17; i++) post('finding', 'Observation ' + i)
+  const worker = workConversation(ticket, stop.signal, 'Build', engineer)!
+  assert.match(worker.prompt, /confirm the currency.*Euros only/s)
+  assert.doesNotMatch(worker.prompt, /Observation 6\b/)
+  assert.match(JSON.stringify(worker.read!('older', 'earlier')), /Observation 6\b/)
+  const other = workConversation(ticket, stop.signal, 'Build', tester)!
+  assert.doesNotMatch(other.prompt, /confirm the currency/)
+})
+
+test('a direct ping behind a burst arrives on the read it triggered without skipping or repeating other messages', () => {
+  const ticket = issue()
+  const stop = new AbortController()
+  const maya = workConversation(ticket, stop.signal, 'Build', engineer)!
+  const jamie = workConversation(ticket, stop.signal, 'Build', tester)!
+  const post = reporter(ticket, stop.signal, 'Build', lead, 'Lead')
+  for (let i = 1; i <= 12; i++) post('finding', 'Observation ' + i)
+  assert.equal(maya.notify!(), 'general')
+  post('handoff', 'Check the revised flow.', 'Maya')
+  assert.equal(maya.notify!(), 'direct')
+  const first = maya.read!('first')
+  assert.equal(first.messages.at(-1)?.message, 'Check the revised flow.')
+  assert.equal(first.messages.length, 8)
+  assert.equal(first.more, true)
+  assert.deepEqual(maya.read!('first'), first)
+  assert.equal(jamie.read!('first').messages.at(-1)?.message, 'Observation 8')
+  post('finding', '@Maya the form has changed again.')
+  assert.equal(maya.notify!(), 'direct')
+  const last = maya.read!('last')
+  assert.deepEqual(
+    last.messages.map((m) => m.message),
+    [
+      'Observation 8',
+      'Observation 9',
+      'Observation 10',
+      'Observation 11',
+      'Observation 12',
+      '@Maya the form has changed again.',
+    ],
+  )
+  assert.equal(last.more, false)
+  assert.deepEqual(maya.read!('empty').messages, [])
+
+  // A worker can also check in before the next shell-tool notification.
+  for (let i = 1; i <= 9; i++) post('finding', 'New observation ' + i)
+  post('finding', '@Maya what changed?')
+  assert.equal(maya.read!('proactive').messages.at(-1)?.message, '@Maya what changed?')
+  assert.equal(maya.notify!(), false)
+  assert.equal(maya.read!('rest').messages.length, 2)
+})
+
 test('each teammate drains bursts independently and a replay cannot consume the next page', () => {
   const ticket = issue()
   const stop = new AbortController()

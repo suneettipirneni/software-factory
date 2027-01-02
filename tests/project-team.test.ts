@@ -227,6 +227,16 @@ test('only detected previews follow a refreshed stack until the operator edits',
   assert.equal(planTransition(planTransition(edited, generate), refresh).brief, 'My requirements')
 })
 
+test('API development outranks native integration in a desktop checkout', () => {
+  const brief = 'A backend API for reservations and payments with no mobile app.'
+  const team = staffProject(openLibrary(), brief, ['Electron', 'desktop', 'React', 'TypeScript'])
+  assert.deepEqual(
+    team.builders.map((person) => person.jobTitle),
+    ['Backend engineer', 'Full-stack engineer'],
+  )
+  assert.ok(team.reviewers.some((person) => person.jobTitle === 'API tester'))
+})
+
 test('out-of-scope specialties do not outrank project requirements or hide reported failures', () => {
   const rows = openLibrary()
   const choose = (brief: string) => staffProject(rows, brief, ['iOS', 'Android', 'React Native'])

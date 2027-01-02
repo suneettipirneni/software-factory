@@ -51,6 +51,9 @@ export function changeStaffing(
   return { included, excluded }
 }
 
+// Connectives in labels like “End-to-end features” aren't technical skills.
+const connectives = new Set(['a', 'an', 'and', 'for', 'in', 'of', 'on', 'the', 'to', 'with'])
+
 // Interpret only explicit lists of out-of-scope work. Keep the original brief
 // intact for the team. A bug report like “no payments appear” still needs QA.
 const omittedWork =
@@ -178,12 +181,19 @@ export function staffProject(
       for (const keyword of new Set(
         member.expertise
           // React Native alone is not evidence of React web experience.
-          .map((label) => label.replace(/\breact native\b/gi, 'mobile'))
+          .map((label) =>
+            label
+              .replace(/\breact native\b/gi, 'mobile')
+              // Native integration and API integration need different skills.
+              .replace(/^native integration$/i, 'desktop'),
+          )
           .join(' ')
           .toLowerCase()
           .match(/[a-z0-9]+/g) ?? [],
       )) {
-        if (goal.has(keyword)) score += 4
+        if (connectives.has(keyword)) continue
+        // A named skill should outweigh incidental matches in the checkout stack.
+        if (goal.has(keyword)) score += explicit.has(keyword) ? 6 : 4
         if (tech.has(keyword)) score++
       }
       const continuity = member.role === 'Builder' && priorBuilders?.get(member.id) === member.name

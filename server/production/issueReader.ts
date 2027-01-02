@@ -24,6 +24,16 @@ export function issueReader(
   let before = 0
   const empty = { messages: [], more: false }
   const included = new Set<number>()
+  let missedRequest: number | undefined
+  const deliveredAhead = new Set<number>()
+  function addressed(row: WorkUpdate, parents: Map<WorkUpdate, WorkUpdate>) {
+    return (
+      row.agent !== member &&
+      (row.kind === 'finding' || row.kind === 'handoff' || row.kind === 'reply') &&
+      (parents.get(row)?.agent === member ||
+        (crew && workAudience(crew, row).some((person) => person.id === member)))
+    )
+  }
   function page(direction: 'initial' | 'new' | 'earlier') {
     const earlier = direction === 'earlier'
     if (!active() || (earlier && (blind || !before))) return empty
@@ -40,7 +50,9 @@ export function issueReader(
         direction === 'initial' ||
         (earlier
           ? row.seq < before
-          : row.seq > through && (row.agent !== member || isRoomReply(row)))
+          : row.seq > through &&
+            !deliveredAhead.has(row.seq) &&
+            (row.agent !== member || isRoomReply(row)))
       )
         updates.push(row)
     }
@@ -52,7 +64,18 @@ export function issueReader(
       const target = updates.find((r) => r.seq === focus)
       if (target && !batch.includes(target)) batch.unshift(target)
     }
-    if (!earlier) through = (more ? batch : rows).at(-1)?.seq ?? through
+    if (!earlier) {
+      // A direct notification should deliver its question on the next read.
+      // Reserve one slot, advancing the ordered cursor only through the prefix.
+      const direct = more && !blind && updates.findLast((row) => addressed(row, parents))
+      if (direct && !batch.includes(direct)) {
+        batch.pop()
+        through = batch.at(-1)!.seq
+        batch.push(direct)
+        deliveredAhead.add(direct.seq)
+      } else through = (more ? batch : rows).at(-1)?.seq ?? through
+      for (const seq of deliveredAhead) if (seq <= through) deliveredAhead.delete(seq)
+    }
     // History moves backwards independently of the unread cursor. Do not
     // expose even the existence of peer messages to blind reviewers.
     if (direction !== 'new' && !blind) before = batch[0]?.seq ?? 0
@@ -87,6 +110,18 @@ export function issueReader(
       }
     })
     for (const post of human) messages.push({ ...post, responses: undefined })
+    if (direction === 'initial' && hasEarlier && !blind && crew) {
+      const answered = new Set<number>()
+      for (let i = updates.length - 1; i >= 0; i--) {
+        const row = updates[i]
+        if (row.agent === member && row.kind === 'reply' && row.replyTo !== undefined)
+          answered.add(row.replyTo)
+        if (!included.has(row.seq) && !answered.has(row.seq) && addressed(row, parents)) {
+          missedRequest = row.seq
+          break
+        }
+      }
+    }
     if (direction !== 'initial' && pageIds.size) onRead?.(pageIds)
     return { messages, more, ...(hasEarlier && { hasEarlier: true }) }
   }
@@ -119,6 +154,7 @@ export function issueReader(
     for (let i = rows.length - 1; i >= 0; i--) {
       const row = rows[i]
       if (row.seq <= after) break
+      if (deliveredAhead.has(row.seq)) continue
       if (row.agent === member) {
         if (isRoomReply(row) && messages.has(row.seq)) general = true
         continue
@@ -126,10 +162,7 @@ export function issueReader(
       // Do not wake a worker for ambient chatter or acknowledgement chains.
       if (row.kind !== 'finding' && row.kind !== 'handoff' && row.kind !== 'reply') continue
       if (!messages.has(row.seq)) continue
-      if (
-        parents.get(row)?.agent === member ||
-        (crew && workAudience(crew, row).some((person) => person.id === member))
-      ) {
+      if (addressed(row, parents)) {
         notice = 'direct'
         return notice
       }
@@ -139,5 +172,5 @@ export function issueReader(
     notice = 'general'
     return notice
   }
-  return { initial, read, offered, notify, included }
+  return { initial, read, offered, notify, included, missedRequest }
 }

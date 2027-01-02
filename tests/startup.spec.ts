@@ -87,7 +87,14 @@ test('chat favorites stay unique and workspace search opens channels and people'
   await page.getByRole('button', { name: 'Messages', exact: true }).click()
   const member = sidebar.locator('[data-profile-id]').first()
   const name = (await member.getAttribute('title'))!.slice('Message '.length)
-  await page.getByTitle('Project members').click()
+  const members = page.getByTitle('Project members')
+  await expect(members).toBeVisible()
+  const count = Number(await members.innerText())
+  await expect(members).toHaveAccessibleName(
+    count + (count === 1 ? ' project member' : ' project members'),
+  )
+  await members.click()
+  await expect(page.locator('.room-members .room-member')).toHaveCount(count)
   await expect(
     page
       .getByRole('button', { name: 'View profile for ' + name, exact: true })
