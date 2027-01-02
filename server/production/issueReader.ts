@@ -1,3 +1,4 @@
+import { isRoomReply } from './roomEvents.ts'
 import { roomAudience } from './roomAudience.ts'
 import { issueExchanges } from '../../shared/production/issueExchanges.ts'
 import type { WorkUpdate } from '../../shared/production/contracts.ts'
@@ -16,6 +17,7 @@ export function issueReader(
   mailbox?: ReturnType<typeof import('./issuePeople.ts').operatorMailbox>,
   focus?: number,
   crew?: import('../../shared/production/staffing.ts').Crew,
+  onRead?: (ids: Set<number>) => void,
 ) {
   const offered = new Map<string, WorkUpdate>()
   let through = 0
@@ -32,11 +34,13 @@ export function issueReader(
     for (const row of rows) {
       if (!visible.has(row.seq) && !parents.has(row)) continue
       if (blind && (row.replyTo !== undefined || row.agent !== lead || !row.baselineNote)) continue
-      // Include the worker's prior notes on entry, but never echo its own
-      // live messages as new work or offer them as reply targets.
+      // A separate public reader can speak for this teammate mid-turn.
+      // Include that context without echoing messages sent by the worker.
       if (
         direction === 'initial' ||
-        (earlier ? row.seq < before : row.agent !== member && row.seq > through)
+        (earlier
+          ? row.seq < before
+          : row.seq > through && (row.agent !== member || isRoomReply(row)))
       )
         updates.push(row)
     }
@@ -54,12 +58,11 @@ export function issueReader(
     if (direction !== 'new' && !blind) before = batch[0]?.seq ?? 0
     const hasEarlier = before > 0 && [...visible.keys()].some((seq) => seq < before)
     for (const [key, parent] of offered) if (!visible.has(parent.seq)) offered.delete(key)
+    const pageIds = direction === 'initial' ? included : new Set<number>()
     const grouped = new Map<number, WorkUpdate[]>()
     for (const update of batch) {
-      if (direction === 'initial') {
-        included.add(update.seq)
-        if (update.replyTo !== undefined) included.add(update.replyTo)
-      }
+      pageIds.add(update.seq)
+      if (update.replyTo !== undefined) pageIds.add(update.replyTo)
       const id = update.replyTo ?? update.seq
       let group = grouped.get(id)
       if (!group) grouped.set(id, (group = []))
@@ -84,6 +87,7 @@ export function issueReader(
       }
     })
     for (const post of human) messages.push({ ...post, responses: undefined })
+    if (direction !== 'initial' && pageIds.size) onRead?.(pageIds)
     return { messages, more, ...(hasEarlier && { hasEarlier: true }) }
   }
   const initial = page('initial')
@@ -115,7 +119,10 @@ export function issueReader(
     for (let i = rows.length - 1; i >= 0; i--) {
       const row = rows[i]
       if (row.seq <= after) break
-      if (row.agent === member) continue
+      if (row.agent === member) {
+        if (isRoomReply(row) && messages.has(row.seq)) general = true
+        continue
+      }
       // Do not wake a worker for ambient chatter or acknowledgement chains.
       if (row.kind !== 'finding' && row.kind !== 'handoff' && row.kind !== 'reply') continue
       if (!messages.has(row.seq)) continue

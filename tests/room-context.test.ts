@@ -522,3 +522,46 @@ test('searching for an older question includes its short answer', () => {
     [1, 2],
   )
 })
+
+test('a builder catches up on public replies in their name without echoing their own tool calls', async () => {
+  const { ticket, room, stop } = setup(async (raw) => {
+    const target = JSON.parse(raw).newTargets[0]
+    return {
+      target,
+      message: target === 'a/1' ? 'Check focus after retry.' : 'Can we also cover the full list?',
+    }
+  })
+  const worker = workConversation(ticket, stop.signal, 'Build', ticket.crew!.builders[0])!
+  const lead = reporter(ticket, stop.signal, 'Build', ticket.crew!.lead, 'Lead')
+  lead('handoff', 'Fix stale feedback.', 'Mira')
+  assert.equal(worker.read!('before').messages.length, 1)
+  await room.drain()
+  assert.equal(worker.notify!(), 'general')
+  const reply = worker.read!('after').messages[0].responses![0]
+  assert.deepEqual(room.snapshot().history![0].workerContext, [{ name: 'Mira', via: 'tool' }])
+  assert.equal(reply.from, 'Mira')
+  assert.equal(reply.message, 'Check focus after retry.')
+  assert.equal(reply.target, undefined)
+  assert.deepEqual(worker.chat!('self', { to: 'a/2', message: '👍' }), { sent: false })
+  await room.drain()
+  assert.equal(worker.notify!(), 'direct')
+  const question = worker.read!('question').messages[0]
+  assert.equal(question.message, reply.message)
+  assert.equal(question.responses![0].target, 'a/3')
+  assert.deepEqual(
+    worker.chat!('answer', { to: 'a/3', message: 'I reproduced it with 30 drafts.' }),
+    { sent: true },
+  )
+  assert.equal(worker.notify!(), false)
+  assert.deepEqual(worker.read!('done').messages, [])
+  const resumed = workConversation(ticket, stop.signal, 'Build', ticket.crew!.builders[0])!
+  assert.match(resumed.prompt, /Check focus after retry/)
+  assert.deepEqual(room.snapshot().history![0].workerContext, [
+    { name: 'Mira', via: 'tool' },
+    { name: 'Mira', via: 'prompt' },
+  ])
+  workConversation(ticket, stop.signal, 'Build', ticket.crew!.lead, true)
+  assert.equal(room.snapshot().history![0].workerContext?.length, 2)
+  assert.deepEqual(resumed.read!('fresh').messages, [])
+  room.close()
+})

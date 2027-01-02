@@ -137,3 +137,21 @@ test('public defects use only the affected version and never replace the indepen
     assert.match(repairHeadline('Both save.', ['A'], [1, 0], { A }), /^Version 2 needs a fix/)
   }
 })
+
+test('a full channel keeps the latest review boundary and retires repeated status before discussion', () => {
+  const { ticket, report } = fixture()
+  report('finding', 'Reopen the draft before the deletion has synced.')
+  report('started', 'Comparing both copies independently.')
+  report('passed', 'Tests passed')
+  report('failed', 'The draft disappeared.')
+  report('started', 'Comparing both copies independently.')
+  report('passed', 'Tests passed')
+  report('failed', 'The draft disappeared.')
+  for (let i = 0; i < 155; i++) report('finding', 'Observation ' + i)
+  assert.equal(ticket.worklog!.length, 160)
+  assert.deepEqual(
+    ticket.worklog!.slice(0, 5).map((row) => row.seq),
+    [1, 4, 5, 6, 7],
+  )
+  assert.equal(ticket.worklog!.at(-1)?.seq, 162)
+})

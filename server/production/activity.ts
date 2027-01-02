@@ -99,6 +99,23 @@ function append(rows: WorkUpdate[], entry: WorkUpdate, notify = true) {
     rows.splice(tool, 1)
     return true
   }
+  // Prefer a discussion over repeated status chatter on long repairs.
+  // Keep the newest occurrence per worker, stage and check. In particular,
+  // QA uses the most recent start to delimit its own review. Proof lives
+  // outside this display log, and failures are never treated as repeats.
+  const statuses = new Set<string>()
+  let redundant = -1
+  for (let i = rows.length - 1; i >= 0; i--) {
+    const row = rows[i]
+    if (row.kind !== 'started' && row.kind !== 'passed') continue
+    const key = JSON.stringify([row.agent, row.stage, row.kind, row.text])
+    if (statuses.has(key)) redundant = i
+    statuses.add(key)
+  }
+  if (redundant !== -1) {
+    rows.splice(redundant, 1)
+    return true
+  }
   // Evict a whole old conversation, never the branch being answered.
   const ancestors = new Set<number>()
   let cursor = entry.replyTo
@@ -293,6 +310,19 @@ export function workConversation(
     ticket.id === scope &&
     ticket.boardIssue === issue
   const mailbox = people && !blind ? operatorMailbox(member.id, people, publicText) : undefined
+  // This records inclusion in public work context, never comprehension,
+  // completion or permission. Private comparison turns have no receipts.
+  const workerName = member.name
+  function recordContext(ids: Set<number>, via: 'prompt' | 'tool') {
+    if (blind || !active()) return
+    for (const trace of ticket.channelActivity?.history ?? []) {
+      if (trace.outcome !== 'reply' || trace.response === undefined || !ids.has(trace.response))
+        continue
+      const recipients = (trace.workerContext ??= [])
+      if (recipients.length < 16 && !recipients.some((r) => r.name === workerName && r.via === via))
+        recipients.push({ name: workerName, via })
+    }
+  }
   const { initial, read, offered, notify, included } = issueReader(
     rows,
     scope,
@@ -303,6 +333,7 @@ export function workConversation(
     mailbox,
     undefined,
     ticket.crew,
+    (ids) => recordContext(ids, 'tool'),
   )
   if (blind && !initial.messages.length) return
   const older = blind
@@ -339,6 +370,7 @@ export function workConversation(
   ]
     .filter(Boolean)
     .join('\n')
+  recordContext(new Set([...included, ...older.map((row) => row.seq)]), 'prompt')
   function post(key: string, kind: ExchangeKind, body: string, format = (text: string) => text) {
     if (!active() || !member || /[\r\n]/.test(body)) return
     const parent = offered.get(key)

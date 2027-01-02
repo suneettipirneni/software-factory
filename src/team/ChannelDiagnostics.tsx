@@ -135,6 +135,22 @@ function ReadRow({
             />
           )}
         </ul>
+        {response?.text && !!read.workerContext?.length && (
+          <div className="grid gap-1 text-xs text-muted-foreground wrap-anywhere">
+            <span className="font-medium text-foreground">Reply included in work context</span>
+            {(['prompt', 'tool'] as const).map((via) => {
+              const names = read.workerContext
+                ?.filter((entry) => entry.via === via)
+                .map((entry) => entry.name)
+              return names?.length ? (
+                <span key={via}>
+                  {names.join(', ')} ·{' '}
+                  {via === 'prompt' ? 'Starting brief' : 'Chat update during work'}
+                </span>
+              ) : null
+            })}
+          </div>
+        )}
         {!!(context.length + earlier.length) && (
           <Collapsible>
             <CollapsibleTrigger asChild>

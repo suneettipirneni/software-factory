@@ -1,7 +1,7 @@
 import { roomAudience } from './roomAudience.ts'
 import { directTurn } from './directTurn.ts'
 import { publicConversation, publicText } from './activity.ts'
-import { subscribe } from './roomEvents.ts'
+import { recordRoomReply, subscribe } from './roomEvents.ts'
 import type { RoomDecision } from './roomDecision.ts'
 import { earlierContext } from './roomHistory.ts'
 import type {
@@ -254,7 +254,7 @@ export function roomContext(
         }
         if (!read.deliver(choice.message))
           return finish('stale', 'Conversation changed or already answered')
-        trace.response = rows.at(-1)?.seq
+        trace.response = recordRoomReply(rows.at(-1)!)
         return finish(isReactionEmoji(choice.message) ? 'reaction' : 'reply')
       }
       const qa = crew.reviewers.some((m) => m.id === source?.agent)
@@ -351,7 +351,7 @@ export function roomContext(
         return finish('stale', 'Team changed, duplicate or unsafe response')
       }
       if (room.answer(choice.target, choice.message)) {
-        trace.response = rows.at(-1)?.seq
+        trace.response = recordRoomReply(rows.at(-1)!)
         finish(isReactionEmoji(choice.message) ? 'reaction' : 'reply')
       } else finish('stale', 'Original changed or already answered')
     } catch {
