@@ -258,6 +258,8 @@ export async function execute(state: ProductionState, assignment: Assignment, ru
     let currentRound = ''
     function correctionProgress() {
       const names = ticket.turn?.participants?.map((person) => person.name).join(' + ')
+      if (ticket.turn?.rechecking)
+        return ['Verifying submission', names].filter(Boolean).join(' · ')
       const stage = ticket.turn?.kind === 'review' ? 'Independent review' : 'Fixing review findings'
       return [
         'Correction ' + correction,
@@ -354,11 +356,12 @@ export async function execute(state: ProductionState, assignment: Assignment, ru
         budget: ticket.budget,
         prototype: selectedObservation(ticket),
         mode,
-        onStage(kind, slots) {
+        onStage(kind, slots, rechecking) {
           check()
           if (!ticket.crew) return
           const completedPeer = ticket.turn?.kind === kind && pendingSlots > slots.length
-          if (!completedPeer) assignStage()
+          const rebuilding = ticket.turn?.kind === kind && ticket.turn.rechecking && !rechecking
+          if (!completedPeer && !rebuilding) assignStage()
           const roster = stageCrew ?? ticket.crew
           const pair = kind === 'building' ? roster.builders : roster.reviewers
           pendingSlots = slots.length
@@ -369,17 +372,18 @@ export async function execute(state: ProductionState, assignment: Assignment, ru
             kind,
             agents: participants.map((p) => p.id),
             participants,
-            ...(correction ? { correction } : {}),
+            ...(rechecking ? { rechecking: true } : correction ? { correction } : {}),
           }
           // Stage entry is saved with the progress note. Finishing one parallel
           // assignment changes presence without adding another chat message.
           if (completedPeer) {
-            if (correction && currentRound) ticket.progress = correctionProgress()
+            if ((correction || rechecking) && currentRound) ticket.progress = correctionProgress()
             run.changed?.()
           }
         },
         onProgress(message) {
-          if (!correction || !message.startsWith('Round ')) return progress(message)
+          if ((!correction && !ticket.turn?.rechecking) || !message.startsWith('Round '))
+            return progress(message)
           currentRound = message.split(' · ')[0]
           progress(correctionProgress())
         },

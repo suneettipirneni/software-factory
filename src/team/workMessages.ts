@@ -8,6 +8,7 @@ import type { TeamPost } from '../../shared/contracts.ts'
 export function workPhase({ phase, turn }: Pick<Ticket, 'phase' | 'turn'>) {
   const fallback = phase === 'researching' ? 'Research' : 'Build'
   if (!turn) return fallback
+  if (turn.kind === 'building' && turn.rechecking) return 'Verifying submission'
   const stage = {
     baseline: 'Checking the project',
     building: fallback,

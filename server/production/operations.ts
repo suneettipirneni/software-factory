@@ -137,10 +137,11 @@ function recoverSubmission(ticket: Ticket) {
   saved.repair = {
     seed: patch,
     target: candidate,
-    finding: acceptance.summary,
-    requiredCases: copy.requiredCases,
+    // Keep an infrastructure gap out of the engineering defect brief.
+    finding: '',
+    requiredCases: [...new Set([...(saved.repair?.requiredCases ?? []), ...copy.requiredCases])],
     rechecks: saved.repair?.rechecks ?? [],
-    failedChecks: [],
+    failedChecks: saved.repair?.failedChecks ?? [],
   }
   saved.copies[candidate] = { ...copy, submitted: true }
   saved.scope = draftScope(ticket, 'split', saved.repair, saved.copies)

@@ -946,12 +946,28 @@ test('resume rechecks submitted versions without rebuilding, discards changed ve
     },
   })
   assert.ok(drafts.every((d) => d?.submitted))
-  const result = await runCandidates({ ...options, drafts })
+  const stages = new Set<string>()
+  const result = await runCandidates({
+    ...options,
+    drafts,
+    onStage: (kind, _slots, rechecking) => {
+      stages.add(rechecking ? 'verification' : kind)
+    },
+  })
+  assert.deepEqual([...stages], ['verification', 'review'])
   assert.equal(result.reports?.filter((r) => r.text === 'Rechecked saved submission').length, 2)
   assert.equal(result.evidence.filter((e) => e.role === 'builder').length, 2)
   assert.equal(result.evidence.filter((e) => e.role === 'reviewer').length, 4)
   writeFileSync(options.binary + '.mutate', '')
-  const recovered = await runCandidates({ ...options, drafts })
+  stages.clear()
+  const recovered = await runCandidates({
+    ...options,
+    drafts,
+    onStage: (kind, _slots, rechecking) => {
+      stages.add(rechecking ? 'verification' : kind)
+    },
+  })
+  assert.deepEqual([...stages], ['verification', 'building', 'review'])
   assert.equal(
     recovered.reports?.some((r) => r.text === 'Rechecked saved submission'),
     false,

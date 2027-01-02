@@ -278,6 +278,7 @@ export type Ticket = Omit<z.infer<typeof intake>, 'type' | 'origin' | 'start'> &
     kind: 'baseline' | 'building' | 'review' | 'acceptance' | 'browser' | 'adversary'
     agents: string[]
     participants?: { id: string; name: string }[]
+    rechecking?: boolean
     correction?: number
   }
   pendingBrowser?: {

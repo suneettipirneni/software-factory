@@ -246,6 +246,10 @@ test('a public chat goal follows its exact board ticket, without rewriting the b
 test('the channel shows the current review and correction instead of a permanent Build label', () => {
   const phase = 'building'
   assert.equal(workPhase({ phase }), 'Build')
+  assert.equal(
+    workPhase({ phase, turn: { kind: 'building', agents: [], correction: 15, rechecking: true } }),
+    'Verifying submission',
+  )
   assert.equal(workPhase({ phase, turn: { kind: 'review', agents: [] } }), 'Independent review')
   assert.equal(
     workPhase({ phase, turn: { kind: 'building', agents: [], correction: 3 } }),

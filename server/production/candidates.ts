@@ -59,7 +59,7 @@ export type CandidateOptions = Trial & {
   requiredCases?: readonly string[]
   drafts?: [TrialDraft | undefined, TrialDraft | undefined]
   onDraft?: (candidate: Candidate, draft: TrialDraft) => void
-  onStage?: (kind: 'building' | 'review', slots: Candidate[]) => void
+  onStage?: (kind: 'building' | 'review', slots: Candidate[], rechecking?: boolean) => void
   onProgress?: (message: string) => void
 }
 
@@ -439,12 +439,22 @@ async function runStage(
   role: 'Builder' | 'Blind reviewer',
   slots: readonly Candidate[],
   journal: TrialJournal,
-  work: (slot: Candidate, isolated: CandidateOptions, log: TrialJournal) => Promise<void>,
+  work: (
+    slot: Candidate,
+    isolated: CandidateOptions,
+    log: TrialJournal,
+    rebuild: () => void,
+  ) => Promise<void>,
 ) {
   options.signal.throwIfAborted()
   const stage = role === 'Builder' ? 'building' : 'review'
   const pending = new Set(slots)
-  options.onStage?.(stage, [...pending])
+  let rechecking =
+    stage === 'building' &&
+    round === 1 &&
+    options.mode === 'split' &&
+    slots.every((i) => options.drafts?.[i]?.submitted && options.drafts[i]?.patch)
+  options.onStage?.(stage, [...pending], rechecking)
   const names = slots.map((slot) => role + ' ' + (slot + 1))
   options.onProgress?.(`Round ${round} · ${names.join(' + ')}`)
   options.signal.throwIfAborted()
@@ -464,9 +474,13 @@ async function runStage(
       ? await openTeamSpace()
       : undefined
   const tasks = slots.map(async (slot, i) => {
-    await work(slot, { ...options, signal, teamSpace }, logs[i])
+    await work(slot, { ...options, signal, teamSpace }, logs[i], () => {
+      if (!rechecking || signal.aborted) return
+      rechecking = false
+      options.onStage?.(stage, [...pending], false)
+    })
     pending.delete(slot)
-    if (pending.size && !signal.aborted) options.onStage?.(stage, [...pending])
+    if (pending.size && !signal.aborted) options.onStage?.(stage, [...pending], rechecking)
   })
   try {
     await Promise.all(tasks)
@@ -625,7 +639,7 @@ export async function runCandidates(options: CandidateOptions): Promise<Candidat
           'Builder',
           builders,
           journal,
-          async (candidate, isolated, log) => {
+          async (candidate, isolated, log, rebuild) => {
             const attempt = (input: CandidateOptions) =>
               build(
                 input,
@@ -646,6 +660,7 @@ export async function runCandidates(options: CandidateOptions): Promise<Candidat
                 break
               } catch (error) {
                 if (error instanceof ChangedSubmission && input.drafts) {
+                  rebuild()
                   // Never keep the changed tree or its test results. Start a
                   // normal build from the original patch in another checkout.
                   log.evidence.length = 0
