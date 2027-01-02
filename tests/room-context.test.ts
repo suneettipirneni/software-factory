@@ -908,3 +908,118 @@ test('a tester correcting a finding while composing supersedes the pending answe
   )
   assert.deepEqual(room.stats.pendingObservations, [])
 })
+
+test('a human question reaches the tester who published the relevant result despite newer engineering chatter', async () => {
+  const reads: {
+    teammate: { name: string }
+    newTargets: string[]
+    messages: unknown[]
+    earlier: unknown[]
+  }[] = []
+  const { ticket, room, posts, post, stop } = setup(async (raw) => {
+    const input = JSON.parse(raw)
+    reads.push(input)
+    return input.newTargets[0]?.startsWith('post/')
+      ? { target: input.newTargets[0], message: '👍' }
+      : { target: '', message: '' }
+  })
+  const tester = { id: 'qa', name: 'Uma', role: 'Tester' as const, expertise: ['Browser testing'] }
+  ticket.crew!.reviewers = [tester]
+  reporter(
+    ticket,
+    stop.signal,
+    'QA',
+    tester,
+    'Tester',
+  )('finding', 'The second window updated automatically after discarding the draft.')
+  await room.drain()
+  posts.push({
+    id: crypto.randomUUID(),
+    repo: 'local/p',
+    channel: 'iss-1',
+    author: 'You',
+    body: 'Did the second window update automatically or did it need a refresh?',
+    created: Date.now(),
+  })
+  room.human()
+  for (let i = 0; i < 10; i++) post('finding', 'Inventory quantity check ' + i)
+  await room.drain()
+  await room.drain()
+  assert.equal(reads.length, 2)
+  assert.equal(reads[1].teammate.name, 'Uma')
+  assert.deepEqual(reads[1].newTargets, ['post/' + posts[0].id])
+  assert.match(JSON.stringify(reads[1].earlier), /second window updated/)
+  assert.equal(ticket.worklog!.at(-1)?.humanReaction?.post, posts[0].id)
+  assert.equal(ticket.worklog!.at(-1)?.name, 'Uma')
+  assert.doesNotMatch(JSON.stringify(room.snapshot()), /second window|refresh/)
+  room.close()
+})
+
+test('public expertise can invite an independent reviewer without injecting chat into the private review', async () => {
+  const readers: string[] = []
+  const { ticket, room, posts, post, stop } = setup(async (raw) => {
+    const input = JSON.parse(raw)
+    readers.push(input.teammate.name)
+    return { target: '', message: '' }
+  })
+  const reviewer = {
+    id: 'r',
+    name: 'Mei',
+    role: 'Reviewer' as const,
+    expertise: ['Keyboard accessibility'],
+  }
+  ticket.crew!.reviewers = [reviewer]
+  ticket.turn = { kind: 'review', agents: ['r'] }
+  post('finding', 'The keyboard focus is now visible.')
+  await room.drain()
+  for (const body of [
+    'Can someone check accessibility?',
+    '@Lou what about keyboard accessibility?',
+  ]) {
+    posts.push({
+      id: crypto.randomUUID(),
+      repo: 'local/p',
+      channel: 'iss-1',
+      author: 'You',
+      body,
+      created: Date.now(),
+    })
+    room.human()
+    await room.drain()
+  }
+  assert.deepEqual(readers, ['Mei', 'Mei', 'Lou'])
+  const privateReview = workConversation(ticket, stop.signal, 'Build', reviewer, true)
+  assert.equal(privateReview?.chat, undefined)
+  assert.equal(privateReview?.read, undefined)
+  assert.doesNotMatch(privateReview?.prompt ?? '', /accessibility|keyboard/)
+  room.close()
+})
+
+test('a long earlier status with incidental UI vocabulary cannot claim an unrelated conversation', async () => {
+  const readers: string[] = []
+  const { ticket, room, post, stop } = setup(async (raw) => {
+    readers.push(JSON.parse(raw).teammate.name)
+    return { target: '', message: '' }
+  })
+  const tester = { id: 'q', name: 'Uma', role: 'Tester' as const, expertise: ['Browser testing'] }
+  ticket.crew!.reviewers = [tester]
+  ticket.crew!.lead!.expertise = ['Synchronization']
+  const check = reporter(ticket, stop.signal, 'QA', tester, 'Tester')
+  check(
+    'finding',
+    'Double clicking moved the workspace order once. Escape dismissed customization and returned to Settings. The compact dialog keeps preference rows visible.',
+  )
+  await room.drain()
+  post(
+    'finding',
+    'The compact dialog shows essential fields first. Settings diagnostics stay collapsed. Synchronization worked across desks when I removed a saved draft.',
+  )
+  await room.drain()
+  assert.equal(readers.at(-1), 'Lou')
+  assert.equal(room.stats.history!.at(-1)?.reason, 'Matched teammate expertise')
+  post('finding', 'Double clicking changed the workspace order twice and dismissed customization.')
+  await room.drain()
+  assert.equal(readers.at(-1), 'Uma')
+  assert.equal(room.stats.history!.at(-1)?.reason, 'Related public update #1')
+  room.close()
+})

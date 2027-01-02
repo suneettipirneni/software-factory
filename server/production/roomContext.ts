@@ -379,9 +379,24 @@ export function roomContext(
         }
         return finish(isReactionEmoji(choice.message) ? 'reaction' : 'reply')
       }
+      // A progress burst may follow a human question before the room drains.
+      // Match the latest eligible question first, without a separate model
+      // turn or another copy of the operator's text in saved diagnostics.
+      const human =
+        !addressed && trace.human
+          ? people(false)
+              .filter((post) => batch.has('post/' + post.id) && publicText(post.body))
+              .sort((a, b) => b.created - a.created)[0]
+          : undefined
       const listener = addressed
         ? { member: addressed, related: undefined, reason: 'Addressed directly' }
-        : roomListener(crew, source, visible, history)
+        : roomListener(
+            crew,
+            human ? undefined : source,
+            visible,
+            history,
+            human && publicText(human.body),
+          )
       const member = listener.member
       trace.reason = listener.reason
       if (!member) return finish('stale', 'No other eligible teammate')
@@ -392,11 +407,13 @@ export function roomContext(
         source?.stage ?? (ticket.phase === 'researching' ? 'Research' : 'Build'),
         member,
         people,
-        addressed ? (source?.seq ?? event.post) : undefined,
+        addressed ? (source?.seq ?? event.post) : human?.id,
       )
       if (!room) return finish('stale', 'Session changed')
       const messages = room.initial.messages
-      const targets = messages.flatMap((m) => (m.target && batch.has(m.target) ? [m.target] : []))
+      const targets = messages.flatMap((m) =>
+        m.target && batch.has(m.target) && (!human || batch.get(m.target)?.post) ? [m.target] : [],
+      )
       trace.context = [...room.included]
       if (!targets.length) return finish('stale', 'No current reply target')
       const earlier = earlierContext(
