@@ -39,15 +39,10 @@ export function useLeadReply(ticket?: Ticket) {
   const question = ticket && leadQuestion(ticket)
   if (!ticket || !question) return
   const busy = desk.phase === 'writing' || desk.data?.trials.some((t) => t.phase === 'running')
-  const limited = (ticket.clarifications?.length ?? 0) >= 8
   return {
     question,
-    disabled: busy || limited,
-    hint: limited
-      ? 'Update project decisions and retry from Goals.'
-      : busy
-        ? 'Wait for the current run to finish.'
-        : `Just this goal · Resumes isolated edits and tests · No fixed turn limit`,
+    disabled: busy,
+    hint: busy ? 'Wait for the current run to finish.' : 'Your answer resumes work on this goal.',
     async send(text: string) {
       const answer = text.trim()
       if (sessionIntent(answer)) {
@@ -58,7 +53,7 @@ export function useLeadReply(ticket?: Ticket) {
         const saved = await run({ type: 'cancel', id: ticket.id })
         return !!saved?.tickets.some((t) => t.id === ticket.id && t.phase === 'cancelled')
       }
-      if (!answer || answer.length > 2000 || limited || busy) return false
+      if (!answer || answer.length > 2000 || busy) return false
       const result = await run({ type: 'answer', id: ticket.id, question, answer })
       const saved = result?.tickets.find((t) => t.id === ticket.id)?.clarifications?.at(-1)
       return saved?.answer === answer && saved.question === question
@@ -71,7 +66,7 @@ export function LeadReply({ ticket }: { ticket: Ticket }) {
   if (!reply) return null
   return (
     <form
-      key={reply.question}
+      key={JSON.stringify([ticket.id, reply.question, ticket.clarifications?.length ?? 0])}
       className="grid gap-2"
       onSubmit={(event) => {
         event.preventDefault()

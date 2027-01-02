@@ -308,13 +308,7 @@ export function dispatch(
     case 'steer': {
       const current = find(state.tickets, action.id)
       const changes = action.changes.trim()
-      if (
-        !current.conversational ||
-        !changes ||
-        stopRequest(changes) ||
-        (current.clarifications?.length ?? 0) >= 8 ||
-        current.base !== head()
-      )
+      if (!current.conversational || !changes || stopRequest(changes) || current.base !== head())
         throw Error('Refresh the current goal before changing the brief.')
       let item = current
       if (current.phase === 'queued') {
@@ -448,12 +442,8 @@ export function dispatch(
           throw Error('This question is no longer open. Refresh the conversation.')
         if (base !== item.base || !item.skills || !sameSkills(item.skills, context))
           throw Error('Project context changed. Retry research before answering.')
-        if (
-          !action.answer.trim() ||
-          stopRequest(action.answer) ||
-          (item.clarifications?.length ?? 0) >= 8
-        )
-          throw Error('Check the reply or update the project decisions and retry.')
+        if (!action.answer.trim() || stopRequest(action.answer))
+          throw Error('Enter a reply or stop the goal.')
         ;(item.clarifications ??= []).push({
           question: action.question,
           answer: action.answer.trim(),

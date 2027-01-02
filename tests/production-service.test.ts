@@ -792,3 +792,51 @@ test('reassigning a paused goal keeps its pause and changes only its next worker
   assert.equal(workers.length, 2)
   assert.deepEqual(read().tickets[0].crew, crew)
 })
+
+test('a ninth answer and later steering stay on the same goal without reopening stale questions', async (t) => {
+  const { db, project, act, read, workers, comparisons } = setup(t)
+  const state = act({ ...request, start: undefined })
+  const ticket = state.tickets[0]
+  const question = 'What happens after closing?'
+  const earlier = Array.from({ length: 8 }, (_, i) => ({
+    question: 'Requested changes',
+    answer: 'Keep item ' + i,
+  }))
+  Object.assign(ticket, {
+    conversational: true,
+    phase: 'decision',
+    error: question,
+    skills,
+    clarifications: earlier,
+  })
+  db.saveProduction(project, state)
+  const id = ticket.id
+  const answer = 'Reopen the last draft.'
+  assert.throws(
+    () => act({ type: 'answer', id, question: 'Earlier question', answer }),
+    /no longer open/,
+  )
+  act({ type: 'answer', id, question, answer })
+  await tick()
+  assert.deepEqual(read().tickets[0].clarifications, [...earlier, { question, answer }])
+  assert.match(workers[0].task, /Reopen the last draft/)
+  const changes = 'Also keep the scroll position.'
+  act({ type: 'steer', id, changes })
+  await tick()
+  assert.equal(workers.length, 2)
+  assert.match(workers[1].task, /Keep item 0/)
+  assert.match(workers[1].task, /Also keep the scroll position/)
+  comparisons[0](tied)
+  await tick()
+  assert.equal(read().tickets.length, 1)
+  assert.equal(read().tickets[0].id, id)
+  assert.deepEqual(read().tickets[0].clarifications, [
+    ...earlier,
+    { question, answer },
+    { question: 'Requested changes', answer: changes },
+  ])
+  act({ type: 'cancel', id })
+  comparisons[1](tied)
+  await tick()
+  assert.equal(read().tickets[0].phase, 'cancelled')
+})
