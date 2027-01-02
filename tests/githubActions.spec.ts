@@ -1,3 +1,4 @@
+import { openView } from './fixtures/openView'
 import { test, expect, type Page } from '@playwright/test'
 import type { WorkflowRun, WorkflowSnapshot } from '../shared/github'
 const runs: WorkflowRun[] = ['Alpha', 'Beta'].map((name, i) => ({
@@ -47,7 +48,7 @@ async function prepare(
       : route.fulfill({ json: result })
   })
   await page.goto('/')
-  await page.getByTitle('GitHub', { exact: true }).click()
+  await openView(page, 'GitHub')
   await page.getByRole('button', { name: 'Connect', exact: true }).click()
   await page.getByRole('tab', { name: 'Actions' }).click()
 }

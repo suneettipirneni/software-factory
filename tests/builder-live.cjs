@@ -1,3 +1,4 @@
+const { openView } = require('./fixtures/openView.ts')
 // Runs with the local fixture by default. --signed-in authorizes one four-turn
 // cycle. Only the Builder can edit the temporary Git checkout.
 const { chromium, expect } = require('@playwright/test')
@@ -214,7 +215,7 @@ async function main() {
   const errors = []
   page.on('pageerror', (e) => errors.push(e.message))
   await page.goto(server.url)
-  await page.getByTitle('Factory floor', { exact: true }).click()
+  await openView(page, 'Factory floor')
   await page.locator('.floor.ready').waitFor({ timeout: 30000 })
   if (fromTeam) {
     await nav('Team')

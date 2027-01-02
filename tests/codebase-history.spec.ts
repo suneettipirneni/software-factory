@@ -1,3 +1,4 @@
+import { openView } from './fixtures/openView'
 import { test, expect } from '@playwright/test'
 test('history only reads on request, recovers from a stale selection and adds an editable commit reference', async ({
   page,
@@ -30,7 +31,7 @@ test('history only reads on request, recovers from a stale selection and adds an
     return route.fulfill({ json: { hash, parent: 'b'.repeat(40), before, after } })
   })
   await page.goto('/')
-  await page.getByTitle('Codebase', { exact: true }).click()
+  await openView(page, 'Codebase')
   const history = page.getByRole('button', { name: 'File history' })
   await expect(history).toBeEnabled()
   expect(calls).toBe(0)

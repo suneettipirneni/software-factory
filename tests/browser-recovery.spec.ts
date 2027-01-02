@@ -1,3 +1,4 @@
+import { openView } from './fixtures/openView'
 import { expect } from '@playwright/test'
 import { createServer } from 'node:http'
 import { once } from 'node:events'
@@ -35,7 +36,7 @@ test('a rejected browser input remains visible through an outage until an explic
       return route.continue()
     })
     await page.goto('/')
-    await page.getByTitle('Browser', { exact: true }).click()
+    await openView(page, 'Browser')
     const url = page.getByLabel('Local address')
     await url.fill('http://127.0.0.1:' + address.port)
     await url.press('Enter')
@@ -109,7 +110,7 @@ test('an obsolete browser grant cannot start a turn and refresh preserves the dr
     const address = app.address()
     if (!address || typeof address === 'string') throw Error('Missing local preview port.')
     await page.goto('/')
-    await page.getByTitle('Browser', { exact: true }).click()
+    await openView(page, 'Browser')
     const url = page.getByLabel('Local address')
     await url.fill('http://127.0.0.1:' + address.port)
     await url.press('Enter')
@@ -168,7 +169,7 @@ test('browser diagnostics separate script and network failures without exposing 
     const addr = app.address()
     if (!addr || typeof addr === 'string') throw Error()
     await page.goto('/')
-    await page.getByTitle('Browser', { exact: true }).click()
+    await openView(page, 'Browser')
     const input = page.getByLabel('Local address')
     await input.fill('http://127.0.0.1:' + addr.port)
     await input.press('Enter')

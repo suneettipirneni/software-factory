@@ -1,3 +1,4 @@
+import { openView } from './fixtures/openView'
 import { expect, test } from '@playwright/test'
 import { execFileSync } from 'node:child_process'
 import { mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
@@ -68,7 +69,7 @@ test('review and download a mixed delivery and replay the actual download in a c
     if (process.env.FACTORY_EVIDENCE)
       await page.screenshot({ path: join(process.env.FACTORY_EVIDENCE, 'checkout-preview.png') })
     await page.keyboard.press('Escape')
-    await page.getByTitle('Working tree', { exact: true }).click()
+    await openView(page, 'Working tree')
     await click('Select tracked')
     await click('View staged README.md')
     await click('Mark reviewed')
@@ -138,7 +139,7 @@ test('review and download a mixed delivery and replay the actual download in a c
     const switched = page.waitForEvent('domcontentloaded')
     await click('Open worktree')
     await switched
-    await page.getByTitle('Working tree', { exact: true }).click()
+    await openView(page, 'Working tree')
     await expect(page.getByRole('button', { name: 'View staged cart.test.ts' })).toBeVisible()
     await expect(page.locator('.tree-heading')).toContainText('repair/cart-total')
     await click('View staged cart.test.ts')

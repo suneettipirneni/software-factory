@@ -1,3 +1,4 @@
+import { openView } from './fixtures/openView'
 import { expect } from '@playwright/test'
 import { test } from './fixtures/workspace'
 
@@ -9,8 +10,7 @@ test('floor prepares a private manager draft and resumes it without sending', as
     if (r.url().endsWith('/api/start')) starts.push(r.url())
   })
   await page.goto('/')
-  const floor = page.getByTitle('Factory floor', { exact: true })
-  await floor.click()
+  await openView(page, 'Factory floor')
   const panel = page.locator('.quick-draft')
   const manager = (await panel.getByText(/ · Delivery manager$/).innerText()).split(' · ')[0]
   const field = panel.getByRole('textbox')
@@ -30,7 +30,7 @@ test('floor prepares a private manager draft and resumes it without sending', as
   await expect(page.getByRole('heading', { name: 'Message ' + manager, exact: true })).toBeVisible()
   await message.fill('Keep the existing delivery flow too.')
   await page.setViewportSize({ width: 1440, height: 900 })
-  await floor.click()
+  await openView(page, 'Factory floor')
   await panel.getByRole('button', { name: 'Resume draft' }).click()
   await expect(message).toHaveText('Keep the existing delivery flow too.')
   await expect(page.getByRole('heading', { name: 'Message ' + manager, exact: true })).toBeVisible()

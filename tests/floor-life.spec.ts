@@ -1,3 +1,4 @@
+import { openView } from './fixtures/openView'
 import { test } from './fixtures/workspace'
 import { expect } from '@playwright/test'
 import { openLibrary } from '../src/workspace/agentProfiles'
@@ -37,7 +38,7 @@ test('a running delivery brings managers to the window table, tracks focus and r
   await page.emulateMedia({ reducedMotion: 'reduce' })
   await page.setViewportSize({ width: 1160, height: 760 })
   await page.goto('/')
-  await page.getByTitle('Factory floor', { exact: true }).click()
+  await openView(page, 'Factory floor')
   const floor = page.locator('.floor.ready')
   await expect(floor).toBeVisible({ timeout: 30000 })
   await floor.getByTitle('Zoom into Management').click()

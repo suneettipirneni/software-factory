@@ -1,3 +1,4 @@
+import { openView } from './fixtures/openView'
 import { expect, test } from '@playwright/test'
 import { mkdirSync, mkdtempSync, realpathSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -74,7 +75,7 @@ test('real scheduler to operator review, explicit CLI fixture launch, recovery a
     }
     const openHistory = async () => {
       await page.goto(service!.url)
-      await page.getByTitle('Automations', { exact: true }).click()
+      await openView(page, 'Automations')
       return page.getByRole('region', { name: 'Automation history' })
     }
     const history = await openHistory()
@@ -83,7 +84,7 @@ test('real scheduler to operator review, explicit CLI fixture launch, recovery a
     await expect(history).toContainText('Skipped')
     await expect.poll(() => inspect().tasks[0]?.decision).toBe('Skipped')
     await page.reload()
-    await page.getByTitle('Automations', { exact: true }).click()
+    await openView(page, 'Automations')
     await expect(history).toContainText('Skipped')
     await expect(history.locator('[data-phase="Skipped"]')).toHaveCount(1)
     if (process.env.FACTORY_EVIDENCE)
@@ -99,7 +100,7 @@ test('real scheduler to operator review, explicit CLI fixture launch, recovery a
     await page.getByRole('button', { name: 'Run with Codex' }).click()
     await expect(page.locator('.inspector .log')).toContainText('ready')
     await expect(page.locator('.inspector')).toContainText('SF-S1')
-    await page.getByTitle('Automations', { exact: true }).click()
+    await openView(page, 'Automations')
     await expect(history).toContainText('Needs review')
     await expect.poll(() => inspect().tasks[0]?.outcome).toBe('completed')
     expect(inspect().receipts).toHaveLength(0)

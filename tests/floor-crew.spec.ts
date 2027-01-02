@@ -1,3 +1,4 @@
+import { openView } from './fixtures/openView'
 import { expect } from '@playwright/test'
 import { test } from './fixtures/workspace'
 
@@ -15,7 +16,7 @@ test('the agent desk filters a full project team and opens a private draft witho
     if (r.url().endsWith('/api/start')) starts.push(r.url())
   })
   await page.goto('/')
-  await page.getByTitle('Factory floor', { exact: true }).click()
+  await openView(page, 'Factory floor')
   const desk = page.getByRole('region', { name: 'Agent desk' })
   const roster = desk.locator('.crew-roster')
   const search = desk.getByRole('searchbox')

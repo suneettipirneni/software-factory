@@ -1,3 +1,4 @@
+import { openView } from './fixtures/openView'
 import { expect } from '@playwright/test'
 import { test } from './fixtures/workspace'
 import { createServer } from 'node:http'
@@ -19,7 +20,7 @@ test('record, replay and save only the isolated preview, then discard and record
     const address = app.address()
     if (!address || typeof address === 'string') throw Error('No port.')
     await page.goto('/')
-    await page.getByTitle('Browser', { exact: true }).click()
+    await openView(page, 'Browser')
     const url = page.getByLabel('Local address')
     await url.fill('http://127.0.0.1:' + address.port)
     await url.press('Enter')

@@ -1,3 +1,4 @@
+import { openView } from './fixtures/openView'
 import { test, expect } from '@playwright/test'
 
 test('PR presets retain context across an exact failed run jump and filtering stays local', async ({
@@ -36,7 +37,7 @@ test('PR presets retain context across an exact failed run jump and filtering st
     })
   })
   await page.goto('/')
-  await page.getByTitle('GitHub', { exact: true }).click()
+  await openView(page, 'GitHub')
   await page.getByRole('button', { name: 'Connect', exact: true }).click()
   await page.getByLabel('Pull request view').click()
   await page.getByRole('option', { name: 'Failed runs' }).click()

@@ -1,3 +1,4 @@
+import { openView } from './fixtures/openView'
 import { test, expect } from '@playwright/test'
 test('multi-issue briefs preserve filtered selections and reset when connecting another repository', async ({
   page,
@@ -20,7 +21,7 @@ test('multi-issue briefs preserve filtered selections and reset when connecting 
     return r.fulfill({ json: { repo, issues, pulls: [], runs: [], unavailable: [] } })
   })
   await page.goto('/')
-  await page.getByTitle('GitHub', { exact: true }).click()
+  await openView(page, 'GitHub')
   const button = (name: string) => page.getByRole('button', { name, exact: true })
   await button('Connect').click()
   await page.getByRole('tab', { name: 'Issues' }).click()

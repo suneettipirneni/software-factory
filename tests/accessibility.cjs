@@ -84,6 +84,7 @@ async function main() {
   })
   assert.ok(saved.ok())
   await page.goto(service.url)
+  await page.getByTitle('Toggle navigation labels').click()
   await page.getByTitle('Factory floor', { exact: true }).click()
   await page.locator('.floor.ready').waitFor()
   const rail = page.locator('nav.rail')

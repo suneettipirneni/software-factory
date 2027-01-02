@@ -1,3 +1,4 @@
+const { openView } = require('./fixtures/openView.ts')
 // pnpm build, then node --experimental-strip-types tests/branch-live.cjs.
 // --signed-in spends two Codex turns. All branches and edits live in a disposable checkout.
 const { chromium, expect } = require('@playwright/test')
@@ -78,7 +79,7 @@ async function boot() {
     join(temp, 'worktrees'),
   )
   await page.goto(service.url)
-  await page.getByTitle('Working tree', { exact: true }).click()
+  await openView(page, 'Working tree')
   await button('Compare branch').click()
 }
 async function audit() {

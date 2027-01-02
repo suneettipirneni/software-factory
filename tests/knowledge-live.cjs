@@ -1,3 +1,4 @@
+const { openView } = require('./fixtures/openView.ts')
 // Uses a fixture unless --signed-in is passed. One read-only Codex turn.
 const { chromium, expect } = require('@playwright/test')
 const { DatabaseSync } = require('node:sqlite')
@@ -38,7 +39,7 @@ const secret = 'unselected-' + randomUUID()
 let server, browser, page
 const label = (name) => page.getByLabel(name, { exact: true })
 const button = (name) => page.getByRole('button', { name, exact: true })
-const nav = (name) => page.getByTitle(name, { exact: true }).click()
+const nav = (name) => openView(page, name)
 const capture = async (name, summary) => {
   await page.screenshot({ path: join(out, name + '.png') })
   log('[' + summary + '](' + name + '.png)')
@@ -89,7 +90,7 @@ async function main() {
     if (request.url().endsWith('/api/start')) sent.push(request.postDataJSON().prompt)
   })
   await page.goto(server.url)
-  await page.getByTitle('Factory floor', { exact: true }).click()
+  await openView(page, 'Factory floor')
   await page.locator('.floor.ready').waitFor({ timeout: 30000 })
   await nav('Team')
   await label('Team message').fill(policy)

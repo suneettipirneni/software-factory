@@ -36,5 +36,5 @@ test('CLI setup can be retried with an unsubmitted session intact', async ({ pag
   await expect(title).toHaveValue('Review the new search UI')
   expect(launches).toBe(0)
   await page.keyboard.press('Escape')
-  await expect(page.locator('.floor.ready')).toBeVisible({ timeout: 20000 })
+  await expect(page.locator('.view[data-view="Team"]')).toBeVisible()
 })

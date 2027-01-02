@@ -1,3 +1,4 @@
+import { openView } from './fixtures/openView'
 import { expect } from '@playwright/test'
 import { test } from './fixtures/workspace'
 import { createServer } from 'node:http'
@@ -37,7 +38,7 @@ test('Browser attaches a played clip to one delivery and survives a lost acknowl
     await expect(page.getByRole('button', { name: 'Review delivery', exact: true })).toBeVisible({
       timeout: 32000,
     })
-    await page.getByTitle('Browser', { exact: true }).click()
+    await openView(page, 'Browser')
     const url = page.getByLabel('Local address')
     await url.fill('http://127.0.0.1:' + address.port)
     await url.press('Enter')

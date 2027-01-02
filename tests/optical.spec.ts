@@ -1,3 +1,4 @@
+import { openView } from './fixtures/openView'
 import { expect, test } from '@playwright/test'
 
 test('similarly named checkouts stay distinguishable in the picker and after filtering', async ({
@@ -38,7 +39,7 @@ test('the compact agent toolbar aligns actions and fields on a common centerline
 }) => {
   await page.setViewportSize({ width: 1440, height: 900 })
   await page.goto('/')
-  await page.getByTitle('Agents', { exact: true }).click()
+  await openView(page, 'Agents')
   const toolbar = page.locator('.resource-page [data-slot="workspace-toolbar"]')
   await expect(toolbar.getByLabel('Search agents')).toBeVisible()
   const controls = await toolbar.locator('button:visible, input:visible').evaluateAll((items) =>

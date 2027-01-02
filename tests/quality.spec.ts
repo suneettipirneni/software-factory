@@ -1,3 +1,4 @@
+import { openView } from './fixtures/openView'
 import type { Goal } from '../shared/loops'
 import { sessionCode } from '../shared/sessionCode'
 import { expect, test, type Page } from '@playwright/test'
@@ -26,6 +27,7 @@ test.beforeEach(async ({ page, baseURL }) => {
   expect(response.ok()).toBeTruthy()
   await page.addInitScript(() => localStorage.setItem('factory.skipWelcome', '1'))
   await page.goto('/')
+  await openView(page, 'Factory floor')
   await page.locator('.floor.ready').waitFor({ timeout: 20000 })
 })
 test('six station hit targets remain clear with activity visible', async ({ page }) => {

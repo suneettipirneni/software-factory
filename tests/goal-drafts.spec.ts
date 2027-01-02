@@ -1,3 +1,4 @@
+import { openView } from './fixtures/openView'
 import type { RecordItem } from '../shared/contracts'
 import { expect, type Page } from '@playwright/test'
 import { join } from 'node:path'
@@ -139,7 +140,9 @@ test('a second window launching a saved brief cannot erase local edits or start 
   await nav(other)
   await open(other, 'Edge cases')
   await button(other, 'Start goal').click()
-  await expect(other.locator('.goal-layout').getByRole('heading',{name:'Edge cases',exact:true})).toHaveText('Edge cases')
+  await expect(
+    other.locator('.goal-layout').getByRole('heading', { name: 'Edge cases', exact: true }),
+  ).toHaveText('Edge cases')
   await expect(page.getByRole('alert')).toContainText('another window', { timeout: 15500 })
   await expect(page.getByLabel('Desired result')).toHaveValue('Local unsaved note')
   await expect(button(page, 'Start goal')).toBeDisabled()
@@ -158,7 +161,7 @@ test('Enter does not dispatch a writable draft, and agent changes require a fres
   await page.getByLabel('Goal title').press('Enter')
   await button(page, 'Save draft').click()
   await expect(page.getByRole('dialog')).toHaveCount(0)
-  await page.getByTitle('Agents', { exact: true }).click()
+  await openView(page, 'Agents')
   // Two people can have the Builder role. Rename the one used by standard delivery.
   const state = await page.request.post('/api/state', {
     headers: { Origin: baseURL!, 'X-Factory': '1' },

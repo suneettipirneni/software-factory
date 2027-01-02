@@ -1,3 +1,4 @@
+import { openView } from './fixtures/openView'
 import { expect, test } from '@playwright/test'
 import type { Task } from '../src/tasks/types'
 
@@ -61,7 +62,7 @@ test('GitHub links respect the item, repository and saved project, including hid
   const button = (name: string) => page.getByRole('button', { name, exact: true })
   const related = page.locator('.gh-grid .gh-related')
   async function connect() {
-    await page.getByTitle('GitHub', { exact: true }).click()
+    await openView(page, 'GitHub')
     await button('Connect').click()
     await expect(related.locator('button')).toHaveCount(1)
     await expect(related).toContainText('Review rollout')

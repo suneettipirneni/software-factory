@@ -1,3 +1,4 @@
+import { openView } from './fixtures/openView'
 import { expect, type Page } from '@playwright/test'
 import AxeBuilder from '@axe-core/playwright'
 import { join } from 'node:path'
@@ -64,7 +65,7 @@ async function audit(page: Page, name: string) {
 }
 async function draft(page: Page) {
   await page.goto('/')
-  await page.getByTitle('GitHub', { exact: true }).click()
+  await openView(page, 'GitHub')
   await page
     .getByLabel('GitHub repository')
     .fill('https://github.com/org/web/actions/runs/' + pin.run)
@@ -81,7 +82,7 @@ async function queue(page: Page) {
     (window as unknown as { __factoryFlushWrites: () => Promise<void> }).__factoryFlushWrites(),
   )
   await page.reload()
-  await page.getByTitle('Reports', { exact: true }).click()
+  await openView(page, 'Reports')
   await page.getByRole('tab', { name: 'Queue', exact: true }).click()
 }
 test('operator edits survive CI verification failure and retry, reopens the verified source after a restart', async ({

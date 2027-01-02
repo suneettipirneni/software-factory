@@ -1,3 +1,4 @@
+import { openView } from './fixtures/openView'
 import { expect } from '@playwright/test'
 import { test } from './fixtures/workspace'
 import { join } from 'node:path'
@@ -26,6 +27,7 @@ test('an agent finding opens the right thread, local chat stays local and guidan
   })
   await page.addInitScript(() => localStorage.setItem('factory.skipWelcome', '1'))
   await page.goto('/')
+  await openView(page, 'Factory floor')
   await page.getByLabel('New session', { exact: true }).click()
   await page.getByLabel('Session title').fill(title)
   await page.getByText('Run with Codex', { exact: true }).click()
@@ -109,7 +111,7 @@ test('an agent finding opens the right thread, local chat stays local and guidan
   await page.reload()
   // The clean read-only follow-up is filed automatically. Reopen the same
   // session from History and verify both results remain attached to their notes.
-  await page.getByTitle('History', { exact: true }).click()
+  await openView(page, 'History')
   await page.getByRole('region', { name: 'Sessions' }).getByText(title, { exact: true }).click()
   await note.last().getByRole('button', { name: 'Open team thread' }).click()
   await checkResult()

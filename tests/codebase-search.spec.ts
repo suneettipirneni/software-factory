@@ -1,9 +1,10 @@
+import { openView } from './fixtures/openView'
 import { test, expect } from '@playwright/test'
 test('content search opens and pins the selected line without copying source into the brief', async ({
   page,
 }) => {
   await page.goto('/')
-  await page.getByTitle('Codebase', { exact: true }).click()
+  await openView(page, 'Codebase')
   await page.getByRole('button', { name: 'Search code', exact: true }).click()
   const dialog = page.getByRole('dialog')
   await dialog.getByLabel('Search text').fill('"software-factory"')
@@ -56,7 +57,7 @@ test('compact code search separates skipped files from empty scans and keeps key
     })
   })
   await page.goto('/')
-  await page.getByTitle('Codebase', { exact: true }).click()
+  await openView(page, 'Codebase')
   const trigger = page.getByRole('button', { name: 'Search code', exact: true })
   await expect(trigger).toBeVisible()
   await page.setViewportSize({ width: 320, height: 660 })
@@ -106,7 +107,7 @@ test('selected source lines travel through Team as an editable draft and reopen 
   await team()
   await engineering()
   await page.getByLabel('Team message').fill('Release triage')
-  await page.getByTitle('Codebase', { exact: true }).click()
+  await openView(page, 'Codebase')
   await page.getByLabel('Objective').fill('Which dependencies determine the build?')
   await page.keyboard.press('Control+p')
   const picker = page.getByRole('dialog').getByRole('combobox')

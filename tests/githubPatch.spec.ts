@@ -1,3 +1,4 @@
+import { openView } from './fixtures/openView'
 import { test, expect, type Page } from '@playwright/test'
 import type { PullPatch } from '../shared/github'
 const repo = 'org/web'
@@ -45,7 +46,7 @@ async function prepare(page: Page, get: (pull: number) => Promise<PullPatch>) {
     return route.fulfill({ json: await get(body.pull) })
   })
   await page.goto('/')
-  await page.getByTitle('GitHub', { exact: true }).click()
+  await openView(page, 'GitHub')
   await button(page, 'Connect').click()
   await button(page, 'View patch').click()
 }

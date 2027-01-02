@@ -1,3 +1,4 @@
+import { openView } from './fixtures/openView'
 import { expect } from '@playwright/test'
 import { test } from './fixtures/workspace'
 import { departments, departmentNames } from '../src/floor/departments'
@@ -11,7 +12,7 @@ test('projection, room navigation and person focus stay aligned on the factory f
     if (m.type() === 'error') errors.push(m.text())
   })
   await page.goto('/')
-  await page.getByTitle('Factory floor', { exact: true }).click()
+  await openView(page, 'Factory floor')
   const floor = page.locator('.floor.ready')
   await expect(floor).toBeVisible({ timeout: 25000 })
   const camera = floor.locator('.camera')

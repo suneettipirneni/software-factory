@@ -1,3 +1,4 @@
+import { openView } from './fixtures/openView'
 import { legacyLibrary } from '../src/workspace/agentProfiles'
 import { expect, test, type Page } from '@playwright/test'
 import { measureFrames } from './workflow-metrics'
@@ -25,6 +26,7 @@ test.beforeEach(async ({ page, baseURL }) => {
   }
   await page.addInitScript(() => localStorage.setItem('factory.skipWelcome', '1'))
   await page.goto('/')
+  await openView(page, 'Factory floor')
   await expect(page.locator('.floor.ready')).toBeVisible({ timeout: 15000 })
   await expect(page).toHaveTitle('Factory floor · Software Factory')
   await expect(page.locator('vite-error-overlay')).toHaveCount(0)
@@ -74,7 +76,7 @@ test('floor, inspector, timers, filters and task history stay linked', async ({ 
   ).toBeVisible()
   await page.getByLabel('Session actions').click()
   await page.getByText('Mark complete').click()
-  await page.getByTitle('History').click()
+  await openView(page, 'History')
   await page.getByText('Add rate limiting').click()
   await page.getByText('Reopen for review').click()
   await expect(page.locator('.activity')).toContainText('Ready for review')
@@ -326,7 +328,7 @@ test('board, checks, evidence, approvals and insights', async ({ page }) => {
   await page.getByText('Verify narrow layouts').click()
   await page.getByLabel('Evidence', { exact: true }).fill('320px passed')
   await page.getByText('Approve delivery').click()
-  await page.getByTitle('History').click()
+  await openView(page, 'History')
   await page.getByText('Fix navbar overflow').click()
   await page.getByRole('tab', { name: 'Review' }).click()
   const details = page.getByRole('complementary', { name: 'Session details' })
@@ -336,11 +338,11 @@ test('board, checks, evidence, approvals and insights', async ({ page }) => {
   await review.getByRole('button', { name: 'View saved evidence' }).click()
   await expect(review.getByText('320px passed', { exact: true })).toBeVisible()
   await page.keyboard.press('Escape')
-  await page.getByTitle('Insights').click()
+  await openView(page, 'Insights')
   await expect(page.locator('[data-slot=chart]')).toBeVisible()
 })
 test('library, context preview and recurring playbooks', async ({ page }) => {
-  await page.getByTitle('Knowledge').click()
+  await openView(page, 'Knowledge')
   await page.getByText('New reference').click()
   await page.getByLabel('Name', { exact: true }).fill('Project tooling')
   await page.getByLabel('Reference text').fill('Use pnpm test')
@@ -351,7 +353,7 @@ test('library, context preview and recurring playbooks', async ({ page }) => {
   await page.keyboard.press('Escape')
   await page.getByTitle('Repository').click()
   await page.getByRole('menuitem', { name: 'acme/web' }).click()
-  await page.getByTitle('Automations').click()
+  await openView(page, 'Automations')
   await page.getByRole('switch').click()
   await expect(page.getByText(/^Next /)).toBeVisible()
   await page.getByText('Run now').click()
@@ -396,7 +398,7 @@ test('report preview, selection and parallel dispatch with a write lock', async 
   page,
   request,
 }) => {
-  await page.getByTitle('Reports', { exact: true }).click()
+  await openView(page, 'Reports')
   await page.getByLabel('Report title').fill('Milestone')
   await page
     .getByLabel('Report body')
@@ -427,7 +429,7 @@ test('report preview, selection and parallel dispatch with a write lock', async 
   await page.getByText('Keyboard', { exact: true }).click()
   await expect(page.locator('.log')).toContainText('Factory ready')
   await page.reload()
-  await page.getByTitle('Reports', { exact: true }).click()
+  await openView(page, 'Reports')
   await expect(page.getByLabel('Report title')).toHaveValue('Milestone')
 })
 test('triage, linked feedback, project knowledge and map', async ({ page }) => {
@@ -436,7 +438,7 @@ test('triage, linked feedback, project knowledge and map', async ({ page }) => {
   await page.getByTitle('Snooze').click()
   await page.getByText('15 minutes').click()
   await expect(page.locator('.focus-card')).toContainText('Fix navbar')
-  await page.getByTitle('Map', { exact: true }).click()
+  await openView(page, 'Map')
   await page.getByText('Fix navbar overflow').click()
   await page.getByLabel('Session actions').click()
   await page.getByText('Log friction').click()
@@ -454,7 +456,7 @@ test('triage, linked feedback, project knowledge and map', async ({ page }) => {
   await page.reload()
   await page.getByTitle('Repository').click()
   await page.getByRole('menuitem', { name: 'acme/web' }).click()
-  await page.getByTitle('Knowledge', { exact: true }).click()
+  await openView(page, 'Knowledge')
   await page.getByText('Use in session').first().click()
   await page.getByText('Preview instructions').click()
   await expect(page.getByText(/Check compact screens/).last()).toBeVisible()
@@ -540,14 +542,14 @@ test('resize the workspace, focus a session, dock it and preserve review context
   await expect(page.getByLabel('Evidence', { exact: true })).toHaveValue(/Read/)
 })
 test('profile test prompt, insights filters and delivery details', async ({ page }) => {
-  await page.getByTitle('Agents', { exact: true }).click()
+  await openView(page, 'Agents')
   await page.getByText('Inspect', { exact: true }).first().click()
   await page.getByRole('tab', { name: 'Test prompt' }).click()
   await page.getByLabel('Example session title').fill('Review dark mode')
   await page.getByText('Open as draft').click()
   await expect(page.getByLabel('Session title', { exact: true })).toHaveValue('Review dark mode')
   await page.keyboard.press('Escape')
-  await page.getByTitle('Insights', { exact: true }).click()
+  await openView(page, 'Insights')
   await page.getByRole('button', { name: 'Reviewer', exact: true }).click()
   await page.getByLabel('Filter stage').click()
   await page.getByRole('option', { name: 'Review', exact: true }).click()
@@ -700,12 +702,12 @@ test('channel drafts stay scoped and decisions link back to the original message
 })
 
 test('reports preserve unsaved work and download a template without dispatch', async ({ page }) => {
-  await page.getByTitle('Reports', { exact: true }).click()
+  await openView(page, 'Reports')
   await page.getByText('New report', { exact: true }).click()
   await page.getByRole('button', { name: /Bug investigation/ }).click()
   await expect(page.getByLabel('Report body')).toHaveValue(/## Reproduce the failure/)
-  await page.getByTitle('Activity', { exact: true }).click()
-  await page.getByTitle('Reports', { exact: true }).click()
+  await openView(page, 'Activity')
+  await openView(page, 'Reports')
   await expect(page.getByLabel('Report title')).toHaveValue('Bug investigation')
   const download = page.waitForEvent('download')
   await page.getByTitle('Export Markdown').click()
@@ -739,7 +741,7 @@ test('filtered GitHub pull requests never inherit another patch', async ({ page 
           },
     })
   })
-  await page.getByTitle('GitHub', { exact: true }).click()
+  await openView(page, 'GitHub')
   await page.getByText('Connect', { exact: true }).click()
   await page.getByText('View patch').click()
   await expect(page.locator('.gh-diff')).toBeVisible()
@@ -792,10 +794,10 @@ test('delivery links reject cycles and hold both launch paths until operator app
   page,
 }) => {
   const queue = async () => {
-    await page.getByTitle('Reports', { exact: true }).click()
+    await openView(page, 'Reports')
     await page.getByRole('tab', { name: 'Queue', exact: true }).click()
   }
-  await page.getByTitle('Reports', { exact: true }).click()
+  await openView(page, 'Reports')
   await page.getByText('New report', { exact: true }).click()
   await page.getByLabel('Report title').fill('Dependency demo')
   await page
@@ -840,7 +842,7 @@ test('delivery links reject cycles and hold both launch paths until operator app
 test('knowledge comparison and restoration retain the earlier revision after reload', async ({
   page,
 }) => {
-  await page.getByTitle('Knowledge', { exact: true }).click()
+  await openView(page, 'Knowledge')
   await page.getByText('New reference', { exact: true }).click()
   await page.getByLabel('Name', { exact: true }).fill('Review coverage')
   await page.getByLabel('Reference text').fill('Verify queue')
@@ -856,7 +858,7 @@ test('knowledge comparison and restoration retain the earlier revision after rel
   await page.getByText('Restore version 1').click()
   await expect(page.getByRole('dialog')).toContainText('Current · Version 3')
   await page.reload()
-  await page.getByTitle('Knowledge', { exact: true }).click()
+  await openView(page, 'Knowledge')
   await expect(page.getByText('Verify queue', { exact: true })).toBeVisible()
   await history.click()
   await expect(page.getByLabel('After version')).toContainText('Version 3')
@@ -886,7 +888,7 @@ test('working tree scopes the review draft to the selected file and index', asyn
           },
     }),
   )
-  await page.getByTitle('Working tree', { exact: true }).click()
+  await openView(page, 'Working tree')
   await page.getByRole('button', { name: 'Mark reviewed' }).click()
   await expect(page.getByRole('button', { name: 'Reviewed', exact: true })).toHaveAttribute(
     'aria-pressed',

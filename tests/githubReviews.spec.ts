@@ -1,3 +1,4 @@
+import { openView } from './fixtures/openView'
 import { test, expect, type Page } from '@playwright/test'
 
 function deferred() {
@@ -55,7 +56,7 @@ async function prepare(
     await route.fulfill({ json, status: 'error' in json ? 403 : 200 })
   })
   await page.goto('/')
-  await page.getByTitle('GitHub', { exact: true }).click()
+  await openView(page, 'GitHub')
   await button(page, 'Connect').click()
   await button(page, 'Review threads').click()
 }
@@ -185,7 +186,7 @@ test('repository, patch and check failures recover independently', async ({ page
     return route.fulfill({ json })
   })
   await page.goto('/')
-  await page.getByTitle('GitHub', { exact: true }).click()
+  await openView(page, 'GitHub')
   for (const [action, retry, kind] of [
     ['Connect', 'Connect', 'repo'],
     ['Load checks', 'Retry checks', 'checks'],
@@ -221,7 +222,7 @@ test('CI handoff rechecks the selected revision and only drafts reviewed failure
     return heads.length === 2 ? second.promise.then(respond) : respond()
   })
   await page.goto('/')
-  await page.getByTitle('GitHub', { exact: true }).click()
+  await openView(page, 'GitHub')
   await button(page, 'Connect').click()
   await button(page, 'Load checks').click()
   await expect(page.locator('.ci-checks')).toContainText('outdated-test')

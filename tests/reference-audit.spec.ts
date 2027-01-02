@@ -1,3 +1,4 @@
+import { openView } from './fixtures/openView'
 import { expect } from '@playwright/test'
 import { test } from './fixtures/workspace'
 import { join } from 'node:path'
@@ -59,7 +60,7 @@ test('queued knowledge requires a fresh decision, with the original prompt avail
   }
   await library(next)
   await page.reload()
-  await page.getByTitle('Reports', { exact: true }).click()
+  await openView(page, 'Reports')
   await page.getByRole('tab', { name: 'Queue', exact: true }).click()
   await expect(page.getByLabel('Select Inspect ledger totals')).toBeDisabled()
   await page.locator('.queue-item').getByText('Inspect ledger totals').click()
@@ -216,7 +217,7 @@ test('batch launch submits the exact reviewed brief and receipt from the queue',
   await page.getByRole('button', { name: 'Add to queue' }).click()
   await expect.poll(async () => (await api()).tasks[0]?.stage).toBe('Queued')
   const queued = (await api()).tasks[0]
-  await page.getByTitle('Reports', { exact: true }).click()
+  await openView(page, 'Reports')
   await page.getByRole('tab', { name: 'Queue', exact: true }).click()
   await page.getByLabel('Select Inspect money rounding').click()
   await page.getByRole('button', { name: 'Run selected · 1' }).click()

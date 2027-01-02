@@ -1,3 +1,4 @@
+import { openView } from './fixtures/openView'
 import { expect, test } from '@playwright/test'
 
 test('review a delayed schedule and distinguish it from manual and failed runs', async ({
@@ -115,7 +116,7 @@ test('review a delayed schedule and distinguish it from manual and failed runs',
     }),
   )
   await page.goto('/')
-  await page.getByTitle('Automations', { exact: true }).click()
+  await openView(page, 'Automations')
   const history = page.getByRole('region', { name: 'Automation history' })
   await expect(history.locator('.automation-run')).toHaveCount(3)
   await expect(history).toContainText('2 missed')

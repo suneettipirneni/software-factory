@@ -1,3 +1,4 @@
+import { openView } from './fixtures/openView'
 import { expect, type Page } from '@playwright/test'
 import { join } from 'node:path'
 import { test } from './fixtures/workspace'
@@ -61,7 +62,7 @@ async function setup(page: Page) {
     return route.fulfill({ json: data })
   })
   await page.goto('/')
-  await page.getByTitle('GitHub', { exact: true }).click()
+  await openView(page, 'GitHub')
   return { saves, starts, queries, advance: () => version++ }
 }
 async function inspect(page: Page, url: string) {
@@ -134,7 +135,7 @@ test('exact pull request → quote → Team → refreshed revision in the same t
   expect(saves.at(-1)![0]).toEqual(root)
   await shot(page, '06-team')
   await page.reload()
-  await page.getByTitle('GitHub', { exact: true }).click()
+  await openView(page, 'GitHub')
   await expect(page.getByRole('region', { name: 'Team discussions' })).toContainText(title)
   await shot(page, '07-linked')
   await button(page, 'Load latest ' + repo + ' #852').click()

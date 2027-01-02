@@ -1,3 +1,4 @@
+import { openView } from './fixtures/openView'
 import { test } from './fixtures/workspace'
 import { expect } from '@playwright/test'
 import { initialTasks } from '../src/tasks/data'
@@ -18,6 +19,7 @@ for (const reduced of [false, true]) {
         }
       })
       await page.goto('/')
+      await openView(page, 'Factory floor')
       const team = page.getByTitle('Team', { exact: true })
       await team.click()
       const field = page.getByLabel('Team message', { exact: true })

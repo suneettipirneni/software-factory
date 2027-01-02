@@ -1,3 +1,4 @@
+import { openView } from './fixtures/openView'
 import { expect } from '@playwright/test'
 import { test } from './fixtures/workspace'
 import type { Toolkit } from '../shared/production/toolkits'
@@ -6,7 +7,7 @@ import { createLanding } from '../server/production/lander'
 
 test('save, reopen, edit and remove a toolkit from team memory', async ({ page }, info) => {
   await page.goto('/')
-  await page.getByTitle('Knowledge', { exact: true }).click()
+  await openView(page, 'Knowledge')
   await page.getByRole('button', { name: 'Project skills', exact: true }).click()
   const button = (name: string) => page.getByRole('button', { name, exact: true })
   const editor = page.getByRole('dialog')
@@ -30,7 +31,7 @@ test('save, reopen, edit and remove a toolkit from team memory', async ({ page }
   await button('Save toolkit').click()
   await expect(editor).toHaveCount(0)
   await page.reload()
-  await page.getByTitle('Knowledge', { exact: true }).click()
+  await openView(page, 'Knowledge')
   await button('Project skills').click()
   const kit = page.locator('.toolkit').filter({ hasText: 'Validate forms' })
   await kit.locator('summary').press('Enter')
@@ -109,7 +110,7 @@ test('simulated learned suggestions are read-only and stale edits can be recover
     return route.fulfill({ json: state })
   })
   await page.goto('/')
-  await page.getByTitle('Knowledge', { exact: true }).click()
+  await openView(page, 'Knowledge')
   await page.getByRole('button', { name: 'Project skills', exact: true }).click()
   const suggestion = page.locator('.toolkit').filter({ hasText: 'Node services' })
   await suggestion.locator('summary').click()
@@ -146,7 +147,7 @@ test('project feedback stays editable after a rejected correction and moves only
   await message.fill('This feels too crowded')
   await message.press('Enter')
   await expect(page.getByText('Remembered in this project', { exact: true })).toBeVisible()
-  await page.getByTitle('Knowledge', { exact: true }).click()
+  await openView(page, 'Knowledge')
   await page.getByRole('button', { name: 'Project skills', exact: true }).click()
   await page.getByRole('button', { name: 'Edit feedback This feels too crowded' }).click()
   const correction = page.getByLabel('Correct feedback')

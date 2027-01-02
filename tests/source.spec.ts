@@ -1,10 +1,11 @@
+import { openView } from './fixtures/openView'
 import { test, expect } from '@playwright/test'
 
 test('jump between pinned files and ranges without clearing the brief at phone widths', async ({
   page,
 }) => {
   await page.goto('/')
-  await page.getByTitle('Codebase', { exact: true }).click()
+  await openView(page, 'Codebase')
   await page.getByRole('button', { name: 'Add file', exact: true }).click()
   await page.getByLabel('Objective').fill('Inspect the dependencies')
   await page.keyboard.press('Control+p')

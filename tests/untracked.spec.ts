@@ -1,3 +1,4 @@
+import { openView } from './fixtures/openView'
 import { expect, test } from '@playwright/test'
 
 test('new file stays local until preview and requires fresh verification to download', async ({
@@ -31,7 +32,7 @@ test('new file stays local until preview and requires fresh verification to down
     })
   })
   await page.goto('/')
-  await page.getByTitle('Working tree', { exact: true }).click()
+  await openView(page, 'Working tree')
   const button = (name: string) => page.getByRole('button', { name, exact: true })
   await expect(button('Preview new file')).toBeVisible()
   await expect(button('Export patch')).toBeDisabled()

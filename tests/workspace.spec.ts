@@ -17,6 +17,8 @@ test.beforeEach(async ({ page, baseURL }) => {
   expect(response.ok()).toBeTruthy()
   await page.addInitScript(() => localStorage.setItem('factory.skipWelcome', '1'))
   await page.goto('/')
+  await go(page, 'Toggle navigation labels')
+  await go(page, 'Factory floor')
   await expect(page.locator('.floor.ready')).toBeVisible({ timeout: 18000 })
 })
 
@@ -247,7 +249,7 @@ test('drag, collapse, restore and reset navigation and nested editor dividers', 
   await drag('.sidebar-grip', 48)
   await expect.poll(() => width('.rail')).toBeGreaterThan(nav + 30)
   await go(page, 'Toggle navigation labels')
-  await expect.poll(() => width('.rail')).toBeLessThan(60)
+  await expect.poll(() => width('.rail')).toBe(72)
   await go(page, 'Toggle navigation labels')
   await expect.poll(() => width('.rail')).toBeGreaterThan(nav + 30)
   const left = '[aria-label="Resize Source explorer"]'

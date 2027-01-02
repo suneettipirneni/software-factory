@@ -1,3 +1,4 @@
+import { openView } from './fixtures/openView'
 import { test, expect } from '@playwright/test'
 import { join } from 'node:path'
 import type { TeamPost, RecordItem } from '../shared/contracts'
@@ -86,7 +87,7 @@ test('save only chosen visible Team excerpts as a project reference, then revise
   )
   await expect(page.getByLabel('Team message')).toHaveText('Do not save this unsent draft')
   await page.reload()
-  await page.getByTitle('Knowledge', { exact: true }).click()
+  await openView(page, 'Knowledge')
   await page.getByTitle('Manage Cart verification').click()
   await page.getByRole('menuitem', { name: 'Edit', exact: true }).click()
   await page.getByLabel('Reference text').fill('Second revision')

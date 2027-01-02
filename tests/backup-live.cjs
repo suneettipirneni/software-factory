@@ -1,3 +1,4 @@
+const { openView } = require('./fixtures/openView.ts')
 // Uses the fixture unless --signed-in explicitly enables one real read-only turn.
 const { chromium, expect } = require('@playwright/test')
 const {
@@ -80,7 +81,7 @@ async function main() {
     if (r.url().endsWith('/api/start')) launches++
   })
   await page.goto(service.url)
-  await page.getByTitle('Factory floor', { exact: true }).click()
+  await openView(page, 'Factory floor')
   await page.locator('.floor.ready').waitFor({ timeout: 32000 })
   const title = 'Inventory shortfall review'
   await label('New session').first().click()

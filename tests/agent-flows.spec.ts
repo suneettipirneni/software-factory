@@ -1,3 +1,4 @@
+import { openView } from './fixtures/openView'
 import { expect } from '@playwright/test'
 import { test } from './fixtures/workspace'
 
@@ -6,7 +7,7 @@ test('compose, validate and reuse agent flows in Goals', async ({ page }) => {
     throw error
   })
   await page.goto('/')
-  await page.getByTitle('Teams', { exact: true }).click()
+  await openView(page, 'Teams')
   await page.getByRole('button', { name: /Hill climbing/ }).click()
   const dialog = page.getByRole('dialog')
   const save = dialog.getByRole('button', { name: 'Save team' })
@@ -27,7 +28,7 @@ test('compose, validate and reuse agent flows in Goals', async ({ page }) => {
   await expect(dialog).toContainText('up to 7 turns')
   await save.click()
   await page.reload()
-  await page.getByTitle('Teams', { exact: true }).click()
+  await openView(page, 'Teams')
   const team = page.locator('.team-plan').filter({ hasText: 'duration_ms' })
   await team.getByTitle('Duplicate Hill climbing').click()
   await expect(dialog.getByLabel('Metric key')).toHaveValue('duration_ms')

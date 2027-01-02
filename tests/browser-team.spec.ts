@@ -1,3 +1,4 @@
+import { openView } from './fixtures/openView'
 import { test } from './fixtures/workspace'
 import { expect } from '@playwright/test'
 import { createServer } from 'node:http'
@@ -33,7 +34,7 @@ test('only selected browser issues reach the engineering draft and two explicit 
       if (r.url().endsWith('/api/start')) turns.push(r.postDataJSON())
     })
     const button = (name: string) => page.getByRole('button', { name, exact: true })
-    const browser = () => page.getByTitle('Browser', { exact: true }).click()
+    const browser = () => openView(page, 'Browser')
     const draft = page.getByLabel('Team message', { exact: true })
     await page.goto('/')
     await page.getByTitle('Team', { exact: true }).click()

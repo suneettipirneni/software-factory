@@ -1,3 +1,4 @@
+import { openView } from './fixtures/openView'
 import { expect, type Page } from '@playwright/test'
 import { test } from './fixtures/workspace'
 import type { BranchComparison } from '../shared/branchReview'
@@ -68,7 +69,7 @@ async function setup(page: Page) {
     return route.fulfill({ json: { ...data, base: body.base } })
   })
   await page.goto('/')
-  await page.getByTitle('Working tree', { exact: true }).click()
+  await openView(page, 'Working tree')
   await button(page, 'Compare branch').click()
   await page.getByRole('checkbox', { name: 'Select lib/cart.ts' }).click()
   return {

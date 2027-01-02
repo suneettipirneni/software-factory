@@ -1,3 +1,4 @@
+import { openView } from './fixtures/openView'
 import { initialTasks } from '../src/tasks/data'
 import AxeBuilder from '@axe-core/playwright'
 import { expect } from '@playwright/test'
@@ -445,7 +446,7 @@ test.describe('Production on a temporary Git project', () => {
     await control.selectOption('include')
     await expect(builder).toHaveCount(1)
     await page.keyboard.press('Escape')
-    await page.getByTitle('Knowledge', { exact: true }).click()
+    await openView(page, 'Knowledge')
     await page.getByRole('button', { name: 'Project skills', exact: true }).click()
     const note = page.getByText('Try a calendar view for studio bookings.', { exact: true })
     await expect(note).toBeVisible()
@@ -868,7 +869,7 @@ test.describe('Production on a temporary Git project', () => {
         const field = page.getByLabel('Team message', { exact: true })
         await page.goto('/')
         if (destination === 'channel') {
-          await page.getByTitle('Knowledge', { exact: true }).click()
+          await openView(page, 'Knowledge')
           await click('Project skills')
           await page
             .getByLabel('Design principles', { exact: true })
@@ -1068,7 +1069,7 @@ test.describe('Production on a temporary Git project', () => {
     await click('Save comparison')
     await expect(page.getByRole('heading', { name: 'Restore the default answer' })).toBeVisible()
     await page.reload()
-    await page.getByTitle('Activity', { exact: true }).click()
+    await openView(page, 'Activity')
     await page.getByLabel('Search Activity').fill('Restore the default')
     await page.getByText('Added to backlog · Restore the default answer').click()
     await page.getByRole('button', { name: /Open source thread/ }).click()
@@ -1107,7 +1108,7 @@ test.describe('Production on a temporary Git project', () => {
     await page.getByRole('button', { name: 'Save skills' }).click()
     await expect(page.getByText('Prefer simple answers.')).toBeVisible()
     await page.reload()
-    await page.getByTitle('Knowledge', { exact: true }).click()
+    await openView(page, 'Knowledge')
     await page.getByRole('button', { name: 'Project skills' }).click()
     await expect(page.getByText('Prefer simple answers.')).toBeVisible()
     await page.getByLabel('Project goals', { exact: true }).fill('Return 42 every time.')
@@ -1185,7 +1186,7 @@ test.describe('Production on a temporary Git project', () => {
     )
     await click('Run two prototypes')
     expect((await manual).postDataJSON().action).not.toHaveProperty('continueBuild')
-    await page.getByTitle('Factory floor', { exact: true }).click()
+    await openView(page, 'Factory floor')
     await expect(page.locator('.focus-content').getByText('Fix arithmetic')).toBeVisible({
       timeout: 20000,
     })
@@ -1250,7 +1251,7 @@ test.describe('Production on a temporary Git project', () => {
     await view.getByLabel('Platform receipt').fill('')
     await expect(view.getByRole('checkbox')).not.toBeChecked()
     await page.screenshot({ path: info.outputPath('receipt.png') })
-    await page.getByTitle('Knowledge', { exact: true }).click()
+    await openView(page, 'Knowledge')
     await click('Skill trials')
     await click('New trial')
     await view.getByLabel('What went wrong?').fill('Arithmetic noise')
@@ -1569,7 +1570,7 @@ test('simulated weekly review opens the affected ticket and can decline an edit 
   await expect(view.getByRole('heading', { name: 'Reopen drafts' })).toBeVisible()
   await expect(button('Reject')).toBeVisible()
   await page.setViewportSize({ width: 1200, height: 810 })
-  await page.getByTitle('Knowledge', { exact: true }).click()
+  await openView(page, 'Knowledge')
   await button('Skill trials').click()
   await button('Discard edit').press('Enter')
   await expect(view.getByText(/Winning edit declined/)).toBeVisible()

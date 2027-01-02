@@ -1,3 +1,4 @@
+import { openView } from './fixtures/openView'
 import { expect, type Page } from '@playwright/test'
 import { test } from './fixtures/workspace'
 import { changedRun } from '../shared/github'
@@ -83,7 +84,7 @@ async function setup(page: Page) {
     return route.fulfill({ json: { ...id, total: list.length, jobs: list } })
   })
   await page.goto('/')
-  await page.getByTitle('GitHub', { exact: true }).click()
+  await openView(page, 'GitHub')
   const input = page.getByLabel('GitHub repository')
   await input.fill(link + '/attempts/2')
   await button(page, 'Open run').click()
@@ -216,7 +217,7 @@ test('a saved investigation narrows a new draft to remaining failures and stays 
     (window as unknown as { __factoryFlushWrites: () => Promise<void> }).__factoryFlushWrites(),
   )
   await page.reload()
-  await page.getByTitle('GitHub', { exact: true }).click()
+  await openView(page, 'GitHub')
   await page.getByLabel('GitHub repository').fill(link)
   await button(page, 'Open run').click()
   const related = page.getByRole('region', { name: 'Related CI work' })
