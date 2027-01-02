@@ -120,6 +120,25 @@ export function compatibleDrafts(ticket: Ticket, mode: TicketDrafts['mode']) {
 function recoverSubmission(ticket: Ticket) {
   const saved = compatibleDrafts(ticket, 'split')
   const { result, acceptance } = ticket
+  const last = ticket.attempts?.at(-1)
+  const target = saved?.repair?.target
+  const interrupted = target !== undefined && saved?.copies[target]
+  if (
+    saved &&
+    target !== undefined &&
+    interrupted &&
+    !interrupted.feedback.length &&
+    last?.stage === 'split' &&
+    last.result?.verdict === 'blocked' &&
+    last.result.evidence.some(
+      (e) => e.role === 'builder' && e.candidate === target && e.exitCode === 0 && !e.regression,
+    )
+  ) {
+    // This flag authorizes only an immutable recheck. No votes carry over.
+    interrupted.submitted = true
+    saved.scope = draftScope(ticket, 'split', saved.repair, saved.copies)
+    return
+  }
   if (
     !saved ||
     !acceptance?.blocked ||

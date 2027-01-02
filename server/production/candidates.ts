@@ -5,6 +5,8 @@ import {
   retain,
   type Experiment,
 } from './repairLearning.ts'
+import { existsSync } from 'node:fs'
+import { captureBundle } from './qaBundle.ts'
 import { reviewedBuild } from './reviewRenders.ts'
 import { reviewSummary } from './activity.ts'
 import { repairHeadline } from './repairHeadline.ts'
@@ -288,7 +290,7 @@ async function review(
     single
       ? 'Review the corrected anonymous patch in A independently. ' +
         local +
-        ' Only A exists. Check the original requirements as well as the reported regression. Keep the copy label private. For repairs give a short customer-visible sentence in publicDefects.A and reproduction steps in reason.'
+        ' Only A is a candidate. Check the original requirements as well as the reported regression. Keep the copy label private. For repairs give a short customer-visible sentence in publicDefects.A and reproduction steps in reason.'
       : 'Review both anonymous patches independently. ' +
         local +
         ' The copy letters are private and shuffled. For repairs, include publicDefects as an object keyed by each affected letter. Each value is one plain sentence under 160 characters stating the customer-visible defect without copy labels, private details or commands. Keep all reproduction steps in reason. For a pass, lead with what worked for the customer. Describe the behavior in public updates without referring to A or B. Keep test counts, commands and detailed comparison in the rest of your review.',
@@ -317,6 +319,15 @@ async function review(
         await checkout(options, join(root, label), patches[id], join(trial, label + '.metadata')),
       )
     }
+    // Separate pinned comparison point, never an entry in the ballot.
+    const original =
+      options.reviewRenders &&
+      options.preview &&
+      !options.runtimeQA &&
+      existsSync(join(root, 'A', 'index.html')) &&
+      /\b(?:redesign|visual|styling|before and after|original.{0,40}revised)\b/i.test(options.task)
+        ? await checkout(options, join(root, 'Original'), '', join(trial, 'original.metadata'))
+        : undefined
     const share = options.reportFor?.(slot)
     share?.(
       'started',
@@ -349,7 +360,10 @@ async function review(
       root,
       slot,
       round,
-      prompt,
+      original
+        ? prompt +
+            '\nOnly the lettered copies are candidates. Original is an additional pinned reference checkout in this same review directory. Build its static assets for matched comparisons with the revised UI. Do not run the candidate test command there or vote for Original.'
+        : prompt,
       checks,
       journal,
       (text, incomplete) => {
@@ -392,6 +406,11 @@ async function review(
     for (const [index, snapshot] of snapshots.entries())
       if ((await snapshot()) !== patches[order[index]])
         throw new ReviewMutation('Reviewer changed a trial copy.')
+    if (original) {
+      const files = await captureBundle(root, 'Original').catch(() => undefined)
+      await original('baseline')
+      if (files) options.reviewRenders?.retainOriginal(round, files)
+    }
     const report = parseReview(message)!
     if (defects.size && report.decision !== 'blocked') {
       report.decision = 'continue'
@@ -765,6 +784,9 @@ export async function runCandidates(options: CandidateOptions): Promise<Candidat
           if (findings.length || outstanding.length || required.size)
             options.onDraft?.(id, {
               patch: patches[id],
+              ...(!findings.length &&
+                !outstanding.length &&
+                options.mode === 'split' && { submitted: true as const }),
               requiredCases: [...required],
               feedback: structuredClone([...findings, ...outstanding]),
               ...(histories[id] && { history: histories[id] }),

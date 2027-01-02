@@ -23,7 +23,7 @@ const types: Record<string, string> = {
 
 // The agent supplies neither paths nor URLs. Read only ordinary, single-link
 // build artifacts and freeze them before Chromium receives the first byte.
-export async function captureBundle(root: string, copy: 'A' | 'B' | '') {
+export async function captureBundle(root: string, copy: 'A' | 'B' | 'Original' | '') {
   const dist = join(root, copy, 'dist')
   const files = new Map<string, Buffer>()
   let remaining = 64 * 1024 * 1024

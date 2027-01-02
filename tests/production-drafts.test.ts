@@ -427,3 +427,53 @@ test('interrupted review routes recent public observations only to the same assi
   ticket.worklog.push({ ...row, kind: 'started' })
   assert.deepEqual(interruptedObservations(ticket, drafts), [])
 })
+
+test('an interrupted single-copy ballot preserves recheck mode unless repair feedback is pending', () => {
+  for (const feedback of [[], ['fix the draft']]) {
+    const { ticket, state } = fixture()
+    ticket.phase = 'failed'
+    const repair = {
+      seed: 'prior',
+      target: 0 as const,
+      finding: 'focus',
+      requiredCases: [],
+      rechecks: [],
+      failedChecks: [],
+    }
+    const copies: TicketDrafts['copies'] = [{ ...copy, feedback }, undefined]
+    ticket.drafts = {
+      mode: 'split',
+      base,
+      copies,
+      repair,
+      scope: draftScope(ticket, 'split', repair, copies),
+    }
+    ticket.attempts = [
+      {
+        stage: 'split',
+        error: 'preview missing',
+        result: {
+          patch: '',
+          verdict: 'blocked',
+          winner: null,
+          assessment: 'blocked',
+          rounds: 1,
+          evidence: [
+            {
+              role: 'builder',
+              model: 'first',
+              candidate: 0,
+              round: 1,
+              command: ticket.verify,
+              exitCode: 0,
+              output: 'one pass',
+            },
+          ],
+        },
+      },
+    ]
+    retry(state)
+    assert.equal(ticket.drafts?.copies[0]?.submitted, feedback.length ? undefined : true)
+    assert.equal(ticket.result, undefined)
+  }
+})

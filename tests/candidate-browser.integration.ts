@@ -213,6 +213,7 @@ test('the actual Factory bundle opens for QA and product review with fresh brows
   } finally {
     source.release()
   }
+  renders.retainOriginal(2, await captureBundle(realpathSync(process.cwd()), ''))
   const sessions = new Set<string>()
   for (const adversary of [false, true]) {
     const review = renders.forReview(
@@ -229,6 +230,10 @@ test('the actual Factory bundle opens for QA and product review with fresh brows
     assert.match(review.missing(1)!, /1440 and 320/)
     const browser = review.open()
     try {
+      const original = await browser.call({ action: 'read', text: 'Original desktop' })
+      assert.ok(original.some((item) => item.type === 'inputImage'))
+      await browser.call({ action: 'press', text: 'Tab' })
+      assert.match(review.missing(1)!, /1440 and 320/)
       for (const width of ['desktop', 'narrow']) {
         const view = await browser.call({ action: 'read', text: 'B ' + width })
         assert.ok(view.some((row) => row.type === 'inputImage'))
