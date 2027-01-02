@@ -3,7 +3,7 @@ import type { Ticket, TicketDrafts } from '../../shared/production/contracts.ts'
 
 // A blocked ballot can still contain useful public observations. Only
 // return them to the assigned builder after a single-version review.
-export function interruptedObservations(ticket: Ticket, drafts?: TicketDrafts) {
+function interruptedRows(ticket: Ticket, drafts?: TicketDrafts) {
   const target = drafts?.repair?.target
   const log = ticket.worklog
   if (
@@ -12,7 +12,7 @@ export function interruptedObservations(ticket: Ticket, drafts?: TicketDrafts) {
     !ticket.crew ||
     ticket.attempts?.at(-1)?.stage !== 'split' ||
     !drafts?.repair?.seed ||
-    drafts.copies[target]?.patch !== drafts.repair.seed
+    (!drafts.copies[target]?.submitted && drafts.copies[target]?.patch !== drafts.repair.seed)
   )
     return []
   const builder = ticket.crew.builders[target]
@@ -32,6 +32,9 @@ export function interruptedObservations(ticket: Ticket, drafts?: TicketDrafts) {
   )
     return []
   return review
+}
+export function interruptedObservations(ticket: Ticket, drafts?: TicketDrafts) {
+  return interruptedRows(ticket, drafts)
     .filter(
       (row) =>
         (row.kind === 'finding' || row.kind === 'reply') &&
@@ -41,6 +44,31 @@ export function interruptedObservations(ticket: Ticket, drafts?: TicketDrafts) {
     .slice(-12)
     .reverse()
     .map((row) => row.text)
+}
+
+// A peer's unfinished ballot must not swallow a discussion of a
+// reproducible finding. Ask engineering to validate it, never treat chat
+// itself as proof, a vote, or authority to expand the scope.
+export function discussedFinding(ticket: Ticket, drafts: TicketDrafts) {
+  const rows = interruptedRows(ticket, drafts)
+  const discussed = new Set(
+    rows
+      .filter(
+        (r) =>
+          r.kind === 'reply' &&
+          r.replyTo !== undefined &&
+          (ticket.crew?.builders.some((b) => b.id === r.agent) ||
+            ticket.crew?.quality?.id === r.agent ||
+            ticket.crew?.lead?.id === r.agent),
+      )
+      .map((r) => r.replyTo),
+  )
+  return rows.findLast(
+    (r) =>
+      r.kind === 'finding' &&
+      discussed.has(r.seq) &&
+      ticket.crew?.reviewers.some((m) => m.id === r.agent),
+  )?.text
 }
 
 // Older checkpoints predate per-version assignments. Only restore a seat

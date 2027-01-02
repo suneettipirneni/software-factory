@@ -1,3 +1,4 @@
+import { discussedFinding } from './reviewRecovery.ts'
 import { testedChanges } from './acceptance.ts'
 import { requireHead } from './landerGit.ts'
 import { reviewPhase } from '../../shared/production/productReview.ts'
@@ -134,8 +135,15 @@ function recoverSubmission(ticket: Ticket) {
       (e) => e.role === 'builder' && e.candidate === target && e.exitCode === 0 && !e.regression,
     )
   ) {
-    // This flag authorizes only an immutable recheck. No votes carry over.
-    interrupted.submitted = true
+    const discussion = discussedFinding(ticket, saved)
+    if (discussion && saved.repair) {
+      delete interrupted.submitted
+      saved.repair.seed = interrupted.patch
+      saved.repair.finding =
+        'Verify this peer observation against the saved version. Correct confirmed regressions within the brief and cover related paths. If already correct preserve the submission. ' +
+        discussion
+      interrupted.feedback = [saved.repair.finding]
+    } else interrupted.submitted = true
     saved.scope = draftScope(ticket, 'split', saved.repair, saved.copies)
     return
   }

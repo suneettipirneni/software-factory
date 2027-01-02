@@ -1,4 +1,4 @@
-import { interruptedObservations } from '../server/production/reviewRecovery.ts'
+import { discussedFinding, interruptedObservations } from '../server/production/reviewRecovery.ts'
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { tmpdir } from 'node:os'
@@ -421,6 +421,12 @@ test('interrupted review routes recent public observations only to the same assi
     { ...row, kind: 'finding', agent: 'another', text: 'unrelated' },
   ]
   assert.deepEqual(interruptedObservations(ticket, drafts), ['recheck focus', 'focus moved'])
+  assert.equal(discussedFinding(ticket, drafts), undefined)
+  ticket.worklog[3].seq = 42
+  ticket.worklog[4].replyTo = 42
+  assert.equal(discussedFinding(ticket, drafts), 'focus moved')
+  drafts.copies[0] = { ...copy, submitted: true, patch: 'new submission' }
+  assert.equal(discussedFinding(ticket, drafts), 'focus moved')
   drafts.copies[0] = { ...copy, patch: 'other' }
   assert.deepEqual(interruptedObservations(ticket, drafts), [])
   drafts.copies[0] = copy

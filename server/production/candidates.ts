@@ -296,7 +296,9 @@ async function review(
         ' The copy letters are private and shuffled. For repairs, include publicDefects as an object keyed by each affected letter. Each value is one plain sentence under 160 characters stating the customer-visible defect without copy labels, private details or commands. Keep all reproduction steps in reason. For a pass, lead with what worked for the customer. Describe the behavior in public updates without referring to A or B. Keep test counts, commands and detailed comparison in the rest of your review.',
     'Inspect each supplied copy without editing. Never use apply_patch or a file-edit tool, even to create temporary probes. For extra checks use inline commands or a shell script in the private TMPDIR. The disposable checkouts permit dependency setup and ignored test output only. Use the project lockfile. Prefer private node_modules/.bin and Node directly. If missing, use only frozen installs with scripts and pnpmfile hooks disabled. Keep inherited TMPDIR outside all checkouts. Direct package caches to the private TMPDIR if needed. Keep generated files ignored or remove only your own generated files. Never edit the proposed source, configuration, lockfiles or tests. Report defects to engineering. Each patch is checked after review.',
     ...focus(options, slot),
-    verificationGuide(options.reviewBrief ?? options.task, 'review'),
+    single && options.reviewRenders
+      ? 'Your independent decision covers the patch, tests, correctness and regression risk. Investigate the specific correction, challenge its behavior, and return any concrete defect to engineering even if other checks are unfinished. The QA manager owns the complete interactive journey and product review owns visual comparison. Handoff outstanding browser checks to them. Do not certify their work, and do not block code review on their later walkthrough.'
+      : verificationGuide(options.reviewBrief ?? options.task, 'review'),
     options.reviewBrief ?? options.task,
     options.runtimeQA
       ? 'Scope of this handoff: independently review the code and run the required checks. The QA manager owns real browser, server launch and database restart checks in a separate sandbox AFTER this stage. Report those as pending QA. Their absence here is expected and does not block code review. Do not certify those checks yourself. Require repair for actual defects, including any code incompatible with that QA contract.'
@@ -362,7 +364,7 @@ async function review(
       round,
       original
         ? prompt +
-            '\nOnly the lettered copies are candidates. Original is an additional pinned reference checkout in this same review directory. Build its static assets for matched comparisons with the revised UI. Do not run the candidate test command there or vote for Original.'
+            '\nOnly the lettered copies are candidates. Original is an additional pinned reference checkout in this same review directory. Build fresh static assets in Original and each lettered copy using node_modules/.bin/vite build in each directory for the independent QA and product walkthroughs. Do not run the candidate test command there or vote for Original.'
         : prompt,
       checks,
       journal,
@@ -407,11 +409,25 @@ async function review(
       if ((await snapshot()) !== patches[order[index]])
         throw new ReviewMutation('Reviewer changed a trial copy.')
     if (original) {
+      for (const [i, id] of order.entries()) {
+        if (!rendered.has(id)) {
+          const build = await captureBundle(root, i === 0 ? 'A' : 'B').catch(() => undefined)
+          if (build) rendered.set(id, build)
+        }
+      }
       const files = await captureBundle(root, 'Original').catch(() => undefined)
       await original('baseline')
       if (files) options.reviewRenders?.retainOriginal(round, files)
     }
     const report = parseReview(message)!
+    if (
+      single &&
+      original &&
+      report.decision === 'pass' &&
+      !rendered.size &&
+      existsSync(join(root, 'A', 'vite.config.ts'))
+    )
+      throw Error('No rendered build was supplied for interactive QA.')
     if (defects.size && report.decision !== 'blocked') {
       report.decision = 'continue'
       report.repair = [...defects.keys()]
