@@ -1,4 +1,5 @@
-import { roomAudience } from './roomAudience.ts'
+import { teamMembers } from '../../shared/production/staffing.ts'
+import { roomAudience, workAudience } from './roomAudience.ts'
 import { directTurn } from './directTurn.ts'
 import { publicConversation, publicText } from './activity.ts'
 import { recordRoomReply, subscribe } from './roomEvents.ts'
@@ -45,7 +46,7 @@ export function roomContext(
     const pendingAudience: ChannelAudience[] = currentAudience ? [currentAudience] : []
     const pendingReplies: number[] = []
     for (const e of pending.values()) {
-      if (e.row?.kind === 'reply') {
+      if (e.row?.kind === 'reply' && !audience(e).length) {
         if (rows.includes(e.row)) pendingReplies.push(e.row.seq)
         continue
       }
@@ -77,7 +78,7 @@ export function roomContext(
     schedule()
   }
   const unsubscribe = subscribe(rows, (row) => {
-    if (row.to !== 'You') enqueue(ticket.id + '/' + row.seq, { row })
+    if (row.to !== 'You' || recipient({ row })) enqueue(ticket.id + '/' + row.seq, { row })
   })
   // A public answer can itself ask for clarification. Follow the reply
   // chain, not the latest speaker. Don't start another circuit between
@@ -126,13 +127,13 @@ export function roomContext(
   delete stats.pendingAudience
   const latest = rows.findLast((r) => ['reply', 'finding', 'handoff'].includes(r.kind))
   for (const reply of rows) {
+    const remaining = unfinished.get(reply.seq)
+    if (remaining) {
+      const event = { row: reply, remaining }
+      if (recipient(event)) enqueue(ticket.id + '/' + reply.seq, event)
+      continue
+    }
     if (reply.kind !== 'reply') {
-      const remaining = unfinished.get(reply.seq)
-      if (remaining) {
-        const event = { row: reply, remaining }
-        if (recipient(event)) enqueue(ticket.id + '/' + reply.seq, event)
-        continue
-      }
       if (
         queued.has(reply.seq) &&
         !history.some((h) => h.outcome !== 'cancelled' && h.triggers.includes(reply.seq)) &&
@@ -192,9 +193,15 @@ export function roomContext(
   }
   function audience(event: Wake) {
     const crew = ticket.crew
-    if (!crew || event.row?.kind === 'reply') return []
-    const text = event.row?.text ?? people(false).find((p) => p.id === event.post)?.body ?? ''
-    const members = roomAudience(crew, event.row?.agent, event.row?.to, text)
+    if (!crew) return []
+    const members = event.row
+      ? workAudience(crew, event.row)
+      : roomAudience(
+          crew,
+          undefined,
+          undefined,
+          people(false).find((p) => p.id === event.post)?.body ?? '',
+        )
     const remaining = event.remaining
     return remaining ? members.filter((m) => remaining.includes(m.id)) : members
   }
@@ -256,33 +263,6 @@ export function roomContext(
       if (!changed) return finish('stale', 'Original message unavailable')
       const [target, event] = changed
       const source = event.row
-      if (source?.kind === 'reply') {
-        const read = directTurn(ticket, source, visible, trace, people)
-        if (!read) return finish('stale', 'Recipient unavailable or already answered')
-        stats.considered++
-        const choice = await decide(read.context, life.signal, read.member)
-        if (life.signal.aborted) return finish('cancelled')
-        if (!choice) return finish('failed', 'Unreadable response')
-        if (!choice.target && !choice.message) return finish('quiet')
-        if (choice.target !== read.target || !choice.message)
-          return finish('failed', 'Invalid reply target or empty message')
-        if (read.changed()) {
-          pending.set(target, event)
-          return finish('cancelled', 'New context arrived while composing. Reading again.')
-        }
-        if (!read.deliver(choice.message))
-          return finish('stale', 'Conversation changed or already answered')
-        const answer = rows.at(-1)!
-        trace.response = recordRoomReply(answer)
-        if (asksBack(answer)) enqueue(ticket.id + '/' + answer.seq, { row: answer })
-        return finish(isReactionEmoji(choice.message) ? 'reaction' : 'reply')
-      }
-      const qa = crew.reviewers.some((m) => m.id === source?.agent)
-      // Reviewers participate publicly when addressed. Never send this
-      // conversation to the independent evaluation worker.
-      const seats = [...crew.builders, crew.lead, crew.quality, crew.delivery].filter(
-        (m) => !!m && m.id !== source?.agent,
-      )
       const [addressed, ...others] = audience(event)
       if (event.remaining && !addressed) return finish('stale', 'Recipient unavailable')
       // Keep the remaining readers on the same message. Each gets a fresh
@@ -293,6 +273,57 @@ export function roomContext(
         else if (event.post) currentAudience = { post: event.post, members }
       }
       if (others.length) pending.set(target, { ...event, remaining: others.map((m) => m.id) })
+      if (source?.kind === 'reply') {
+        const read = directTurn(ticket, source, visible, trace, people, addressed?.id)
+        if (!read) return finish('stale', 'Recipient unavailable or already answered')
+        stats.considered++
+        const choice = await decide(read.context, life.signal, read.member)
+        if (life.signal.aborted) return finish('cancelled')
+        if (!choice) return finish('failed', 'Unreadable response')
+        if (!choice.target && !choice.message) return finish('quiet')
+        if (choice.target !== read.target || !choice.message)
+          return finish('failed', 'Invalid reply target or empty message')
+        if (read.changed()) {
+          pending.set(
+            target,
+            addressed ? { ...event, remaining: [addressed, ...others].map((m) => m.id) } : event,
+          )
+          return finish('cancelled', 'New context arrived while composing. Reading again.')
+        }
+        if (!read.deliver(choice.message))
+          return finish('stale', 'Conversation changed or already answered')
+        const answer = rows.at(-1)!
+        trace.response = recordRoomReply(answer)
+        if (answer.kind === 'reply') {
+          // A new teammate can join mid-thread. Don't bounce the same
+          // directed ping between public readers until a worker contributes.
+          const pings = audience({ row: answer })
+          const remaining = pings
+            .filter((m) => {
+              let cursor: WorkUpdate | undefined = source
+              while (cursor?.kind === 'reply' && history.some((h) => h.response === cursor?.seq)) {
+                if (
+                  cursor.agent === answer.agent &&
+                  audience({ row: cursor }).some((r) => r.id === m.id)
+                )
+                  return false
+                cursor = cursor.replyTo ? visible.get(cursor.replyTo) : undefined
+              }
+              return true
+            })
+            .map((m) => m.id)
+          if (remaining.length) enqueue(ticket.id + '/' + answer.seq, { row: answer, remaining })
+          else if (!pings.length && asksBack(answer))
+            enqueue(ticket.id + '/' + answer.seq, { row: answer })
+        }
+        return finish(isReactionEmoji(choice.message) ? 'reaction' : 'reply')
+      }
+      const qa = crew.reviewers.some((m) => m.id === source?.agent)
+      // Reviewers participate publicly when addressed. Never send this
+      // conversation to the independent evaluation worker.
+      const seats = [...crew.builders, crew.lead, crew.quality, crew.delivery].filter(
+        (m) => !!m && m.id !== source?.agent,
+      )
       const participant = rows.findLast(
         (r) => r.kind === 'finding' && seats.some((m) => m?.id === r.agent),
       )
@@ -339,6 +370,9 @@ export function roomContext(
       trace.earlier.push(...previous.map((r) => r.seq))
       const context = JSON.stringify({
         issue: publicText(ticket.title),
+        available: teamMembers(crew)
+          .filter((m) => m.id !== member.id)
+          .map((m) => m.name),
         teammate: {
           name: member.name,
           role: member.jobTitle ?? member.role,

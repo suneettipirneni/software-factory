@@ -637,3 +637,81 @@ test('a legacy channel without a pending queue never replays an already settled 
   assert.equal(resumed.stats.considered, 2)
   resumed.close()
 })
+
+test('a reply can ping two specialists, resume the remaining reader and receive a reaction', async () => {
+  const seen: string[] = []
+  const decide: RoomDecision = async (raw) => {
+    const context = JSON.parse(raw)
+    seen.push(context.teammate.name)
+    if (seen.length === 1)
+      return { target: 'a/1', message: '@Uma Li, @Chen and @Chen please check focus.' }
+    assert.equal(context.mentioned, true)
+    assert.deepEqual(
+      context.messages.map((m: { seq: number }) => m.seq),
+      [1, 2],
+    )
+    return seen.length === 2 ? { target: 'a/2', message: '👀' } : { target: '', message: '' }
+  }
+  const { ticket, post, room, stop } = setup(decide)
+  ticket.crew!.reviewers = ['Uma Li', 'Chen'].map((name) => ({
+    name,
+    role: 'Tester' as const,
+    id: name,
+    expertise: [],
+  }))
+  post('finding', 'The dialog closes early.')
+  await room.drain()
+  await room.drain()
+  ticket.channelActivity = room.snapshot()
+  room.close()
+  assert.deepEqual(ticket.channelActivity.pendingAudience, [{ seq: 2, members: ['Chen'] }])
+  const resumed = roomContext(ticket, stop.signal, () => [], decide)
+  await resumed.drain()
+  await resumed.drain()
+  assert.deepEqual(seen, ['Lou', 'Uma Li', 'Chen'])
+  assert.equal(ticket.worklog!.at(-1)?.kind, 'reaction')
+  assert.equal(ticket.worklog!.at(-1)?.replyTo, 2)
+  resumed.close()
+})
+
+test('pings can forward an exchange but never repeat a directed ping loop', async () => {
+  const seen: string[] = []
+  const { room, ticket, post } = setup(async (raw) => {
+    const ctx = JSON.parse(raw)
+    seen.push(ctx.teammate.name)
+    return {
+      target: ctx.newTargets[0],
+      message: (seen.length % 2 ? '@Uma' : '@Lou') + ' check ' + seen.length,
+    }
+  })
+  ticket.crew!.reviewers = [{ name: 'Uma', id: 'u', role: 'Tester', expertise: [] }]
+  post('finding', 'What changed?')
+  for (let i = 0; i < 8; i++) await room.drain()
+  assert.deepEqual(seen, ['Lou', 'Uma', 'Lou'])
+  room.close()
+})
+
+test('a public answer to a human can ping a teammate without redirecting the reply', async () => {
+  const { room, posts, ticket } = setup(async (raw) => {
+    const ctx = JSON.parse(raw)
+    return {
+      target: ctx.newTargets[0],
+      message: ctx.teammate.name === 'Lou' ? '@Mira please check that.' : '👍',
+    }
+  })
+  posts.push({
+    id: 'ba559e58-f64b-469a-ab1b-8bf45849105f',
+    author: 'You',
+    channel: 'iss-1',
+    repo: 'local/p',
+    body: '@Lou can someone check this?',
+    created: Date.now(),
+  })
+  room.human()
+  await room.drain()
+  await room.drain()
+  assert.equal(ticket.worklog![0].to, 'You')
+  assert.equal(ticket.worklog!.at(-1)?.name, 'Mira')
+  assert.equal(ticket.worklog!.at(-1)?.kind, 'reaction')
+  room.close()
+})

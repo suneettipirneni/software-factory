@@ -1,5 +1,5 @@
 import { isRoomReply } from './roomEvents.ts'
-import { roomAudience } from './roomAudience.ts'
+import { workAudience } from './roomAudience.ts'
 import { issueExchanges } from '../../shared/production/issueExchanges.ts'
 import type { WorkUpdate } from '../../shared/production/contracts.ts'
 
@@ -128,8 +128,7 @@ export function issueReader(
       if (!messages.has(row.seq)) continue
       if (
         parents.get(row)?.agent === member ||
-        (crew &&
-          roomAudience(crew, row.agent, row.to, row.text).some((person) => person.id === member))
+        (crew && workAudience(crew, row).some((person) => person.id === member))
       ) {
         notice = 'direct'
         return notice

@@ -243,7 +243,7 @@ export function launch(
           {
             name: 'factory_issue_chat',
             description:
-              'Local issue channel. Send message to post an update. Add to for a reply or emoji. Sends return unread chat automatically. Call with {} for new issue messages. When hasEarlier is true, use {"earlier":true} to scroll back without consuming new messages. Use about with an empty string for the roster or a name for that teammate’s profile, skills and recent work on this issue. Read again if more is true. To respond, give to (teammate name for their latest seen message, or exact target) and message (a short reply or a single emoji). Public chat only. Never post secrets, code or raw output.',
+              'Local issue channel. Send message to post an update. You can ping teammates with @Name in a post or reply, even before they have spoken. Use exact names from the issue roster. Add to for a reply or emoji. Sends return unread chat automatically. Call with {} for new issue messages. When hasEarlier is true, use {"earlier":true} to scroll back without consuming new messages. Use about with an empty string for the roster or a name for that teammate’s profile, skills and recent work on this issue. Read again if more is true. To respond, give to (teammate name for their latest seen message, or exact target) and message (a short reply or a single emoji). Public chat only. Never post secrets, code or raw output.',
             inputSchema: {
               type: 'object',
               properties: {

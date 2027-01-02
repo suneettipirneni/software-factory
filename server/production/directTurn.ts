@@ -14,11 +14,14 @@ export function directTurn(
   visible: Map<number, WorkUpdate>,
   trace: ChannelRead,
   people: IssuePeople,
+  ping?: string,
 ) {
   const { crew, worklog: rows, id, phase, startRevision } = ticket
   if (!rows || !crew || !source.replyTo || visible.get(source.seq) !== source) return
   const parent = visible.get(source.replyTo)
-  const member = teamMembers(crew).find((m) => m.id === parent?.agent && m.name === parent.name)
+  const member = teamMembers(crew).find((m) =>
+    ping ? m.id === ping : m.id === parent?.agent && m.name === parent.name,
+  )
   if (!member || !parent || member.id === source.agent) return
   const answered = () =>
     rows.some((r) => r.agent === member.id && r.replyTo === source.seq && r.kind !== 'reaction')
@@ -99,6 +102,10 @@ export function directTurn(
   const context = JSON.stringify({
     recentHumanMessages: steering,
     issue: publicText(ticket.title),
+    mentioned: !!ping,
+    available: teamMembers(crew)
+      .filter((m) => m.id !== member.id)
+      .map((m) => m.name),
     teammate: {
       name: member.name,
       role: member.jobTitle ?? member.role,
@@ -136,7 +143,7 @@ export function directTurn(
       parent.agent !== original.agent ||
       parent.name !== original.name ||
       !rows.includes(parent) ||
-      !member
+      !teamMembers(ticket.crew).some((m) => m.id === member.id && m.name === member.name)
     )
       return false
     const emoji = isReactionEmoji(message)

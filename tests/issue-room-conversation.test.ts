@@ -677,3 +677,29 @@ test('a direct request breaks through unread general chatter once per worker', (
   assert.equal(worker.notify!(), 'direct')
   assert.equal(worker.notify!(), false)
 })
+
+test('a worker gets a direct ping inside a reply to someone else, once, with a reaction target', () => {
+  const ticket = issue()
+  const stop = new AbortController()
+  const manager = workConversation(ticket, stop.signal, 'Build', lead)!
+  const blind = workConversation(ticket, stop.signal, 'QA', ticket.crew!.reviewers[0], true)
+  const qa = workConversation(ticket, stop.signal, 'QA', tester)!
+  reporter(
+    ticket,
+    stop.signal,
+    'Build',
+    engineer,
+    'Builder',
+  )('finding', 'The next tap opens a second copy.')
+  manager.read!('before')
+  qa.read!('context')
+  qa.chat!('reply', { to: 'Maya', message: '@Ben could you check the scope?' })
+  assert.equal(manager.notify!(), 'direct')
+  assert.equal(manager.notify!(), false)
+  assert.equal(blind, undefined)
+  const ping = manager.read!('ping').messages[0].responses![0]
+  assert.equal(ping.target, 'ticket-one/2')
+  assert.deepEqual(manager.chat!('ack', { to: ping.target, message: '👀' }), { sent: true })
+  assert.equal(ticket.worklog!.at(-1)?.replyTo, 2)
+  assert.equal(qa.notify!(), false)
+})
