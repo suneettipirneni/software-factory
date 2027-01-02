@@ -1,5 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
+import { activeNames } from '../src/team/activeNames.ts'
 import { comparisonThreads } from '../src/team/comparisonThreads.ts'
 import { channelHistory } from '../src/team/channelHistory.ts'
 import { channelTimeline, workMessages, workLabel, workPhase } from '../src/team/workMessages.ts'
@@ -257,4 +258,20 @@ test('the channel shows the current review and correction instead of a permanent
   assert.equal(workPhase({ phase, turn: { kind: 'browser', agents: [] } }), 'Browser testing')
   assert.equal(workPhase({ phase, turn: { kind: 'acceptance', agents: [] } }), 'QA')
   assert.equal(workPhase({ phase, turn: { kind: 'adversary', agents: [] } }), 'Product review')
+})
+
+test('chat shows only the remaining active participants, even after reassignment', () => {
+  const turn: NonNullable<Ticket['turn']> = {
+    kind: 'building',
+    agents: ['b', 'a'],
+    participants: [
+      { id: 'a', name: 'Ben' },
+      { id: 'b', name: 'Yara' },
+    ],
+  }
+  assert.equal(activeNames({ phase: 'building', turn }), 'Yara & Ben')
+  turn.agents = ['b', 'b', 'unknown']
+  assert.equal(activeNames({ phase: 'building', turn }), 'Yara')
+  assert.equal(activeNames({ phase: 'paused', turn }), '')
+  assert.equal(activeNames({ phase: 'building' }), '')
 })

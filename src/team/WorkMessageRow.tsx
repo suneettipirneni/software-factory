@@ -3,6 +3,7 @@ import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select'
 import { WorkControls } from '../production/WorkControls'
 import { ChannelDiagnostics } from './ChannelDiagnostics'
 import { Profile } from './Profile'
+import { activeNames } from './activeNames'
 import { workLabel, workPhase } from './workMessages'
 import { Reactions, WorkContext } from './Reactions'
 import { ArrowRight } from 'lucide-react'
@@ -123,6 +124,7 @@ export function ActivityControls({
   const current =
     filter?.ticket === ticket.id ? filter : { ticket: ticket.id, agent: '', details: false }
   const active = ticket.phase === 'researching' || ticket.phase === 'building'
+  const names = activeNames(ticket)
   const failed = desk.phase === 'error'
   return (
     <div className="flex flex-wrap items-center gap-1 text-xs text-muted-foreground">
@@ -132,7 +134,7 @@ export function ActivityControls({
         </span>
       )}
       {active && (
-        <span role="status" className="mr-auto flex items-center gap-2">
+        <span role="status" className="mr-auto flex min-w-0 max-w-full items-center gap-2">
           {failed ? (
             <Button
               size="xs"
@@ -146,8 +148,11 @@ export function ActivityControls({
             'Reconnecting…'
           ) : (
             <>
-              <i aria-hidden />
-              {workPhase(ticket)}
+              <i aria-hidden className="shrink-0" />
+              <span className="truncate" title={names || undefined}>
+                {workPhase(ticket)}
+                {names && ' · ' + names}
+              </span>
             </>
           )}
         </span>

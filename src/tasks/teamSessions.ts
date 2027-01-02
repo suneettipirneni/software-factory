@@ -1,3 +1,4 @@
+import { activeNames } from '../team/activeNames.ts'
 import type { Ticket } from '../../shared/production/contracts.ts'
 import { teamMembers } from '../../shared/production/staffing.ts'
 import { ticketLabel } from '../production/desk.ts'
@@ -42,11 +43,8 @@ export function teamSessions(tickets: Ticket[], repo?: string) {
           : stages[phase]
     if (!stage) return []
     const members = teamMembers(crew)
-    const people = active
-      ? (turn?.participants ?? members).filter((p) => turn?.agents.includes(p.id))
-      : []
     const owner = managerReview(ticket)?.lead ?? crew?.delivery?.name ?? crew?.lead?.name ?? 'Team'
-    const label = people.map((p) => p.name).join(' & ') || owner
+    const label = (active && activeNames(ticket)) || owner
     const status = superseded.has(ticket.id)
       ? 'Revised'
       : testing
