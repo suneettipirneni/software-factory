@@ -1,3 +1,4 @@
+import { ChatTrace } from './ChatTrace'
 import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select'
 import { WorkControls } from '../production/WorkControls'
 import { ChannelDiagnostics } from './ChannelDiagnostics'
@@ -73,7 +74,16 @@ export function WorkMessageRow({
           </div>
         </header>
         {row.kind === 'reply' && !adjacent && <WorkContext original={message.original} />}
-        {tool ? (
+        {tool && message.trace ? (
+          <ChatTrace
+            steps={message.trace}
+            active={
+              row.kind === 'action' &&
+              (ticket.phase === 'building' || ticket.phase === 'researching') &&
+              !!ticket.turn?.agents.includes(row.agent)
+            }
+          />
+        ) : tool ? (
           <p
             className={
               row.kind === 'failed' ? 'text-sm text-amber-300' : 'text-sm text-muted-foreground'
@@ -86,6 +96,7 @@ export function WorkMessageRow({
             {row.text}
           </Body>
         )}
+        {!tool && message.trace && <ChatTrace steps={message.trace} />}
         <Reactions items={message.reactions} />
       </div>
     </article>

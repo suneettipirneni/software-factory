@@ -22,7 +22,7 @@ test('a public message gets one typed reply and a delayed response stays with it
   await page.getByTitle('Team', { exact: true }).click()
   const field = page.getByLabel('Team message', { exact: true })
   const button = (name: string) => page.getByRole('button', { name, exact: true })
-  const typing = page.locator('.team-typing')
+  const typing = page.locator('[data-presence]')
   const replies = page.locator('[data-chat-receipt^="discussion-"]')
   const shot = async (name: string) => {
     if (process.env.FACTORY_EVIDENCE)
@@ -33,7 +33,8 @@ test('a public message gets one typed reply and a delayed response stays with it
   await field.press('Enter')
   try {
     await expect(typing).toBeVisible()
-    await expect(page.getByRole('status', { name: 'Lead is typing' })).toBeVisible()
+    await expect(page.locator('[data-presence=waiting] + .team-composer')).toBeVisible()
+    await expect(page.getByRole('status', { name: 'Waiting for Lead' })).toBeVisible()
     await expect(page.locator('.team-conversation')).not.toContainText(
       /Waiting for Codex|is replying|Connecting to Codex/,
     )
@@ -50,12 +51,21 @@ test('a public message gets one typed reply and a delayed response stays with it
     expect(layout[1]).toEqual(layout[0])
     await expect(page.locator('[data-live-reply] .reply-rail')).toHaveCount(0)
     await expect.poll(() => requests.length).toBe(1)
+    const switchRoom = async (name: string) => {
+      await page.locator('.team-channels').getByRole('button', { name, exact: true }).click()
+      await expect(page.getByRole('group', { name: 'Conversation view' })).toHaveCount(1)
+      await expect(page.getByRole('status', { name: 'Lead is typing' })).toHaveCount(0)
+    }
+    await switchRoom('engineering')
+    await expect(typing).toHaveCount(0)
+    await switchRoom('general')
+    await expect(typing).toHaveAttribute('data-presence', 'waiting')
     await field.fill('Unrelated scheduled maintenance')
     await button('Post').click()
     await expect(field).toHaveText('')
-    await expect(
-      page.locator('.team-message').filter({ has: typing }).locator('.quoted-note'),
-    ).toContainText('test refunds')
+    await expect(page.locator('[data-live-reply]').locator('.quoted-note')).toContainText(
+      'test refunds',
+    )
     await shot('channel-typing')
   } finally {
     release()
@@ -144,7 +154,7 @@ test('sending while an agent types queues the next response and cancel removes j
   }
   await send('Check refunds')
   try {
-    await expect(page.locator('.team-typing')).toBeVisible()
+    await expect(page.locator('[data-presence]')).toBeVisible()
     await send('Check invoices')
     await send('Cancel this check')
     const queued = page.getByText('Reply queued · Lead')
@@ -324,7 +334,7 @@ test('Enter queues a named pair, then continues the last agent’s answer in pla
   await field.fill('@Lead Check prices')
   await field.press('Enter')
   try {
-    await expect(page.getByRole('status', { name: 'Lead is typing' })).toBeVisible()
+    await expect(page.getByRole('status', { name: 'Waiting for Lead' })).toBeVisible()
     await field.fill('@Builder @Reviewer Check the discount')
     await field.press('Enter')
     await expect(field).toHaveText('')
@@ -372,7 +382,7 @@ test('an in-flight follow-up waits for the named agent and uses only their answe
   await field.fill('@Builder Inspect the refund calculation')
   await field.press('Enter')
   try {
-    await expect(page.getByRole('status', { name: 'Builder is typing' })).toBeVisible()
+    await expect(page.getByRole('status', { name: 'Waiting for Builder' })).toBeVisible()
     await field.fill('What if the price is negative?')
     await expect(page.getByText('Follow up with Builder')).toBeVisible()
     await page.getByLabel('Clear reply target').click()

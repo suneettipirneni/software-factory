@@ -565,3 +565,75 @@ test('a builder catches up on public replies in their name without echoing their
   assert.deepEqual(resumed.read!('fresh').messages, [])
   room.close()
 })
+
+test('a clarification reaches the original asker across pause, without a recursive question loop', async () => {
+  const recipients: string[] = []
+  const decide: RoomDecision = async (raw, _signal, who) => {
+    const ctx = JSON.parse(raw)
+    recipients.push(who!.name)
+    const target = ctx.newTargets[0]
+    if (target === 'a/1')
+      return { target, message: 'Where should focus land if the middle row is removed?' }
+    if (target === 'a/2')
+      return { target, message: 'The next row. Does that match what you had in mind?' }
+    if (target === 'a/3') return { target, message: 'Yes, on the same action. Can you check that?' }
+    return { target, message: 'Can you repeat that?' }
+  }
+  const { room, ticket, post, stop } = setup(decide)
+  post('finding', 'Deleting a draft moves focus.')
+  await room.drain()
+  await room.drain()
+  ticket.channelActivity = room.snapshot()
+  assert.deepEqual(ticket.channelActivity.pendingReplies, [3])
+  room.close()
+  const resumed = roomContext(ticket, stop.signal, () => [], decide)
+  await resumed.drain()
+  assert.deepEqual(recipients, ['Lou', 'Mira', 'Lou'])
+  assert.equal(ticket.worklog!.at(-1)?.replyTo, 3)
+  assert.deepEqual(resumed.stats.history!.at(-1)?.context, [1, 2, 3])
+  assert.deepEqual(resumed.snapshot().pendingReplies, [])
+  await resumed.drain()
+  ticket.channelActivity = resumed.snapshot()
+  resumed.close()
+  const again = roomContext(ticket, stop.signal, () => [], decide)
+  await again.drain()
+  assert.equal(recipients.length, 3)
+  again.close()
+})
+
+test('a direct answer without a question does not request another turn', async () => {
+  const { room, post } = setup(async (raw) => {
+    const target = JSON.parse(raw).newTargets[0]
+    return { target, message: target === 'a/1' ? 'Which control?' : 'The next button.' }
+  })
+  post('finding', 'Focus moved.')
+  await room.drain()
+  await room.drain()
+  await room.drain()
+  assert.equal(room.stats.considered, 2)
+  assert.deepEqual(room.snapshot().pendingReplies, [])
+  room.close()
+})
+
+test('a legacy channel without a pending queue never replays an already settled direct reply', async () => {
+  const { room, ticket, stop, post } = setup(async (raw) => {
+    const target = JSON.parse(raw).newTargets[0]
+    return { target, message: target === 'a/1' ? 'Which draft?' : 'The second one.' }
+  })
+  post('finding', 'Focus moved after deletion.')
+  await room.drain()
+  await room.drain()
+  ticket.channelActivity = room.snapshot()
+  delete ticket.channelActivity.pendingReplies
+  room.close()
+  const resumed = roomContext(
+    ticket,
+    stop.signal,
+    () => [],
+    async () => ({ target: 'a/3', message: 'Should not fire.' }),
+  )
+  await resumed.drain()
+  assert.equal(ticket.worklog!.length, 3)
+  assert.equal(resumed.stats.considered, 2)
+  resumed.close()
+})

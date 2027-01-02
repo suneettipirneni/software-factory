@@ -59,7 +59,7 @@ import { recentAnswers } from './answerPicker'
 import { PendingReplies } from './PendingReplies'
 import { pendingReplies } from './replyStatus'
 import { channelReply, goalReply } from './channelReply'
-import { ReplyActivity, TypingIndicator } from './TypingIndicator'
+import { ComposerPresence, ReplyActivity, TypingIndicator } from './TypingIndicator'
 import { waitingQuestion } from '../../shared/loops'
 import { PromoteGuide } from './PromoteGuide'
 import { MessageTime } from './MessageTime'
@@ -80,7 +80,7 @@ import { projectChat, shiftMessages } from './projectChat'
 import { OnShift, QuotedNote, NoteReplies } from './LiveCrew'
 import { MessageActions, useCompactActions } from './MessageActions'
 import type { StickToBottomContext } from 'use-stick-to-bottom'
-import { useReducedMotion } from 'motion/react'
+import { animate, useReducedMotion } from 'motion/react'
 import { replyNavigation, type ReplyNavigation } from './replyNavigation'
 import { delegate } from './delegate'
 import { toast } from 'sonner'
@@ -1017,6 +1017,7 @@ export function Team({
     )
       ? team.stream
       : undefined
+  const composing = !!stream || !!(current?.following && current.entries.at(-1)?.streaming)
   const active = live?.root.channel === channel
   const inDiscussion = active && (!open || open.id === (live.root.parent ?? live.root.id))
   const previousReply =
@@ -1105,20 +1106,28 @@ export function Team({
 
   const tail = useRef<Tail | undefined>(undefined)
   useLayoutEffect(() => {
-    const event = arrival(tail.current, key, filtered ? [] : visible)
+    const scope = JSON.stringify([
+      key,
+      activityFilter?.agent,
+      activityFilter?.details,
+      inbox.location?.focus?.startsWith('work-'),
+    ])
+    const event = arrival(tail.current, scope, filtered ? [] : visible)
     tail.current = event.tail
     if (event.phase !== 'appended' || reducedMotion) return
-    const node = conversation.current?.scrollRef.current?.querySelector<HTMLElement>(
-      '.team-timeline > article[data-message-id="' + CSS.escape(event.tail.id) + '"]',
-    )
-    if (!node || node.closest('[data-motion="off"]')) return
-    node.animate(
-      [
-        { opacity: 0.4, translate: '0 6px' },
-        { opacity: 1, translate: '0 0' },
-      ],
-      { duration: 210, easing: 'cubic-bezier(.2,.8,.2,1)' },
-    )
+    const container = conversation.current?.scrollRef.current
+    if (!container || container.closest('[data-motion="off"]')) return
+    event.ids.forEach((id, i) => {
+      const el = container.querySelector<HTMLElement>(
+        '.team-timeline > article[data-message-id="' + CSS.escape(id) + '"]',
+      )
+      if (el)
+        animate(
+          el,
+          { opacity: [0.4, 1], y: [6, 0] },
+          { duration: 0.22, delay: i * 0.035, ease: [0.2, 0.8, 0.2, 1] },
+        )
+    })
   })
   function navigate(name: string, id?: string) {
     showChannels(false)
@@ -2133,6 +2142,19 @@ export function Team({
               {body}
             </WorkMessage>
           )}
+          {!mirror &&
+            checkout &&
+            task?.job &&
+            task.repo === repo &&
+            (p.id === 'discussion-' + task.handoff?.discussion + '-' + task.job ||
+              (p.reply?.type === 'result' && p.reply.job === task.job) ||
+              (p.reply?.type === 'note' && p.sessionResult && p.reply.update.job === task.job)) && (
+              <ReplyActivity
+                key={task.job}
+                task={task}
+                inspect={() => show(task, 'Transcript', p)}
+              />
+            )}
           <Reactions items={p.reactions ?? inbox.human.reactions.get(p)} />
           {checkout && !mirror && p.repo === repo && p.author === 'You' && p.skillReceipt && (
             <SkillNotice {...p.skillReceipt} />
@@ -2822,7 +2844,7 @@ export function Team({
                   </label>
                 </header>
                 <RoomTools
-                  key={key}
+                  key={'tools:' + key}
                   people={agents}
                   active={workingPeople}
                   starred={favorites.has(channel)}
@@ -3023,14 +3045,7 @@ export function Team({
                               <strong>
                                 <ChangingText>{speaker(live).agent.name}</ChangingText>
                               </strong>
-                              {live.canceled ? (
-                                'Stopping…'
-                              ) : (
-                                <TypingIndicator
-                                  name={speaker(live).agent.name}
-                                  session={current?.id}
-                                />
-                              )}
+                              {live.canceled && 'Stopping…'}
                               {live.limit !== 1 && !isGroup(live) && (
                                 <span>
                                   Turn {live.turns + 1}
@@ -3096,6 +3111,19 @@ export function Team({
                       headerJump,
                     )}
                 </Conversation>
+                {!filtered && (
+                  <ComposerPresence
+                    key={'presence:' + key}
+                    ticket={
+                      !parent && !workbench.desk.missedReads && workbench.desk.phase !== 'error'
+                        ? issueRoom?.ticket
+                        : undefined
+                    }
+                    speaker={inDiscussion && !live.canceled ? speaker(live).agent.name : undefined}
+                    task={current}
+                    streaming={composing}
+                  />
+                )}
                 <div className="team-composer">
                   {live && (!inDiscussion || filtered) && (
                     <div className="team-banner">
@@ -3112,7 +3140,7 @@ export function Team({
                           )
                         }
                       >
-                        {!live.canceled && (
+                        {!live.canceled && composing && (
                           <TypingIndicator name={speaker(live).agent.name} session={current?.id} />
                         )}
                         {live.limit !== 1 && !isGroup(live) && (

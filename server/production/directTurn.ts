@@ -141,8 +141,8 @@ export function directTurn(
       return false
     const emoji = isReactionEmoji(message)
     if (!emoji && rows.some((r) => r.text === message)) return false
-    // Delivery still reaches active workers through their own cursors. A
-    // background response cannot recursively launch another background read.
+    // Delivery reaches active workers through their own cursors. The room
+    // separately decides whether a follow-up needs its original addressee.
     return !!publishResponse(
       rows,
       snapshot.stage,

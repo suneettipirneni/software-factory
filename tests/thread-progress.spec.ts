@@ -73,7 +73,7 @@ test('a goal thread follows the current cycle and links to its exact Builder ses
   await expect(page.getByText('Read-only reply · No change to the goal')).toBeVisible()
   await field.press('Enter')
   try {
-    await expect(page.getByRole('status', { name: 'Builder is typing' })).toBeVisible()
+    await expect(page.getByRole('status', { name: 'Waiting for Builder' })).toBeVisible()
     await expect.poll(() => requests.length).toBe(1)
     expect(requests[0]).toMatchObject({
       access: 'read-only',

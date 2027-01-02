@@ -1,6 +1,9 @@
-import { Button } from '@/components/ui/button'
-import { Terminal } from 'lucide-react'
-import { commandPhase, isTestCommand, currentWork } from '../tasks/activity'
+import { WorkBot } from './WorkBot'
+import { useEffect, useState } from 'react'
+import type { Ticket } from '../../shared/production/contracts'
+import { readingNow, sessionSteps } from './traceSteps'
+import { ChatTrace } from './ChatTrace'
+import { currentWork } from '../tasks/activity'
 import type { Task } from '../tasks/types'
 
 export function WorkActivity({
@@ -49,25 +52,51 @@ export function TypingIndicator({ name, session }: { name: string; session?: num
 // Command output and arguments can contain private data. Keep them inside
 // the transcript and project only observed activity into the channel.
 export function ReplyActivity({ task, inspect }: { task: Task; inspect: () => void }) {
-  const steps = task.entries.slice(task.base || 0).filter((e) => e.kind === 'tool')
-  const last = steps.at(-1)
-  if (!last) return null
-  const phase = commandPhase(last)
-  const label =
-    phase === 'running'
-      ? isTestCommand(last.text)
-        ? 'Running tests'
-        : 'Running a command'
-      : phase === 'failed'
-        ? 'Command failed'
-        : steps.length === 1
-          ? '1 command'
-          : steps.length + ' commands'
+  return <ChatTrace steps={sessionSteps(task)} inspect={inspect} />
+}
+
+export function ComposerPresence({
+  ticket,
+  speaker,
+  task,
+  streaming,
+}: {
+  ticket?: Ticket
+  speaker?: string
+  task?: Task
+  streaming: boolean
+}) {
+  const [, refresh] = useState(0)
+  const read = readingNow(ticket, Date.now())
+  const expires = read?.expires
+  useEffect(() => {
+    if (!expires) return
+    const timer = setTimeout(() => refresh((x) => x + 1), Math.max(0, expires - Date.now()) + 1)
+    return () => clearTimeout(timer)
+  }, [expires])
+  const typing = speaker && streaming
+  const waiting = speaker && !task
+  const name = typing ? speaker : (read?.name ?? (waiting ? speaker : undefined))
+  if (!name) return null
+  const verb = typing ? ' is typing' : read ? ' is reading the channel' : ''
+  const prefix = verb ? '' : 'Waiting for '
   return (
-    <Button size="xs" variant="ghost" className="text-muted-foreground" onClick={inspect}>
-      <Terminal />
-      {label}
-      <span className="sr-only"> · Open transcript</span>
-    </Button>
+    <div
+      className="mx-4 mt-1 flex min-w-0 items-center gap-1.5 text-xs text-muted-foreground sm:mx-6"
+      role="status"
+      data-presence={typing ? 'typing' : read ? 'reading' : 'waiting'}
+      aria-label={prefix + name + verb}
+    >
+      {verb ? (
+        <WorkBot mode={typing ? 'typing' : 'reading'} />
+      ) : (
+        <span aria-hidden="true">···</span>
+      )}
+      <span className="truncate">
+        {prefix}
+        <strong className="font-medium text-foreground">{name}</strong>
+        {verb}
+      </span>
+    </div>
   )
 }

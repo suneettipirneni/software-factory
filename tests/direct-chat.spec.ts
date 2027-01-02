@@ -153,7 +153,7 @@ test('queued direct follow-ups wait for the answer and never cross agents', asyn
   try {
     await send('Inspect the tax parser')
     await expect.poll(() => prompts.length).toBe(1)
-    await expect(page.getByRole('status', { name: 'Builder is typing' })).toBeVisible()
+    await expect(page.getByRole('status', { name: 'Waiting for Builder' })).toBeVisible()
     await send('How do we test that?')
     await expect(page.getByText('Reply queued · Builder')).toBeVisible()
     await enter('Reviewer')

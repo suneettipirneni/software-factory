@@ -10,5 +10,10 @@ test('only a direct append to a stable conversation animates', () => {
   assert.equal(arrival(before, 'b', rows).phase, 'settled')
   assert.equal(arrival(before, 'a', rows.slice(0, 2)).phase, 'settled')
   assert.equal(arrival(before, 'a', rows.slice(0, 1)).phase, 'settled')
-  assert.equal(arrival(before, 'a', [...rows, { id: 'four' }]).phase, 'settled')
+  const burst = arrival(before, 'a', [...rows, { id: 'four' }])
+  assert.deepEqual(burst.phase === 'appended' && burst.ids, ['three', 'four'])
+  assert.equal(
+    arrival(before, 'a', [...rows, ...['4', '5', '6', '7'].map((id) => ({ id }))]).phase,
+    'settled',
+  )
 })

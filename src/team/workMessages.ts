@@ -1,3 +1,4 @@
+import { issueSteps, type Step } from './traceSteps.ts'
 import { issueExchanges } from '../../shared/production/issueExchanges.ts'
 import type { Ticket, WorkUpdate } from '../../shared/production/contracts.ts'
 import type { ComparisonLink } from './comparisonThreads.ts'
@@ -5,7 +6,12 @@ import type { Update } from './feed.ts'
 import type { TeamPost } from '../../shared/contracts.ts'
 
 export type ActivityFilter = { ticket: string; agent: string; details: boolean }
-export type WorkMessage = Update & { activity: WorkUpdate; ticket: Ticket; original?: WorkUpdate }
+export type WorkMessage = Update & {
+  activity: WorkUpdate
+  trace?: Step[]
+  ticket: Ticket
+  original?: WorkUpdate
+}
 
 // Derive links from the ticket on every read. A trimmed, stale or ambiguous
 // target cannot transfer its conversation to another message.
@@ -43,6 +49,7 @@ export function workMessages(
   const current = filter?.ticket === ticket.id ? filter : undefined
   const selected =
     current?.agent && rows.some((row) => row.agent === current.agent) ? current.agent : ''
+  const traces = current?.details ? undefined : issueSteps(rows)
   const latest = new Map(rows.filter((row) => row.kind !== 'social').map((row) => [row.agent, row]))
   const working = ticket.phase === 'researching' || ticket.phase === 'building'
   const recent = new Map<string, string>()
@@ -55,6 +62,7 @@ export function workMessages(
         recent.set(key, row.text)
       } else if (
         !['handoff', 'retry', 'blocked', 'reply', 'social'].includes(row.kind) &&
+        !((row.kind === 'passed' || row.kind === 'failed') && traces?.has(row)) &&
         !(working && ticket.turn?.agents.includes(row.agent) && latest.get(row.agent) === row)
       )
         return []
@@ -69,6 +77,7 @@ export function workMessages(
         channel: source.channel,
         repo: source.repo,
         activity: row,
+        trace: traces?.get(row),
         original: originals.get(row),
         reactions: reactions.get(row),
         ticket,

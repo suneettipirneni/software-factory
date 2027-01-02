@@ -1,0 +1,68 @@
+svg.work-bot {
+  flex: none;
+  width: 32px;
+  height: 22px;
+}
+@media (prefers-reduced-motion: no-preference) {
+  [data-motion='on'] .work-bot {
+    .bot-head {
+      animation: bot-nod 2s ease-in-out infinite;
+    }
+    .bot-key {
+      animation: bot-tap 0.48s ease-in-out infinite alternate;
+    }
+    .second {
+      animation-delay: -0.48s;
+    }
+    .bot-scan {
+      animation: bot-read 1.9s ease-in-out infinite;
+    }
+    &[data-mode='reading'] .bot-eyes {
+      animation: bot-follow 1.9s ease-in-out infinite;
+    }
+    .bot-run {
+      stroke-dasharray: 1;
+      animation: bot-draw 1.65s ease-in-out infinite;
+    }
+  }
+}
+@keyframes bot-nod {
+  50% {
+    transform: translateY(1px);
+  }
+}
+@keyframes bot-tap {
+  from {
+    transform: translateY(-2px);
+  }
+  to {
+    transform: translateY(1px);
+  }
+}
+@keyframes bot-follow {
+  50%,
+  80% {
+    transform: translate(-1px, 1px);
+  }
+}
+@keyframes bot-read {
+  40% {
+    transform: translateY(3px);
+  }
+  75%,
+  85% {
+    transform: translateY(6px);
+  }
+}
+@keyframes bot-draw {
+  0% {
+    stroke-dashoffset: 1;
+  }
+  65%,
+  90% {
+    stroke-dashoffset: 0;
+  }
+  100% {
+    stroke-dashoffset: -1;
+  }
+}

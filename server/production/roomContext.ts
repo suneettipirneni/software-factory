@@ -79,19 +79,36 @@ export function roomContext(
   const unsubscribe = subscribe(rows, (row) => {
     if (row.to !== 'You') enqueue(ticket.id + '/' + row.seq, { row })
   })
+  // A public answer can itself ask for clarification. Follow the reply
+  // chain, not the latest speaker. Don't start another circuit between
+  // the same readers unless a real worker has intervened.
+  function asksBack(answer: WorkUpdate) {
+    if (answer.kind !== 'reply' || !/[?？؟]/u.test(answer.text)) return false
+    const bySeq = issueExchanges(rows).messages
+    const publicReplies = new Set(
+      history.filter((h) => h.outcome === 'reply').map((h) => h.response),
+    )
+    let cursor = answer.replyTo && bySeq.get(answer.replyTo)
+    while (cursor && cursor.kind === 'reply' && publicReplies.has(cursor.seq)) {
+      if (cursor.agent === answer.agent && /[?？؟]/u.test(cursor.text)) return false
+      cursor = cursor.replyTo && bySeq.get(cursor.replyTo)
+    }
+    return true
+  }
   // Restore an unanswered handoff and the finding it refers to. Never
   // replay a completed decision (including silence) or a settled exchange.
   // A reply written just before a pause may still be waiting for its
-  // addressee. A completed answer is terminal for this background read.
+  // addressee. Only explicit follow-ups continue a completed exchange.
   // A later status message must not displace a queued or in-flight question.
   // Persist only sequence numbers, never a second copy of the message.
+  const restoringQueue = stats.pendingReplies !== undefined
   const queued = new Set([
     ...(stats.pendingReplies ?? []),
     ...history.filter((h) => h.outcome === 'cancelled').flatMap((h) => h.triggers),
   ])
   // Older builds recorded the sender but had no recipient queue. Recover
   // public questions from the current stage only, once, on upgrade.
-  if (!stats.pendingReplies) {
+  if (!restoringQueue) {
     const start = rows.findLast((r) => r.kind === 'started')?.seq ?? 0
     for (const h of history) {
       if (h.outcome === 'reply' && h.response && h.response > start) queued.add(h.response)
@@ -130,6 +147,7 @@ export function roomContext(
         (h) =>
           (h.outcome !== 'cancelled' && h.triggers.includes(reply.seq)) ||
           (h.response === reply.seq &&
+            !(restoringQueue && queued.has(reply.seq)) &&
             h.target !== undefined &&
             rows.find((r) => r.seq === h.target)?.kind === 'reply'),
       ) &&
@@ -254,7 +272,9 @@ export function roomContext(
         }
         if (!read.deliver(choice.message))
           return finish('stale', 'Conversation changed or already answered')
-        trace.response = recordRoomReply(rows.at(-1)!)
+        const answer = rows.at(-1)!
+        trace.response = recordRoomReply(answer)
+        if (asksBack(answer)) enqueue(ticket.id + '/' + answer.seq, { row: answer })
         return finish(isReactionEmoji(choice.message) ? 'reaction' : 'reply')
       }
       const qa = crew.reviewers.some((m) => m.id === source?.agent)

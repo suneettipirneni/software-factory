@@ -11,7 +11,7 @@ export function teamBrief(text: string) {
       '',
     )
   const ask =
-    /^(?:put together|assemble|generate|auto[- ]?generate|suggest|recommend|staff|form|pick|build|create) (?:(?:me|us) )?(?:a |the |our |my )?(?:project |development |engineering )?(?:team|crew)(?:[.!?]?$|(?:\s+(?:for|to build|to work on|that can build)\s+|:\s*)([\s\S]+)$)/i.exec(
+    /^(?:put together|spin up|set up|assemble|generate|auto[- ]?generate|suggest|recommend|staff|form|pick|build|create) (?:(?:me|us) )?(?:a |the |our |my )?(?:project |development |engineering )?(?:team|crew)(?:[.!?]?$|(?:\s+(?:for|to build|to work on|that can build)\s+|:\s*)([\s\S]+)$)/i.exec(
       message,
     )
   if (!ask) return
@@ -28,46 +28,73 @@ export function resolveTeamBrief(
   parent?: string,
 ) {
   if (
-    !/^(?:this|that|it|this project|that project|what we (?:just )?discussed|the above)$/i.test(
+    !/^(?:this|that|it|(?:this|that) (?:project|app|idea)|what we (?:just )?(?:discussed|talked about)|the above)$/i.test(
       brief,
     )
   )
     return brief
-  const anchor = posts.findLast(
-    (p) =>
-      p.repo === repo &&
-      p.channel === channel &&
-      (parent ? p.id === parent : !p.parent && p.author === 'You'),
-  )
-  if (!anchor || anchor.parent || anchor.author !== 'You') return ''
-  const usable = posts.filter(
-    (p) =>
-      p.repo === repo &&
-      p.channel === channel &&
-      (p.id === anchor.id || p.parent === anchor.id) &&
-      p.author === 'You' &&
-      !p.memoryReceipt &&
-      !p.skillReceipt &&
-      !p.guideFor &&
-      !p.reaction &&
-      !p.boardReply &&
-      !p.quoted &&
-      p.task === undefined &&
-      !p.assignment &&
-      !p.github &&
-      !p.ci &&
-      !p.branch &&
-      !p.triageIssue &&
-      !p.locations?.length &&
-      teamBrief(p.body) === undefined,
-  )
-  if (!usable.includes(anchor)) return ''
+  const local = posts.filter((p) => p.repo === repo && p.channel === channel)
+  const roots = local.filter((p) => !p.parent && p.author === 'You')
+  const anchor = parent ? roots.find((p) => p.id === parent) : roots.at(-1)
+  if (!anchor) return ''
+  const usable = (p: TeamPost) =>
+    p.author === 'You' &&
+    !p.memoryReceipt &&
+    !p.skillReceipt &&
+    !p.guideFor &&
+    !p.reaction &&
+    !p.boardReply &&
+    !p.quoted &&
+    p.task === undefined &&
+    !p.assignment &&
+    !p.github &&
+    !p.ci &&
+    !p.branch &&
+    !p.triageIssue &&
+    !p.locations?.length &&
+    !!p.body.trim() &&
+    teamBrief(p.body) === undefined
+  if (!usable(anchor)) return ''
   const thread = threadSelection(anchor, posts)
   if (!thread) return ''
-  const allowed = new Set(usable.map((p) => p.id))
-  const requirements = thread.options
-    .filter((p) => allowed.has(p.id))
-    .map((p) => p.body.trim())
-    .join('\n')
-  return requirements.length <= 6000 ? requirements : ''
+  const allowed = new Set(
+    local
+      .filter((p) => (p.id === anchor.id || p.parent === anchor.id) && usable(p))
+      .map((p) => p.id),
+  )
+  const requirements = thread.options.filter((p) => allowed.has(p.id)).map((p) => p.body.trim())
+
+  // A thread is an explicit boundary. In open chat people often append
+  // requirements across several turns. Walk only the contiguous additions,
+  // never skipping over a filtered post or importing sibling threads.
+  if (!parent) {
+    const preceding: string[] = []
+    let size = requirements.join('\n').length
+    const unique = new Set<string>()
+    const ambiguous = new Set<string>()
+    for (const p of posts) {
+      if (p.repo !== repo) continue
+      if (unique.has(p.id)) ambiguous.add(p.id)
+      unique.add(p.id)
+    }
+    for (let i = roots.length - 1; i > 0; i--) {
+      const current = roots[i]
+      if (
+        !/^(?:also|and|plus|in addition|it (?:should|needs to|must)|we (?:also )?need (?:it|them) to)\b/i.test(
+          current.body.trim(),
+        )
+      )
+        break
+      const previous = roots[i - 1]
+      if (!usable(previous) || ambiguous.has(previous.id) || previous.created > current.created)
+        break
+      const body = previous.body.trim()
+      size += body.length + 1
+      if (size > 6000) return ''
+      preceding.push(body)
+    }
+    requirements.unshift(...preceding.reverse())
+  }
+  const result = requirements.join('\n')
+  return result.length <= 6000 ? result : ''
 }

@@ -32,7 +32,7 @@ for (const pending of [false, true]) {
       await field.press('Enter')
       try {
         if (pending)
-          await expect(page.getByRole('status', { name: 'Builder is typing' })).toBeVisible()
+          await expect(page.getByRole('status', { name: 'Waiting for Builder' })).toBeVisible()
         else await expect(answers).toHaveCount(1, { timeout: 15000 })
         await field.fill('What about free shipping?')
         await expect(page.getByLabel('Clear reply target')).toBeVisible()

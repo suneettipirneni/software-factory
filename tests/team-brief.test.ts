@@ -56,3 +56,42 @@ test('planning for that follows the intended conversation and excludes private a
   assert.equal(resolveTeamBrief('a desktop app', rows, 'shop', 'general'), 'a desktop app')
   assert.equal(resolveTeamBrief(brief, [], 'shop', 'general'), '')
 })
+
+test('channel planning carries additive requirements without crossing threads or private boundaries', () => {
+  const root = {
+    id: 'project',
+    repo: 'bakery',
+    channel: 'general',
+    author: 'You',
+    created: 1,
+    body: 'Customers order cakes from their phones.',
+  }
+  const payment = { ...root, id: 'payment', created: 2, body: 'Also accept card payments.' }
+  const pickup = { ...root, id: 'pickup', created: 3, body: 'And let them book a pickup time.' }
+  const rows = [
+    root,
+    { ...root, id: 'sibling', parent: root.id, body: 'Separate thread.' },
+    { ...root, id: 'advice', author: 'Ari', body: 'Maybe Android?' },
+    payment,
+    pickup,
+  ]
+  const brief = teamBrief('Could you spin up a team for what we just talked about?')!
+  const read = (posts: (typeof root)[], parent?: string) =>
+    resolveTeamBrief(brief, posts, 'bakery', 'general', parent)
+  assert.equal(read(rows), [root.body, payment.body, pickup.body].join('\n'))
+  assert.equal(read(rows, pickup.id), pickup.body)
+  const other = { ...pickup, id: 'other', body: 'An invoice database.' }
+  assert.equal(read([...rows, other]), other.body)
+  const receipt = {
+    ...payment,
+    memoryReceipt: { phase: 'unconfirmed' as const, scope: 'personal' as const },
+  }
+  assert.equal(read([root, receipt, pickup]), pickup.body)
+  assert.equal(read([root, payment, payment, pickup]), pickup.body)
+  assert.equal(
+    read([root, { ...payment, channel: '@ari' }, pickup]),
+    [root.body, pickup.body].join('\n'),
+  )
+  assert.equal(read([{ ...root, body: 'x'.repeat(6000) }, pickup]), '')
+  assert.equal(teamBrief('Set up a team chat app'), undefined)
+})
