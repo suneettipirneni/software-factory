@@ -1,3 +1,4 @@
+import { useInheritedModel } from '../workspace/inheritedModel'
 import { FlowPreview, FlowSettings, FlowSummary, stageHelp } from './Flow'
 import {
   Select,
@@ -47,6 +48,7 @@ export function Teams(props: Props) {
   return <ProjectTeams key={props.library.repo} {...props} />
 }
 function ProjectTeams({ library, launch }: Props) {
+  const inheritedModel = useInheritedModel()
   const { repo } = library
   const pipelines = library.pipelines
   const [editor, setEditor] = useState<Editor>({ mode: 'closed' })
@@ -189,7 +191,7 @@ function ProjectTeams({ library, launch }: Props) {
                     </small>
                     <strong>{s.name}</strong>
                     <small>
-                      {s.model || 'Codex default'} · {s.effort}
+                      {s.model || inheritedModel} · {s.effort}
                     </small>
                     {s.brief && <p>{s.brief}</p>}
                   </div>

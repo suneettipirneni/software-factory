@@ -1,3 +1,4 @@
+import { useInheritedModel } from '../workspace/inheritedModel'
 import { Lightbox } from '@/components/ui/lightbox'
 import { Dialog as MediaDialog, DialogTrigger as MediaTrigger } from '@/components/ui/dialog'
 import { linkInPrompt } from '../workspace/chatBrowser'
@@ -78,6 +79,7 @@ export function NewTask({
   runner: ConnectionCheck
   draft: Draft
 }) {
+  const inheritedModel = useInheritedModel()
   const unavailable = connection?.runnerStatus?.phase === 'unavailable' || !!runner.error
   const unbound = connection && connection.project !== repo
   const queued = store.tasks.find((t) => t.id === draft.queued)
@@ -631,7 +633,7 @@ export function NewTask({
                       {tab === 'live' ? (
                         <Field>
                           <FieldLabel>
-                            Access · {specialist?.model || 'Codex default'} ·{' '}
+                            Access · {specialist?.model || inheritedModel} ·{' '}
                             {specialist?.effort || 'medium'} effort
                           </FieldLabel>
                           <Choice

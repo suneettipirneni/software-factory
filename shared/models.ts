@@ -14,3 +14,8 @@ export type ModelChoice = {
   efforts: Runtime['effort'][]
   recommended?: Runtime['effort']
 }
+
+export function resolveModel(models: ModelChoice[], id?: string) {
+  const matches = models.filter((m) => (id ? m.id === id : m.default))
+  return matches.length === 1 ? matches[0] : undefined
+}

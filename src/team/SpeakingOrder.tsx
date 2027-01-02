@@ -1,3 +1,4 @@
+import { useInheritedModel } from '../workspace/inheritedModel'
 import { useCallback, type Dispatch } from 'react'
 import { SlidersHorizontal, Undo2, Check } from 'lucide-react'
 import { Button } from '@/components/ui/button'
@@ -12,6 +13,7 @@ import type { Settings, SettingsEvent } from './speakerSettings'
 
 type Props = { plan: Plan; state: Settings; edit: Dispatch<SettingsEvent> }
 export function SpeakingOrder({ plan, state, edit }: Props) {
+  const inheritedModel = useInheritedModel()
   const selected = state.phase === 'editing' ? state.id : undefined
   const report = useCallback(
     (unsupported: boolean) => {
@@ -57,9 +59,7 @@ export function SpeakingOrder({ plan, state, edit }: Props) {
                       {name}
                     </span>
                     <span className="truncate text-xs font-normal text-muted-foreground">
-                      {skipped
-                        ? 'Skipped'
-                        : (draft.model || 'Codex default') + ' · ' + draft.effort}
+                      {skipped ? 'Skipped' : (draft.model || inheritedModel) + ' · ' + draft.effort}
                       {assignments.length > 0 && ' · ' + assignments.map((s) => s.role).join(', ')}
                     </span>
                   </span>

@@ -1,3 +1,4 @@
+import { useInheritedModel } from '../workspace/inheritedModel'
 import { sessionCode } from '../../shared/sessionCode.ts'
 import { identity, assignedAgent } from '../tasks/identity'
 import { withHandoff } from './handoff'
@@ -28,6 +29,7 @@ export function Batch({
   show: (t: Task) => void
   library: Library
 }) {
+  const inheritedModel = useInheritedModel()
   const queued = store.tasks.filter(
     (t) => t.stage === 'Queued' && t.source === 'Local' && t.repo === repo,
   )
@@ -240,7 +242,7 @@ export function Batch({
               <section key={t.id}>
                 <strong>{t.title}</strong>
                 <p>
-                  {agent?.name} · {agent?.model || 'Codex default'} · {agent?.effort || 'medium'}{' '}
+                  {agent?.name} · {agent?.model || inheritedModel} · {agent?.effort || 'medium'}{' '}
                   effort
                 </p>
                 {t.references && !t.replaces && agent?.name !== t.profile && (

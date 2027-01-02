@@ -1,3 +1,4 @@
+import { useInheritedModel } from '../workspace/inheritedModel'
 import { colleague, missingSpecialists } from './agentProfiles'
 import { useProjectWork } from '../production/ProjectWork'
 import { ProjectKnowledge, KnowledgeTabs } from '../production/Knowledge'
@@ -79,6 +80,7 @@ function Resources({
   library: Library
   start: (draft: Draft) => void
 }) {
+  const inheritedModel = useInheritedModel()
   const [panel, open] = useState<LibraryPanel>({ kind: 'closed' })
   const close = () => open({ kind: 'closed' })
   const inspect = (r?: RecordItem) => (r ? open({ kind: 'preview', id: r.id }) : close())
@@ -246,7 +248,7 @@ function Resources({
                   {auto
                     ? item.cadence
                     : kind === 'Agents'
-                      ? (item.model || 'Codex default') +
+                      ? (item.model || inheritedModel) +
                         ' · ' +
                         (item.effort || 'medium') +
                         ' effort'

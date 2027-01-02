@@ -1,3 +1,4 @@
+import { useInheritedModel } from '../workspace/inheritedModel'
 import { parseIntent } from '../../shared/intent'
 import { IntentReview } from './IntentReview'
 import { useReducer, useRef, useState } from 'react'
@@ -206,6 +207,7 @@ function Handoff({
   control,
   checkout,
 }: Props & { proposal: BuilderProposal; checkout: ReturnType<typeof useBuilderCheckout> }) {
+  const inheritedModel = useInheritedModel()
   const [state, dispatch] = useReducer(transition, { phase: 'reviewing' })
   const [guidance, setGuidance] = useState('')
   const inFlight = useRef(false)
@@ -290,7 +292,7 @@ function Handoff({
         <span data-access={proposal.access}>
           {proposal.access === 'workspace-write' ? 'Workspace write' : 'Read only'}
         </span>
-        <span>{proposal.model || 'Codex default'}</span>
+        <span>{proposal.model || inheritedModel}</span>
         <span>{proposal.effort} effort</span>
       </div>
       {plan?.phase === 'ready' ? (

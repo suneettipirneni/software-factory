@@ -1,3 +1,4 @@
+import { useInheritedModel } from '../workspace/inheritedModel'
 import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select'
 import { OrgChart } from './OrgChart'
 import { Input } from '@/components/ui/input'
@@ -31,6 +32,7 @@ export function ProjectPeople(props: Props) {
 }
 
 function People({ agents, library, repo, label, request, onRequestHandled }: Props) {
+  const inheritedModel = useInheritedModel()
   const [state, send] = useReducer(planTransition, startPlan)
   const [view, changeView] = useState<'chart' | 'directory' | 'generate'>('chart')
   const [open, setOpen] = useState(false)
@@ -71,7 +73,7 @@ function People({ agents, library, repo, label, request, onRequestHandled }: Pro
         [
           a.name,
           a.jobTitle,
-          a.model ?? 'Codex default',
+          a.model ?? inheritedModel,
           a.effort ?? 'medium',
           agentRole(a),
           ...(a.expertise ?? []),

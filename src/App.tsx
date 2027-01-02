@@ -1,3 +1,4 @@
+import { ModelCatalog, useModelCatalog } from './workspace/inheritedModel'
 import { BoardProvider } from './board/useBoard'
 import { ProjectWork } from './production/ProjectWork'
 import { useProduction } from './production/useProduction'
@@ -213,6 +214,11 @@ export default function App() {
     return () => observer.disconnect()
   }, [modal])
   const profile = useCodexProfile(modal === 'Settings' && !!connection && !runner.error)
+  const modelCatalog = useModelCatalog(
+    available && connection
+      ? JSON.stringify([connection.cwd, profile.state.attempt, profile.state.phase])
+      : undefined,
+  )
   const views =
     modal === 'Search'
       ? stored<SessionView[]>('sessionViews', []).filter((v) =>
@@ -1459,7 +1465,7 @@ export default function App() {
           navigate('Team')
         }}
       >
-        {workspace}
+        <ModelCatalog.Provider value={modelCatalog}>{workspace}</ModelCatalog.Provider>
       </BoardProvider>
     </ProjectWork.Provider>
   )
