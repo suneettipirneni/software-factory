@@ -125,6 +125,7 @@ createInterface({ input: process.stdin }).on('line', (line) => {
     text = JSON.stringify({
       candidate: prompt.includes('Invalid QA selection') ? 0 : offered.at(-1),
       ready,
+      pending: false,
       summary: ready
         ? 'The answer now uses the correct literal value.'
         : 'The requested answer is missing.',
@@ -159,7 +160,8 @@ createInterface({ input: process.stdin }).on('line', (line) => {
       text = JSON.stringify({
         candidate: offered.at(-1),
         ready: false,
-        ...(prompt.includes('Ambiguous visual fixture') &&
+        ...((prompt.includes('Ambiguous visual fixture') ||
+          prompt.includes('Ambiguous handoff fixture')) &&
         !prompt.includes('Clarify the prior rejection')
           ? {}
           : { pending: true }),
@@ -177,6 +179,17 @@ createInterface({ input: process.stdin }).on('line', (line) => {
         pending: false,
         summary: 'The change is ready.',
       })
+    if (prompt.includes('Confirm defect fixture')) {
+      const clarify = prompt.includes('Clarify the prior rejection')
+      text = JSON.stringify({
+        candidate: offered.at(-1),
+        ready: false,
+        blocked: false,
+        caveat: null,
+        ...(clarify ? { pending: false } : {}),
+        summary: 'Discard stays active during a refresh.',
+      })
+    }
     if (prompt.includes('Blocked QA fixture'))
       text = JSON.stringify({
         candidate: offered.at(-1),

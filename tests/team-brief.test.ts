@@ -163,3 +163,41 @@ test('a project description and staffing question in one turn use the supplied b
   ])
     assert.equal(teamBrief(text), undefined, text)
 })
+
+test('automatic team requests distinguish the checkout from conversational and supplied requirements', () => {
+  const summary = projectBrief(['React', 'desktop'])
+  const body = 'We need an iPhone app for scheduling appointments.'
+  const posts = [{ author: 'You', body, created: 1, id: '1', repo: 'app', channel: 'general' }]
+  function resolve(input: string) {
+    const brief = teamBrief(input)
+    assert.notEqual(brief, undefined, input)
+    return resolveTeamBrief(brief!, posts, 'app', 'general', undefined, summary)
+  }
+  for (const input of [
+    'Auto gen a team based on project requirements',
+    'Can you auto-gen a team based on this project’s stack?',
+    'Please staff this project.',
+    'Who should we bring in for this repo?',
+    'Create our team using the overview of this workspace',
+  ])
+    assert.equal(resolve(input), summary, input)
+  assert.equal(resolve('Generate a team based on the requirements we just discussed'), body)
+  assert.equal(resolve('Who do we need for this?'), body)
+  assert.equal(
+    resolve('Generate a team based on a payments API and a mobile app'),
+    'a payments API and a mobile app',
+  )
+  assert.equal(
+    resolve('We want a billing dashboard. Who would you recommend for this project?'),
+    'We want a billing dashboard.',
+  )
+  for (const input of [
+    'Staff this project page with avatars',
+    'Should we auto gen a team?',
+    'Who do we need for this bug?',
+    'Who should we bring in for this issue?',
+    'Build a team management app using this stack',
+    'Do not staff this project.',
+  ])
+    assert.equal(teamBrief(input), undefined, input)
+})

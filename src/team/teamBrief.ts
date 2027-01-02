@@ -32,7 +32,7 @@ export function teamBrief(text: string) {
 }
 
 const conversationalReference =
-  /^(?:this|that|it|(?:this|that) (?:app|idea)|what we (?:just )?(?:discussed|talked about)|the above)$/i
+  /^(?:this|that|it|(?:this|that) (?:app|idea)|what we (?:just )?(?:discussed|talked about)|(?:the |these )?requirements (?:above|we (?:just )?discussed)|the above)$/i
 
 function staffingRequest(text: string) {
   const message = text
@@ -40,6 +40,14 @@ function staffingRequest(text: string) {
     .replace(
       /^(?:hey (?:team|folks)[,!]?\s+)?(?:(?:can|could|would) (?:you|we) |please,? |let['’]s )*/i,
       '',
+    )
+    .replace(
+      /^staff ((?:this|the|our|my|the current) (?:project|repo|repository|codebase|workspace))[.!?]?$/i,
+      'suggest a team for $1',
+    )
+    .replace(
+      /^who (?:do (?:we|i) need|would you recommend|should (?:we|i) bring (?:in|on)) for ((?:this|the|our|my) (?:project|repo|workspace)|this|that|what we (?:just )?discussed)\??$/i,
+      'suggest a team for $1',
     )
     .replace(/^put ((?:(?:a|the|our|my) )?(?:team|crew)) together\b/i, 'put together $1')
     .replace(/^what team do (?:i|we) need\b/i, 'suggest a team')
@@ -52,7 +60,7 @@ function staffingRequest(text: string) {
       'suggest a ',
     )
   const ask =
-    /^(?:put together|spin up|set up|assemble|generate|auto[- ]?generate|suggest|recommend|staff|form|pick|build|create) (?:(?:me|us) )?(?:a |the |our |my )?(?:project |development |engineering )?(?:team|crew)(?:[.!?]?$|(?:\s+(?:for|to build|to work on|that can build)\s+|:\s*)([\s\S]+)$)/i.exec(
+    /^(?:put together|spin up|set up|assemble|generate|auto[- ]?gen(?:erate)?|suggest|recommend|staff|form|pick|build|create) (?:(?:me|us) )?(?:a |the |our |my )?(?:project |development |engineering )?(?:team|crew)(?:[.!?]?$|(?:\s+(?:for|based on|using|to build|to work on|that can build)\s+|:\s*)([\s\S]+)$)/i.exec(
       message,
     )
   if (!ask) return
@@ -77,6 +85,12 @@ export function projectBrief(overview: readonly string[], stack: readonly string
 export function usesProjectBrief(brief: string) {
   return (
     !brief ||
+    /^(?:(?:this|the|our|my|current|the current) )?(?:project|repo|repository|codebase|workspace)(?:['’]s)? (?:requirements|overview|stack)$/i.test(
+      brief,
+    ) ||
+    /^(?:the )?(?:requirements|stack|overview) (?:of|for|in) (?:this|the|our|my|the current) (?:project|repo|repository|codebase|workspace)$/i.test(
+      brief,
+    ) ||
     /^(?:this|the|our|my|current|the current) (?:project|repo|repository|codebase|workspace)$/i.test(
       brief,
     )

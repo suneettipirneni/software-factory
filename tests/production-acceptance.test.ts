@@ -827,3 +827,29 @@ test('grouped review covers each gesture once per width and never accepts duplic
   assert.equal((await reviewJourneys(ticket, 0, '', run, cases)).verdict, 'inconclusive')
   assert.equal(ticket.productReview, undefined)
 })
+
+test('QA owns an ambiguous rejection even without a missing browser width', async (t) => {
+  const { ticket, run, build } = fixture(t)
+  ticket.claim = 'Unfinished QA fixture · Ambiguous handoff fixture'
+  let builds = 0
+  run.compare = (options) => {
+    builds++
+    return runCandidates(options)
+  }
+  await build()
+  assert.equal(ticket.phase, 'queued', ticket.error)
+  assert.equal(builds, 1)
+  assert.equal(ticket.attempts?.length ?? 0, 0)
+  assert.deepEqual(
+    ticket.worklog?.filter((r) => r.kind === 'retry').map((r) => r.stage),
+    ['QA', 'QA', 'Product review', 'Product review'],
+  )
+})
+test('a clarified reproducible defect cannot disappear as unfinished verification', async (t) => {
+  const { ticket, build, state } = fixture(t)
+  ticket.claim = 'Confirm defect fixture'
+  await build()
+  assert.equal(ticket.phase, 'failed')
+  assert.equal(ticket.attempts?.[0].error, 'Discard stays active during a refresh.')
+  assert.equal(state.landing.queue.length, 0)
+})

@@ -146,9 +146,9 @@ function recoverySchema(options: Change[], clarify = false) {
   }
 }
 // Pending is a turn outcome, never a persisted verdict or a repair.
-function reviewDecision(text: string, recovering: boolean) {
+function reviewDecision(text: string) {
   const value = decisionJSON(text)
-  if (recovering && value && typeof value === 'object') {
+  if (value && typeof value === 'object') {
     if ('blocked' in value && value.blocked === false) delete value.blocked
     if ('caveat' in value && value.caveat === null) delete value.caveat
   }
@@ -357,7 +357,7 @@ export async function assessAcceptance(
         if ((await copy.snapshot()) !== copy.patch) throw Error('QA modified a read-only copy.')
       }
       const missing = copies.filter((copy) => !inspected.has(copy.command))
-      const { report: parsed, pending } = reviewDecision(text, !!correction || !!continuing)
+      const { report: parsed, pending } = reviewDecision(text)
       const selected = options.find((c) => c.candidate === parsed?.candidate)
       if (clarify && (!parsed || selected !== clarify || parsed.ready || pending === undefined)) {
         throw Error('QA did not distinguish the unfinished check from a defect.')
@@ -374,7 +374,10 @@ export async function assessAcceptance(
         !defects.has(selected.candidate)
       ) {
         const gap = visual?.missing(selected.candidate)
-        if (pending === undefined && gap && visual?.available(selected.candidate)) {
+        // Opening both widths does not establish that the reviewer
+        // finished the journey. Only the reviewer can distinguish an
+        // unfinished check from an observed failure. Keep this turn in QA.
+        if (pending === undefined) {
           clarify = selected
           share('retry', 'I’ll separate what failed from what still needs checking.')
           correction =
