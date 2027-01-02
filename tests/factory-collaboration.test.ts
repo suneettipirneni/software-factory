@@ -43,7 +43,7 @@ test('teammates reconcile only the conflicting shared note, with safe receipt re
     sent: true,
     document: { name: 'Bookings', revision: 1, by: 'Ana', text: 'One slot per person' },
   })
-  assert.equal(bo.notify!(), true)
+  assert.equal(bo.notify!(), 'general')
   assert.deepEqual(bo.chat!('concurrent', { ...change, message: 'Cancel frees a slot.' }), {
     ...saved,
     sent: false,

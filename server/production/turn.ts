@@ -25,7 +25,7 @@ type Worker = Assignment & {
   signal: AbortSignal
   observe?: (line: string) => void
   channelOnly?: boolean
-  issueNotice?: (command: string) => boolean
+  issueNotice?: (command: string) => import('./issueReader.ts').IssueNotice
   issueChat?: NonNullable<ReturnType<typeof import('./activity.ts').workConversation>>['chat']
   teamSpace?: import('./teamSpace.ts').TeamSpace
   outputSchema?: object

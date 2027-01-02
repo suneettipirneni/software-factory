@@ -301,6 +301,8 @@ export function workConversation(
     blind,
     ticket.crew?.lead?.id,
     mailbox,
+    undefined,
+    ticket.crew,
   )
   if (blind && !initial.messages.length) return
   const older = blind

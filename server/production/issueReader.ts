@@ -1,5 +1,8 @@
+import { roomAudience } from './roomAudience.ts'
 import { issueExchanges } from '../../shared/production/issueExchanges.ts'
 import type { WorkUpdate } from '../../shared/production/contracts.ts'
+
+export type IssueNotice = false | 'general' | 'direct' | 'human'
 
 // Worklog sequences are monotone within a ticket. Each worker owns its
 // cursor, so reading never marks another worker's messages as seen.
@@ -12,6 +15,7 @@ export function issueReader(
   lead?: string,
   mailbox?: ReturnType<typeof import('./issuePeople.ts').operatorMailbox>,
   focus?: number,
+  crew?: import('../../shared/production/staffing.ts').Crew,
 ) {
   const offered = new Map<string, WorkUpdate>()
   let through = 0
@@ -90,34 +94,44 @@ export function issueReader(
     const prior = receipts.get(callId)
     if (prior) return prior
     const result = page(direction)
-    if (direction === 'new') notice = result.more ? 'notified' : 'listening'
+    if (direction === 'new') notice = result.more ? 'general' : 'listening'
     receipts.set(callId, result)
     return result
   }
-  // One notification per unread stretch, regardless of how many tools the
-  // builder uses or how many peers speak. Only a fresh read rearms it.
-  let notice: 'listening' | 'notified' = 'listening'
-  function notify() {
+  // One general notice can be upgraded by a direct request. A worker
+  // ignoring background updates must still hear a question addressed to them.
+  let notice: 'listening' | 'general' | 'direct' = 'listening'
+  let inspected = through
+  function notify(): IssueNotice {
     if (blind || !active()) return false
-    if (mailbox?.notify()) return true
-    if (notice === 'notified') return false
-    if ((rows.at(-1)?.seq ?? 0) <= through) return false
+    if (mailbox?.notify()) return 'human'
+    if (notice === 'direct') return false
+    const latest = rows.at(-1)?.seq ?? 0
+    const after = Math.max(through, inspected)
+    if (latest <= after) return false
+    inspected = latest
     const { messages, parents } = issueExchanges(rows)
+    let general = false
     for (let i = rows.length - 1; i >= 0; i--) {
       const row = rows[i]
-      if (row.seq <= through) break
+      if (row.seq <= after) break
       if (row.agent === member) continue
       // Do not wake a worker for ambient chatter or acknowledgement chains.
       if (row.kind !== 'finding' && row.kind !== 'handoff' && row.kind !== 'reply') continue
+      if (!messages.has(row.seq)) continue
       if (
-        messages.has(row.seq) &&
-        (row.replyTo === undefined || parents.get(row)?.agent === member)
+        parents.get(row)?.agent === member ||
+        (crew &&
+          roomAudience(crew, row.agent, row.to, row.text).some((person) => person.id === member))
       ) {
-        notice = 'notified'
-        return true
+        notice = 'direct'
+        return notice
       }
+      if (row.replyTo === undefined) general = true
     }
-    return false
+    if (!general || notice !== 'listening') return false
+    notice = 'general'
+    return notice
   }
   return { initial, read, offered, notify, included }
 }
