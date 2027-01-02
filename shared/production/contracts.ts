@@ -328,6 +328,7 @@ export type Ticket = Omit<z.infer<typeof intake>, 'type' | 'origin' | 'start'> &
     verdict?: 'passed' | 'failed' | 'inconclusive'
   }
   acceptance?: {
+    blocked?: boolean
     cases?: string[]
     lesson?: import('./lessons.ts').LessonDraft
     candidate: 0 | 1

@@ -1,4 +1,4 @@
-import { randomBytes } from 'node:crypto'
+import { randomBytes, randomUUID } from 'node:crypto'
 import { join } from 'node:path'
 import type { Route } from 'playwright-core'
 import { stateChange } from '../../shared/contracts.ts'
@@ -22,6 +22,37 @@ export function qaWorkspace() {
       'server/db/migrations',
     ),
   )
+  // A paused proposal exercises the real confirmation UI without granting
+  // the preview a runner, a checkout, or permission to decide a live goal.
+  const started = Date.now()
+  store.saveGoal({
+    id: randomUUID(),
+    title: 'Inventory',
+    repo: project,
+    instructions: 'Summarize stock levels for the preview.',
+    checks: ['Show available units.'],
+    budget: 1,
+    write: false,
+    reviewBuilders: true,
+    status: 'paused',
+    steps: [],
+    note: 'Offline QA handoff',
+    feedback: [],
+    next: 'Builder',
+    cycle: 1,
+    slot: 0,
+    started,
+    proposal: {
+      id: randomUUID(),
+      created: started,
+      prompt: 'Summarize available units.',
+      cycle: 1,
+      slot: 0,
+      agent: 'Stock specialist',
+      access: 'read-only',
+      effort: 'medium',
+    },
+  })
   let remaining = 8 * 1024 * 1024
   return {
     close: () => store.close(),

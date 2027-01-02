@@ -1,3 +1,4 @@
+import { testedChanges } from './acceptance.ts'
 import { requireHead } from './landerGit.ts'
 import { reviewPhase } from '../../shared/production/productReview.ts'
 import { stopRequest } from '../../shared/production/confirmation.ts'
@@ -112,6 +113,43 @@ export function compatibleDrafts(ticket: Ticket, mode: TicketDrafts['mode']) {
     return
   }
   return saved
+}
+
+// A blocked preview is not a request for another design. Only recover
+// the submitted code. Fresh execution and both reviews are still required.
+function recoverSubmission(ticket: Ticket) {
+  const saved = compatibleDrafts(ticket, 'split')
+  const { result, acceptance } = ticket
+  if (
+    !saved ||
+    !acceptance?.blocked ||
+    acceptance.ready ||
+    result?.verdict !== 'winner' ||
+    !result.unanimous ||
+    result.winner !== acceptance.candidate
+  )
+    return
+  const [change] = testedChanges(ticket, result)
+  if (!change) return
+  const { candidate, patch } = change
+  const copy = saved.copies[candidate]
+  if (!copy || copy.patch !== patch || copy.feedback.length) return
+  saved.repair = {
+    seed: patch,
+    target: candidate,
+    finding: acceptance.summary,
+    requiredCases: copy.requiredCases,
+    rechecks: saved.repair?.rechecks ?? [],
+    failedChecks: [],
+  }
+  saved.copies[candidate] = { ...copy, submitted: true }
+  saved.scope = draftScope(ticket, 'split', saved.repair, saved.copies)
+  ;(ticket.attempts ??= []).push({
+    stage: 'Verification',
+    candidate,
+    error: acceptance.summary,
+    result,
+  })
 }
 
 export function queue(state: ProductionState, ticket: Ticket, patch: string) {
@@ -480,7 +518,7 @@ export function dispatch(
           item.research.verdict !== 'blocked'
         ) {
           moveTicket(item, 'resume')
-          compatibleDrafts(item, 'split')
+          recoverSubmission(item)
           delete item.qaBrowser
           delete item.result
           delete item.acceptance

@@ -31,6 +31,12 @@ test('a Factory comparison can exercise goal drafts without authorizing a job', 
     // Cold startup and the first lazy route share CPU with parallel CI suites.
     // Wait for this click once. Retrying it could hide a duplicate navigation.
     await page.getByTitle('Goals', { exact: true }).click({ timeout: 15_000 })
+    await button('Decline').click()
+    const dialog = page.getByRole('alertdialog')
+    assert.match(await dialog.innerText(), /Stock specialist/)
+    assert.match(await dialog.innerText(), /Inventory/)
+    await dialog.getByRole('button', { name: 'Cancel' }).click()
+    await page.waitForFunction(() => document.activeElement?.textContent?.trim() === 'Decline')
     await button('New goal').click()
     await button('Delivery options').click()
     await page.getByRole('button', { name: 'Use standard delivery' }).click()

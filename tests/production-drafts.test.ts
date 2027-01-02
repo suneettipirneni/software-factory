@@ -323,3 +323,58 @@ test('legacy correction resumes the selected builder only on an exact review mat
     assert.equal(recovered.landing.queue.length, 0)
   }
 })
+
+test('blocked QA restores only the exact unanimously tested submission, never its proof', () => {
+  for (const scenario of [
+    'valid',
+    'edited',
+    'missing proof',
+    'disagreement',
+    'different candidate',
+  ]) {
+    const { ticket, state } = fixture()
+    ticket.phase = 'failed'
+    const copies: TicketDrafts['copies'] = [
+      { ...copy, feedback: [], patch: scenario === 'edited' ? 'edited' : copy.patch },
+      undefined,
+    ]
+    ticket.drafts = {
+      mode: 'split',
+      base,
+      copies,
+      scope: draftScope(ticket, 'split', undefined, copies),
+    }
+    ticket.acceptance = {
+      ready: false,
+      blocked: true,
+      candidate: scenario === 'different candidate' ? 1 : 0,
+      summary: 'Preview unavailable',
+    }
+    ticket.result = {
+      ...winner(copy.patch),
+      unanimous: scenario !== 'disagreement',
+      evidence: ticket.models
+        .map((model, i) => ({
+          model,
+          role: i === 0 ? ('builder' as const) : ('reviewer' as const),
+          round: 1,
+          candidate: 0 as const,
+          command: (i === 0 ? '' : 'cd A && ') + ticket.verify,
+          exitCode: 0,
+          output: '✔ draft (2ms)\nℹ pass 1',
+        }))
+        .filter((_, i) => i !== 1),
+    }
+    if (scenario === 'missing proof') ticket.result.evidence.pop()
+    assert.equal(retry(state).kind, 'split')
+    assert.equal(
+      ticket.drafts?.copies[0]?.submitted,
+      scenario === 'valid' ? true : undefined,
+      scenario,
+    )
+    assert.equal(ticket.drafts?.repair?.target, scenario === 'valid' ? 0 : undefined)
+    assert.equal(ticket.result, undefined)
+    assert.equal(ticket.acceptance, undefined)
+    if (scenario === 'valid') assert.equal(ticket.attempts?.at(-1)?.result?.patch, copy.patch)
+  }
+})
