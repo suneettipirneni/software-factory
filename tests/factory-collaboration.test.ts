@@ -103,6 +103,8 @@ test('worker caches use the disposable directory without changing the host login
   const root = mkdtempSync(join(tmpdir(), 'factory-tool-test-'))
   t.after(() => rmSync(root, { recursive: true, force: true }))
   const paths = scratchEnvironment(root)
+  assert.equal(paths.XDG_RUNTIME_DIR, root)
+  assert.equal(paths.pnpm_config_store_dir, join(root, 'cache', 'pnpm-store'))
   assert.equal(paths.HOME, undefined)
   assert.equal(paths.PATH, undefined)
   for (const [key, path] of Object.entries(paths))

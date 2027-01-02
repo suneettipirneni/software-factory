@@ -10,6 +10,10 @@ export function scratchEnvironment(root: string): Record<string, string> {
     TMP: root,
     TEMP: root,
     GIT_OPTIONAL_LOCKS: '0',
+    // pnpm 12 takes its operation lock in /tmp even with TMPDIR and a
+    // private store. mkdtemp gives each worker an owner-only runtime root.
+    XDG_RUNTIME_DIR: root,
+    pnpm_config_store_dir: cache('pnpm-store'),
     XDG_CACHE_HOME: join(root, 'cache'),
     NODE_COMPILE_CACHE: cache('node'),
     npm_config_cache: cache('npm'),

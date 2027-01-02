@@ -62,7 +62,7 @@ function installationManifest(raw: string) {
   return JSON.stringify(manifest)
 }
 
-// pnpm uses a machine-wide operation lock even with a private store and TMPDIR.
+// Prefer an existing installation over a download into the worker's private store.
 // Copy only a provisioned, matching single-package installation. No hooks,
 // package manager, hard links or links back to the original project.
 export async function privateDependencies(cwd: string, dir: string, signal: AbortSignal) {
