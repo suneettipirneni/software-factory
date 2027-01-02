@@ -24,6 +24,7 @@ export const seats = Object.keys(duties) as Duty[]
 type Candidate = { person: Specialist; hire?: RecordItem }
 type Picks = Partial<Record<Duty, Candidate>>
 type Plan = {
+  project: string
   matches: Set<string>
   options: Record<Duty, Candidate[]>
   picks: Picks
@@ -56,13 +57,38 @@ export function planTeam(
   project: string,
   brief: string,
   data: Context,
+  previous?: Plan,
 ): Plan {
   const { staffing, experience } = data
   const rows = library.filter((row) => row.kind === 'Agents' && (!row.repo || row.repo === project))
   const excluded = staffing?.excluded ?? []
+  // Only retain proposed identities that are still available here. Reserve
+  // their names before creating any newly eligible profiles.
+  const templates = availableSpecialties(library, project, excluded)
+  const retained = new Map<string, RecordItem>()
+  if (previous?.project === project) {
+    const names = new Set(
+      library.filter((row) => row.kind === 'Agents').map((row) => row.name.trim().toLowerCase()),
+    )
+    const ids = new Set([...excluded, ...library.map((row) => row.id)])
+    for (const duty of seats)
+      for (const { hire } of previous.options[duty]) {
+        if (
+          !hire?.jobTitle ||
+          hire.repo !== project ||
+          ids.has(hire.id) ||
+          names.has(hire.name.trim().toLowerCase())
+        )
+          continue
+        if (templates.some((t) => t.jobTitle === hire.jobTitle)) retained.set(hire.jobTitle, hire)
+      }
+  }
   const hires: RecordItem[] = []
-  for (const template of availableSpecialties(library, project, excluded)) {
-    hires.push(colleague([...library, ...hires], { ...template, repo: project }))
+  for (const template of templates) {
+    hires.push(
+      retained.get(template.jobTitle) ??
+        colleague([...library, ...retained.values(), ...hires], { ...template, repo: project }),
+    )
   }
   const pool = [...rows, ...hires].filter((row) => !excluded.includes(row.id))
   const skills = experience?.skills
@@ -91,6 +117,7 @@ export function planTeam(
     if (match) picks[duty] = options[duty].find((row) => row.person.id === match.id)
   }
   return {
+    project,
     library,
     context: teamContext(data),
     options,
@@ -103,24 +130,30 @@ export function planTeam(
 // Keep deliberate swaps across refresh, including a new specialist whose
 // profile was saved before the previous priorities request failed.
 function restorePicks(previous: Plan, current: Plan): Plan {
+  if (previous.project !== current.project) return current
   const picks: Picks = {}
   const used = new Set<string>()
   for (const duty of previous.edited) {
     const old = previous.picks[duty]
     if (!old) continue
-    const candidate = current.options[duty].find(
-      (row) =>
-        row.person.id === old.person.id ||
-        (old.hire && row.hire && row.person.jobTitle === old.person.jobTitle),
-    )
+    const candidate = current.options[duty].find((row) => row.person.id === old.person.id)
     if (!candidate || used.has(candidate.person.id)) continue
     picks[duty] = candidate
     used.add(candidate.person.id)
   }
   for (const duty of seats) {
-    const suggested = current.picks[duty]
-    if (!previous.edited.includes(duty) && suggested && !used.has(suggested.person.id))
+    if (previous.edited.includes(duty)) continue
+    // Both builder slots share a pool. A deliberate swap can displace the
+    // first recommendation into the second slot, or vice versa.
+    const suggestions =
+      duty === 'first' || duty === 'second'
+        ? [current.picks.first, current.picks.second]
+        : [current.picks[duty]]
+    const suggested = suggestions.find((row) => row && !used.has(row.person.id))
+    if (suggested) {
       picks[duty] = suggested
+      used.add(suggested.person.id)
+    }
   }
   return { ...current, picks, edited: previous.edited }
 }
@@ -138,14 +171,14 @@ export function selection({ picks }: Plan) {
 }
 
 export type Planning = { detected?: boolean } & (
-  | { phase: 'brief'; brief: string }
+  | { phase: 'brief'; brief: string; previous?: Plan }
   | { phase: 'preview'; brief: string; plan: Plan }
   | { phase: 'saving'; brief: string; plan: Plan; token: number }
   | { phase: 'failed'; brief: string; plan: Plan; error: string }
 )
 
 type Event =
-  | { type: 'edit'; brief: string; detected?: boolean }
+  | { type: 'edit'; brief: string; detected?: boolean; replace?: boolean }
   | { type: 'generate'; plan: Plan }
   | { type: 'refresh'; previous: Plan; plan: Plan; detectedBrief?: string }
   | { type: 'pick'; duty: Duty; id: string }
@@ -166,7 +199,13 @@ export function planTransition(state: Planning, event: Event): Planning {
       }
     return state
   }
-  if (event.type === 'edit') return { phase: 'brief', brief: event.brief, detected: event.detected }
+  if (event.type === 'edit')
+    return {
+      phase: 'brief',
+      brief: event.brief,
+      detected: event.detected,
+      previous: event.replace ? undefined : state.phase === 'brief' ? state.previous : state.plan,
+    }
   if (event.type === 'refresh' && state.phase !== 'brief' && state.plan === event.previous) {
     const brief = state.detected ? event.detectedBrief : state.brief
     if (!brief?.trim()) return startPlan
@@ -178,7 +217,12 @@ export function planTransition(state: Planning, event: Event): Planning {
     }
   }
   if (event.type === 'generate' && state.phase === 'brief' && state.brief.trim())
-    return { ...state, phase: 'preview', plan: event.plan }
+    return {
+      phase: 'preview',
+      brief: state.brief,
+      detected: state.detected,
+      plan: state.previous ? restorePicks(state.previous, event.plan) : event.plan,
+    }
   if (state.phase !== 'preview') return state
   const { plan } = state
   if (

@@ -37,7 +37,19 @@ export function ProjectPeople(props: Props) {
 function People({ agents, library, repo, label, request, onRequestHandled }: Props) {
   const inheritedModel = useInheritedModel()
   const [state, send] = useReducer(planTransition, startPlan)
-  const [view, changeView] = useState<'chart' | 'directory' | 'generate'>('chart')
+  const [view, setView] = useState<'chart' | 'directory' | 'generate'>('chart')
+  // Unopened directories need no profile editors. Once opened, keep their
+  // local drafts mounted while switching views inside this dialog.
+  const [keepDirectory, retainDirectory] = useState(false)
+  function changeView(next: typeof view) {
+    if (view === 'directory') retainDirectory(true)
+    setView(next)
+  }
+  function close() {
+    setOpen(false)
+    retainDirectory(false)
+    ask(undefined)
+  }
   const [open, setOpen] = useState(false)
   const [query, find] = useState('')
   const { desk, run } = useProjectWork()
@@ -56,7 +68,7 @@ function People({ agents, library, repo, label, request, onRequestHandled }: Pro
       ask(undefined)
       return
     }
-    send({ type: 'edit', brief, detected: input.detected })
+    send({ type: 'edit', brief, detected: input.detected, replace: true })
     if (brief.trim())
       send({ type: 'generate', plan: planTeam(library.data, repo, brief, desk.data) })
     ask(undefined)
@@ -118,15 +130,12 @@ function People({ agents, library, repo, label, request, onRequestHandled }: Pro
         {label}
       </Button>
       {open && (
-        <ProfileExit.Provider value={() => setOpen(false)}>
+        <ProfileExit.Provider value={close}>
           <Dialog
             wide
             title="Project team"
             close={() => {
-              if (state.phase !== 'saving') {
-                setOpen(false)
-                ask(undefined)
-              }
+              if (state.phase !== 'saving') close()
             }}
           >
             <div className="people-screen min-w-0 min-h-0 overflow-y-auto -mx-1 px-1 pb-1">
@@ -231,7 +240,7 @@ function People({ agents, library, repo, label, request, onRequestHandled }: Pro
                       No specialists match this search.
                     </p>
                   )}
-                  {people.map((a) => (
+                  {(view === 'directory' || keepDirectory ? people : []).map((a) => (
                     <div
                       style={matching.has(a.id) ? undefined : { display: 'none' }}
                       key={a.id}

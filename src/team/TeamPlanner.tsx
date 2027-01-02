@@ -1,5 +1,5 @@
 import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select'
-import { ArrowLeft, Sparkles } from 'lucide-react'
+import { ArrowLeft, Sparkles, UserRound } from 'lucide-react'
 import { Fragment, useLayoutEffect, useRef, type Dispatch } from 'react'
 import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
@@ -54,10 +54,11 @@ export function TeamPlanner({
   const draft = state.detected ? detected : state.brief
   const automatic = !draft.trim() && !!detected
   function generate() {
+    if (state.phase !== 'brief') return
     const brief = automatic ? detected : draft
     if (!brief.trim()) return
     if (automatic || state.detected) send({ type: 'edit', brief, detected: true })
-    send({ type: 'generate', plan: planTeam(library.data, project, brief, data) })
+    send({ type: 'generate', plan: planTeam(library.data, project, brief, data, state.previous) })
   }
   if (state.phase === 'brief')
     return (
@@ -76,11 +77,15 @@ export function TeamPlanner({
         />
         <div className="flex flex-wrap items-center gap-2">
           <span className="min-w-0 flex-[1_1_180px] text-xs text-muted-foreground">
-            {automatic ? detected : 'Match your requirements to skills and your project stack.'}
+            {automatic
+              ? detected
+              : state.previous?.edited.length
+                ? 'Your role choices stay in place when available.'
+                : 'Match your requirements to skills and your project stack.'}
           </span>
           <Button type="button" size="sm" disabled={!automatic && !draft.trim()} onClick={generate}>
             <Sparkles />
-            {automatic ? 'Use this project' : 'Generate team'}
+            {automatic ? 'Use this project' : state.previous ? 'Update preview' : 'Generate team'}
           </Button>
         </div>
       </div>
@@ -166,7 +171,16 @@ export function TeamPlanner({
                 className="flex items-center gap-2.5 text-[13px] font-medium [&>.agent-face]:size-8"
                 htmlFor={'seat-' + duty}
               >
-                {current && <Portrait name={current.person.role} />}
+                {current ? (
+                  <Portrait name={current.person.role} />
+                ) : (
+                  <span
+                    aria-hidden
+                    className="grid size-8 place-items-center text-muted-foreground"
+                  >
+                    <UserRound size={17} />
+                  </span>
+                )}
                 {duties[duty]}
               </label>
               <div className="plan-choice grid min-w-0 items-center gap-x-5 gap-y-1.5">
@@ -244,6 +258,7 @@ export function TeamPlanner({
                       project,
                       state.detected ? detectedBrief : state.brief,
                       updated,
+                      plan,
                     ),
                   })
                 }

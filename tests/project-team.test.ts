@@ -323,3 +323,67 @@ test('omitted customer features do not count as expertise and broken sign-in sti
   assert.ok(!matchesExpertise('End-to-end features', staffingTerms('I want to start')))
   assert.ok(matchesExpertise('React Native', staffingTerms('Build an iOS client')))
 })
+
+test('revising requirements retains named proposals, deliberate assignments and automatic slots', () => {
+  const library: ReturnType<typeof openLibrary> = []
+  const plan = planTeam(library, project, brief, { revision })
+  const proposed = plan.options.first.find(
+    (row) =>
+      row.hire &&
+      row.person.id !== plan.picks.first?.person.id &&
+      row.person.id !== plan.picks.second?.person.id,
+  )!
+  assert.ok(proposed)
+  const edited = planTransition(
+    { phase: 'preview', plan, brief },
+    { type: 'pick', duty: 'first', id: proposed.person.id },
+  )
+  const manual = planTransition(edited, { type: 'pick', duty: 'second', id: '' })
+  const change = planTransition(manual, { type: 'edit', brief })
+  const updated = planTransition(change, {
+    type: 'edit',
+    brief: 'An accessible online shop with payments',
+  })
+  assert(updated.phase === 'brief')
+  const next = planTeam(library, project, updated.brief, { revision }, updated.previous)
+  const preview = planTransition(updated, { type: 'generate', plan: next })
+  assert(preview.phase === 'preview')
+  assert.deepEqual(preview.plan.picks.first, proposed)
+  assert.equal(preview.plan.picks.second, undefined)
+  assert.deepEqual(next.options.first, plan.options.first)
+  assert.deepEqual(library, [])
+  const replacement = planTransition(updated, {
+    type: 'edit',
+    brief: 'A completely different idea',
+    replace: true,
+  })
+  assert(replacement.phase === 'brief' && !replacement.previous)
+  const other = planTeam(library, 'elsewhere', brief, { revision }, plan)
+  assert(!other.options.first.some((c) => c.person.id === proposed.person.id))
+  const removed = planTeam(
+    library,
+    project,
+    brief,
+    { revision, staffing: { included: [], excluded: [proposed.person.id] } },
+    plan,
+  )
+  const excluded = planTransition(updated, { type: 'generate', plan: removed })
+  assert(excluded.phase === 'preview')
+  assert.equal(excluded.plan.picks.first, undefined)
+})
+test('a pinned second builder does not crowd out the other recommended builder on a revised brief', () => {
+  const library = openLibrary()
+  const plan = planTeam(library, project, brief, { revision })
+  const manual = {
+    ...plan,
+    edited: ['second' as const],
+    picks: { ...plan.picks, second: plan.picks.first, first: undefined },
+  }
+  const next = planTransition(
+    { phase: 'preview', brief, plan: manual },
+    { type: 'refresh', previous: manual, plan },
+  )
+  assert(next.phase === 'preview')
+  assert.equal(next.plan.picks.first, plan.picks.second)
+  assert.equal(next.plan.picks.second, plan.picks.first)
+})
