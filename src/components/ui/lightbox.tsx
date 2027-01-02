@@ -15,6 +15,8 @@ import './lightbox.css'
 
 type Media = { kind: 'image' | 'video' | 'text' | 'file'; url: string; text?: string }
 type Props = {
+  fullscreen?: boolean
+  returnFocus?: React.RefObject<HTMLElement | null>
   title: string
   caption: string
   media?: Media
@@ -28,6 +30,8 @@ type Props = {
 
 // Render inside a shadcn Dialog. The caller owns the URL and its lifetime.
 export function Lightbox({
+  fullscreen,
+  returnFocus,
   title,
   caption,
   media,
@@ -39,7 +43,7 @@ export function Lightbox({
   gallery,
 }: Props) {
   const [zoom, setZoom] = useState(100)
-  const [expanded, expand] = useState(false)
+  const [expanded, expand] = useState(!!fullscreen)
   const [decode, setDecode] = useState<'loading' | 'loaded' | 'failed'>('loading')
   const video = useRef<HTMLVideoElement>(null)
   function pause() {
@@ -47,6 +51,7 @@ export function Lightbox({
     return video.current?.currentTime ?? NaN
   }
   const viewport = useRef<HTMLDivElement>(null)
+  const swipe = useRef<{ x: number; y: number } | null>(null)
   const drag = useRef<{ id: number; x: number; y: number } | null>(null)
   const image = media?.kind === 'image' && decode !== 'failed'
   const step = (delta: number) => setZoom((value) => Math.min(400, Math.max(100, value + delta)))
@@ -65,6 +70,12 @@ export function Lightbox({
   return (
     <DialogContent
       showCloseButton={false}
+      onCloseAutoFocus={(e) => {
+        if (returnFocus?.current?.isConnected) {
+          e.preventDefault()
+          returnFocus.current.focus({ preventScroll: true })
+        }
+      }}
       className="media-lightbox"
       data-expanded={expanded}
       onKeyDown={(e) => {
@@ -126,6 +137,26 @@ export function Lightbox({
         className="lightbox-stage"
         ref={viewport}
         data-pan={image && zoom > 100}
+        style={image && gallery && zoom === 100 ? { touchAction: 'pan-y pinch-zoom' } : undefined}
+        onTouchStart={(e) => {
+          const point = e.touches[0]
+          swipe.current =
+            image && gallery && zoom === 100 && e.touches.length === 1
+              ? { x: point.clientX, y: point.clientY }
+              : null
+        }}
+        onTouchCancel={() => {
+          swipe.current = null
+        }}
+        onTouchEnd={(e) => {
+          const start = swipe.current
+          swipe.current = null
+          if (!start || e.touches.length || !e.changedTouches.length) return
+          const point = e.changedTouches[0]
+          const dx = point.clientX - start.x
+          if (Math.abs(dx) > Math.max(48, Math.abs(point.clientY - start.y) * 1.5))
+            navigate(dx < 0 ? 1 : -1)
+        }}
         onPointerDown={(e) => {
           if (!image || zoom === 100 || e.button !== 0) return
           const el = e.currentTarget

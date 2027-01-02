@@ -70,7 +70,7 @@ test('inline screenshot opens at native aspect ratio with one lazy request per i
   })
   if (process.env.FACTORY_TEST_CSS) {
     const dir = process.env.FACTORY_TEST_CSS
-    for (const file of readdirSync(dir).filter((n) => /^shell-.*\.css$/.test(n)))
+    for (const file of readdirSync(dir).filter((n) => /^(shell|lightbox)-.*\.css$/i.test(n)))
       await page.addStyleTag({ path: dir + '/' + file })
   }
   await page.addScriptTag({ content: source.outputFiles[0].text })
@@ -106,7 +106,20 @@ test('inline screenshot opens at native aspect ratio with one lazy request per i
     await page.screenshot({ path: '/tmp/issue-photo-expanded.png' })
     expect(await dialog.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1)
   }
-  await dialog.getByRole('button', { name: 'View actual size' }).click()
+  await page.keyboard.press('ArrowRight')
+  await expect(dialog.locator('img')).toHaveAttribute('alt', 'Uma · Image 2 of 2')
+  await dialog
+    .locator('.lightbox-stage')
+    .dispatchEvent('touchstart', { touches: [{ identifier: 1, clientX: 30, clientY: 100 }] })
+  await dialog
+    .locator('.lightbox-stage')
+    .dispatchEvent('touchend', {
+      touches: [],
+      changedTouches: [{ identifier: 1, clientX: 190, clientY: 100 }],
+    })
+  await expect(dialog.locator('img')).toHaveAttribute('alt', 'Uma · Image 1 of 2')
+  await dialog.getByRole('button', { name: 'Zoom in' }).click()
+  await expect(dialog.getByRole('button', { name: 'Fit image' })).toHaveText('125%')
   await expect(dialog.getByRole('button', { name: 'Fit image' })).toBeVisible()
   await page.keyboard.press('Escape')
   await expect(dialog).toBeHidden()
