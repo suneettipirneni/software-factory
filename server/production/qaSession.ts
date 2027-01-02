@@ -1,3 +1,4 @@
+import { issueScreens, screenShelf } from './issueScreens.ts'
 import { qaHandoff } from './qaHandoff.ts'
 import { reporter } from './activity.ts'
 import { randomUUID } from 'node:crypto'
@@ -22,6 +23,7 @@ type Session = { id: string; frame: Frame; steps: Step[] }
 // Frames stay in this project's runtime. Polling the ordinary Team feed
 // should never copy a screenshot to the journal or to every open tab.
 export function qaSessions(project: string) {
+  const screens = screenShelf()
   const sessions = new Map<string, Session>()
   // Concurrent comparisons never displace the final acceptance recording.
   const comparisons = new Map<string, Session>()
@@ -57,6 +59,10 @@ export function qaSessions(project: string) {
     for (const [key] of completed.slice(0, -4)) sessions.delete(key)
   }
   return {
+    screens,
+    frame(run: string) {
+      return (comparisons.get(run) ?? sessions.get(run))?.frame
+    },
     release(id: string) {
       for (const [key, session] of comparisons) if (session.id === id) comparisons.delete(key)
       for (const [key, session] of sessions)
@@ -70,6 +76,8 @@ export function qaSessions(project: string) {
       const input = viewer.parse(raw)
       const session = comparisons.get(input.run) ?? sessions.get(input.run)
       const ticket = input.project === project ? ticketFor(input.id) : undefined
+      const shot = ticket && input.step === undefined && screens.read(input.run, ticket)
+      if (shot) return shot
       const state =
         ticket?.comparisonBrowsers?.find((b) => b.run === input.run) ?? ticket?.qaBrowser
       if (
@@ -103,6 +111,7 @@ export function qaSessions(project: string) {
     },
     clear() {
       comparisons.clear()
+      screens.clear()
       sessions.clear()
     },
   }
@@ -383,11 +392,32 @@ export async function checkJourney(
       summary: 'QA couldn’t open the isolated browser. Check Chromium availability and retry.',
     } as const
   }
+  let firstView = true
   const tool = {
     // The QA scope owns this browser through the post-turn persistence check.
     release: () => {},
     async call(input: unknown) {
       const result = await browser.call(input)
+      const screens = issueScreens(ticket)
+      if (
+        screens &&
+        specialist &&
+        !signal.aborted &&
+        !finished &&
+        ticket.qaBrowser?.run === id &&
+        result.some((part) => part.type === 'inputImage')
+      ) {
+        if (firstView)
+          reporter(
+            ticket,
+            signal,
+            'QA',
+            specialist,
+            'Browser QA',
+          )('started', narrow ? 'Checking the phone preview' : 'Checking the desktop preview')
+        firstView = false
+        screens.viewed(specialist.id)
+      }
       if (typeof input === 'object' && input && 'action' in input) {
         if (input.action === 'read') read = true
         proof.observe(

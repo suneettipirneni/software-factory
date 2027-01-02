@@ -840,3 +840,35 @@ test('a ninth answer and later steering stay on the same goal without reopening 
   await tick()
   assert.equal(read().tickets[0].phase, 'cancelled')
 })
+
+test('browser returns are attributed to the active worker without persisting pixels or counting background previews', async (t) => {
+  const { act, read, project, db, workers, service } = setup(t)
+  db.save({ key: 'library', value: openLibrary() })
+  const state = act({ ...request, start: undefined })
+  const ticket = state.tickets[0]
+  ticket.conversational = true
+  ticket.crew = staffProject(db.profiles(), 'Design the editor', [])
+  db.saveProduction(project, state)
+  const id = ticket.id
+  act({ type: 'research', id })
+  await tick()
+  const worker = workers[0]
+  worker.onStage!('building', [0, 1])
+  worker.reportFor!(0)('action', 'Opened draft')
+  const run = crypto.randomUUID()
+  const frame = { image: 'firstScreen', width: 320, height: 800, actions: [] }
+  const screens = () => {
+    const view = service.handle({ project, action: { type: 'read' } })
+    assert.ok('tickets' in view)
+    return view.tickets[0].screens ?? []
+  }
+  worker.preview!(0, run, 0, frame)
+  assert.equal(screens().length, 0)
+  worker.preview!(0, run, 0, frame, true)
+  const [shot] = screens()
+  assert.equal(shot?.viewed?.agent, worker.personFor!(0)?.id)
+  worker.preview!(0, run, 0, undefined)
+  assert.equal(service.browser({ project, id, run: shot.run }).image, 'firstScreen')
+  assert.doesNotMatch(JSON.stringify(read()), /firstScreen|screens"/)
+  act({ type: 'cancel', id })
+})

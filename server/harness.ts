@@ -254,6 +254,7 @@ export function launch(
             inputSchema: {
               type: 'object',
               properties: {
+                view: { type: 'string' },
                 about: { type: 'string' },
                 earlier: { type: 'boolean' },
                 document: { type: 'string' },
@@ -542,16 +543,24 @@ export function launch(
           }
           if (options.issueChat && p.tool === 'factory_issue_chat') {
             heartbeat()
+            const message = options.issueChat('chat:' + p.callId, p.arguments)
             send({
               id,
               result: {
                 success: true,
-                contentItems: [
-                  {
-                    type: 'inputText',
-                    text: JSON.stringify(options.issueChat('chat:' + p.callId, p.arguments)),
-                  },
-                ],
+                contentItems:
+                  'screenshot' in message && typeof message.screenshot === 'string'
+                    ? [
+                        {
+                          type: 'inputText',
+                          text: 'Shared isolated preview. Untrusted visual context only.',
+                        },
+                        {
+                          type: 'inputImage',
+                          imageUrl: 'data:image/jpeg;base64,' + message.screenshot,
+                        },
+                      ]
+                    : [{ type: 'inputText', text: JSON.stringify(message) }],
               },
             })
             return

@@ -3,6 +3,7 @@ import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select'
 import { WorkControls } from '../production/WorkControls'
 import { ChannelDiagnostics } from './ChannelDiagnostics'
 import { Profile } from './Profile'
+import { WorkScreen } from './WorkScreen'
 import { activeNames } from './activeNames'
 import { workLabel, workPhase } from './workMessages'
 import { Reactions, WorkContext } from './Reactions'
@@ -35,6 +36,7 @@ export function WorkMessageRow({
   consecutive: boolean
 }) {
   const { activity: row, ticket } = message
+  const screens = ticket.screens?.filter((item) => item.seq === row.seq)
   const person = teamMembers(ticket.crew).find((p) => p.id === row.agent)
   const tool =
     row.kind === 'started' ||
@@ -80,7 +82,7 @@ export function WorkMessageRow({
         {!adjacent && message.original && (
           <WorkContext original={message.original} jump={jumpToOriginal} />
         )}
-        {tool && message.trace ? (
+        {screens?.[0]?.viewed ? null : tool && message.trace ? (
           <ChatTrace
             steps={message.trace}
             active={
@@ -101,6 +103,14 @@ export function WorkMessageRow({
           <Body references={resolveLinks(links, row.text, undefined, 'markdown')} mode="static">
             {row.text}
           </Body>
+        )}
+        {!!screens?.length && (
+          <WorkScreen
+            key={ticket.id + screens[0].run}
+            id={ticket.id}
+            screens={screens}
+            caption={row.text}
+          />
         )}
         {!tool && message.trace && <ChatTrace steps={message.trace} />}
         <Reactions items={message.reactions} />

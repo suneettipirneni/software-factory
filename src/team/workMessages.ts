@@ -74,7 +74,7 @@ export function workMessages(
   const latest = new Map(rows.filter((row) => row.kind !== 'social').map((row) => [row.agent, row]))
   const working = ticket.phase === 'researching' || ticket.phase === 'building'
   const recent = new Map<string, string>()
-  return rows.flatMap((row) => {
+  const messages: WorkMessage[] = rows.flatMap((row) => {
     // Jumping from a quote or a bookmark reveals just that message. Keep
     // unrelated commands collapsed and preserve the teammate being followed.
     const id = workMessageId(ticket, row.seq)
@@ -108,6 +108,25 @@ export function workMessages(
       },
     ]
   })
+  // Ephemeral visual traces never enter the work journal or reply graph.
+  const groups = new Map<number, WorkUpdate>()
+  for (const screen of ticket.screens ?? []) {
+    const row = screen.viewed
+    if (row && (!selected || row.agent === selected)) groups.set(row.seq, row)
+  }
+  for (const row of groups.values())
+    messages.push({
+      id: workMessageId(ticket, row.seq),
+      author: row.name,
+      created: row.at,
+      body: row.text,
+      parent: source.parent,
+      channel: source.channel,
+      repo: source.repo,
+      activity: row,
+      ticket,
+    })
+  return groups.size ? messages.sort((a, b) => a.created - b.created) : messages
 }
 
 export function channelTimeline(

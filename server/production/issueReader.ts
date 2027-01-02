@@ -18,6 +18,7 @@ export function issueReader(
   focus?: number,
   crew?: import('../../shared/production/staffing.ts').Crew,
   onRead?: (ids: Set<number>) => void,
+  image?: (row: WorkUpdate) => string | undefined,
 ) {
   const offered = new Map<string, WorkUpdate>()
   let through = 0
@@ -104,6 +105,7 @@ export function issueReader(
         target,
         from: row.name,
         message: row.text,
+        ...(target && image?.(row) ? { screenshot: true } : {}),
         responses: replies.length
           ? replies.map((r) => ({ from: r.name, message: r.text, target: offer(r) }))
           : undefined,

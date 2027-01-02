@@ -306,6 +306,12 @@ export type Ticket = Omit<z.infer<typeof intake>, 'type' | 'origin' | 'start'> &
     }
     run?: string
   }
+  screens?: (NonNullable<Ticket['qaBrowser']> & {
+    seq: number
+    width: number
+    height: number
+    viewed?: WorkUpdate
+  })[]
   comparisonBrowsers?: NonNullable<Ticket['qaBrowser']>[]
   qaBrowser?: {
     comparison?: true

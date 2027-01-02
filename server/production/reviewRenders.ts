@@ -63,8 +63,9 @@ export class ReviewRenders {
           adversary ? 5 : 4,
           [0, 1],
           signal,
-          (slot, id, candidate, frame) => {
-            update(slot, id, candidate, frame)
+          (slot, id, candidate, frame, viewed) => {
+            update(slot, id, candidate, frame, viewed)
+            if (viewed) return
             if (
               frame?.actions.some((action) => /^(?:click |doubleClick |press |type\b)/.test(action))
             ) {

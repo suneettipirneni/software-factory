@@ -229,6 +229,8 @@ export function productionService({
     }
   }
   function displayTicket(ticket: Ticket) {
+    const screens = sessions.screens.list(ticket)
+    if (screens.length) ticket = { ...ticket, screens }
     const previews = runs.get(ticket.id)?.previews
     return previews?.size
       ? { ...ticket, comparisonBrowsers: [...previews.values()].sort((a, b) => a.slot! - b.slot!) }
@@ -294,16 +296,42 @@ export function productionService({
           ),
       )
       if (missing) throw Error(unavailableModel(missing))
-      const preview: Execution['preview'] = (slot, run, candidate, frame) => {
+      const owners = new Map<string, string>()
+      if ('claim' in item && item.conversational)
+        sessions.screens.bind(item, (agent) => {
+          if (
+            closed ||
+            signal.aborted ||
+            runs.get(item.id) !== token ||
+            !item.turn?.agents.includes(agent)
+          )
+            return
+          if (
+            item.qaBrowser?.live &&
+            item.turn.agents.length === 1 &&
+            (item.turn.kind === 'browser' || item.turn.kind === 'adversary')
+          ) {
+            const frame = sessions.frame(item.qaBrowser.run)
+            if (frame) return { frame, comparison: false }
+          }
+          const matches = [...(token.previews?.values() ?? [])].filter(
+            (p) => owners.get(p.run) === agent,
+          )
+          if (matches.length !== 1) return
+          const frame = sessions.frame(matches[0].run)
+          if (frame) return { frame, comparison: true }
+        })
+      const preview: Execution['preview'] = (slot, run, candidate, frame, viewed) => {
         if (closed || runs.get(item.id) !== token || !('claim' in item)) return
         const previews = (token.previews ??= new Map())
         if (!frame) {
+          owners.delete(run)
           sessions.endComparison(run)
           if (previews.get(slot)?.run === run) previews.delete(slot)
           return
         }
         if (signal.aborted) return
-        const tester = (
+        const person =
           slot === 4
             ? item.crew?.quality
             : slot === 5
@@ -311,7 +339,18 @@ export function productionService({
               : slot < 2
                 ? item.crew?.builders[slot]
                 : item.crew?.reviewers[slot - 2]
-        )?.name
+        if (viewed) {
+          if (
+            person &&
+            owners.get(run) === person.id &&
+            previews.get(slot)?.run === run &&
+            sessions.frame(run)?.image === frame.image
+          )
+            sessions.screens.viewed(item, person.id)
+          return
+        }
+        if (person && !owners.has(run)) owners.set(run, person.id)
+        const tester = person?.name
         previews.set(slot, {
           comparison: true,
           slot,
@@ -934,7 +973,7 @@ export function productionService({
     },
     browser: (body: unknown) =>
       sessions.read(body, (id) => {
-        const ticket = read().tickets.find((ticket) => ticket.id === id)
+        const ticket = runs.get(id)?.ticket ?? read().tickets.find((ticket) => ticket.id === id)
         return ticket && displayTicket(ticket)
       }),
     channelChanged() {

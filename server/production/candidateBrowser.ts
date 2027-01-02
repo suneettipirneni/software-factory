@@ -11,6 +11,7 @@ export type PreviewUpdate = (
   run: string,
   candidate: Candidate,
   frame: QaFrame | undefined,
+  viewed?: boolean,
 ) => void
 export function candidateBrowser(
   directory: string,
@@ -58,6 +59,12 @@ export function offlineBrowser(
   const stop = new AbortController()
   const lifetime = AbortSignal.any([signal, stop.signal])
   let active: Awaited<ReturnType<typeof openQaBrowser>> | undefined
+  let inspected: (() => void) | undefined
+  async function inspect(op: ReturnType<typeof operation.parse>) {
+    const result = await active!.call(op)
+    if (!lifetime.aborted && result.some((item) => item.type === 'inputImage')) inspected?.()
+    return result
+  }
   let state: 'idle' | 'busy' | 'closed' = 'idle'
   function release() {
     state = 'closed'
@@ -72,7 +79,7 @@ export function offlineBrowser(
     try {
       if (op.action === 'read' && /^desk [12]$/.test(op.text?.trim() ?? '')) {
         if (!active) return note(instructions)
-        return await active.call({ ...op, text: op.text!.trim() })
+        return await inspect({ ...op, text: op.text!.trim() })
       }
       if (op.action === 'read' && (op.text?.trim() || !active)) {
         const target = op.text?.trim() || (reviewing ? 'A desktop' : 'desktop')
@@ -99,7 +106,10 @@ export function offlineBrowser(
         active = await openQaBrowser(
           '',
           lifetime,
-          (frame) => update(slot, run, candidate, frame),
+          (frame) => {
+            update(slot, run, candidate, frame)
+            inspected = () => update(slot, run, candidate, frame, true)
+          },
           /narrow$/i.test(target),
           undefined,
           files,
@@ -109,12 +119,18 @@ export function offlineBrowser(
         rendered?.(candidate, files)
       }
       if (!active) return note(instructions)
-      return await active.call(op)
+      return await inspect(op)
     } finally {
       if (!lifetime.aborted) state = 'idle'
     }
   }
-  return { instructions, call, release }
+  return {
+    instructions:
+      instructions +
+      ' For visual work, inspect the screen and share a brief TEAM: finding while the relevant screen is visible. The issue room groups viewed screens automatically. Never show private data. Avoid repeat screenshots.',
+    call,
+    release,
+  }
 }
 function note(text: string) {
   return [{ type: 'inputText', text }]
