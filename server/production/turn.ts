@@ -63,7 +63,7 @@ export async function isolatedTurn(
       candidateBrowser: worker.candidateBrowser,
       profileCwd: cwd,
       trialScratch,
-      teamSpace: worker.teamSpace,
+      teamSpace: trialScratch && worker.issueChat ? worker.teamSpace : undefined,
       record: observe
         ? (_, line) => {
             if (signal.aborted) return

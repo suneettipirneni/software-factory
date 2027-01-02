@@ -56,7 +56,15 @@ export async function diagnose(
       : 'I’m checking why the fix hasn’t cleared verification.',
   )
   const events = await isolatedTurn(
-    { ...options, person: manager.person },
+    // The caller can be a paired builder. Pass only the manager's capabilities,
+    // never that worker's writable team space, chat actor or browser.
+    {
+      cwd: options.cwd,
+      binary: options.binary,
+      signal: options.signal,
+      catalog: options.catalog,
+      person: manager.person,
+    },
     directory,
     'read-only',
     options.models[slot === 2 ? 3 : 2],

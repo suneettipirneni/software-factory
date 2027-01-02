@@ -773,7 +773,20 @@ test('unresolved reports stop with two recoverable drafts, never approval or reu
 test('manager confirms real external dependency and stops with no retry loop', async (t) => {
   const notes: string[] = []
   await assert.rejects(
-    runCandidates({ ...setup(t), task: 'NO-CREDENTIALS', manager: management(notes) }),
+    runCandidates({
+      ...setup(t),
+      task: 'NO-CREDENTIALS',
+      manager: management(notes),
+      conversationFor: (slot, signal) =>
+        slot < 2
+          ? workConversation(
+              { id: 'shared', conversational: true, phase: 'building' } as Ticket,
+              signal,
+              'Build',
+              { id: 'engineer-' + slot, name: 'Ada', role: 'Builder', expertise: [] },
+            )
+          : undefined,
+    }),
     /Blocked: NO-CREDENTIALS is required/,
   )
   assert.ok(notes.some((n) => n.startsWith('blocked ')))
