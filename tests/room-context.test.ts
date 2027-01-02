@@ -1,5 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
+import { earlierContext } from '../server/production/roomHistory.ts'
 import { roomContext } from '../server/production/roomContext.ts'
 import { reporter, workConversation } from '../server/production/activity.ts'
 import type { RoomDecision } from '../server/production/roomDecision.ts'
@@ -436,4 +437,88 @@ test('a paused multi-mention resumes only the waiting colleague and retains no m
   await resumed.drain()
   assert.deepEqual(seen, ['Mira', 'Lou'])
   resumed.close()
+})
+
+test('a direct reader sees a parallel correction, and reconsiders a draft after human steering', async () => {
+  const reads: string[] = []
+  const { room, ticket, post, posts } = setup(async (raw) => {
+    const ctx = JSON.parse(raw)
+    if (ctx.newTargets[0] === 'a/3')
+      return { target: 'a/3', message: 'Can we cover keyboard focus too?' }
+    reads.push(raw)
+    if (reads.length === 1)
+      posts.push({
+        author: 'You',
+        channel: 'iss-1',
+        created: 1,
+        id: 'bac2fc30-9060-4b7b-9e81-48ff71b6b7d2',
+        body: 'Use the previous button.',
+      } as TeamPost)
+    return { target: 'a/4', message: reads.length === 1 ? 'Which button?' : 'The previous button.' }
+  })
+  ticket.worklog!.push(
+    {
+      at: 1,
+      stage: 'QA',
+      role: 'Tester',
+      seq: 1,
+      kind: 'finding',
+      agent: 'qa',
+      name: 'Chen',
+      text: 'Where did it land?',
+    },
+    {
+      at: 2,
+      stage: 'QA',
+      role: 'Reviewer',
+      seq: 2,
+      kind: 'reply',
+      agent: 'review',
+      name: 'Mei',
+      replyTo: 1,
+      text: 'Save as new draft, still unconfirmed.',
+    },
+  )
+  post('handoff', 'Please check both versions.', 'Lou')
+  await room.drain()
+  await room.drain()
+  assert.equal(room.stats.history!.at(-1)?.outcome, 'cancelled')
+  await room.drain()
+  assert.match(reads[0], /Save as new draft/)
+  assert.match(reads[1], /Use the previous button/)
+  assert.doesNotMatch(reads[1], /bac2fc30/)
+  assert.equal(ticket.worklog!.at(-1)?.text, 'The previous button.')
+  assert.equal(ticket.worklog!.length, 5)
+  room.close()
+})
+
+test('searching for an older question includes its short answer', () => {
+  const base = { at: 1, stage: 'QA' as const, name: 'Chen', role: 'Tester', agent: 'qa' }
+  const result = earlierContext(
+    [
+      {
+        ...base,
+        seq: 1,
+        kind: 'finding',
+        text: 'Does the overflow modal preserve keyboard focus?',
+      },
+      {
+        ...base,
+        seq: 2,
+        agent: 'review',
+        name: 'Mei',
+        kind: 'reply',
+        replyTo: 1,
+        text: 'Only in B.',
+      },
+      { ...base, seq: 3, kind: 'finding', text: 'Inventory totals are correct.' },
+    ],
+    new Set(),
+    'keyboard focus',
+    'Lou',
+  )
+  assert.deepEqual(
+    result.map((r) => r.seq),
+    [1, 2],
+  )
 })

@@ -13,7 +13,14 @@ export function repairHeadline(
   return [...new Set(affected)]
     .map((letter) => {
       const version = order[letter === 'A' ? 0 : 1] + 1
-      const note = notes[letter]?.trim()
+      // Earlier reviewers used short "A: ..." sections. Read the first
+      // sentence for the affected copy, never the introductory paragraph.
+      const labeled = sentences
+        .find((s) => s.trim().startsWith(letter + ':'))
+        ?.trim()
+        .slice(2)
+        .trim()
+      const note = notes[letter]?.trim() || labeled
       if (
         note &&
         note.length <= 160 &&
@@ -23,7 +30,10 @@ export function repairHeadline(
       ) {
         return {
           version,
-          text: 'Version ' + version + ' — ' + note + (/[.!?]$/.test(note) ? '' : '.'),
+          text:
+            (note === labeled ? 'version ' + version + ': ' : 'Version ' + version + ' — ') +
+            note +
+            (/[.!?]$/.test(note) ? '' : '.'),
         }
       }
       const defect = sentences

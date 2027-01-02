@@ -355,6 +355,7 @@ async function review(
       reason,
       blocked: report.decision === 'blocked',
       finding: report.reason,
+      repairSummary: report.repair ? summary : undefined,
     }
   })
 }
@@ -813,11 +814,17 @@ export async function runCandidates(options: CandidateOptions): Promise<Candidat
           const assignments = corrections.map(
             (id) => manager.assignee(id) + ' on version ' + (id + 1),
           )
+          // Keep the defect in the handoff. A different failure assigned to
+          // the same engineers must not collapse into an earlier delegation.
+          const findings = [
+            ...new Set(reviews.flatMap((r) => (r.repairSummary ? [r.repairSummary] : []))),
+          ].sort()
           manager.report(
             'handoff',
-            'I’ve assigned the fixes and regression tests to ' +
-              assignments.join(' and ') +
-              '. We’ll independently review the changes.',
+            [
+              'I’ve assigned the fixes and regression tests to ' + assignments.join(' and ') + '.',
+              ...findings,
+            ].join(' '),
             names,
           )
         }

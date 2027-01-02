@@ -31,13 +31,25 @@ export function earlierContext(
     })
     .sort((a, b) => b.score - a.score || b.row.seq - a.row.seq)
   const selected = new Map<number, WorkUpdate>()
+  const byId = new Map(publicRows.map((row) => [row.seq, row]))
+  // Retrieve the answer along with a matching question. Short corrections
+  // like “Only in B” often share no search terms with the original report.
+  const latest = new Map<number, WorkUpdate>()
+  for (const row of publicRows) {
+    if (row.replyTo !== undefined && row.kind === 'reply') latest.set(row.replyTo, row)
+  }
   for (const { row } of ranked) {
     if (selected.size >= 4) break
     if (row.replyTo !== undefined && !included.has(row.replyTo)) {
-      const parent = publicRows.find((x) => x.seq === row.replyTo)
+      const parent = byId.get(row.replyTo)
       if (parent) selected.set(parent.seq, parent)
     }
     selected.set(row.seq, row)
+    let next = latest.get(row.seq)
+    while (next && !included.has(next.seq) && !selected.has(next.seq) && selected.size < 6) {
+      selected.set(next.seq, next)
+      next = latest.get(next.seq)
+    }
   }
   return [...selected.values()].sort((a, b) => a.seq - b.seq)
 }

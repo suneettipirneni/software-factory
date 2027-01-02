@@ -1,3 +1,4 @@
+import { hasActiveWork } from '../../shared/production/contracts'
 import { installed } from '../../shared/production/training'
 import { useRef, useState } from 'react'
 import { Button, Pressable } from '@/components/ui/button'
@@ -43,14 +44,9 @@ export function usePersonnel(
       : undefined
   if ((!training && !request) || ordinary === draft) return
   const busy = !desk.data || desk.phase === 'writing' || pending
-  const working =
-    desk.data?.tickets.some((t) => t.phase === 'researching' || t.phase === 'building') ||
-    desk.data?.trials.some((t) => t.phase === 'running')
+  const working = desk.data && hasActiveWork(desk.data)
   const action = training?.action
-  const blocked =
-    busy ||
-    (!training && working) ||
-    (!action && request?.phase !== 'assign' && request?.phase !== 'hire')
+  const blocked = busy || (!action && request?.phase !== 'assign' && request?.phase !== 'hire')
   const label = training
     ? action?.remove
       ? 'Remove skill'
@@ -58,7 +54,7 @@ export function usePersonnel(
     : request?.phase === 'hire'
       ? 'Hire'
       : request?.phase === 'assign'
-        ? { include: 'Add', exclude: 'Remove', auto: 'Reset' }[request.mode]
+        ? { include: 'Prioritize', exclude: 'Exclude', auto: 'Auto assign' }[request.mode]
         : 'Choose'
   let summary = training?.summary
   if (request?.phase === 'assign') {
@@ -70,7 +66,7 @@ export function usePersonnel(
       ' · ' +
       {
         include: 'Prioritize on this project',
-        exclude: 'Off this project only',
+        exclude: working ? 'Exclude from new assignments' : 'Off this project only',
         auto: 'Return to automatic assignment',
       }[request.mode]
   }
@@ -84,8 +80,8 @@ export function usePersonnel(
   if (request?.phase === 'unknown')
     summary = 'I couldn’t find ' + request.subject + '. Use a teammate’s name or job title.'
   if (request?.phase === 'choose') summary = 'Which teammate do you mean?'
-  if (working && !training)
-    summary = 'The team is working. Change assignments when this run finishes.'
+  if (working && (request?.phase === 'assign' || request?.phase === 'hire'))
+    summary += ' · Current assignments won’t change.'
   const hint = (
     <div
       role="region"
@@ -149,12 +145,22 @@ export function usePersonnel(
           throw Error('The roster changed. Check Project team before hiring again.')
         }
         await flushWrites()
-        return hire.name + ' joined this project as a ' + hire.jobTitle!.toLowerCase() + '.'
+        return (
+          hire.name +
+          ' joined this project as a ' +
+          hire.jobTitle!.toLowerCase() +
+          '.' +
+          (working ? ' Current teams stay together.' : '')
+        )
       }
       if (request?.phase === 'assign') {
         const updated = await run({ type: 'staff', id: request.person.id, mode: request.mode })
         if (!updated) throw Error('Couldn’t confirm the assignment. Refresh the project to check.')
         const who = request.person.name
+        if (working && request.mode === 'exclude')
+          return (
+            who + ' won’t be assigned new work on this project. Current assignments are unchanged.'
+          )
         return request.mode === 'include'
           ? who + ' is now a first choice for this project.'
           : request.mode === 'exclude'

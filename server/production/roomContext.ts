@@ -239,7 +239,7 @@ export function roomContext(
       const [target, event] = changed
       const source = event.row
       if (source?.kind === 'reply') {
-        const read = directTurn(ticket, source, visible, trace)
+        const read = directTurn(ticket, source, visible, trace, people)
         if (!read) return finish('stale', 'Recipient unavailable or already answered')
         stats.considered++
         const choice = await decide(read.context, life.signal, read.member)
@@ -248,6 +248,10 @@ export function roomContext(
         if (!choice.target && !choice.message) return finish('quiet')
         if (choice.target !== read.target || !choice.message)
           return finish('failed', 'Invalid reply target or empty message')
+        if (read.changed()) {
+          pending.set(target, event)
+          return finish('cancelled', 'New context arrived while composing. Reading again.')
+        }
         if (!read.deliver(choice.message))
           return finish('stale', 'Conversation changed or already answered')
         trace.response = rows.at(-1)?.seq

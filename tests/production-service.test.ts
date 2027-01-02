@@ -680,3 +680,41 @@ test('Desktop restores only its own pauses and fences delayed results and stale 
   act({ type: 'cancel', id: manual })
   assert.equal(ticket(manual).phase, 'cancelled')
 })
+
+test('future assignments can change over worker checkpoints without changing a running crew or overwriting newer preferences', async (t) => {
+  const { db, service, project, act, workers, comparisons, read } = setup(t)
+  const agents = openLibrary()
+  const crew = staffProject(agents, 'Build a web app', [])
+  const item = act({ ...request, start: undefined })
+  item.tickets[0].crew = crew
+  db.saveProduction(project, item)
+  const id = item.tickets[0].id
+  const initial = act({ type: 'research', id })
+  await tick()
+  const member = crew.builders[0].id
+  const change = {
+    project,
+    revision: initial.revision,
+    action: { type: 'staff', id: member, mode: 'exclude' },
+  }
+  assert.ok(read().revision > initial.revision)
+  service.handle(change)
+  assert.deepEqual(read().staffing?.excluded, [member])
+  assert.deepEqual(read().tickets[0].crew, crew)
+  workers[0].onDraft!(0, { patch: 'retained draft', feedback: [], requiredCases: [] })
+  assert.throws(
+    () => service.handle({ ...change, action: { ...change.action, mode: 'include' } }),
+    /changed/,
+  )
+  assert.equal(workers.length, 1)
+  assert.ok(
+    !staffProject(agents, 'Build a web app', [], read().staffing).builders.some(
+      (p) => p.id === member,
+    ),
+  )
+  comparisons[0](tied)
+  await tick()
+  assert.deepEqual(read().tickets[0].crew, crew)
+  assert.deepEqual(read().staffing?.excluded, [member])
+  assert.equal(read().tickets[0].phase, 'decision')
+})

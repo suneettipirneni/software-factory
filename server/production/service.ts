@@ -434,6 +434,9 @@ export function productionService({
       revision >= active.startRevision &&
       (action.type !== 'steer' || revision >= (active.ticket?.teamUpdate?.revision ?? 0)) &&
       revision <= state.revision
+    // Project preferences only affect future selection. No live worker
+    // owns this list. An explicit staffGoal still updates its own run.
+    const futureStaffing = action.type === 'staff' || action.type === 'prioritizeTeam'
     const peerOnly =
       revision !== undefined &&
       revision >= checkpointFloor &&
@@ -443,7 +446,7 @@ export function productionService({
         active?.ticket &&
         revision >= active.startRevision &&
         revision >= (active.ticket.teamUpdate?.revision ?? 0)) ||
-        action.type === 'prioritizeTeam' ||
+        futureStaffing ||
         (action.type === 'intake' && action.conversational) ||
         ((action.type === 'answer' || action.type === 'resume' || action.type === 'retry') &&
           state.tickets.some((t) => t.id === action.id) &&
@@ -584,10 +587,7 @@ export function productionService({
       return state
     }
     const superseded = action.type === 'steer' && active?.id === action.id ? active : undefined
-    // A priority list changes future selection only. Existing runs have
-    // their own frozen crew, and checkpoints merge just the owned ticket.
     const independent =
-      action.type === 'prioritizeTeam' ||
       action.type === 'intake' ||
       (action.type === 'steer' && superseded) ||
       (!active &&
@@ -596,7 +596,11 @@ export function productionService({
           action.type === 'research' ||
           action.type === 'build' ||
           (action.type === 'retry' && state.tickets.some((ticket) => ticket.id === action.id))))
-    if (runs.size && (!independent || state.trials.some((trial) => trial.phase === 'running')))
+    if (
+      runs.size &&
+      !futureStaffing &&
+      (!independent || state.trials.some((trial) => trial.phase === 'running'))
+    )
       throw Error('Wait for the current comparison or cancel it first.')
     if (
       ['prepare', 'export', 'receipt', 'cancelLanding', 'confirm', 'approve'].includes(action.type)

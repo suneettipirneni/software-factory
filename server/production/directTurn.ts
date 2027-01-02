@@ -1,4 +1,5 @@
 import type { ChannelRead, Ticket, WorkUpdate } from '../../shared/production/contracts.ts'
+import { operatorMailbox, type IssuePeople } from './issuePeople.ts'
 import { earlierContext } from './roomHistory.ts'
 import { teamMembers } from '../../shared/production/staffing.ts'
 import { isReactionEmoji } from '../../shared/teamUpdate.ts'
@@ -12,6 +13,7 @@ export function directTurn(
   source: WorkUpdate,
   visible: Map<number, WorkUpdate>,
   trace: ChannelRead,
+  people: IssuePeople,
 ) {
   const { crew, worklog: rows, id, phase, startRevision } = ticket
   if (!rows || !crew || !source.replyTo || visible.get(source.seq) !== source) return
@@ -38,21 +40,64 @@ export function directTurn(
         (r.replyTo === parent.seq || (r.agent === member.id && r.kind === 'finding')),
     )
     .slice(-4)
+  // A correction may be a reply in a parallel thread with no vocabulary
+  // in common with the question. Keep the channel around the question and
+  // the latest conversation if the reader was queued behind other people.
+  const index = publicRows.indexOf(source)
+  const nearby = publicRows.slice(Math.max(0, index - 4), index)
+  const neighbors = new Set(local)
+  for (const row of [...nearby, ...publicRows.slice(-4)]) {
+    if (thread.includes(row) || row.kind !== 'reply') continue
+    if (row.replyTo !== undefined) {
+      const question = visible.get(row.replyTo)
+      if (question && !thread.includes(question)) neighbors.add(question)
+    }
+    neighbors.add(row)
+  }
   // A handoff often starts a new thread about an older finding. Resolve
   // that context from the public conversation, never the private trial.
   const relevant = earlierContext(
     publicRows,
-    new Set([...thread, ...local].map((r) => r.seq)),
+    new Set([...thread, ...neighbors].map((r) => r.seq)),
     source.text + ' ' + parent.text,
     member.name,
   )
-  const related = [...local, ...relevant].sort((a, b) => a.seq - b.seq)
+  const related = [...neighbors, ...relevant].sort((a, b) => a.seq - b.seq)
   const target = id + '/' + source.seq
   trace.agent = member.name
   trace.target = source.seq
   trace.context = thread.map((r) => r.seq)
   trace.earlier = related.map((r) => r.seq)
+  const human = () =>
+    operatorMailbox(member.id, () => people(true), publicText)
+      .read()
+      .slice(-3)
+      .map(({ from, message }) => ({ from, message }))
+  const steering = human()
+  const seen = new Set([...trace.context, ...trace.earlier])
+  const changed = () => {
+    if (
+      answered() ||
+      ticket.crew !== crew ||
+      ticket.worklog !== rows ||
+      ticket.phase !== phase ||
+      ticket.startRevision !== startRevision
+    )
+      return false
+    // Re-read if a teammate answered a question we relied on while we
+    // were composing. Unrelated progress and emoji never cause a retry.
+    return (
+      rows.some(
+        (row) =>
+          row.kind === 'reply' &&
+          row.replyTo !== undefined &&
+          seen.has(row.replyTo) &&
+          !visible.has(row.seq),
+      ) || JSON.stringify(steering) !== JSON.stringify(human())
+    )
+  }
   const context = JSON.stringify({
+    recentHumanMessages: steering,
     issue: publicText(ticket.title),
     teammate: {
       name: member.name,
@@ -109,5 +154,5 @@ export function directTurn(
       false,
     )
   }
-  return { context, member, target, deliver }
+  return { context, member, target, deliver, changed }
 }

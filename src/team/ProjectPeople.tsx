@@ -184,7 +184,7 @@ function People({ agents, library, repo, label, request, onRequestHandled }: Pro
                       {view === 'directory' && people.some((p) => priority(p.id) === 1)
                         ? people.filter((p) => priority(p.id) === 1).length + ' prioritized · '
                         : ''}
-                      {working ? 'Edit individuals after this run' : 'Changes save immediately'}
+                      {working ? 'Changes apply to new work only.' : 'Changes save immediately'}
                     </span>
                   </div>
                 )}
@@ -244,7 +244,7 @@ function People({ agents, library, repo, label, request, onRequestHandled }: Pro
                               ? 'include'
                               : 'auto'
                         }
-                        disabled={working || desk.phase === 'writing'}
+                        disabled={desk.phase === 'writing'}
                         onChange={(e) =>
                           void run({
                             type: 'staff',
@@ -255,7 +255,9 @@ function People({ agents, library, repo, label, request, onRequestHandled }: Pro
                       >
                         <NativeSelectOption value="auto">Auto assign</NativeSelectOption>
                         <NativeSelectOption value="include">Prioritize</NativeSelectOption>
-                        <NativeSelectOption value="exclude">Off project</NativeSelectOption>
+                        <NativeSelectOption value="exclude">
+                          {working ? 'Exclude from new work' : 'Off project'}
+                        </NativeSelectOption>
                       </NativeSelect>
                     </div>
                   ))}
