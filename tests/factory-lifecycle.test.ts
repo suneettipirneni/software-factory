@@ -18,7 +18,7 @@ test('new project starts on a clean empty commit, never overwrites and rejects a
   assert.equal(git('status', '--porcelain'), '')
   writeFileSync(join(folder, 'keep.txt'), 'local changes')
   await assert.rejects(createProject(folder), /already in use/)
-  await assert.rejects(createProject(join(folder, 'Nested')))
+  await assert.rejects(createProject(join(folder, 'Nested')), /subfolder of “Library desk”/)
   assert.equal(existsSync(join(folder, 'Nested')), false)
   assert.equal(readFileSync(join(folder, 'keep.txt'), 'utf8'), 'local changes')
 })

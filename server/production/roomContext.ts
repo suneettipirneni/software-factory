@@ -1,3 +1,4 @@
+import { roomListener } from './roomListener.ts'
 import { nextObservation } from './roomObservations.ts'
 import { teamMembers } from '../../shared/production/staffing.ts'
 import { roomAudience, workAudience } from './roomAudience.ts'
@@ -348,21 +349,11 @@ export function roomContext(
         }
         return finish(isReactionEmoji(choice.message) ? 'reaction' : 'reply')
       }
-      const qa = crew.reviewers.some((m) => m.id === source?.agent)
-      // Reviewers participate publicly when addressed. Never send this
-      // conversation to the independent evaluation worker.
-      const seats = [...crew.builders, crew.lead, crew.quality, crew.delivery].filter(
-        (m) => !!m && m.id !== source?.agent,
-      )
-      const participant = rows.findLast(
-        (r) => r.kind === 'finding' && seats.some((m) => m?.id === r.agent),
-      )
-      const member =
-        addressed ??
-        seats.find((m) => m?.id === participant?.agent) ??
-        [qa ? crew.quality : crew.lead, crew.delivery, ...seats].find(
-          (m) => m && m.id !== source?.agent,
-        )
+      const listener = addressed
+        ? { member: addressed, related: undefined, reason: 'Addressed directly' }
+        : roomListener(crew, source, visible, history)
+      const member = listener.member
+      trace.reason = listener.reason
       if (!member) return finish('stale', 'No other eligible teammate')
       trace.agent = member.name
       const room = publicConversation(
@@ -387,6 +378,11 @@ export function roomContext(
           .join(' '),
         member.name,
       )
+      const related = listener.related
+      if (related && !room.included.has(related.seq) && !earlier.includes(related)) {
+        earlier.push(related)
+        earlier.sort((a, b) => a.seq - b.seq)
+      }
       trace.earlier = earlier.map((r) => r.seq)
       const previous = rows
         .filter(

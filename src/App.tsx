@@ -213,7 +213,10 @@ export default function App() {
     observer.observe(document.body, { childList: true })
     return () => observer.disconnect()
   }, [modal])
-  const profile = useCodexProfile(modal === 'Settings' && !!connection && !runner.error)
+  const profile = useCodexProfile(
+    modal === 'Settings' && !!connection && !runner.error,
+    view === 'Team' && available,
+  )
   const modelCatalog = useModelCatalog(
     available && connection
       ? JSON.stringify([connection.cwd, profile.state.attempt, profile.state.phase])
@@ -1056,6 +1059,7 @@ export default function App() {
                     />
                   ) : view === 'Team' ? (
                     <Team
+                      setup={{ profile, runner, returnToProject: () => setRepo('All projects') }}
                       openBoard={
                         connection?.project === target ? () => navigate('Board') : undefined
                       }

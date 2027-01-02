@@ -63,11 +63,11 @@ export function Projects({
         ))}
         <DropdownMenuItem onSelect={add}>
           <Plus />
-          Add project
+          Add session filter
         </DropdownMenuItem>
       </Menu>
       {adding && (
-        <Dialog title="Add project" close={close}>
+        <Dialog title="Add session filter" close={close}>
           <form
             className="stack"
             onSubmit={(e) => {
@@ -89,7 +89,7 @@ export function Projects({
           >
             <FieldGroup>
               <Field>
-                <FieldLabel htmlFor="project">Project name</FieldLabel>
+                <FieldLabel htmlFor="project">Filter name</FieldLabel>
                 <Input
                   id="project"
                   autoFocus
@@ -97,14 +97,14 @@ export function Projects({
                   name="name"
                   pattern=".*\S.*"
                   maxLength={64}
-                  placeholder="team/project"
+                  placeholder="Client work"
                 />
               </Field>
               <p>
-                This label filters sessions inside the current checkout. Use Projects & worktrees to
-                change the folder Codex can edit.
+                This label groups sessions. To start a new app in Factory for desktop, choose File →
+                New project.
               </p>
-              <Button>Open project</Button>
+              <Button>Save filter</Button>
             </FieldGroup>
           </form>
         </Dialog>

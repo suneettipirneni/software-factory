@@ -4,12 +4,12 @@ import { loadWindows } from './fixtures/windows'
 
 async function addLabel(page: Page, name: string) {
   await page.getByTitle('Repository', { exact: true }).click()
-  await page.getByRole('menuitem', { name: 'Add project' }).click()
-  await page.getByLabel('Project name').fill(name)
+  await page.getByRole('menuitem', { name: 'Add session filter' }).click()
+  await page.getByLabel('Filter name').fill(name)
   const write = page.waitForResponse(
     (r) => r.url().endsWith('/api/state') && r.request().postDataJSON().key === 'projects',
   )
-  await page.getByText('Open project', { exact: true }).click()
+  await page.getByText('Save filter', { exact: true }).click()
   return (await write).status()
 }
 test('stale project selection can be recovered without overwriting another tab', async ({

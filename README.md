@@ -1,8 +1,26 @@
 # Software Factory
 
-A single-operator workspace for local Codex sessions. Use the browser or Electron to run a task, coordinate roles, inspect the transcript and review evidence. Start with the [requirements](REQUIREMENTS.md), [reviewed delivery](docs/FACTORY_FLOW.md), [workflow catalogue](docs/FEATURES.md) or [verification notes](docs/VERIFICATION.md).
+Factory is a local app where you can plan, build and maintain software by talking to a team of AI agents. Live work uses your Codex account. If you don’t have the app yet, see [Install Factory](#install-factory).
 
-Choose a checkout on **Welcome** and open **Team chat**. Describe the problem in any channel or direct message. A teammate can ask a question, offer a scoped change and take it on after you confirm. Follow the work and ask for changes in that conversation or in the dedicated channel for a Board issue. **Approve & merge** applies a reviewed result locally. Publication stays separate.
+## Your first project
+
+1. Open Factory and choose **New project**. Give it a name, such as “Piano lessons”, and choose where to save it. If you already have an app, choose **Open project** and select its folder.
+2. In **Chat**, choose **Sign in with Codex** if prompted. Finish in a browser on the same computer. Keep Factory open. You can write your idea while you wait.
+3. In **#general**, tell the team who needs help and what they need to do. Choose **Help me plan** if you want the team to ask questions one at a time. You can edit the message before sending.
+4. Read the proposed first version. Ask for changes or say yes. Follow the team’s updates in chat and tell them if something needs to change.
+5. When the team is ready, try the preview if one is available. Describe anything that feels wrong in everyday language. **Approve & merge** applies the reviewed change to your local project. Publishing is a separate decision.
+
+Try this first message.
+
+> I teach piano. Parents keep booking the same time slot. I want them to see available lessons and reserve one without calling me. What should we start with?
+
+Later, you can say “I tried booking a lesson on my phone and the confirmation button was hidden.” Include what you saw and what you expected. The team can investigate the cause.
+
+To start another app on desktop, choose **File → New project**. **Add session filter** only groups conversations. It doesn’t create or switch project folders.
+
+## Explore Factory
+
+See the [requirements](REQUIREMENTS.md), [reviewed delivery](docs/FACTORY_FLOW.md), [workflow catalogue](docs/FEATURES.md) or [verification notes](docs/VERIFICATION.md).
 
 Open **Factory floor** to find your team by name, role or specialty. Choose a department to zoom in, then a teammate to follow them around the office, message them or assign work. Drag to orbit, right-drag to pan, and use Escape to step back. **Board** tracks issues, owners, epics, sprints and linked deliveries. Planning a sprint in chat does not start every task.
 

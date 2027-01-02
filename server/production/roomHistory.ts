@@ -1,6 +1,6 @@
 import type { WorkUpdate } from '../../shared/production/contracts.ts'
 
-function words(text: string) {
+export function words(text: string) {
   return new Set(text.toLowerCase().match(/[\p{L}\p{N}]{3,}/gu) ?? [])
 }
 

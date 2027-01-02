@@ -52,6 +52,14 @@ export async function firstCommit(
 ) {
   guard()
   const state = inspectCheckout(cwd)
+  // Report actionable setup failures on first open. Once a preview has
+  // been accepted, a changed checkout must invalidate that approval.
+  if (
+    !approval &&
+    state.phase === 'blocked' &&
+    !lstatSync(join(cwd, '.git'), { throwIfNoEntry: false })
+  )
+    throw Error(state.reason)
   if (state.phase !== 'missing') throw Error(changed)
   const temp = await mkdtemp(join(approval ? cwd : tmpdir(), '.factory-setup-'))
   const metadata = join(temp, '.git')

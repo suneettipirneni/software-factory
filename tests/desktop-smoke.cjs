@@ -180,9 +180,9 @@ async function exercise(app, profile, workspace) {
   const original = page.url()
   const projects = page.getByTitle('Repository', { exact: true })
   await projects.click()
-  await page.getByRole('menuitem', { name: 'Add project', exact: true }).click()
-  await page.getByLabel('Project name', { exact: true }).fill(label)
-  await page.getByRole('button', { name: 'Open project', exact: true }).click()
+  await page.getByRole('menuitem', { name: 'Add session filter', exact: true }).click()
+  await page.getByLabel('Filter name', { exact: true }).fill(label)
+  await page.getByRole('button', { name: 'Save filter', exact: true }).click()
   await page.evaluate(async () => {
     await window.__factoryFlushWrites()
     // A remembered selection alone must not satisfy the persistence check.

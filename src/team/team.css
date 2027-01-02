@@ -25,7 +25,7 @@
   margin: 0 8px 24px;
 }
 .team-page .team-channels svg,
-.welcome svg {
+.team-welcome svg {
   width: 18px;
 }
 .channel-label {
@@ -67,14 +67,14 @@
 .team-page [role='log'] > div > div {
   padding: 12px 0;
 }
-.welcome {
+.team-welcome {
   padding: 24px;
   display: grid;
   justify-items: start;
   gap: 9px;
   color: #adaeb6;
 }
-.welcome h2 {
+.team-welcome h2 {
   color: white;
   font-size: 24px;
 }
@@ -239,7 +239,7 @@
 .team-composer:focus-within {
   border-color: #7668aa;
 }
-.welcome {
+.team-welcome {
   overflow-wrap: anywhere;
 }
 .discussion-order {
@@ -338,11 +338,11 @@
     flex: none;
     max-width: 78%;
   }
-  .team-page .welcome {
+  .team-page .team-welcome {
     padding: 16px;
     min-width: 0;
   }
-  .team-page .welcome h2 {
+  .team-page .team-welcome h2 {
     font-size: 20px;
     line-height: 1.3;
   }

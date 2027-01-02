@@ -183,9 +183,9 @@ test('follow a file through appends, pause, catch up and preserve scroll', async
     }, n)
   }
   await page.getByTitle('Repository').click()
-  await page.getByText('Add project').click()
-  await page.getByPlaceholder('team/project').fill('team/monitor')
-  await page.getByText('Open project').click()
+  await page.getByText('Add session filter').click()
+  await page.getByPlaceholder('Client work').fill('team/monitor')
+  await page.getByText('Save filter').click()
   await expect(page.locator('.row')).toHaveCount(0)
   await write(25)
   await importTab(page)
@@ -755,9 +755,9 @@ test('filtered GitHub pull requests never inherit another patch', async ({ page 
 test('an empty project can prepare a draft before starting a session', async ({ page }) => {
   // A goal can repopulate the workspace even when session history is empty.
   await page.getByTitle('Repository').click()
-  await page.getByRole('menuitem', { name: 'Add project' }).click()
-  await page.getByLabel('Project name').fill('fresh/empty')
-  await page.getByRole('button', { name: 'Open project' }).click()
+  await page.getByRole('menuitem', { name: 'Add session filter' }).click()
+  await page.getByLabel('Filter name').fill('fresh/empty')
+  await page.getByRole('button', { name: 'Save filter' }).click()
   await page
     .getByLabel('What should Codex work on?')
     .fill('Inspect the project\nCheck the launch instructions')

@@ -5,11 +5,12 @@ import { request } from './storage'
 
 // The workspace owns the CLI request. Closing the dialog may cancel a status
 // probe, but only Cancel or leaving this workspace should stop a running login.
-export function useCodexProfile(visible: boolean) {
+export function useCodexProfile(visible: boolean, chat = false) {
   const [state, send] = useReducer(profileState, initialProfile)
   const { phase, attempt } = state
   const loginId = phase === 'authorizing' ? state.id : undefined
-  const checking = visible && phase === 'checking'
+  const enabled = visible || chat
+  const checking = enabled && phase === 'checking'
   const finish = useEffectEvent((responseAttempt: number, profile: unknown) => {
     const event = { type: 'result', attempt: responseAttempt, profile } as const
     const next = profileState(state, event)
@@ -21,8 +22,8 @@ export function useCodexProfile(visible: boolean) {
   })
 
   useEffect(() => {
-    if (!visible) send({ type: 'refresh' })
-  }, [visible])
+    if (!enabled) send({ type: 'refresh' })
+  }, [enabled])
   useEffect(() => {
     if (!checking && !loginId) return
     const controller = new AbortController()

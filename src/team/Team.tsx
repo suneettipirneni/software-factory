@@ -1,3 +1,4 @@
+import { Connect, FirstChat, type ChatSetup } from './FirstChat'
 import { CatchUp, SaveMessage, useLocalList } from './CatchUp'
 import { profileInfo, workingOn } from '../../shared/profileInfo'
 import { RoomTools, roomNames, useFavorites } from './RoomTools'
@@ -131,8 +132,6 @@ import {
   FileCode2,
   UserRound,
   ClipboardCheck,
-  AppWindow,
-  Bug,
   Route,
   ArrowUpRight,
   MessageCircle,
@@ -171,25 +170,9 @@ import './team.css'
 import './messageGrid.css'
 import './builderMessages.css'
 
-const starters = [
-  {
-    Icon: AppWindow,
-    title: 'Build an app',
-    body: 'Can we build an app that ',
-  },
-  {
-    Icon: Bug,
-    title: 'Fix a bug',
-    body: 'I noticed something that looks wrong. ',
-  },
-  {
-    Icon: Route,
-    title: 'Explore an idea',
-    body: 'Can we talk through a few approaches to ',
-  },
-]
 const components = { img: () => null }
 type Props = {
+  setup?: ChatSetup
   openBoard?: () => void
   openTicket: (id: string) => void
   sendReviewNote?: ThreadReview['send']
@@ -232,6 +215,7 @@ export function Team({
   tasks,
   show,
   connection,
+  setup: chatSetup,
 }: Props) {
   const workbench = useProjectWork()
   const board = useBoard()
@@ -1311,6 +1295,7 @@ export function Team({
     }
     if (
       !rowDraft ||
+      (run && chatSetup?.profile.state.phase === 'authorizing') ||
       orphan ||
       !draft.trim() ||
       (run && ((!channelSend && team.live) || !checkout)) ||
@@ -2945,7 +2930,7 @@ export function Team({
                     }
                   >
                     {!visible.length && (
-                      <div className="welcome">
+                      <div className="team-welcome">
                         {pinned || search ? (
                           'No matching messages'
                         ) : privateChat ? (
@@ -2992,34 +2977,17 @@ export function Team({
                                 </Button>
                               </>
                             ) : (
-                              <>
-                                <h2>
-                                  {channel === 'general' && checkout
-                                    ? 'What should we build?'
-                                    : 'Start a conversation in #' + channel}
-                                </h2>
-                                <p>
-                                  {checkout
-                                    ? 'Tell us who this is for and what they need to do, or describe what’s broken. We’ll agree on the change here, build it and check it. You decide when to merge or publish.'
-                                    : 'Local posts only. Connect this project to chat with agents.'}
-                                </p>
-                                <div className="team-prompts">
-                                  {starters.map(({ title, body, Icon }) => (
-                                    <Button
-                                      key={title}
-                                      variant="outline"
-                                      onClick={() => {
-                                        set([draft, body].filter(Boolean).join('\n').slice(0, 9000))
-                                        composer.current?.focus()
-                                      }}
-                                    >
-                                      <Icon />
-                                      <span>{title}</span>
-                                      <ArrowUpRight />
-                                    </Button>
-                                  ))}
-                                </div>
-                              </>
+                              <FirstChat
+                                channel={channel}
+                                connected={!!checkout}
+                                repo={repo}
+                                setup={chatSetup}
+                                draft={draft}
+                                insert={(body) => {
+                                  set(body)
+                                  composer.current?.focus()
+                                }}
+                              />
                             )}
                           </>
                         )}
@@ -3139,6 +3107,14 @@ export function Team({
                     streaming={composing}
                   />
                 )}
+                {checkout &&
+                  chatSetup &&
+                  (!!visible.length ||
+                    filtered ||
+                    privateChat ||
+                    (!!pendingRequest && channel === 'general')) && (
+                    <Connect compact profile={chatSetup.profile} />
+                  )}
                 <div className="team-composer">
                   {live && (!inDiscussion || filtered) && (
                     <div
@@ -3579,6 +3555,8 @@ export function Team({
                     teamAction={brief !== undefined ? 'Plan team' : personnel?.label}
                     memoryList={memory?.type === 'list'}
                     blocked={
+                      (chatSetup?.profile.state.phase === 'authorizing' &&
+                        !!(automatic || privateChat || ask?.phase === 'ready')) ||
                       heldTarget ||
                       personnel?.blocked ||
                       localMemory.blocked ||

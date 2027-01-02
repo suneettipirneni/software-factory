@@ -790,3 +790,31 @@ test('a new attempt or another reader cannot answer an old deferred question', a
   assert.equal(ticket.worklog!.filter((r) => r.replyTo === 2).length, 0)
   room.close()
 })
+
+test('open QA updates reach different perspectives, but ownership and direct pings take priority', async () => {
+  const readers: string[] = []
+  const { room, ticket, stop, post } = setup(async (_raw, _signal, who) => {
+    readers.push(who!.name)
+    return { target: '', message: '' }
+  })
+  const qa = { id: 'review', name: 'Uma', role: 'Tester' as const, expertise: [] }
+  ticket.crew!.reviewers = [qa]
+  ticket.crew!.quality = { id: 'quality', name: 'Chen', role: 'Lead', expertise: [] }
+  const report = reporter(ticket, stop.signal, 'QA', qa, 'Tester')
+  report('finding', 'Inventory showed zero.')
+  await room.drain()
+  report('finding', 'Labels wrap on small screens.')
+  await room.drain()
+  assert.deepEqual(readers, ['Chen', 'Mira'])
+  post('finding', 'Preserving the editor caret when freeing a slot.')
+  await room.drain()
+  report('finding', 'The editor caret moved unexpectedly.')
+  await room.drain()
+  assert.equal(readers.at(-1), 'Mira')
+  assert.match(room.stats.history!.at(-1)!.reason!, /Related public update #3/)
+  report('finding', '@Chen the editor caret moved again.')
+  await room.drain()
+  assert.equal(readers.at(-1), 'Chen')
+  assert.equal(room.stats.considered, 5)
+  room.close()
+})

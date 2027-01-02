@@ -105,9 +105,9 @@ isolated(
     await page.goto('/')
     const add = async (name: string) => {
       await page.getByTitle('Repository', { exact: true }).click()
-      await page.getByRole('menuitem', { name: 'Add project', exact: true }).click()
-      await page.getByLabel('Project name', { exact: true }).fill(name)
-      await button(page, 'Open project').click()
+      await page.getByRole('menuitem', { name: 'Add session filter', exact: true }).click()
+      await page.getByLabel('Filter name', { exact: true }).fill(name)
+      await button(page, 'Save filter').click()
     }
     await add('inventory')
     await expect(button(page, 'Save failed')).toBeVisible()
@@ -186,12 +186,12 @@ isolated(
       [page, 'local'],
     ] as const) {
       await tab.getByTitle('Repository', { exact: true }).click()
-      await tab.getByRole('menuitem', { name: 'Add project', exact: true }).click()
-      await tab.getByLabel('Project name', { exact: true }).fill(name)
+      await tab.getByRole('menuitem', { name: 'Add session filter', exact: true }).click()
+      await tab.getByLabel('Filter name', { exact: true }).fill(name)
       const write = tab.waitForResponse(
         (r) => r.url().endsWith('/api/state') && r.request().postDataJSON().key === 'projects',
       )
-      await button(tab, 'Open project').click()
+      await button(tab, 'Save filter').click()
       expect((await write).status()).toBe(tab === page ? 409 : 200)
     }
     const merge = button(page, 'Keep both and reload')
