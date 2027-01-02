@@ -15,6 +15,7 @@ export function directTurn(
   trace: ChannelRead,
   people: IssuePeople,
   ping?: string,
+  observation?: WorkUpdate,
 ) {
   const { crew, worklog: rows, id, phase, startRevision } = ticket
   if (!rows || !crew || !source.replyTo || visible.get(source.seq) !== source) return
@@ -49,6 +50,7 @@ export function directTurn(
   const index = publicRows.indexOf(source)
   const nearby = publicRows.slice(Math.max(0, index - 4), index)
   const neighbors = new Set(local)
+  if (observation && !thread.includes(observation)) neighbors.add(observation)
   for (const row of [...nearby, ...publicRows.slice(-4)]) {
     if (thread.includes(row) || row.kind !== 'reply') continue
     if (row.replyTo !== undefined) {
@@ -99,10 +101,14 @@ export function directTurn(
       ) || JSON.stringify(steering) !== JSON.stringify(human())
     )
   }
+  const canWaitForFinding = !observation && ticket.turn?.agents.includes(member.id) === true
   const context = JSON.stringify({
+    canWaitForFinding,
+    independentReview: ticket.turn?.kind === 'review',
+    newObservation: observation?.seq,
     recentHumanMessages: steering,
     issue: publicText(ticket.title),
-    mentioned: !!ping,
+    mentioned: !!ping && (!observation || source.text.includes('@')),
     available: teamMembers(crew)
       .filter((m) => m.id !== member.id)
       .map((m) => m.name),
@@ -161,5 +167,5 @@ export function directTurn(
       false,
     )
   }
-  return { context, member, target, deliver, changed }
+  return { context, member, target, deliver, changed, canWaitForFinding }
 }

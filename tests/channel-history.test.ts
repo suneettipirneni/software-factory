@@ -1,3 +1,4 @@
+import { teammateMentions } from '../shared/teammateMentions.ts'
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { teamPost, type TeamPost } from '../shared/contracts.ts'
@@ -219,4 +220,46 @@ test('a standalone observation stays available without a previous answer or priv
   assert.match(history, /Focus leaves/)
   assert.doesNotMatch(history, /Do not include|Other thread/)
   assert.equal(channelHistory('web', 'general', [post, { ...post }], links), undefined)
+})
+
+test('group pings move a waiting specialist forward and preserve the actual chain across reload', () => {
+  const plan = groupPlan(root.repo, root.channel, root.body, roster)!
+  const [first, second, last] = plan.speakers
+  const posts = [root]
+  const tasks: Task[] = []
+  const turn = { ...plan, root, turns: 0, attempt: crypto.randomUUID() }
+  const next = respond(turn, '@' + last.agent.name + ', what breaks on a retry?', posts, tasks)
+  assert.equal(next.phase, 'starting')
+  assert.deepEqual(next.turn.speakers, [first, last, second])
+  assert.deepEqual(plan.speakers, [first, second, last])
+  const discussion = checkpoint({ ...next.turn, attempt: crypto.randomUUID() }, { phase: 'paused' })
+  const restored = restoreTurn(teamPost.parse({ ...root, discussion }))!
+  const request = turnRequest(restored, posts, tasks)
+  assert.equal(request.profileId, last.agent.id)
+  assert.match(request.prompt, /A teammate addressed you/)
+  assert.equal(request.access, 'read-only')
+  const following = respond(
+    restored,
+    '@' + first.agent.name + ', retries can double charge.',
+    posts,
+    tasks,
+  )
+  assert.equal(following.phase, 'starting')
+  assert.equal(following.turn.speakers[2].agent.id, second.agent.id)
+  const end = respond({ ...following.turn, attempt: crypto.randomUUID() }, '[[pass]]', posts, tasks)
+  assert.equal(end.phase, 'finished')
+  assert.equal(tasks.length, 3)
+})
+
+test('pings use unique full names in message order, ignoring code, quotes and package scopes', () => {
+  const people = ['Ali', 'Ali Green', 'Sam', 'Sam', 'Ren'].map((name, index) => ({
+    name,
+    id: String(index),
+  }))
+  const text =
+    '@Ali Green, @Sam x@Ren.com @Ren/tools \x60@Ren\x60\n> @Ren\n\x60\x60\x60js\n@Ren\n\x60\x60\x60\n@Ali and @Ali Green'
+  assert.deepEqual(
+    teammateMentions(text, people).map((p) => p.id),
+    ['1', '0'],
+  )
 })

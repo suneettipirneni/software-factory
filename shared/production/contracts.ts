@@ -249,6 +249,7 @@ export type ChannelRead = {
   reason?: string
   target?: number
   response?: number
+  deferred?: { member: string; after: number }
   workerContext?: { name: string; via: 'prompt' | 'tool' }[]
 }
 export type Ticket = Omit<z.infer<typeof intake>, 'type' | 'origin' | 'start'> & {

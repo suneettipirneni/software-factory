@@ -998,8 +998,10 @@ export function Team({
       visible.unshift(open)
     }
   }
+  const inFlight = !!current?.following && !!live && !live.canceled
+  const latestEntry = inFlight ? current.entries.at(-1) : undefined
   const stream =
-    current &&
+    inFlight &&
     team.stream &&
     !current.entries.some(
       (e) =>
@@ -1017,7 +1019,7 @@ export function Team({
     )
       ? team.stream
       : undefined
-  const composing = !!stream || !!(current?.following && current.entries.at(-1)?.streaming)
+  const composing = latestEntry?.kind === 'assistant' && !!latestEntry.streaming && !!stream
   const active = live?.root.channel === channel
   const inDiscussion = active && (!open || open.id === (live.root.parent ?? live.root.id))
   const previousReply =
@@ -3126,7 +3128,12 @@ export function Team({
                 )}
                 <div className="team-composer">
                   {live && (!inDiscussion || filtered) && (
-                    <div className="team-banner">
+                    <div
+                      className="team-banner"
+                      data-presence-session={
+                        !live.canceled && current?.following ? current.id : undefined
+                      }
+                    >
                       <Button
                         size="xs"
                         variant="ghost"

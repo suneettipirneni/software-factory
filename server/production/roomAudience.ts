@@ -1,3 +1,4 @@
+import { teammateMentions } from '../../shared/teammateMentions.ts'
 import type { WorkUpdate } from '../../shared/production/contracts.ts'
 import { teamMembers, type Crew } from '../../shared/production/staffing.ts'
 
@@ -21,20 +22,9 @@ export function roomAudience(
     destination && byName(destination).length
       ? [destination]
       : (destination?.split(/\s*(?:,|&|\band\b)\s*/u).filter(Boolean) ?? [])
-  const mentions: string[] = []
-  const plain = text.toLowerCase().replace(/\x60[^\x60]*\x60/g, ' ')
-  const namesByLength = candidates
-    .map((m) => m.name.toLowerCase())
-    .sort((a, b) => b.length - a.length)
-  for (const match of plain.matchAll(/(?:^|[\s,:(])@/gu)) {
-    const rest = plain.slice(match.index + match[0].length)
-    const name = namesByLength.find(
-      (n) => rest.startsWith(n) && !/^[\p{L}\p{N}_'/-]/u.test(rest.slice(n.length)),
-    )
-    if (name) mentions.push(name)
-  }
-  const names = direct.some((n) => byName(n).length) ? direct : mentions
-  return [...new Set(names)].flatMap((name) => {
+  if (!direct.some((n) => byName(n).length))
+    return teammateMentions(text, candidates).filter((m) => m.id !== author)
+  return [...new Set(direct)].flatMap((name) => {
     const matches = byName(name)
     return matches.length === 1 && matches[0].id !== author ? matches : []
   })

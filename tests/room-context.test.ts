@@ -715,3 +715,78 @@ test('a public answer to a human can ping a teammate without redirecting the rep
   assert.equal(ticket.worklog!.at(-1)?.kind, 'reaction')
   room.close()
 })
+
+test('a question waits without chatter until its owner publishes evidence, then follows the original thread after pause', async () => {
+  const calls: string[] = []
+  const decide: RoomDecision = async (raw) => {
+    const ctx = JSON.parse(raw)
+    calls.push(ctx.teammate.name)
+    if (calls.length === 1) return { target: 'a/1', message: 'Did Tab return to Save?' }
+    if (calls.length === 2) {
+      assert.equal(ctx.canWaitForFinding, true)
+      return { target: '', message: '', waitForFinding: true }
+    }
+    if (ctx.newObservation) {
+      assert.equal(ctx.canWaitForFinding, false)
+      assert.ok(
+        ctx.earlier.some(
+          (m: { seq: number; message: string }) =>
+            m.seq === ctx.newObservation && m.message === 'Tab returned to Save.',
+        ),
+      )
+      return { target: 'a/2', message: 'Yes, the Save button received focus.' }
+    }
+    return { target: '', message: '' }
+  }
+  const { room, ticket, stop, post } = setup(decide)
+  ticket.turn = { kind: 'building', agents: ['m'] }
+  post('finding', 'I am checking the recovery dialog.')
+  await room.drain()
+  await room.drain()
+  post('action', 'Checking the project files')
+  await room.drain()
+  assert.deepEqual(calls, ['Lou', 'Mira'])
+  assert.equal(ticket.worklog!.filter((r) => r.kind === 'reply').length, 1)
+  ticket.channelActivity = room.snapshot()
+  room.close()
+  const resumed = roomContext(ticket, stop.signal, () => [], decide)
+  await resumed.drain()
+  assert.equal(calls.length, 2)
+  post('finding', 'Tab returned to Save.')
+  await resumed.drain()
+  assert.equal(ticket.worklog!.at(-1)?.replyTo, 2)
+  assert.equal(ticket.worklog!.at(-1)?.name, 'Mira')
+  await resumed.drain()
+  await resumed.drain()
+  assert.deepEqual(calls, ['Lou', 'Mira', 'Mira', 'Lou'])
+  assert.ok(!resumed.stats.history!.some((h) => h.deferred))
+  resumed.close()
+})
+
+test('a new attempt or another reader cannot answer an old deferred question', async () => {
+  const calls: string[] = []
+  const { ticket, room, post, stop } = setup(async (raw) => {
+    const ctx = JSON.parse(raw)
+    calls.push(ctx.teammate.name)
+    if (calls.length === 1) return { target: 'a/1', message: 'Which button?' }
+    return { target: '', message: '', waitForFinding: true }
+  })
+  ticket.turn = { kind: 'building', agents: ['m'] }
+  post('finding', 'Focus moved.')
+  await room.drain()
+  await room.drain()
+  reporter(
+    ticket,
+    stop.signal,
+    'Build',
+    ticket.crew!.lead,
+    'Lead',
+  )('finding', 'Checking the other view.')
+  post('started', 'Checking a new copy.')
+  post('finding', 'The confirmation closed.')
+  await room.drain()
+  await room.drain()
+  assert.deepEqual(calls, ['Lou', 'Mira', 'Lou'])
+  assert.equal(ticket.worklog!.filter((r) => r.replyTo === 2).length, 0)
+  room.close()
+})

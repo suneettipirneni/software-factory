@@ -1,3 +1,4 @@
+import { nextObservation } from './roomObservations.ts'
 import { teamMembers } from '../../shared/production/staffing.ts'
 import { roomAudience, workAudience } from './roomAudience.ts'
 import { directTurn } from './directTurn.ts'
@@ -64,8 +65,11 @@ export function roomContext(
     }
     return structuredClone({ ...stats, pendingReplies, pendingAudience })
   }
+  function ready() {
+    return pending.size > 0 || !!nextObservation(ticket, history, rows)
+  }
   function schedule() {
-    if (busy || timer || life.signal.aborted || !pending.size) return
+    if (busy || timer || life.signal.aborted || !ready()) return
     timer = setTimeout(() => {
       timer = undefined
       void drain()
@@ -184,6 +188,7 @@ export function roomContext(
       enqueue(ticket.id + '/' + row.seq, { row })
     }
   }
+  schedule()
   function human() {
     for (const post of people(true)) {
       if (known.has(post.id)) continue
@@ -209,13 +214,20 @@ export function roomContext(
     return audience(event)[0]
   }
   async function drain() {
-    if (busy || !pending.size || life.signal.aborted) return
+    if (busy || life.signal.aborted) return
+    const revisit = nextObservation(ticket, history, rows)
+    if (!pending.size && !revisit) return
     clearTimeout(timer)
     timer = undefined
     busy = true
     // An addressed reply owns its turn. An unrelated burst must not
     // redirect it to whichever specialist posted most recently.
-    const entries = [...pending]
+    // Process fresh mentions first if the same question has multiple readers.
+    const retry =
+      revisit && !pending.has(ticket.id + '/' + revisit.question.seq) ? revisit : undefined
+    const entries: [string, Wake][] = retry
+      ? [[ticket.id + '/' + retry.question.seq, { row: retry.question }]]
+      : [...pending]
     const directEntry =
       entries.find(([, e]) => !!e.remaining) ??
       entries.find(([, e]) => e.row?.kind === 'reply') ??
@@ -235,6 +247,7 @@ export function roomContext(
       batch.set(...directEntry)
     }
     for (const key of batch.keys()) pending.delete(key)
+    const through = rows.at(-1)?.seq ?? 0
     const trace: ChannelRead = {
       at: Date.now(),
       triggers: [...batch.values()].flatMap((e) => (e.row ? [e.row.seq] : [])),
@@ -249,6 +262,7 @@ export function roomContext(
       if (trace.outcome !== 'reading') return
       trace.duration = Math.max(0, Date.now() - trace.at)
       trace.outcome = outcome
+      if (retry && outcome !== 'cancelled') delete retry.read.deferred
       if (reason) trace.reason = reason
       if (outcome === 'reply' || outcome === 'reaction') stats.sent++
       else if (outcome === 'stale' || outcome === 'failed' || outcome === 'quiet') stats[outcome]++
@@ -263,7 +277,7 @@ export function roomContext(
       if (!changed) return finish('stale', 'Original message unavailable')
       const [target, event] = changed
       const source = event.row
-      const [addressed, ...others] = audience(event)
+      const [addressed, ...others] = retry ? [] : audience(event)
       if (event.remaining && !addressed) return finish('stale', 'Recipient unavailable')
       // Keep the remaining readers on the same message. Each gets a fresh
       // snapshot after the preceding reader has replied or stayed quiet.
@@ -274,20 +288,36 @@ export function roomContext(
       }
       if (others.length) pending.set(target, { ...event, remaining: others.map((m) => m.id) })
       if (source?.kind === 'reply') {
-        const read = directTurn(ticket, source, visible, trace, people, addressed?.id)
+        const read = directTurn(
+          ticket,
+          source,
+          visible,
+          trace,
+          people,
+          retry?.person.id ?? addressed?.id,
+          retry?.observation,
+        )
         if (!read) return finish('stale', 'Recipient unavailable or already answered')
         stats.considered++
         const choice = await decide(read.context, life.signal, read.member)
         if (life.signal.aborted) return finish('cancelled')
         if (!choice) return finish('failed', 'Unreadable response')
+        if (choice.waitForFinding) {
+          if (read.canWaitForFinding) {
+            trace.deferred = { member: read.member.id, after: through }
+            return finish('quiet', 'Waiting for a public finding before answering.')
+          }
+          return finish('quiet', 'No supporting observation in the channel.')
+        }
         if (!choice.target && !choice.message) return finish('quiet')
         if (choice.target !== read.target || !choice.message)
           return finish('failed', 'Invalid reply target or empty message')
         if (read.changed()) {
-          pending.set(
-            target,
-            addressed ? { ...event, remaining: [addressed, ...others].map((m) => m.id) } : event,
-          )
+          if (!retry)
+            pending.set(
+              target,
+              addressed ? { ...event, remaining: [addressed, ...others].map((m) => m.id) } : event,
+            )
           return finish('cancelled', 'New context arrived while composing. Reading again.')
         }
         if (!read.deliver(choice.message))
@@ -369,6 +399,7 @@ export function roomContext(
         .slice(-2)
       trace.earlier.push(...previous.map((r) => r.seq))
       const context = JSON.stringify({
+        independentReview: ticket.turn?.kind === 'review',
         issue: publicText(ticket.title),
         available: teamMembers(crew)
           .filter((m) => m.id !== member.id)

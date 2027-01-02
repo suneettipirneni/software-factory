@@ -49,6 +49,7 @@ test(
           set(previous=>[task,...previous])
           return task
         }})
+        window.delta=()=>set(([task,...rest])=>[{...task,entries:[{kind:'assistant',streaming:true,text:'Partial reply in progress'}]},...rest])
         window.finish=()=>set(([task,...rest])=>[{...task,following:false,outcome:'completed',entries:[{kind:'assistant',text:'Answer '+task.id}]},...rest])
         window.switchRepo=switchRepo
         const [resolved,resolve]=useState(false)
@@ -190,8 +191,14 @@ test(
       for (let id = 1; id <= 3; id++) {
         await expect.poll(async () => (await launches()).length).toBe(id)
         await page.evaluate('window.admit()')
-        await expect(page.locator('[data-typing-session="' + id + '"]')).toBeVisible()
-        if (id === 1) await message.fill('Keep draft through speaker change')
+        await expect(page.locator('[data-presence-session="' + id + '"]')).toBeVisible()
+        await expect(page.locator('[data-presence=typing]')).toHaveCount(0)
+        if (id === 1) {
+          await expect(page.locator('[data-presence=working]')).toBeVisible()
+          await page.evaluate('window.delta()')
+          await expect(page.locator('[data-presence=typing]')).toBeVisible()
+          await message.fill('Keep draft through speaker change')
+        }
         await page.evaluate('window.finish()')
         if (id === 1) {
           await expect(page.getByText('Turn changed. Draft kept.')).toBeVisible()
@@ -225,17 +232,26 @@ test(
         await expect.poll(async () => (await launches()).length).toBe(late ? 4 : 5)
         if (!late) {
           await page.evaluate('window.admit()')
-          await expect(page.locator('[data-typing-session]')).toBeVisible()
+          await expect(page.locator('[data-presence-session]')).toBeVisible()
+          await channels.getByRole('button', { name: /^engineering/ }).click()
+          await expect(page.locator('.team-banner[data-presence-session]')).toBeVisible()
+          await expect(page.locator('[data-presence]')).toHaveCount(0)
+          await newTopic()
           await page.evaluate('window.switchRepo("elsewhere")')
           await expect(start).toBeDisabled()
           await expect(stop).toHaveCount(0)
           await expect(page.getByText('Stop false', { exact: true })).toHaveCount(0)
-          await expect(page.locator('[data-typing-session]')).toHaveCount(0)
+          await expect(page.locator('[data-presence-session]')).toHaveCount(0)
           await page.evaluate('window.switchRepo("work")')
         }
         await stop.click()
         if (late) await page.evaluate('window.admit()')
         await expect.poll(() => stops.length).toBe(late ? 1 : 2)
+        await page.evaluate('window.delta()')
+        await expect(page.locator('[data-presence=typing]')).toHaveCount(0)
+        await expect(page.locator('[data-live-reply]')).not.toContainText(
+          'Partial reply in progress',
+        )
         await page.evaluate('window.finish()')
         await expect(page.getByText('Discussion stopped.').last()).toBeVisible()
         assert.equal((await launches()).length, late ? 4 : 5)
@@ -245,14 +261,14 @@ test(
       await run.click()
       await expect.poll(async () => (await launches()).length).toBe(6)
       await page.evaluate('window.admit()')
-      await expect(page.locator('[data-typing-session]')).toBeVisible()
+      await expect(page.locator('[data-presence-session]')).toBeVisible()
       await page.evaluate('window.snapshot()')
       await page.reload()
       await expect(
         page.getByRole('paragraph').filter({ hasText: /^Reload in flight$/ }),
       ).toBeVisible()
       await expect(start).toBeDisabled()
-      await expect(page.locator('[data-typing-session="6"]')).toBeVisible()
+      await expect(page.locator('[data-presence-session="6"]')).toBeVisible()
       await page.evaluate('window.finish()')
       await page.evaluate(
         'new Promise(done=>requestAnimationFrame(()=>requestAnimationFrame(done)))',
@@ -268,7 +284,7 @@ test(
       assert.equal((await launches())[0].profile, 'Builder')
       assert.equal((await launches())[0].handoff.previous, 6)
       await page.evaluate('window.admit()')
-      await expect(page.locator('[data-typing-session]')).toBeVisible()
+      await expect(page.locator('[data-presence-session]')).toBeVisible()
       await stop.click()
       await page.evaluate('window.finish()')
       await expect(start).toBeEnabled()
@@ -280,7 +296,7 @@ test(
       for (let id = 2; id <= 3; id++) {
         await expect.poll(async () => (await launches()).length).toBe(id)
         await page.evaluate('window.admit()')
-        await expect(page.locator('[data-typing-session="' + (id + 6) + '"]')).toBeVisible()
+        await expect(page.locator('[data-presence-session="' + (id + 6) + '"]')).toBeVisible()
         await page.evaluate('window.finish()')
       }
       await expect(page.getByText('Discussion finished after 2 turns.')).toBeVisible()

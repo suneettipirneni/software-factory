@@ -1,3 +1,4 @@
+import { teammateMentions } from '../../shared/teammateMentions.ts'
 import { validChannel } from '../../shared/branchDiscussion.ts'
 import type { RecordItem } from '../../shared/contracts.ts'
 import { agentRole } from '../../shared/pipelines.ts'
@@ -12,8 +13,8 @@ const address =
 const work =
   /^(?:(?:please|can you|can we|could you|would you|let['’]s|go ahead and|i want (?:you|the team) to)[, ]+)*(?:implement|build|fix|add|change|create|turn|make|start|kick off|take on|ship|deploy|merge|publish|set up|open|update|remove|delete|refactor|design|rewrite)\b/i
 
-// Only an operator addressing the room can expand the audience. A mention
-// inside quoted history, agent text or a selected thread cannot invite anyone.
+// Only an operator addressing the room can expand the audience.
+// A teammate can bring an existing participant forward in the order.
 export function roomIntent(body: string): 'quiet' | 'single' | 'group' {
   const text = body.trim()
   if (!text || (/^[@>\x60]/.test(text) && !roomMention.test(text))) return 'single'
@@ -139,4 +140,22 @@ export function isGroup(turn: Discussion) {
     turn.limit === turn.speakers.length &&
     turn.limit > 1
   )
+}
+
+// Keep the verified prefix intact so the stored turn chain remains replayable.
+// A ping cannot add a session or repeat someone who has already spoken.
+export function groupOrder(turn: Discussion, answer: string) {
+  if (!isGroup(turn) || !answer.includes('@')) return turn.speakers
+  const pending = turn.speakers.slice(turn.turns + 1)
+  const order = teammateMentions(
+    answer,
+    turn.speakers.map((s) => s.agent),
+  ).map((a) => a.id)
+  const called = order.flatMap((id) => pending.filter((s) => s.agent.id === id))
+  if (!called.length) return turn.speakers
+  return [
+    ...turn.speakers.slice(0, turn.turns + 1),
+    ...called,
+    ...pending.filter((s) => !called.includes(s)),
+  ]
 }

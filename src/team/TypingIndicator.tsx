@@ -74,24 +74,34 @@ export function ComposerPresence({
     const timer = setTimeout(() => refresh((x) => x + 1), Math.max(0, expires - Date.now()) + 1)
     return () => clearTimeout(timer)
   }, [expires])
-  const typing = speaker && streaming
-  const waiting = speaker && !task
-  const name = typing ? speaker : (read?.name ?? (waiting ? speaker : undefined))
-  if (!name) return null
-  const verb = typing ? ' is typing' : read ? ' is reading the channel' : ''
-  const prefix = verb ? '' : 'Waiting for '
+  const state =
+    speaker && streaming
+      ? 'typing'
+      : read
+        ? 'reading'
+        : speaker && task?.following
+          ? 'working'
+          : speaker && !task
+            ? 'waiting'
+            : undefined
+  const name = state === 'reading' ? read?.name : speaker
+  if (!name || !state) return null
+  const verb = {
+    typing: ' is typing',
+    reading: ' is reading the channel',
+    working: ' is working',
+    waiting: '',
+  }[state]
+  const prefix = state === 'waiting' ? 'Waiting for ' : ''
   return (
     <div
       className="mx-4 mt-1 flex min-w-0 items-center gap-1.5 text-xs text-muted-foreground sm:mx-6"
       role="status"
-      data-presence={typing ? 'typing' : read ? 'reading' : 'waiting'}
+      data-presence={state}
+      data-presence-session={state === 'typing' || state === 'working' ? task?.id : undefined}
       aria-label={prefix + name + verb}
     >
-      {verb ? (
-        <WorkBot mode={typing ? 'typing' : 'reading'} />
-      ) : (
-        <span aria-hidden="true">···</span>
-      )}
+      {state !== 'waiting' ? <WorkBot mode={state} /> : <span aria-hidden="true">···</span>}
       <span className="truncate">
         {prefix}
         <strong className="font-medium text-foreground">{name}</strong>
