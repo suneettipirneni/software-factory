@@ -70,6 +70,7 @@ export async function diagnose(
     options.models[slot === 2 ? 3 : 2],
     [
       'Act as the engineering manager. Diagnose this stalled local assignment. Read only. No edits, running project code, network, other directories, voting, approvals or changes of scope.',
+      'For review, use reviewBrief when supplied to distinguish requested outcomes from exploratory checks. Identify the applicable requirement and the smallest independent evidence still needed. Do not invent another copy or require unrelated services. Respect all requested checks.',
       'When runtimeQA is true, browser and database restart checks belong to later QA. Delegate completion of the code review now and leave those observations for the runtime specialist. Never pretend those tests have passed.',
       reviewer
         ? 'The reviewer must independently finish a blind comparison. Never suggest a choice, outcome or change to the findings. Help them complete missing evidence or format a decision.'

@@ -477,3 +477,27 @@ test('an interrupted single-copy ballot preserves recheck mode unless repair fee
     assert.equal(ticket.result, undefined)
   }
 })
+
+test('delivery review keeps operator scope and regression checks separate from engineering suggestions', async () => {
+  const { ticket, state } = fixture()
+  ticket.conversational = true
+  ticket.plan = 'Exploratory restart on a private server.'
+  ticket.clarifications = [{ question: 'Scope', answer: 'Preserve an interrupted edit.' }]
+  ticket.attempts = [{ stage: 'Product review', error: 'Draft vanished on save.' }]
+  await execute(
+    state,
+    { kind: 'split', item: ticket },
+    execution(async (options) => {
+      assert.match(options.task, /Exploratory restart/)
+      assert.doesNotMatch(options.reviewBrief!, /Exploratory restart/)
+      for (const expected of [
+        ticket.claim,
+        ticket.verify,
+        'Preserve an interrupted edit.',
+        'Draft vanished on save.',
+      ])
+        assert.ok(options.reviewBrief?.includes(expected))
+      return { ...winner(''), verdict: 'blocked', winner: null, assessment: 'No decision' }
+    }),
+  )
+})

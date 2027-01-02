@@ -296,8 +296,8 @@ async function review(
         ' The copy letters are private and shuffled. For repairs, include publicDefects as an object keyed by each affected letter. Each value is one plain sentence under 160 characters stating the customer-visible defect without copy labels, private details or commands. Keep all reproduction steps in reason. For a pass, lead with what worked for the customer. Describe the behavior in public updates without referring to A or B. Keep test counts, commands and detailed comparison in the rest of your review.',
     'Inspect each supplied copy without editing. Never use apply_patch or a file-edit tool, even to create temporary probes. For extra checks use inline commands or a shell script in the private TMPDIR. The disposable checkouts permit dependency setup and ignored test output only. Use the project lockfile. Prefer private node_modules/.bin and Node directly. If missing, use only frozen installs with scripts and pnpmfile hooks disabled. Keep inherited TMPDIR outside all checkouts. Direct package caches to the private TMPDIR if needed. Keep generated files ignored or remove only your own generated files. Never edit the proposed source, configuration, lockfiles or tests. Report defects to engineering. Each patch is checked after review.',
     ...focus(options, slot),
-    verificationGuide(options.task, 'review'),
-    options.task,
+    verificationGuide(options.reviewBrief ?? options.task, 'review'),
+    options.reviewBrief ?? options.task,
     options.runtimeQA
       ? 'Scope of this handoff: independently review the code and run the required checks. The QA manager owns real browser, server launch and database restart checks in a separate sandbox AFTER this stage. Report those as pending QA. Their absence here is expected and does not block code review. Do not certify those checks yourself. Require repair for actual defects, including any code incompatible with that QA contract.'
       : '',
@@ -833,8 +833,8 @@ export async function runCandidates(options: CandidateOptions): Promise<Candidat
               )
               result = await inspect({
                 ...isolated,
-                task:
-                  isolated.task +
+                reviewBrief:
+                  (isolated.reviewBrief ?? isolated.task) +
                   '\nClean review recovery. A previous review changed a trial. Use shell inspection only. Run each required command again in a fresh copy. Send defects to engineering without editing files.',
               })
             }
