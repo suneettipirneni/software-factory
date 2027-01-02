@@ -183,6 +183,7 @@ export async function assessAcceptance(
     changed?: () => void
     preview?: import('./candidateBrowser.ts').PreviewUpdate
     reviewRenders?: import('./reviewRenders.ts').ReviewRenders
+    channels?: import('../codex/channelDirectory.ts').ReadChannels
     issuePeople?: import('./issuePeople.ts').IssuePeople
     catalog?: readonly import('../../shared/models.ts').ModelChoice[]
     profileSkills?: import('./qaSession.ts').BrowserRun['profileSkills']
@@ -283,7 +284,7 @@ export async function assessAcceptance(
         run.signal,
         selection === undefined ? 'QA' : 'Product review',
         manager,
-        false,
+        selection !== undefined,
         run.profileSkills,
         run.issuePeople,
         run.changed,
@@ -296,7 +297,10 @@ export async function assessAcceptance(
           browser,
           fixedModel: selection !== undefined,
           outputSchema: correction ? recoverySchema(options) : undefined,
+          publicChannels:
+            selection === undefined && !correction && conversation?.chat ? run.channels : undefined,
           issueChat: conversation?.chat,
+          issueNotice: conversation?.notify,
           observe: observeWork(share, ticket.verify, 'verify', conversation?.receive),
         },
         root,

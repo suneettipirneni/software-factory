@@ -25,7 +25,8 @@ type Worker = Assignment & {
   signal: AbortSignal
   observe?: (line: string) => void
   channelOnly?: boolean
-  channels?: import('../codex/channelDirectory.ts').ReadChannels
+  // Opt in per role. Never inherit the execution-wide channels reader via ...run.
+  publicChannels?: import('../codex/channelDirectory.ts').ReadChannels
   issueNotice?: (command: string) => import('./issueReader.ts').IssueNotice
   issueChat?: NonNullable<ReturnType<typeof import('./activity.ts').workConversation>>['chat']
   teamSpace?: import('./teamSpace.ts').TeamSpace
@@ -58,7 +59,7 @@ export async function isolatedTurn(
       ephemeral: true,
       browser,
       channelOnly: worker.channelOnly,
-      channels: worker.channels,
+      channels: worker.publicChannels,
       issueChat: worker.issueChat,
       issueNotice: worker.issueNotice,
       outputSchema: worker.outputSchema,

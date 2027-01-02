@@ -363,7 +363,7 @@ export async function trialTurn(
         fixedModel: true,
         outputSchema: ballotOnly ? ballotSchema : undefined,
         teamSpace: !reviewer && conversation?.chat ? options.teamSpace : undefined,
-        channels: reviewer ? undefined : options.builderChannels,
+        publicChannels: reviewer ? undefined : options.builderChannels,
         issueChat: conversation?.chat,
         issueNotice:
           !reviewer && conversation?.notify

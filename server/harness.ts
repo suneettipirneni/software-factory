@@ -685,11 +685,18 @@ export function launch(
             if (
               success &&
               !filing &&
-              candidate &&
+              (candidate ||
+                (options.browser &&
+                  options.profileCwd &&
+                  ephemeral &&
+                  request.access === 'read-only' &&
+                  cwd !== options.profileCwd)) &&
+              !options.independentReview &&
               options.issueChat &&
               options.issueNotice &&
               browserTurn &&
               browserTurn === turnId &&
+              p.turnId === browserTurn &&
               phase === 'running' &&
               !options.interactive &&
               !options.outputSchema

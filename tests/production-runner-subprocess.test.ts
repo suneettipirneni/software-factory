@@ -9,6 +9,8 @@ import { openStore } from '../server/storage.ts'
 import { setTimeout as delay } from 'node:timers/promises'
 import type { ProductionAction } from '../shared/production/contracts.ts'
 import { pausedGuidance } from '../shared/production/runnerGuidance.ts'
+import { workConversation, reporter } from '../server/production/activity.ts'
+import type { Ticket } from '../shared/production/contracts.ts'
 import { isolatedTurn } from '../server/production/turn.ts'
 
 test('an isolated worker disconnects, reports one public error, and completes a manual retry', async (t) => {
@@ -161,4 +163,48 @@ require('node:readline').createInterface({input: process.stdin}).on('line', line
     pausedGuidance(retried.error, retried.models),
     /four is unavailable with medium reasoning/,
   )
+})
+
+test('live QA receives intervening issue chat separately from browser proof', async (t) => {
+  const cwd = mkdtempSync(join(tmpdir(), 'qa-room-'))
+  t.after(() => rmSync(cwd, { recursive: true, force: true }))
+  const signal = new AbortController().signal
+  const ticket = { id: 'test', phase: 'building', conversational: true, title: 'Drafts' } as Ticket
+  const qa = workConversation(ticket, signal, 'QA', {
+    id: 'qa',
+    name: 'Chen',
+    role: 'Lead',
+    expertise: [],
+  })!
+  t.after(() => qa.close())
+  const sender = reporter(
+    ticket,
+    signal,
+    'Build',
+    { id: 'eng', name: 'Jo', role: 'Builder', expertise: [] },
+    'Builder',
+  )
+  const events = await isolatedTurn(
+    {
+      cwd: resolve('.'),
+      binary: resolve('tests/fixtures/production-codex.cjs'),
+      signal,
+      issueChat: qa.chat,
+      issueNotice: qa.notify,
+      browser: {
+        release() {},
+        async call() {
+          sender('finding', 'Recheck the draft after Escape.')
+          return [{ type: 'inputText', text: 'Page content' }]
+        },
+      },
+    },
+    cwd,
+    'read-only',
+    'one',
+    'Check live QA delivery',
+  )
+  assert.match(events.join(''), /Received separate chat context/)
+  assert.doesNotMatch(events.join(''), /Recheck the draft/)
+  assert.deepEqual(qa.read!('later').messages, [])
 })

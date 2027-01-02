@@ -25,14 +25,26 @@ function suite(directory) {
     aggregatedOutput: result.stdout,
   })
 }
-let sandbox
+let sandbox, tools
 createInterface({ input: process.stdin }).on('line', (line) => {
   const { method, id, params } = JSON.parse(line)
+  if (id === 831 && !method) {
+    const payload = JSON.parse(line).result.contentItems
+    if (
+      payload[0].text !== 'Page content' ||
+      !payload[1]?.text.includes('Recheck the draft after Escape.')
+    )
+      process.exit(1)
+    item({ type: 'agentMessage', text: 'Received separate chat context.' })
+    emit({ method: 'turn/completed', params: { turn: { id: 'turn', status: 'completed' } } })
+    return
+  }
   if (method === 'initialize') emit({ id, result: {} })
   if (method === 'model/list')
     emit({ id, result: { data: ['one', 'two', 'three', 'four'].map((model) => ({ model })) } })
   if (method === 'thread/start') {
     sandbox = params.sandbox
+    tools = new Set(params.dynamicTools?.map((t) => t.name))
     emit({
       id,
       result: {
@@ -54,6 +66,28 @@ createInterface({ input: process.stdin }).on('line', (line) => {
   }
   if (method !== 'turn/start') return
   const prompt = params.input[0].text
+  if (prompt.includes('Channel boundary fixture')) {
+    const manager = prompt.startsWith('Assess the proposed work as the read-only QA manager')
+    const builder = prompt.startsWith('Build a code change')
+    if (tools.has('factory_channels') !== (manager || builder)) process.exit(1)
+    if (!builder && tools.has('factory_issue_chat') !== manager) process.exit(1)
+  }
+  if (prompt === 'Check live QA delivery') {
+    const threadId = params.threadId
+    emit({ method: 'turn/started', params: { threadId, turn: { id: 'turn' } } })
+    emit({
+      method: 'item/tool/call',
+      id: 831,
+      params: {
+        threadId,
+        turnId: 'turn',
+        callId: 'inspect',
+        tool: 'factory_browser',
+        arguments: { action: 'read' },
+      },
+    })
+    return
+  }
   if (prompt.includes('Duplicate start response fixture')) {
     emit({ id, result: { turn: { id: 'turn' } } })
     emit({ id, error: { message: 'Authentication required' } })

@@ -697,3 +697,13 @@ test('a correction to version 1 stays with its original builder and requires bot
     assert.equal(eligibleForApproval(state, ticket), false)
   }
 })
+
+test('only builders and the QA manager receive project channel lookup during delivery', async (t) => {
+  const { ticket, run, build } = fixture(t)
+  ticket.claim = 'Channel boundary fixture'
+  ticket.crew!.reviewers = [{ id: 'peer', name: 'Mei', role: 'Tester', expertise: [] }]
+  run.channels = () => ({ channels: [] })
+  await build()
+  assert.equal(ticket.phase, 'queued')
+  assert.equal(ticket.productReview?.verdict, 'passed')
+})

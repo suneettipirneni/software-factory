@@ -175,7 +175,7 @@ export async function lead(
             binary,
             signal,
             catalog,
-            channels,
+            publicChannels: channels,
             person: ticket.crew?.lead,
             fixedModel: !ticket.conversational,
             observe: observeWork(share, ticket.verify, 'baseline'),
