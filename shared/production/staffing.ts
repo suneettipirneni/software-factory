@@ -51,7 +51,35 @@ export function changeStaffing(
   return { included, excluded }
 }
 
+// Interpret only explicit lists of out-of-scope work. Keep the original brief
+// intact for the team. A bug report like “no payments appear” still needs QA.
+const omittedWork =
+  /\b(?:no|without|not|skip|exclude|don['’]t (?:need|build|add))\s+([^,;.!?\n]{1,160}?)(?=(?:$|[,;.!?\n]|\b(?:but|needed|required|please|for now|this time|yet)\b))/gi
+const specialtyPhrase =
+  /^(?:(?:a|an|any|the)\s+)?(?:native\s+)?(mobile|ios|iphone|android|desktop|backend|frontend|web|ui|api|database|payments?|billing|redesign|design|docker|deployment|analytics)(?:\s+(?:apps?|work|changes?|redesign|support|version))?$/i
+
+export function staffingScope(brief: string) {
+  const omitted: string[] = []
+  const requested = brief.replace(omittedWork, (original, scope: string) => {
+    const list = scope
+      .split(/\s+(?:and|or|nor)\s+/i)
+      .map((part) => specialtyPhrase.exec(part.trim())?.[1])
+    if (!list.every((term): term is string => !!term)) return original
+    omitted.push(...list)
+    return ' '
+  })
+  const explicit = new Set(requested.toLowerCase().match(/[a-z0-9]+/g))
+  const terms = expandTerms(requested)
+  const excluded = expandTerms(omitted.join(' '))
+  for (const term of terms) excluded.delete(term)
+  return { explicit, terms, excluded }
+}
+
 export function staffingTerms(input: string) {
+  return staffingScope(input).terms
+}
+
+function expandTerms(input: string) {
   const words = new Set(input.toLowerCase().match(/[a-z0-9]+/g) ?? [])
   const add = (labels: string) => labels.split(' ').forEach((word) => words.add(word))
   // Browser access from a phone does not imply a native app. Pair the
@@ -133,9 +161,9 @@ export function staffProject(
   owner?: string,
   priorBuilders?: ReadonlyMap<string, string>,
 ): Crew {
-  const goal = staffingTerms(brief)
-  const explicit = new Set(brief.toLowerCase().match(/[a-z0-9]+/g))
-  const tech = staffingTerms(stack.join(' '))
+  const { terms: goal, explicit, excluded } = staffingScope(brief)
+  const tech = expandTerms(stack.join(' '))
+  for (const term of excluded) tech.delete(term)
   const ranked = agents
     .flatMap((agent) => {
       if (agent.kind !== 'Agents' || staffing?.excluded.includes(agent.id)) return []
@@ -146,6 +174,7 @@ export function staffProject(
       // specialists ahead of an incidental match on a shared framework.
       const specialty = member.jobTitle?.toLowerCase().match(/^(.+?) (?:engineer|developer)$/)?.[1]
       if (member.role === 'Builder' && specialty && explicit.has(specialty)) score += 16
+      if (specialty && excluded.has(specialty)) score -= 16
       for (const keyword of new Set(
         member.expertise
           // React Native alone is not evidence of React web experience.

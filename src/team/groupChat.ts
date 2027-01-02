@@ -2,7 +2,7 @@ import { teammateMentions } from '../../shared/teammateMentions.ts'
 import { validChannel } from '../../shared/branchDiscussion.ts'
 import type { RecordItem } from '../../shared/contracts.ts'
 import { agentRole } from '../../shared/pipelines.ts'
-import { staffingTerms } from '../../shared/production/staffing.ts'
+import { staffingScope } from '../../shared/production/staffing.ts'
 import { directChat } from './directChat.ts'
 import type { Discussion, Plan } from './discussion.ts'
 
@@ -72,8 +72,7 @@ export function groupPlan(
   recent: string[] = [],
 ): Plan | undefined {
   if (!validChannel.test(channel) || channel === 'goals') return
-  const terms = staffingTerms(body)
-  const literal = new Set(body.toLowerCase().match(/[a-z0-9]+/g))
+  const { terms, explicit: literal } = staffingScope(body)
   const candidates = agents
     .flatMap((agent) => {
       if (agent.kind !== 'Agents' || (agent.repo && agent.repo !== repo)) return []

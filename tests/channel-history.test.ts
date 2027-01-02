@@ -264,3 +264,15 @@ test('pings use unique full names in message order, ignoring code, quotes and pa
     ['1', '0'],
   )
 })
+
+test('group invitations follow requested work and leave explicitly excluded specialties out', () => {
+  const plan = groupPlan(
+    'web',
+    'general',
+    'Team, thoughts on a backend API with no mobile app?',
+    roster,
+  )!
+  const names = plan.speakers.map((s) => s.agent.id)
+  assert.ok(names.includes('build-api'))
+  assert.ok(!names.includes('build-mobile') && !names.includes('review-mobile'))
+})

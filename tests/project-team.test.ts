@@ -226,3 +226,28 @@ test('only detected previews follow a refreshed stack until the operator edits',
   const edited = planTransition(preview, { type: 'edit', brief: 'My requirements' })
   assert.equal(planTransition(planTransition(edited, generate), refresh).brief, 'My requirements')
 })
+
+test('out-of-scope specialties do not outrank project requirements or hide reported failures', () => {
+  const rows = openLibrary()
+  const choose = (brief: string) => staffProject(rows, brief, ['iOS', 'Android', 'React Native'])
+  for (const brief of [
+    'A backend API with no mobile app',
+    'Build the backend without iOS or Android support.',
+    'Backend only, don’t build a native mobile app.',
+  ]) {
+    const crew = choose(brief)
+    assert.equal(crew.builders[0].jobTitle, 'Backend engineer')
+    assert.ok(!teamMembers(crew).some((m) => m.jobTitle?.startsWith('Mobile')), brief)
+  }
+  assert.ok(
+    planTeam(rows, project, 'No payments appear in the dashboard', { revision }).matches.has(
+      'payments',
+    ),
+  )
+  assert.ok(
+    !planTeam(rows, project, 'No payments or billing needed', { revision }).matches.has('payments'),
+  )
+  assert.equal(choose('No payments appear in the backend').builders[0].jobTitle, 'Backend engineer')
+  assert.equal(choose('Android app, no iOS support').builders[0].jobTitle, 'Mobile engineer')
+  assert.equal(choose('iOS only, no backend or database').builders[0].jobTitle, 'Mobile engineer')
+})
