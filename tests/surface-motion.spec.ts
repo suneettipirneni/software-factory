@@ -66,6 +66,7 @@ test('animated phase focus returns to a working overview across skin changes', a
   })
   await page.addInitScript(() => localStorage.setItem('factory.skipWelcome', '1'))
   await page.goto('/')
+  await openView(page, 'Factory floor')
   const ready = () => expect(page.locator('.floor.ready')).toBeVisible({ timeout: 25000 })
   await ready()
   expect(failures).toEqual([])

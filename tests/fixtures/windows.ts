@@ -1,3 +1,4 @@
+import { openView } from './openView'
 import { expect, type Page } from '@playwright/test'
 
 // Two simultaneous WebGL canvases compete for the software renderer on Linux.
@@ -8,6 +9,7 @@ export async function loadWindows(page: Page, other: Page) {
       await tab.setViewportSize({ width: 1100, height: 720 })
       await tab.addInitScript(() => localStorage.setItem('factory.skipWelcome', '1'))
       await tab.goto('/')
+      await openView(tab, 'Factory floor')
       await expect(tab.locator('.floor.ready')).toBeVisible({ timeout: 20000 })
     }),
   )

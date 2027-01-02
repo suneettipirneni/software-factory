@@ -29,8 +29,13 @@ for (const width of [320, 1440]) {
       })
       expect(seed.ok()).toBeTruthy()
       const open = () => page.goto('/#root=' + rootPin + '&team=1')
-      const channel = (name: string) =>
-        page.locator('.team-channels').getByRole('button', { name: new RegExp('^' + name, 'i') })
+      async function selectChannel(name: string) {
+        const list = page.locator('.team-channels')
+        const picker = list.getByRole('button', { name: 'Channels', exact: true })
+        if ((await picker.isVisible()) && (await picker.getAttribute('aria-expanded')) === 'false')
+          await picker.click()
+        await list.getByRole('button', { name: new RegExp('^' + name, 'i') }).click()
+      }
       const field = page.getByLabel('Team message', { exact: true })
       const search = page.getByRole('searchbox', { name: 'Search messages' })
       const messages = page.locator('.team-message')
@@ -40,7 +45,8 @@ for (const width of [320, 1440]) {
       await expect(field).toBeVisible({ timeout: 15000 })
       await field.pressSequentially(draft)
       await expect(field).toBeFocused()
-      await channel('engineering').click()
+      await selectChannel('engineering')
+      if (width === 320) await expect(page.locator('.room-picker')).toBeFocused()
       await expect(field).toHaveText('')
       await field.fill('How should we test refunds?')
       await field.press('Enter')
@@ -50,7 +56,7 @@ for (const width of [320, 1440]) {
           timeout: 15000,
         },
       )
-      await channel('general').click()
+      await selectChannel('general')
       await expect(field).toHaveJSProperty('innerText', draft)
       await search.pressSequentially('release marker')
       await expect(search).toBeFocused()

@@ -17,9 +17,11 @@ test('chat loads without 3D or transcript tooling and caches only fingerprinted 
   )
   const files = scripts.map((s) => new URL(s.url).pathname)
   expect(files.some((f) => f.startsWith('/assets/Team-'))).toBeTruthy()
+  // Chat uses the shared Conversation scroll container immediately.
+  // Formatting, review and goal authoring still belong behind user actions.
   expect(
     files.filter((f) =>
-      /^\/assets\/(?:message|conversation|Inspector|Scene|Goals|highlights|langs-bundle-full)-/.test(
+      /^\/assets\/(?:message|RichMessage|BuilderReview|GoalComposer|Inspector|Scene|Goals|highlights|langs-bundle-full)-/.test(
         f,
       ),
     ),

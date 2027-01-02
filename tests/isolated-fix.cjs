@@ -1,3 +1,4 @@
+const { openView } = require('./fixtures/openView.ts')
 // Extension of the branch review workflow. Runs in the same disposable Git repository.
 const { DatabaseSync } = require('node:sqlite')
 const { expect } = require('@playwright/test')
@@ -58,7 +59,7 @@ module.exports = async function fix({
       await button('Cancel').click()
       db.exec('DROP TRIGGER fail_once')
       await page.reload()
-      await page.getByTitle('Working tree', { exact: true }).click()
+      await openView(page, 'Working tree')
       await button('Compare branch').click()
       await page.getByRole('checkbox', { name: 'Select discount.mjs' }).click()
       await button('Open Team thread').click()
@@ -205,7 +206,7 @@ module.exports = async function fix({
   await statusRow.scrollIntoViewIfNeeded()
   await shot('12-team-held', 'The original discussion shows who needs approval')
   assert.equal((await api('projects', { action: 'list' })).selected, 'root')
-  await page.getByTitle('Working tree', { exact: true }).click()
+  await openView(page, 'Working tree')
   await button('Team inbox').click()
   await button('Project fixes').click()
   await expect(fixes).toContainText('Builder approval needed')

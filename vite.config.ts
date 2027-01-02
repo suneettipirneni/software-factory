@@ -64,6 +64,9 @@ export default defineConfig({
               test: /node_modules\/lucide-react\//,
               includeDependenciesRecursively: false,
             },
+            // Only modules already required on first paint belong here.
+            // Group shared entry dependencies without pulling in lazy views.
+            { name: 'shell', tags: ['$initial'], maxSize: 1250000 },
             { name: 'three-core', test: /node_modules\/three\/build\/three\.core\.js$/ },
           ],
           inlineChunks: { maxSize: 6000 },

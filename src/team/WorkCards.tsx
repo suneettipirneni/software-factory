@@ -1,6 +1,5 @@
-import { defaultComponents } from 'streamdown'
-import { MessageResponse } from '@/components/ai-elements/message'
-import { createContext, useContext, useState, type ComponentProps } from 'react'
+import { lazy, Suspense, useState } from 'react'
+import type { MessageResponseProps } from '@/components/ai-elements/message'
 import {
   ArrowUpRight,
   CalendarDays,
@@ -31,41 +30,20 @@ const icons = {
   Sprint: CalendarDays,
 }
 
-// MessageResponse memoizes Markdown by text. Read live destinations through
-// context so a refresh cannot leave a link pointing at an old session.
-const References = createContext<WorkLink[]>([])
-function WorkAnchor(props: ComponentProps<typeof defaultComponents.a>) {
-  const links = useContext(References)
-  const item = links.find(
-    (link) => props.href === '#factory-work-' + link.code && props.children === link.label,
-  )
-  if (!item) return <defaultComponents.a {...props} />
-  return (
-    <Pressable
-      type="button"
-      data-work-code={item.code}
-      title={item.kind + ' · ' + item.title + ' · ' + item.status}
-      className="team-work-code"
-      onClick={item.open}
-    >
-      {props.children}
-    </Pressable>
-  )
-}
-const components = { img: () => null, a: WorkAnchor }
-
-export function WorkMessage({
-  references,
-  ...props
-}: ComponentProps<typeof MessageResponse> & {
+export type WorkMessageProps = MessageResponseProps & {
   references?: ReturnType<typeof resolveLinks>
-}) {
+}
+function PlainMessage({ children }: WorkMessageProps) {
+  return <div className="whitespace-pre-wrap wrap-anywhere">{children}</div>
+}
+// Formatting is optional. A missing chunk must never take the composer or
+// the rest of a conversation down with it.
+const RichMessage = lazy(() => import('./RichMessage').catch(() => ({ default: PlainMessage })))
+export function WorkMessage(props: WorkMessageProps) {
   return (
-    <References.Provider value={references?.links ?? []}>
-      <MessageResponse {...props} components={components}>
-        {references?.display ?? props.children}
-      </MessageResponse>
-    </References.Provider>
+    <Suspense fallback={<PlainMessage {...props} />}>
+      <RichMessage {...props} />
+    </Suspense>
   )
 }
 

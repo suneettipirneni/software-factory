@@ -1059,6 +1059,7 @@ export default function App() {
                     />
                   ) : view === 'Team' ? (
                     <Team
+                      motion={moving}
                       setup={{ profile, runner, returnToProject: () => setRepo('All projects') }}
                       openBoard={
                         connection?.project === target ? () => navigate('Board') : undefined

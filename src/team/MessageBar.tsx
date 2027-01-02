@@ -325,7 +325,7 @@ export function MessageBar({
             Start discussion
           </Button>
         )}
-        <span role="status" className="sr-only">
+        <span role="status" className="sr-only start-0">
           {saving ? 'Saving message' : saved ? 'Message saved' : ''}
         </span>
         {!goalAction && (

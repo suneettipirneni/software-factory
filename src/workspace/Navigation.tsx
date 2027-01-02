@@ -304,7 +304,6 @@ export function Navigation({
                             variant="ghost"
                             size="icon"
                             title={name}
-                            aria-label={name === 'Team' ? 'Team chat' : name}
                             aria-current={view === name ? 'page' : undefined}
                             onClick={() => navigate(name)}
                           >

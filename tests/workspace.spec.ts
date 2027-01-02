@@ -28,6 +28,7 @@ test('workspace controls reorder and hide floor widgets after reload', async ({ 
   await page.getByLabel('Show agent desk').click()
   await button(page, 'Done').click()
   await page.reload()
+  await go(page, 'Factory floor')
   await expect(page.locator('.overview>section').first()).toContainText('Sessions')
   await expect(page.locator('.crew-bar')).toHaveCount(0)
   await button(page, 'Customize workspace').click()
@@ -213,7 +214,9 @@ test('scope a verification session to local source without copying contents or e
 })
 test('save a resolution for a friction item and revisit it', async ({ page }) => {
   await go(page, 'Friction')
-  await page.getByLabel('Friction', { exact: true }).fill('Missing integration fixture')
+  await page
+    .getByRole('textbox', { name: 'Friction', exact: true })
+    .fill('Missing integration fixture')
   await button(page, 'Log friction').click()
   const issue = page
     .locator('section.issue')
@@ -292,7 +295,7 @@ test('agent runtime survives reload and reaches the Codex turn', async ({ page }
   await go(page, 'Agents')
   await go(page, 'Configure Builder')
   await page.getByRole('combobox', { name: 'Codex model' }).click()
-  await page.getByRole('option', { name: 'fixture-codex' }).click()
+  await page.getByRole('option', { name: 'fixture-codex', exact: true }).click()
   await page.getByRole('combobox', { name: 'Reasoning effort' }).click()
   await page.getByRole('option', { name: 'xhigh' }).click()
   await button(page, 'Save agent').click()

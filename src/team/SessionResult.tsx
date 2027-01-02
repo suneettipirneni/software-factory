@@ -1,9 +1,7 @@
 import { ChevronDown } from 'lucide-react'
-import { MessageResponse } from '@/components/ai-elements/message'
+import { WorkMessage } from './WorkCards'
 import { Button } from '@/components/ui/button'
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible'
-
-const components = { img: () => null }
 
 // A long standalone answer replaces its preview when opened. A result
 // accompanying a posted finding keeps the finding visible above it.
@@ -31,9 +29,7 @@ export function SessionResult({
       </CollapsibleTrigger>
       <CollapsibleContent>
         <div className="scroll-fade-y mt-1 max-h-72 overflow-y-auto border-l-2 border-border pl-3">
-          <MessageResponse components={components} mode="static">
-            {text}
-          </MessageResponse>
+          <WorkMessage mode="static">{text}</WorkMessage>
         </div>
       </CollapsibleContent>
     </Collapsible>

@@ -28,7 +28,7 @@ test('scroll fades track hidden edges and adapt to compact Team navigation', asy
   page,
   baseURL,
 }) => {
-  await page.setViewportSize({ width: 1200, height: 480 })
+  await page.setViewportSize({ width: 1200, height: 385 })
   const headers = { Origin: baseURL!, 'X-Factory': '1' }
   const { project } = await (await page.request.post('/api/info', { headers, data: {} })).json()
   const posts = Array.from({ length: 24 }, (_, i) => ({
@@ -75,8 +75,11 @@ test('scroll fades track hidden edges and adapt to compact Team navigation', asy
   await edges(chat, 1, ['t'])
   await edges(chat, 0.5, ['t', 'b'])
   const channels = page.locator('.team-channels')
-  await edges(channels, 0, ['e'])
-  await edges(channels, 1, ['s'])
+  await edges(channels, 0, [])
+  await channels.getByRole('button', { name: 'Channels', exact: true }).click()
+  await edges(channels, 0, ['b'])
+  await edges(channels, 0.5, ['t', 'b'])
+  await edges(channels, 1, ['t'])
   if (process.env.FACTORY_EVIDENCE)
     await page.screenshot({ path: join(process.env.FACTORY_EVIDENCE, 'scroll-team-320.png') })
 })

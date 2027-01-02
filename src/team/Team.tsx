@@ -82,7 +82,7 @@ import { projectChat, shiftMessages } from './projectChat'
 import { OnShift, QuotedNote, NoteReplies } from './LiveCrew'
 import { MessageActions, useCompactActions } from './MessageActions'
 import type { StickToBottomContext } from 'use-stick-to-bottom'
-import { animate, useReducedMotion } from 'motion/react'
+import { useReducedMotion } from 'motion/react'
 import { replyNavigation, type ReplyNavigation } from './replyNavigation'
 import { delegate } from './delegate'
 import { toast } from 'sonner'
@@ -93,7 +93,7 @@ import { UnreadMenu } from './UnreadMenu'
 import { ChannelReadMarker } from './ChannelReadMarker'
 import { ChannelHistoryRows } from './ChannelHistoryRows'
 import { ThreadReadMarker } from './ThreadReadMarker'
-import { GoalComposer } from '../goals/GoalComposer'
+import { PaneBoundary } from '../workspace/PaneBoundary'
 import { currentSource, threadSelection, type ThreadSelection } from '../goals/teamBrief'
 import { ReviewTrail } from './ReviewTrail'
 import { DeliveryReply } from './DeliveryReply'
@@ -107,7 +107,6 @@ import { TeamSteer, useThreadSteering } from './TeamSteer'
 import { steerTargets } from './sessionReplies'
 import { DeliveryDirection, GoalDirection } from './GoalDirection'
 import { activeReview, goalThread } from './builderMessages'
-import { BuilderReview } from '../goals/BuilderReview'
 import type { Inbox } from './Inbox'
 import type { Update } from './feed'
 import type { useGoals } from '../goals/useGoals'
@@ -118,7 +117,7 @@ import { TeamKnowledge } from './TeamKnowledge'
 import { canReference, referenceDraft, type ReferenceDraft } from './knowledgeDraft'
 import { Decision } from './Decision'
 import { Portrait } from '../workspace/Crew'
-import { Fragment, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { lazy, Fragment, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import {
   BookPlus,
@@ -156,7 +155,6 @@ import {
   ConversationScrollButton,
 } from '@/components/ai-elements/conversation'
 import { SessionResult } from './SessionResult'
-import { MessageResponse } from '@/components/ai-elements/message'
 import { Dialog } from '../ui'
 import { DiscussionDirection } from './DiscussionDirection'
 import { DiscussionSetup } from './DiscussionSetup'
@@ -170,8 +168,14 @@ import './team.css'
 import './messageGrid.css'
 import './builderMessages.css'
 
-const components = { img: () => null }
+const GoalComposer = lazy(() =>
+  import('../goals/GoalComposer').then((m) => ({ default: m.GoalComposer })),
+)
+const BuilderReview = lazy(() =>
+  import('../goals/BuilderReview').then((m) => ({ default: m.BuilderReview })),
+)
 type Props = {
+  motion?: boolean
   setup?: ChatSetup
   openBoard?: () => void
   openTicket: (id: string) => void
@@ -215,6 +219,7 @@ export function Team({
   tasks,
   show,
   connection,
+  motion = true,
   setup: chatSetup,
 }: Props) {
   const workbench = useProjectWork()
@@ -250,7 +255,7 @@ export function Team({
   )
   const { pane, compact, menu } = useCompactActions()
   const conversation = useRef<StickToBottomContext>(null)
-  const reducedMotion = useReducedMotion()
+  const reducedMotion = useReducedMotion() || !motion
   const composer = useRef<HTMLDivElement>(null)
   const destination = { repo, channel, parent }
   const key = draftId(destination)
@@ -1114,10 +1119,17 @@ export function Team({
         '.team-timeline > article[data-message-id="' + CSS.escape(id) + '"]',
       )
       if (el)
-        animate(
-          el,
-          { opacity: [0.4, 1], y: [6, 0] },
-          { duration: 0.22, delay: i * 0.035, ease: [0.2, 0.8, 0.2, 1] },
+        el.animate(
+          [
+            { opacity: 0.4, transform: 'translateY(6px)' },
+            { opacity: 1, transform: 'translateY(0)' },
+          ],
+          {
+            duration: 220,
+            delay: i * 35,
+            fill: 'backwards',
+            easing: 'cubic-bezier(0.2, 0.8, 0.2, 1)',
+          },
         )
     })
   })
@@ -1623,7 +1635,11 @@ export function Team({
               )}
             </div>
           )}
-          {review && <BuilderReview key={review.proposal?.id} goal={review} control={control} />}
+          {review && (
+            <PaneBoundary name="review" close={backToChannel}>
+              <BuilderReview key={review.proposal?.id} goal={review} control={control} />
+            </PaneBoundary>
+          )}
         </article>
       )
     }
@@ -2488,7 +2504,10 @@ export function Team({
       title={inbox.comparisons.rooms.get(name)?.anchor.body}
       aria-current={name === channel ? 'page' : undefined}
       variant={name === channel ? 'secondary' : 'ghost'}
-      onClick={() => navigate(name)}
+      onClick={() => {
+        if (channelsOpen) channelButton.current?.focus({ preventScroll: true })
+        navigate(name)
+      }}
     >
       <Hash />
       <span className="truncate">{name}</span>
@@ -3063,14 +3082,9 @@ export function Team({
                             />
                           )}
                           {stream && !(isGroup(live) && live.turns > 0) && (
-                            <MessageResponse
-                              components={components}
-                              mode="streaming"
-                              isAnimating
-                              animated={!reducedMotion}
-                            >
+                            <WorkMessage mode="streaming" isAnimating animated={!reducedMotion}>
                               {stream}
-                            </MessageResponse>
+                            </WorkMessage>
                           )}
                         </div>
                       </article>
@@ -3635,44 +3649,52 @@ export function Team({
             />
           )}
         {(delivery || confirmed) && connection && checkout && (
-          <GoalComposer
-            onTicket={(id, running) => {
-              if (!running) return openTicket(id)
-              find('')
-              toggle(false)
-              const source = confirmed?.source ?? delivery
-              if (source)
-                inbox.visit({
-                  channel: source.channel,
-                  parent: source.root,
-                  focus: source.selected,
-                })
-            }}
-            connection={connection}
-            teams={library.pipelines}
-            agents={agents}
-            control={control}
-            thread={delivery}
-            quick={!!confirmed}
-            seed={confirmed}
+          <PaneBoundary
+            name="goal setup"
             close={() => {
               propose(undefined)
               configure(undefined)
             }}
-            started={(goal) => {
-              propose(undefined)
-              configure(undefined)
-              const source = confirmed?.source ?? delivery
-              if (!source) return
-              find('')
-              toggle(false)
-              inbox.visit({
-                channel: source.channel,
-                parent: source.root,
-                focus: 'delivery-' + goal.id,
-              })
-            }}
-          />
+          >
+            <GoalComposer
+              onTicket={(id, running) => {
+                if (!running) return openTicket(id)
+                find('')
+                toggle(false)
+                const source = confirmed?.source ?? delivery
+                if (source)
+                  inbox.visit({
+                    channel: source.channel,
+                    parent: source.root,
+                    focus: source.selected,
+                  })
+              }}
+              connection={connection}
+              teams={library.pipelines}
+              agents={agents}
+              control={control}
+              thread={delivery}
+              quick={!!confirmed}
+              seed={confirmed}
+              close={() => {
+                propose(undefined)
+                configure(undefined)
+              }}
+              started={(goal) => {
+                propose(undefined)
+                configure(undefined)
+                const source = confirmed?.source ?? delivery
+                if (!source) return
+                find('')
+                toggle(false)
+                inbox.visit({
+                  channel: source.channel,
+                  parent: source.root,
+                  focus: 'delivery-' + goal.id,
+                })
+              }}
+            />
+          </PaneBoundary>
         )}
         {decision && (
           <Decision
