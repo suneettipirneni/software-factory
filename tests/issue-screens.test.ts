@@ -118,3 +118,27 @@ test('viewed frames group between actions without adding posts, and link only th
   assert.equal(sessions.screens.list(ticket).length, 1)
   reader.close()
 })
+
+test('a QA finding lets only its assigned engineer inspect that version, and reassignment revokes the read', () => {
+  const { ticket, qa, sessions, frame, stop } = setup()
+  const first = ticket.crew!.builders[0]!
+  const second = { ...first, id: 'other', name: 'Rob' }
+  ticket.crew!.builders = [first, second]
+  sessions.screens.bind(ticket, (agent) =>
+    agent === qa.id ? { frame, comparison: true } : undefined,
+  )
+  const report = reporter(ticket, stop.signal, 'QA', qa, 'Lead')
+  report('finding', 'The input is clipped on a phone.')
+  const view = ticket.id + '/1'
+  const assigned = workConversation(ticket, stop.signal, 'Build', first)!
+  const peer = workConversation(ticket, stop.signal, 'Build', second)!
+  assert.match(assigned.prompt, /screenshot":true/)
+  assert.doesNotMatch(peer.prompt, /screenshot":true/)
+  assert.deepEqual(assigned.chat!('a', { view }), { screenshot: frame.image })
+  assert.deepEqual(peer.chat!('b', { view }), { unavailable: true })
+  ticket.crew!.builders = [second, first]
+  assert.deepEqual(assigned.chat!('c', { view }), { unavailable: true })
+  assert.deepEqual(peer.chat!('d', { view }), { unavailable: true })
+  assigned.close()
+  peer.close()
+})

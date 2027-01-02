@@ -6,6 +6,7 @@ type Frame = QaFrame & { candidate: 0 | 1; live: boolean }
 type Shot = {
   id: string
   row: WorkUpdate
+  owner?: string
   finding?: WorkUpdate
   viewed?: WorkUpdate
   frame: Frame
@@ -14,7 +15,7 @@ type Shot = {
 type Feed = {
   viewed: (agent: string) => void
   capture: (row: WorkUpdate, viewed?: WorkUpdate) => void
-  image: (row: WorkUpdate) => string | undefined
+  image: (row: WorkUpdate, builder?: string) => string | undefined
 }
 const feeds = new WeakMap<Ticket, Feed>()
 export const issueScreens = (ticket: Ticket) => feeds.get(ticket)
@@ -45,8 +46,11 @@ export function screenShelf() {
         if (!source?.frame.live) return
         const { frame, comparison } = source
         if (!frame.image || frame.image.length > 2_000_000) return
-        for (const shot of shots.values())
+        const owner = ticket.crew?.builders[frame.candidate]?.id
+        for (const shot of Array.from(shots.values()).reverse())
           if (
+            shot.owner === owner &&
+            ticket.worklog?.some((anchor) => current(ticket, anchor, shot)) &&
             shot.id === ticket.id &&
             shot.row.agent === row.agent &&
             shot.frame.image === frame.image &&
@@ -66,6 +70,7 @@ export function screenShelf() {
         bytes += size
         shots.set(randomUUID(), {
           id: ticket.id,
+          owner,
           row: { ...row },
           viewed,
           comparison,
@@ -79,7 +84,7 @@ export function screenShelf() {
           },
         })
       },
-      image(row) {
+      image(row, builder) {
         if (
           ticket.startRevision !== generation ||
           !ticket.worklog?.some(
@@ -92,7 +97,14 @@ export function screenShelf() {
           )
         )
           return
-        for (const shot of shots.values())
+        for (const shot of shots.values()) {
+          // The assignment must match both at capture and at read. A new
+          // staffing decision must not expose another builder's comparison.
+          if (
+            builder !== undefined &&
+            (shot.owner !== builder || ticket.crew?.builders[shot.frame.candidate]?.id !== builder)
+          )
+            continue
           if (
             (!shot.viewed && current(ticket, row, shot)) ||
             (shot.finding &&
@@ -100,6 +112,7 @@ export function screenShelf() {
               ticket.worklog?.some((anchor) => current(ticket, anchor, shot)))
           )
             return shot.frame.image
+        }
       },
     })
   }

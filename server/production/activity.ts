@@ -326,7 +326,11 @@ export function workConversation(
         recipients.push({ name: workerName, via })
     }
   }
-  const screens = !blind && member.role !== 'Builder' ? issueScreens(ticket) : undefined
+  const screens = blind ? undefined : issueScreens(ticket)
+  const builder =
+    member.role === 'Builder' || ticket.crew?.builders.some((person) => person?.id === member.id)
+  const sharedImage =
+    screens && ((row: WorkUpdate) => screens.image(row, builder ? member.id : undefined))
   const { initial, read, offered, notify, included, missedRequest } = issueReader(
     rows,
     scope,
@@ -338,7 +342,7 @@ export function workConversation(
     undefined,
     ticket.crew,
     (ids) => recordContext(ids, 'tool'),
-    screens?.image,
+    sharedImage,
   )
   if (blind && !initial.messages.length) return
   const older = blind
@@ -429,7 +433,7 @@ export function workConversation(
     if (!fields) return read(callId)
     if ('view' in input) {
       const row = fields === 1 && typeof input.view === 'string' && offered.get(input.view)
-      const image = row && screens?.image(row)
+      const image = row && sharedImage?.(row)
       return image ? { screenshot: image } : { unavailable: true }
     }
     if ('document' in input && notes) {
