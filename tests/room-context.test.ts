@@ -321,3 +321,119 @@ test('a human editing their post while the named public reader thinks invalidate
   assert.equal(ticket.worklog?.length, 0)
   room.close()
 })
+
+test('a two-builder repair handoff includes earlier answers for the second reader even after pause', async () => {
+  const seen: string[] = []
+  let second = ''
+  const decide: RoomDecision = async (raw, _signal, who) => {
+    seen.push(who!.name)
+    if (who!.name === 'Yara')
+      return { target: 'a/1', message: 'I can reproduce it by saving twice.' }
+    if (who!.name === 'Mira') second = raw
+    return { target: '', message: '' }
+  }
+  const { room, ticket, stop } = setup(decide)
+  ticket.crew!.builders.push({ id: 'y', name: 'Yara', role: 'Builder', expertise: [] })
+  reporter(
+    ticket,
+    stop.signal,
+    'Build',
+    ticket.crew!.lead,
+    'Engineering manager',
+  )('handoff', 'Please cover the repeated save.', 'Yara and Mira')
+  await room.drain()
+  ticket.channelActivity = room.snapshot()
+  room.close()
+  const resumed = roomContext(ticket, stop.signal, () => [], decide)
+  await resumed.drain()
+  await resumed.drain()
+  assert.deepEqual(seen, ['Yara', 'Mira', 'Lou'])
+  assert.match(second, /reproduce it by saving twice/)
+  assert.equal(ticket.worklog!.filter((r) => r.replyTo === 1).length, 1)
+  resumed.close()
+})
+test('a multi-mention invites each named person once and carries their response into the next read', async () => {
+  const seen: string[] = []
+  const { room, ticket, posts } = setup(async (raw, _signal, person) => {
+    seen.push(person!.name)
+    if (person!.name === 'Mira')
+      return { target: JSON.parse(raw).newTargets[0], message: 'I checked the save button.' }
+    assert.match(raw, /checked the save button/)
+    return { target: '', message: '' }
+  })
+  posts.push({
+    id: crypto.randomUUID(),
+    author: 'You',
+    repo: 'local/p',
+    channel: 'iss-1',
+    created: 10,
+    body: '@Mira, @Lou and @Mira, how is the fix going?',
+  })
+  room.human()
+  await room.drain()
+  await room.drain()
+  await room.drain()
+  assert.deepEqual(seen, ['Mira', 'Lou'])
+  assert.equal(room.stats.failed, 0)
+  assert.equal(ticket.worklog?.length, 1)
+  room.close()
+})
+test('pausing a group read retries the interrupted recipient without losing their peer', async () => {
+  let done!: (choice: { target: string; message: string }) => void
+  const { room, ticket, stop } = setup(async () => new Promise((resolve) => (done = resolve)))
+  ticket.crew!.builders.push({ id: 'y', name: 'Yara', role: 'Builder', expertise: [] })
+  reporter(
+    ticket,
+    stop.signal,
+    'Build',
+    ticket.crew!.lead,
+    'Engineering manager',
+  )('handoff', 'Please check recovery.', 'Mira and Yara')
+  const active = room.drain()
+  ticket.channelActivity = room.snapshot()
+  room.close()
+  done({ target: 'a/1', message: 'Stale reply' })
+  await active
+  const seen: string[] = []
+  const resumed = roomContext(
+    ticket,
+    stop.signal,
+    () => [],
+    async (_raw, _signal, who) => {
+      seen.push(who!.name)
+      return { target: '', message: '' }
+    },
+  )
+  await resumed.drain()
+  await resumed.drain()
+  assert.deepEqual(seen, ['Mira', 'Yara'])
+  assert.equal(ticket.worklog!.length, 1)
+  resumed.close()
+})
+
+test('a paused multi-mention resumes only the waiting colleague and retains no message text', async () => {
+  const seen: string[] = []
+  const decide: RoomDecision = async (_raw, _signal, person) => {
+    seen.push(person!.name)
+    return { target: '', message: '' }
+  }
+  const { room, ticket, posts, stop } = setup(decide)
+  posts.push({
+    id: crypto.randomUUID(),
+    author: 'You',
+    repo: 'local/p',
+    channel: 'iss-1',
+    created: 10,
+    body: '@Mira and @Lou please check the delivery field',
+  })
+  room.human()
+  await room.drain()
+  ticket.channelActivity = room.snapshot()
+  assert.doesNotMatch(JSON.stringify(ticket.channelActivity), /delivery field/)
+  room.close()
+  const resumed = roomContext(ticket, stop.signal, () => posts, decide)
+  await resumed.drain()
+  await resumed.drain()
+  assert.deepEqual(seen, ['Mira', 'Lou'])
+  resumed.close()
+})

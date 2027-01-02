@@ -1,3 +1,4 @@
+import { repairHeadline } from '../server/production/repairHeadline.ts'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { observeWork, reporter, reviewSummary, publicText } from '../server/production/activity.ts'
@@ -94,4 +95,45 @@ test('a blank project is a baseline observation, never a passing verification', 
     ticket.worklog?.map((row) => row.kind),
     ['finding', 'failed'],
   )
+})
+
+test('rejected comparisons show each defect with the stable version despite a long positive introduction', () => {
+  const reason =
+    'Customers could free a draft slot. ' +
+    'The keyboard checks passed. '.repeat(20) +
+    '\n\nA needs repair for interrupted capacity recovery. Follow-up details.\n\nB needs repair for a delayed reply that overrides a newer observation.'
+  const expected =
+    'Version 1 needs repair for a delayed reply that overrides a newer observation. Version 2 needs repair for interrupted capacity recovery.'
+  assert.equal(repairHeadline(reason, ['A', 'B'], [1, 0]), expected)
+  assert.equal(publicText(repairHeadline(reason, ['B', 'A'], [1, 0])), expected)
+  assert.equal(
+    repairHeadline(reason, ['A'], [0, 1]),
+    'Version 1 needs repair for interrupted capacity recovery.',
+  )
+  for (const raw of [
+    'All checks passed.',
+    'A fails at /private/tmp/example.',
+    'A loses edits but B passes.',
+    'A needs repair for ' + 'missing '.repeat(80),
+  ]) {
+    const text = repairHeadline(raw, ['A'], [1, 0])
+    assert.match(text, /^Version 2 needs a fix/)
+    assert.doesNotMatch(text, /passed|private|missing| B /)
+  }
+})
+
+test('public defects use only the affected version and never replace the independent ballot', () => {
+  const notes = { A: 'A delayed save replaces newer edits.', B: 'Unrelated suggestion.' }
+  assert.equal(
+    repairHeadline('Both save.', ['A'], [1, 0], notes),
+    'Version 2 — A delayed save replaces newer edits.',
+  )
+  for (const A of [
+    'Version 1 has an issue.',
+    'A fails after save.',
+    'Check /private/tmp/local.',
+    'x'.repeat(161),
+  ]) {
+    assert.match(repairHeadline('Both save.', ['A'], [1, 0], { A }), /^Version 2 needs a fix/)
+  }
 })

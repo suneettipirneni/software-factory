@@ -236,6 +236,7 @@ export type TicketDrafts = {
     failedChecks: string[]
   }
 }
+export type ChannelAudience = ({ seq: number } | { post: string }) & { members: string[] }
 export type ChannelRead = {
   at: number
   duration?: number
@@ -257,6 +258,7 @@ export type Ticket = Omit<z.infer<typeof intake>, 'type' | 'origin' | 'start'> &
   worklog?: WorkUpdate[]
   channelActivity?: {
     pendingReplies?: number[]
+    pendingAudience?: ChannelAudience[]
     history?: ChannelRead[]
     received: number
     considered: number

@@ -1,15 +1,20 @@
-import { teamMembers } from '../../shared/production/staffing.ts'
+import { roomAudience } from './roomAudience.ts'
 import { directTurn } from './directTurn.ts'
 import { publicConversation, publicText } from './activity.ts'
 import { subscribe } from './roomEvents.ts'
 import type { RoomDecision } from './roomDecision.ts'
 import { earlierContext } from './roomHistory.ts'
-import type { ChannelRead, Ticket, WorkUpdate } from '../../shared/production/contracts.ts'
+import type {
+  ChannelAudience,
+  ChannelRead,
+  Ticket,
+  WorkUpdate,
+} from '../../shared/production/contracts.ts'
 import type { IssuePeople } from './issuePeople.ts'
 import { issueExchanges } from '../../shared/production/issueExchanges.ts'
 import { isReactionEmoji } from '../../shared/teamUpdate.ts'
 
-type Wake = { row?: WorkUpdate; post?: string }
+type Wake = { row?: WorkUpdate; post?: string; remaining?: string[] }
 export function roomContext(
   ticket: Ticket,
   signal: AbortSignal,
@@ -22,6 +27,7 @@ export function roomContext(
   const life = new AbortController()
   let timer: ReturnType<typeof setTimeout> | undefined
   let busy = false
+  let currentAudience: ChannelAudience | undefined
   const stats = (ticket.channelActivity ??= {
     received: 0,
     considered: 0,
@@ -33,10 +39,29 @@ export function roomContext(
   const history = (stats.history ??= [])
   for (const row of history) if (row.outcome === 'reading') row.outcome = 'cancelled'
   function snapshot() {
-    const pendingReplies = [...pending.values()].flatMap(({ row }) =>
-      row && rows.includes(row) && (row.kind === 'reply' || recipient({ row })) ? [row.seq] : [],
-    )
-    return structuredClone({ ...stats, pendingReplies })
+    // Store identities only. Resume re-resolves current project posts and
+    // membership. A second reader waiting on the same target must not
+    // displace the interrupted first reader.
+    const pendingAudience: ChannelAudience[] = currentAudience ? [currentAudience] : []
+    const pendingReplies: number[] = []
+    for (const e of pending.values()) {
+      if (e.row?.kind === 'reply') {
+        if (rows.includes(e.row)) pendingReplies.push(e.row.seq)
+        continue
+      }
+      if (
+        currentAudience &&
+        ('seq' in currentAudience
+          ? currentAudience.seq === e.row?.seq
+          : currentAudience.post === e.post)
+      )
+        continue
+      const members = audience(e).map((m) => m.id)
+      if (!members.length) continue
+      if (e.post) pendingAudience.push({ post: e.post, members })
+      else if (e.row && rows.includes(e.row)) pendingAudience.push({ seq: e.row.seq, members })
+    }
+    return structuredClone({ ...stats, pendingReplies, pendingAudience })
   }
   function schedule() {
     if (busy || timer || life.signal.aborted || !pending.size) return
@@ -72,10 +97,25 @@ export function roomContext(
       if (h.outcome === 'reply' && h.response && h.response > start) queued.add(h.response)
     }
   }
+  const unfinished = new Map<number, string[]>()
+  for (const record of stats.pendingAudience ?? []) {
+    if ('seq' in record) unfinished.set(record.seq, record.members)
+    else if (known.has(record.post)) {
+      const event = { post: record.post, remaining: record.members }
+      if (recipient(event)) enqueue('post/' + record.post, event)
+    }
+  }
   stats.pendingReplies = []
+  delete stats.pendingAudience
   const latest = rows.findLast((r) => ['reply', 'finding', 'handoff'].includes(r.kind))
   for (const reply of rows) {
     if (reply.kind !== 'reply') {
+      const remaining = unfinished.get(reply.seq)
+      if (remaining) {
+        const event = { row: reply, remaining }
+        if (recipient(event)) enqueue(ticket.id + '/' + reply.seq, event)
+        continue
+      }
       if (
         queued.has(reply.seq) &&
         !history.some((h) => h.outcome !== 'cancelled' && h.triggers.includes(reply.seq)) &&
@@ -132,17 +172,16 @@ export function roomContext(
       enqueue('post/' + post.id, { post: post.id })
     }
   }
-  function recipient(event: Wake) {
+  function audience(event: Wake) {
     const crew = ticket.crew
-    if (!crew || event.row?.kind === 'reply') return
-    const candidates = teamMembers(crew).filter((m) => m.id !== event.row?.agent)
-    const to = event.row?.to?.toLowerCase()
-    const named = to ? candidates.filter((m) => m.name.toLowerCase() === to) : []
-    if (named.length) return named.length === 1 ? named[0] : undefined
+    if (!crew || event.row?.kind === 'reply') return []
     const text = event.row?.text ?? people(false).find((p) => p.id === event.post)?.body ?? ''
-    const mentions = new Set(text.toLowerCase().split(/[\s,.:!?]+/u))
-    const direct = candidates.filter((m) => mentions.has('@' + m.name.toLowerCase()))
-    return direct.length === 1 ? direct[0] : undefined
+    const members = roomAudience(crew, event.row?.agent, event.row?.to, text)
+    const remaining = event.remaining
+    return remaining ? members.filter((m) => remaining.includes(m.id)) : members
+  }
+  function recipient(event: Wake) {
+    return audience(event)[0]
   }
   async function drain() {
     if (busy || !pending.size || life.signal.aborted) return
@@ -153,7 +192,9 @@ export function roomContext(
     // redirect it to whichever specialist posted most recently.
     const entries = [...pending]
     const directEntry =
-      entries.find(([, e]) => e.row?.kind === 'reply') ?? entries.find(([, e]) => !!recipient(e))
+      entries.find(([, e]) => !!e.remaining) ??
+      entries.find(([, e]) => e.row?.kind === 'reply') ??
+      entries.find(([, e]) => !!recipient(e))
     const batch = new Map(directEntry ? [] : entries)
     if (directEntry) {
       const row = directEntry[1].row
@@ -195,7 +236,7 @@ export function roomContext(
         .reverse()
         .find(([, e]) => e.post || (e.row && visible.get(e.row.seq) === e.row))
       if (!changed) return finish('stale', 'Original message unavailable')
-      const [, event] = changed
+      const [target, event] = changed
       const source = event.row
       if (source?.kind === 'reply') {
         const read = directTurn(ticket, source, visible, trace)
@@ -218,7 +259,16 @@ export function roomContext(
       const seats = [...crew.builders, crew.lead, crew.quality, crew.delivery].filter(
         (m) => !!m && m.id !== source?.agent,
       )
-      const addressed = recipient(event)
+      const [addressed, ...others] = audience(event)
+      if (event.remaining && !addressed) return finish('stale', 'Recipient unavailable')
+      // Keep the remaining readers on the same message. Each gets a fresh
+      // snapshot after the preceding reader has replied or stayed quiet.
+      if (addressed) {
+        const members = [addressed, ...others].map((m) => m.id)
+        if (source) currentAudience = { seq: source.seq, members }
+        else if (event.post) currentAudience = { post: event.post, members }
+      }
+      if (others.length) pending.set(target, { ...event, remaining: others.map((m) => m.id) })
       const participant = rows.findLast(
         (r) => r.kind === 'finding' && seats.some((m) => m?.id === r.agent),
       )
@@ -306,6 +356,7 @@ export function roomContext(
         life.signal.aborted ? undefined : 'Reader unavailable',
       )
     } finally {
+      currentAudience = undefined
       busy = false
       schedule()
     }

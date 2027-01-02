@@ -218,8 +218,9 @@ createInterface({input:process.stdin}).on('line',line=>{
     if(!text.includes('trace what the client received'))process.exit(3)
     reason=readFileSync(repair[0]+'/answer.cjs','utf8').includes('again')?'Old reply changed the invoice.':'Stale total.'
   }
+  const publicDefects=text.includes('COUNTEREXAMPLE') && repair.length ? {[repair[0]]:'A delayed reply replaced the edited total.'}:undefined
   const decision=late||text.includes('NO-ACCESS')?'blocked':repair.length||text.includes('BAD-DECISION')?'continue':'pass'
-  emit({type:'agentMessage',text:JSON.stringify({vote,decision:text.includes('NO-DECISION')?undefined:decision,...(repair.length?{repair}:{}),reason:decision==='blocked'?'Missing local tool.':reason})})
+  emit({type:'agentMessage',text:JSON.stringify({vote,publicDefects,decision:text.includes('NO-DECISION')?undefined:decision,...(repair.length?{repair}:{}),reason:decision==='blocked'?'Missing local tool.':reason})})
  }else process.exit(1)
  send({method:'turn/completed',params:{turn:{status:'completed'}}})
 })
@@ -678,7 +679,18 @@ test('a new counterexample continues after round two and all named failures must
 
 test('a blind reviewer may ask for repair despite green tests, report a blocker or fail closed on malformed decisions', async (t) => {
   const options = setup(t)
-  const corrected = await runCandidates({ ...options, task: 'COUNTEREXAMPLE' })
+  const handoffs: string[] = []
+  const corrected = await runCandidates({
+    ...options,
+    task: 'COUNTEREXAMPLE',
+    reportFor: () => (kind, text) => {
+      if (kind === 'handoff') handoffs.push(text)
+    },
+  })
+  assert.deepEqual(
+    handoffs,
+    Array(2).fill('Version 1 — A delayed reply replaced the edited total.'),
+  )
   assert.equal(corrected.rounds, 2)
   assert.match(corrected.patch, /fixed/)
   const blocked = await runCandidates({ ...options, task: 'NO-ACCESS' })
