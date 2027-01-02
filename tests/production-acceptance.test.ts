@@ -707,3 +707,34 @@ test('only builders and the QA manager receive project channel lookup during del
   assert.equal(ticket.phase, 'queued')
   assert.equal(ticket.productReview?.verdict, 'passed')
 })
+
+test('a fresh split on the same ticket remembers QA without claiming an active correction', async (t) => {
+  const { ticket, run, build } = fixture(t)
+  ticket.attempts = [
+    { stage: 'Product review', error: 'Keep edits when cancelling' },
+    { stage: 'Browser QA', error: 'Duplicated after retry', cases: ['Lost after reload'] },
+    { stage: 'split', error: 'private execution details' },
+  ]
+  run.compare = async (options) => {
+    assert.deepEqual(options.earlierFindings, [
+      'Duplicated after retry',
+      'Lost after reload',
+      'Keep edits when cancelling',
+    ])
+    assert.equal(options.correctingReview, false)
+    assert.equal(options.repairTarget, undefined)
+    assert.doesNotMatch(options.task, /Duplicated after retry|private execution details/)
+    options.onStage!('building', [0, 1])
+    assert.equal(ticket.turn?.correction, undefined)
+    return {
+      verdict: 'blocked',
+      rounds: 1,
+      patch: '',
+      assessment: 'Stopped at comparison',
+      evidence: [],
+      winner: null,
+    }
+  }
+  await build()
+  assert.equal(ticket.phase, 'failed')
+})

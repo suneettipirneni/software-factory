@@ -1,6 +1,11 @@
 import { ReviewRenders } from './reviewRenders.ts'
 import { seatPerson } from '../../shared/production/agentRuntime.ts'
-import { repairDecision, repairHistory, revalidationChecks } from './reviewRecovery.ts'
+import {
+  repairDecision,
+  repairHistory,
+  retryObservations,
+  revalidationChecks,
+} from './reviewRecovery.ts'
 import { diagnose } from './recovery.ts'
 import { publicText, reporter, workConversation } from './activity.ts'
 import { parseIntent } from '../../shared/intent.ts'
@@ -216,7 +221,8 @@ export async function execute(state: ProductionState, assignment: Assignment, ru
         : undefined
     const repair = checkpoint?.repair
     const finding = repair?.finding
-    const history = repair ? repairHistory(ticket.attempts) : undefined
+    const history = repairHistory(ticket.attempts)
+    const correction = repair && history.count
     const restored = checkpoint?.copies
     // JSON arrays encode an absent slot as null. Keep the other builder's
     // patch private, and never treat a restored copy as passing evidence.
@@ -265,7 +271,7 @@ export async function execute(state: ProductionState, assignment: Assignment, ru
         seed: repair?.seed ?? prototype?.patch ?? seed,
         correctingReview: !!repair,
         repairTarget: mode === 'split' ? repair?.target : undefined,
-        earlierFindings: history?.earlier,
+        earlierFindings: repair ? history.earlier : retryObservations(history),
         builderChannels: run.channels,
         drafts: restored ? structuredClone(drafts.copies) : undefined,
         onDraft(candidate, copy) {
@@ -348,14 +354,14 @@ export async function execute(state: ProductionState, assignment: Assignment, ru
             kind,
             agents: participants.map((p) => p.id),
             participants,
-            ...(history?.count ? { correction: history.count } : {}),
+            ...(correction ? { correction } : {}),
           }
           // Stage entry is saved with the progress note. Finishing one parallel
           // assignment changes presence without adding another chat message.
           if (completedPeer) run.changed?.()
         },
         onProgress(message) {
-          if (!history?.count || !message.startsWith('Round ')) return progress(message)
+          if (!correction || !message.startsWith('Round ')) return progress(message)
           const names = ticket.turn?.participants?.map((person) => person.name).join(' + ')
           const stage =
             ticket.turn?.kind === 'review' ? 'Independent review' : 'Fixing review findings'

@@ -5,7 +5,11 @@ import { tmpdir } from 'node:os'
 import { execFileSync } from 'node:child_process'
 import { join } from 'node:path'
 import { createProject } from '../desktop/newProject.ts'
-import { repairDecision, repairHistory } from '../server/production/reviewRecovery.ts'
+import {
+  repairDecision,
+  repairHistory,
+  retryObservations,
+} from '../server/production/reviewRecovery.ts'
 import { conversationalModels, separateSessions } from '../shared/production/modelAssignment.ts'
 
 test('repair history skips setup failures, deduplicates and bounds prior customer cases', () => {
@@ -69,4 +73,18 @@ test('prefer distinct model seats and allow only deterministic conversational fa
   assert.equal(separateSessions([...'aabb']), false)
   assert.equal(separateSessions([...'aaaA']), false)
   assert.equal(separateSessions([]), false)
+})
+
+test('replanning keeps a bounded set of customer observations without diagnostics or duplicates', () => {
+  const history = repairHistory([
+    { stage: 'split', error: 'private ballot' },
+    { stage: 'Browser QA', error: 'older defect' },
+    { stage: 'Product review', error: 'new defect', cases: ['new defect', 'other exit'] },
+    { stage: 'research', error: 'internal setup' },
+  ])
+  assert.deepEqual(retryObservations(history), ['new defect', 'other exit', 'older defect'])
+  const long = Array.from({ length: 50 }, (_, i) => i + 'a'.repeat(800))
+  const observations = retryObservations({ ...history, current: long })
+  assert.ok(observations.join('').length <= 3200)
+  assert.ok(observations.every((item) => item.length <= 600))
 })

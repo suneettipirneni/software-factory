@@ -27,6 +27,21 @@ export function repairHistory(
   return { count: reviews.length, earlier, current }
 }
 
+// A new plan or comparison has no live repair brief. Include the newest
+// report as well, without transferring a verdict, candidate or patch.
+export function retryObservations(history: ReturnType<typeof repairHistory>) {
+  const observations: string[] = []
+  let remaining = 3200
+  for (const text of new Set([...history.current, ...history.earlier])) {
+    if (!text) continue
+    if (remaining < 80 && text.length > remaining) break
+    const excerpt = text.slice(0, Math.min(remaining, 600))
+    observations.push(excerpt)
+    remaining -= excerpt.length
+  }
+  return observations
+}
+
 // A fresh baseline can supersede the research report between approval and
 // the next build. Carry the winning version's obligations through both phases,
 // never its verdict, even when its draft conflicts with the new checkout.
