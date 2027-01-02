@@ -17,7 +17,11 @@ test('repair history skips setup failures, deduplicates and bounds prior custome
     qa('Duplicate draft'),
     { stage: 'Browser QA', error: 'Focus lost' },
   ])
-  assert.deepEqual(history, { count: 4, earlier: ['Duplicate draft', 'Stale list'] })
+  assert.deepEqual(history, {
+    count: 4,
+    current: ['Focus lost'],
+    earlier: ['Duplicate draft', 'Stale list'],
+  })
   assert.deepEqual(repairHistory([qa('same'), qa('same')]).earlier, [])
   assert.equal(
     repairHistory(Array.from({ length: 20 }, (_, i) => qa(i + 'x'.repeat(1000)))).earlier.join('')

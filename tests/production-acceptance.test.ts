@@ -181,6 +181,9 @@ test('QA can clarify its own handoff and return a fenced decision without a rebu
 test('a QA decision must be plain, bounded, and cannot imply browser testing', () => {
   const valid = { ready: true, candidate: 1, summary: 'The correct answer is displayed.' }
   for (const invalid of [
+    { cases: ['Still loses data.'] },
+    { ready: false, cases: ['**Not valid**'] },
+    { ready: false, cases: Array(12).fill('x'.repeat(300)) },
     { summary: '**Looks good**' },
     { summary: 'Verified in the browser.' },
     { summary: 'First. Second. Third.' },
@@ -638,4 +641,30 @@ test('a small model catalog still runs two independent reviewer sessions and rej
   assert.deepEqual([...new Set(checks.map((c) => c.reviewerSlot))].sort(), [2, 3])
   for (const check of checks) check.reviewerSlot = 2
   assert.equal(eligibleForApproval(state, ticket), false)
+})
+
+test('QA bundles related defects into one correction and revisits each before sign-off', async (t) => {
+  const { run, ticket, build, state } = fixture(t)
+  ticket.claim = 'Related cases fixture'
+  const compare = run.compare
+  const tasks: string[] = []
+  run.compare = async (options) => {
+    tasks.push(options.task)
+    if (tasks.length > 2) throw Error('Repeated the comparison instead of revisiting the cases')
+    return compare(options)
+  }
+  await build()
+  assert.equal(tasks.length, 2)
+  assert.equal(ticket.phase, 'queued')
+  assert.equal(ticket.attempts?.length, 1)
+  assert.deepEqual(ticket.attempts[0].cases, [
+    'Cancel loses the edited amount.',
+    'Retry creates a duplicate invoice.',
+  ])
+  for (const message of [ticket.attempts[0].error, ...ticket.attempts[0].cases])
+    assert.equal(tasks[1].split(message).length, 2)
+  assert.equal(state.landing.queue.length, 1)
+  assert.ok(
+    ticket.worklog?.some((row) => row.kind === 'handoff' && row.text.includes('3 related cases')),
+  )
 })

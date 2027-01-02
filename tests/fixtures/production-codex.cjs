@@ -96,6 +96,27 @@ createInterface({ input: process.stdin }).on('line', (line) => {
         : 'The requested answer is missing.',
       caveat: 'The browser experience was not tested.',
     })
+    if (prompt.includes('Related cases fixture')) {
+      const checked =
+        prompt.includes('Cancel loses the edited amount.') &&
+        prompt.includes('Retry creates a duplicate invoice.')
+      text = JSON.stringify({
+        candidate: offered.at(-1),
+        ready: checked,
+        summary: checked
+          ? 'The edits and invoices are preserved.'
+          : 'Saving loses the edited title.',
+        ...(!checked
+          ? {
+              cases: [
+                'Cancel loses the edited amount.',
+                'Retry creates a duplicate invoice.',
+                'Cancel loses the edited amount.',
+              ],
+            }
+          : {}),
+      })
+    }
     if (prompt.includes('Blocked QA fixture'))
       text = JSON.stringify({
         candidate: offered.at(-1),

@@ -186,6 +186,7 @@ export const productionRequest = z.strictObject({
 export type ProductionAction = z.infer<typeof action>
 export type ProductionRequest = z.infer<typeof productionRequest>
 type Attempt = {
+  cases?: string[]
   candidate?: 0 | 1
   browser?: 'desktop' | 'narrow'
   stage: string
@@ -320,6 +321,7 @@ export type Ticket = Omit<z.infer<typeof intake>, 'type' | 'origin' | 'start'> &
     verdict?: 'passed' | 'failed' | 'inconclusive'
   }
   acceptance?: {
+    cases?: string[]
     lesson?: import('./lessons.ts').LessonDraft
     candidate: 0 | 1
     summary: string
