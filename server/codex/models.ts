@@ -97,6 +97,7 @@ export function modelCatalog(cwd: string, binary: string) {
     | { phase: 'empty' }
     | { phase: 'loading'; pending: Promise<ModelChoice[]> }
     | { phase: 'ready'; models: ModelChoice[]; until: number }
+  let latest: ModelChoice[] = []
   let state: Catalog = { phase: 'empty' }
   function read() {
     if (state.phase === 'loading') return state.pending
@@ -105,6 +106,7 @@ export function modelCatalog(cwd: string, binary: string) {
       (models) => {
         if (state.phase !== 'loading' || state.pending !== pending)
           throw Error('Codex profile changed. Refresh models.')
+        latest = models
         state = { phase: 'ready', models, until: Date.now() + 60000 }
         return models
       },
@@ -117,7 +119,9 @@ export function modelCatalog(cwd: string, binary: string) {
     return pending
   }
   return Object.assign(read, {
+    latest: () => latest,
     invalidate() {
+      latest = []
       state = { phase: 'empty' }
     },
   })

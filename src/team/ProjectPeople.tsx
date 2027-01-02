@@ -1,3 +1,4 @@
+import { TeamUsage } from './TeamUsage'
 import { starterOverview } from '../workspace/storage'
 import { projectBrief } from './teamBrief'
 import { useInheritedModel } from '../workspace/inheritedModel'
@@ -189,6 +190,7 @@ function People({ agents, library, repo, label, request, onRequestHandled }: Pro
                     )}
                   </div>
                 )}
+                {state.phase === 'brief' && view !== 'generate' && <TeamUsage library={library} />}
                 <div hidden={view !== 'generate' && state.phase === 'brief'}>
                   <TeamPlanner state={state} send={send} library={library} project={repo} />
                 </div>

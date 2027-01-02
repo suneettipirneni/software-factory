@@ -60,6 +60,7 @@ export function specialistTeam(
   skills?: Skill[],
   owner?: string,
   ticket?: Ticket,
+  assign: (person: RecordItem) => RecordItem = (person) => person,
 ) {
   const available = rows.filter((a) => a.kind === 'Agents' && (!a.repo || a.repo === project))
   // Rank templates alongside existing staff. Only fill relevant delivery
@@ -95,7 +96,7 @@ export function specialistTeam(
     id: crypto.randomUUID(),
   }))
   const selected = staffProject(
-    [...available, ...candidates],
+    [...available, ...candidates.map(assign)],
     brief,
     stack,
     staffing,

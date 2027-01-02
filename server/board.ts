@@ -1,3 +1,4 @@
+import { teamPolicy, type TeamUsage } from '../shared/teamUsage.ts'
 import { randomUUID } from 'node:crypto'
 import { experience } from './production/experience.ts'
 import { triageCreated } from '../shared/issueTriage.ts'
@@ -47,7 +48,7 @@ type Store = Pick<
 type Context = {
   cwd: string
   binary: string
-  storage: Store
+  storage: Store & { teamUsage?: () => TeamUsage }
   check: () => void
   catalog: () => Promise<ModelChoice[]>
 }
@@ -425,14 +426,20 @@ export function boardService({ cwd, binary, storage, check, catalog }: Context) 
     active = true
     try {
       const signal = AbortSignal.any([stop.signal, AbortSignal.timeout(120000)])
-      const models = (await catalog()).filter(
-        (m) => !m.efforts.length || m.efforts.includes('medium'),
-      )
-      const model = models.find((m) => m.default) ?? models[0]
+      const catalogRows = await catalog()
+      const policy = teamPolicy(catalogRows, storage.teamUsage?.() ?? 'Everyday')
+      if (policy.blocked)
+        throw Error(
+          'No available model fits ' + policy.usage + '. Choose another preset in Manage team.',
+        )
+      const assigned = policy.assign(person)
+      const models = catalogRows.filter((m) => policy.allowed.includes(m.id))
+      const model =
+        models.find((m) => m.id === assigned.model) ?? models.find((m) => m.default) ?? models[0]
       if (!model) throw Error('Sign into Codex to ask a teammate.')
       const events = await temporary((dir) =>
         isolatedTurn(
-          { cwd, binary, signal },
+          { cwd, binary, signal, catalog: models, person: assigned },
           dir,
           'read-only',
           model.id,

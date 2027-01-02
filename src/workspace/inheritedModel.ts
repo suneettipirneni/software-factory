@@ -36,11 +36,17 @@ export function useModelCatalog(scope: string | undefined) {
       try {
         const models = await request<ModelChoice[]>('models', {}, signal)
         if (!signal.aborted)
-          set({
-            scope: current,
-            models,
-            status: models.length ? '' : 'No models reported by the CLI.',
-          })
+          set((old) =>
+            old?.scope === current &&
+            old.models.length &&
+            JSON.stringify(old.models) === JSON.stringify(models)
+              ? old
+              : {
+                  scope: current,
+                  models,
+                  status: models.length ? '' : 'No models reported by the CLI.',
+                },
+          )
       } catch {
         if (!signal.aborted)
           set({

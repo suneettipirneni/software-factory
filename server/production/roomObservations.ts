@@ -1,28 +1,37 @@
 import { issueExchanges } from '../../shared/production/issueExchanges.ts'
-import type { ChannelRead, Ticket, WorkUpdate } from '../../shared/production/contracts.ts'
+import type { PendingObservation, Ticket, WorkUpdate } from '../../shared/production/contracts.ts'
 import { teamMembers } from '../../shared/production/staffing.ts'
 import { workAudience } from './roomAudience.ts'
 
 // A deferred read is a reference into the existing public history. It carries
 // no private evidence and creates no timer or extra model call while idle.
-export function nextObservation(ticket: Ticket, history: ChannelRead[], rows: WorkUpdate[]) {
-  if (!ticket.crew || !history.some((h) => h.deferred)) return
+export function nextObservation(ticket: Ticket, waits: PendingObservation[], rows: WorkUpdate[]) {
+  if (!waits.length) return
+  const crew = ticket.crew
+  if (!crew) {
+    waits.length = 0
+    return
+  }
   const { messages } = issueExchanges(rows)
-  for (const read of history) {
-    const wait = read.deferred
-    if (!wait || !read.target) continue
-    const question = messages.get(read.target)
-    const person = teamMembers(ticket.crew).find(
-      (m) => m.id === wait.member && m.name === read.agent,
-    )
-    if (!question || question.kind !== 'reply' || !person || !question.replyTo) continue
-    const named = workAudience(ticket.crew, question)
+  const members = teamMembers(crew)
+  // Keep only references still backed by a public thread and its original
+  // recipient. A reaction acknowledges the question without answering it.
+  const resolve = (wait: PendingObservation) => {
+    const question = messages.get(wait.target)
+    const person = members.find((m) => m.id === wait.member && m.name === wait.agent)
+    if (!question || question.kind !== 'reply' || !person || !question.replyTo) return
+    const named = workAudience(crew, question)
     const recipient = named.length
       ? named.some((m) => m.id === person.id)
       : messages.get(question.replyTo)?.agent === person.id
-    if (!recipient) continue
+    if (!recipient) return
     const newer = rows.filter((r) => r.seq > wait.after && r.agent === person.id)
-    if (newer.some((r) => r.kind === 'started' || r.replyTo === question.seq)) continue
+    if (
+      newer.some(
+        (r) => r.kind === 'started' || (r.replyTo === question.seq && r.kind !== 'reaction'),
+      )
+    )
+      return
     const observation = newer.findLast(
       (r) =>
         r.stage === question.stage &&
@@ -31,6 +40,12 @@ export function nextObservation(ticket: Ticket, history: ChannelRead[], rows: Wo
         r.to !== 'You' &&
         messages.get(r.seq) === r,
     )
-    if (observation) return { question, observation, person, read }
+    return { question, person, observation, wait }
+  }
+  for (let index = 0; index < waits.length;) {
+    const result = resolve(waits[index])
+    if (!result) waits.splice(index, 1)
+    else if (result.observation) return result
+    else index++
   }
 }

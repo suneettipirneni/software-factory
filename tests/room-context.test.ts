@@ -759,7 +759,7 @@ test('a question waits without chatter until its owner publishes evidence, then 
   await resumed.drain()
   await resumed.drain()
   assert.deepEqual(calls, ['Lou', 'Mira', 'Mira', 'Lou'])
-  assert.ok(!resumed.stats.history!.some((h) => h.deferred))
+  assert.deepEqual(resumed.stats.pendingObservations, [])
   resumed.close()
 })
 
@@ -817,4 +817,94 @@ test('open QA updates reach different perspectives, but ownership and direct pin
   assert.equal(readers.at(-1), 'Chen')
   assert.equal(room.stats.considered, 5)
   room.close()
+})
+
+for (const scenario of ['busy channel', 'emoji acknowledgement', 'legacy snapshot'] as const) {
+  test('deferred QA question survives ' + scenario + ' and a restart', async () => {
+    let step = 0
+    const observations: number[] = []
+    const decide: RoomDecision = async (raw) => {
+      const ctx = JSON.parse(raw)
+      step++
+      if (step === 1) return { target: 'a/1', message: 'Is Save visible at 320px?' }
+      if (step === 2) return { target: '', message: '', waitForFinding: true }
+      if (ctx.newObservation) {
+        observations.push(ctx.newObservation)
+        return { target: 'a/2', message: 'Yes, Save is visible at 320px.' }
+      }
+      return { target: '', message: '' }
+    }
+    const { room, ticket, post, stop } = setup(decide)
+    ticket.turn = { kind: 'building', agents: ['m'] }
+    post('finding', 'Checking narrow screens.')
+    await room.drain()
+    await room.drain()
+    if (scenario === 'busy channel') {
+      const other = reporter(ticket, stop.signal, 'Build', ticket.crew!.lead, 'Lead')
+      for (let i = 0; i < 45; i++) {
+        other('finding', 'Inventory row ' + i + ' checked.')
+        await room.drain()
+      }
+      assert.equal(room.stats.history!.length, 40)
+    } else if (scenario === 'emoji acknowledgement') {
+      ticket.worklog!.push({
+        ...ticket.worklog![0],
+        seq: 3,
+        kind: 'reaction',
+        replyTo: 2,
+        text: '👀',
+      })
+    }
+    ticket.channelActivity = room.snapshot()
+    if (scenario === 'legacy snapshot') {
+      ticket.channelActivity.history!.at(-1)!.deferred = { member: 'm', after: 2 }
+      delete ticket.channelActivity.pendingObservations
+    }
+    room.close()
+    const resumed = roomContext(ticket, stop.signal, () => [], decide)
+    assert.equal(resumed.stats.pendingObservations!.length, 1)
+    await resumed.drain()
+    assert.deepEqual(observations, [])
+    post('finding', 'Save fits at 320px.')
+    const seq = ticket.worklog!.at(-1)!.seq
+    for (let i = 0; i < 4; i++) await resumed.drain()
+    post('finding', 'Save fits at 375px too.')
+    await resumed.drain()
+    resumed.close()
+    assert.deepEqual(observations, [seq])
+    assert.equal(
+      ticket.worklog!.filter((r) => r.kind === 'reply' && r.replyTo === 2 && r.name === 'Mira')
+        .length,
+      1,
+    )
+  })
+}
+
+test('a tester correcting a finding while composing supersedes the pending answer', async () => {
+  let step = 0
+  const { room, ticket, post } = setup(async (raw) => {
+    const ctx = JSON.parse(raw)
+    step++
+    if (step === 1) return { target: 'a/1', message: 'Is Save visible?' }
+    if (step === 2) return { target: '', message: '', waitForFinding: true }
+    if (ctx.newObservation === 3) {
+      post('finding', 'Correction: Save is hidden after expanding options.')
+      return { target: 'a/2', message: 'Yes, it is visible.' }
+    }
+    if (ctx.newObservation === 4) return { target: 'a/2', message: 'Only with options collapsed.' }
+    return { target: '', message: '' }
+  })
+  ticket.turn = { kind: 'building', agents: ['m'] }
+  post('finding', 'Trying Save.')
+  await room.drain()
+  await room.drain()
+  post('finding', 'Save is visible.')
+  await room.drain()
+  await room.drain()
+  room.close()
+  assert.deepEqual(
+    ticket.worklog!.filter((r) => r.replyTo === 2).map((r) => r.text),
+    ['Only with options collapsed.'],
+  )
+  assert.deepEqual(room.stats.pendingObservations, [])
 })

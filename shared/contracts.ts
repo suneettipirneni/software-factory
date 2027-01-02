@@ -12,6 +12,7 @@ import { validChannel } from './branchDiscussion.ts'
 import { noticeOrigin } from './friction.ts'
 import { teamUpdate } from './teamUpdate.ts'
 import { pipeline, roles } from './pipelines.ts'
+import { presets } from './teamUsage.ts'
 import { modelId, reasoning } from './models.ts'
 import { z } from 'zod'
 import { replyLimit } from './review.ts'
@@ -441,6 +442,7 @@ const layout = z.object({
 })
 export type Layout = z.infer<typeof layout>
 export const stateChange = z.discriminatedUnion('key', [
+  z.object({ key: z.literal('teamUsage'), value: z.enum(presets) }),
   z.object({ key: z.literal('layout'), value: layout }),
   z.object({ key: z.literal('sessionViews'), value: z.array(sessionView) }),
   z.object({ key: z.literal('pipelines'), value: z.array(pipeline) }),

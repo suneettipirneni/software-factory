@@ -47,15 +47,25 @@ export function RuntimeEditor({
   library: Library
   close: () => void
 }) {
-  const [draft, set] = useState({ model: person.model, effort: person.effort ?? 'medium' })
+  const policy = library.policy
+  const inherited = policy?.supported ? policy.assign({ ...person, model: undefined }) : undefined
+  const preset = inherited && {
+    usage: policy.usage,
+    allowed: policy.allowed,
+    model: inherited.model,
+    effort: inherited.effort,
+  }
+  const saved = library.data?.find((row) => row.id === person.id) ?? person
+  const pin = preset && !preset.allowed.includes(saved.model ?? '') ? undefined : saved.model
+  const [draft, set] = useState({ model: pin, effort: person.effort ?? 'medium' })
   const [invalid, validate] = useState(false)
   const parsed = runtime.safeParse({ ...draft, model: draft.model?.trim() || undefined })
   const current = library.list('Agents').find((a) => a.id === person.id)
   const stale = current !== person
   const changed =
     parsed.success &&
-    (parsed.data.model !== person.model || parsed.data.effort !== (person.effort ?? 'medium'))
-  const ready = !stale && !invalid && changed
+    (parsed.data.model !== saved.model || parsed.data.effort !== (person.effort ?? 'medium'))
+  const ready = !stale && !invalid && changed && !policy?.blocked
   return (
     <Dialog title={'Model and effort · ' + person.name} close={close}>
       <form
@@ -70,10 +80,19 @@ export function RuntimeEditor({
           assignments and independent review requirements take priority.
         </p>
         <AgentRuntime
+          preset={preset}
           value={draft}
           onChange={(next) => set((old) => ({ ...old, ...next }))}
           onInvalidChange={validate}
         />
+        {preset && (
+          <p className="text-xs text-muted-foreground">
+            {pin === undefined && saved.model
+              ? saved.model + ' is saved but outside ' + policy.usage + '. '
+              : ''}
+            Changing effort pins this model. Choose the {policy.usage} team option to reset both.
+          </p>
+        )}
         {stale ? (
           <p role="alert">The profile changed. Reopen it to edit the latest settings.</p>
         ) : (

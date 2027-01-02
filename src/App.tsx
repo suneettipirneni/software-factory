@@ -264,7 +264,11 @@ export default function App() {
   const [moving, setMoving] = useState(
     () => !matchMedia('(prefers-reduced-motion: reduce)').matches,
   )
-  const library = useLibrary(modal === 'New session' && draft.repo ? draft.repo : target, store)
+  const library = useLibrary(
+    modal === 'New session' && draft.repo ? draft.repo : target,
+    store,
+    modelCatalog.models,
+  )
   const project = useMemo(
     () => store.tasks.filter((t) => repo === 'All projects' || t.repo === repo),
     [store.tasks, repo],

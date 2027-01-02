@@ -373,6 +373,7 @@ export function openStore(
         )
         .get(repo, agent, post)
     },
+    teamUsage: () => (collection('teamUsage') as LocalState['teamUsage'] | undefined) ?? 'Everyday',
     profiles: () =>
       (collection('library') as LocalState['library'] | undefined)?.filter(
         (a) => a.kind === 'Agents',

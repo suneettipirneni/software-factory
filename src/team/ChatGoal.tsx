@@ -1,3 +1,4 @@
+import { usageModels, type TeamUsage } from '../../shared/teamUsage'
 import { relatedWork } from '../../shared/production/lifecycleLearning'
 import { LifecycleLearning } from './LifecycleLearning'
 import { GoalCheckout, useGoalCheckout } from './GoalCheckout'
@@ -20,7 +21,12 @@ import { ProjectError, useProjectWork } from '../production/ProjectWork'
 import { request } from '../workspace/storage'
 import { chatComparison, chatSettings, type confirmedGoal, type GoalOffer } from './goalRequest'
 
-export function useChatGoal(project: string, agents: RecordItem[], offer?: GoalOffer) {
+export function useChatGoal(
+  project: string,
+  agents: RecordItem[],
+  offer?: GoalOffer,
+  usage: TeamUsage = 'Everyday',
+) {
   const { desk, run, openSkills, openSettings } = useProjectWork()
   const { board, error: boardError, open: openBoard } = useBoard()
   const data = desk.project === project ? desk.data : undefined
@@ -88,7 +94,12 @@ export function useChatGoal(project: string, agents: RecordItem[], offer?: GoalO
     )
   )
     problem = 'The manager changed. Discuss this issue with the current team.'
-  const models = catalog?.project === project ? preferredModels(catalog.models, team) : undefined
+  const models =
+    catalog?.project === project
+      ? preferredModels(usageModels(catalog.models, usage), team, true)
+      : undefined
+  if (catalog?.project === project && catalog.models.length && !models?.length)
+    problem = 'No available model fits ' + usage + '. Choose another preset in Manage team.'
   const ready = settings && !!models?.length
   if (
     owner &&

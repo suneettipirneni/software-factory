@@ -237,6 +237,7 @@ export type TicketDrafts = {
   }
 }
 export type ChannelAudience = ({ seq: number } | { post: string }) & { members: string[] }
+export type PendingObservation = { target: number; agent: string; member: string; after: number }
 export type ChannelRead = {
   at: number
   duration?: number
@@ -261,6 +262,7 @@ export type Ticket = Omit<z.infer<typeof intake>, 'type' | 'origin' | 'start'> &
   channelActivity?: {
     pendingReplies?: number[]
     pendingAudience?: ChannelAudience[]
+    pendingObservations?: PendingObservation[]
     history?: ChannelRead[]
     received: number
     considered: number

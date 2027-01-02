@@ -12,18 +12,25 @@ export function AgentRuntime({
   value,
   onChange,
   onInvalidChange,
+  preset,
 }: {
+  preset?: { allowed: string[]; model?: string; effort?: Runtime['effort']; usage: string }
   onInvalidChange: (invalid: boolean) => void
   value: Partial<Runtime>
   onChange: (next: Partial<Runtime>) => void
 }) {
-  const { models, status: state, reload } = useContext(ModelCatalog)
+  const { models: catalog, status: state, reload } = useContext(ModelCatalog)
+  const models = preset ? catalog.filter((m) => preset.allowed.includes(m.id)) : catalog
   const inherited = resolveModel(models)
-  const automatic = inherited ? inherited.id + ' · Inherited' : 'Model unavailable · Inherited'
+  const automatic = preset?.model
+    ? preset.model + ' · ' + preset.usage + ' team'
+    : inherited
+      ? inherited.id + ' · Inherited'
+      : 'Model unavailable · Inherited'
   const options = Array.from(
     new Set([automatic, ...models.map((m) => m.id), ...(value.model ? [value.model] : [])]),
   )
-  const choice = resolveModel(models, value.model)
+  const choice = resolveModel(models, value.model ?? preset?.model)
   const supported = choice?.efforts.length ? choice.efforts : reasoning.options
   const effort = value.effort || 'medium'
   const invalid = !supported.includes(effort)
@@ -33,6 +40,7 @@ export function AgentRuntime({
   )
   function select(id: string) {
     const model = id === automatic ? undefined : id
+    if (!model && preset) return onChange({ model: undefined, effort: preset.effort })
     const selected = resolveModel(models, model)
     const preferred =
       selected?.efforts.length && !selected.efforts.includes(effort)
@@ -74,7 +82,9 @@ export function AgentRuntime({
             label="Reasoning effort"
             value={effort}
             options={[...supported]}
-            onChange={(v) => onChange({ effort: reasoning.parse(v) })}
+            onChange={(v) =>
+              onChange({ model: value.model ?? preset?.model, effort: reasoning.parse(v) })
+            }
           />
         </Field>
       </div>

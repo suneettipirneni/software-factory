@@ -1,3 +1,4 @@
+import { teamPolicy, type TeamUsage } from '../../shared/teamUsage.ts'
 import { unavailableModel } from '../../shared/production/runnerGuidance.ts'
 import { agentRole } from '../../shared/pipelines.ts'
 import { landingHold, sameBrief } from '../../shared/board.ts'
@@ -93,10 +94,11 @@ type Options = {
   storage: ReturnType<typeof productionStore> & {
     readBoard: (project: string) => BoardJournal | undefined
     goalPosts: () => TeamPost[]
+    teamUsage?: () => TeamUsage
     profiles?: () => RecordItem[]
   }
   check: () => void
-  catalog: () => Promise<ModelChoice[]>
+  catalog: (() => Promise<ModelChoice[]>) & { latest?: () => ModelChoice[] }
   writing?: () => boolean
   boardIssue?: ReturnType<typeof boardService>['issue']
   inspect?: Execution['inspect']
@@ -116,6 +118,14 @@ export function productionService({
   compare = runCandidates,
 }: Options) {
   const project = 'local/' + basename(cwd)
+  function teamProfiles(rows: RecordItem[]) {
+    const policy = teamPolicy(catalog.latest?.() ?? [], storage.teamUsage?.() ?? 'Everyday')
+    if (policy.blocked)
+      throw Error(
+        'No available model fits ' + policy.usage + '. Choose another preset in Manage team.',
+      )
+    return rows.map(policy.assign)
+  }
   const head = () => currentCommit(cwd)
   const sessions = qaSessions(project)
   const runs = new Map<string, Active>()
@@ -469,7 +479,7 @@ export function productionService({
         !storage.profiles
       )
         throw Error('The assignment changed. Check the current team.')
-      const profiles = storage.profiles()
+      const profiles = teamProfiles(storage.profiles())
       checkCrew(action.crew, profiles, project, experience(cwd)?.skills)
       if (teamMembers(action.crew).some((person) => state.staffing?.excluded.includes(person.id)))
         throw Error('The project team changed. Refresh before assigning specialists.')
@@ -662,7 +672,7 @@ export function productionService({
       checkCrew(action.crew, storage.profiles(), project, experience(cwd)?.skills)
     }
     if ((action.type === 'intake' || action.type === 'steer') && action.crew && storage.profiles)
-      checkCrew(action.crew, storage.profiles(), project, experience(cwd)?.skills)
+      checkCrew(action.crew, teamProfiles(storage.profiles()), project, experience(cwd)?.skills)
     if (action.type === 'intake' && (action.boardIssue || action.boardSnapshot)) {
       if (!boardIssue || !action.conversational || !action.boardIssue || !action.boardSnapshot)
         throw Error('Confirm this issue in Team.')

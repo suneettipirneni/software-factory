@@ -1,3 +1,4 @@
+import { visualWork } from '../teamUsage.ts'
 import type { ModelChoice, Runtime } from '../models.ts'
 import { conversationalModels } from './modelAssignment.ts'
 import type { Crew } from './staffing.ts'
@@ -9,12 +10,16 @@ export function seatPerson(team: Crew | undefined, slot: number) {
 
 // Reserve preferred IDs first, then fill gaps in CLI order. A small catalog
 // ties seats together, so each preference applies to its entire model group.
-export function preferredModels(ids: readonly string[], team: Crew) {
+export function preferredModels(ids: readonly string[], team: Crew, prioritizeDesign = false) {
   const pool = ids.slice(0, 4)
   const layout = conversationalModels(pool)
   const reserved = new Map<number, string>()
   const used = new Set<string>()
-  for (const [slot, id] of layout.entries()) {
+  // When two people request the same model, give the design seat first
+  // choice. Preserve the original slot numbers and blind voting layout.
+  const priority = (slot: number) =>
+    Number(prioritizeDesign && visualWork(seatPerson(team, slot) ?? {}))
+  for (const [slot, id] of [...layout.entries()].sort(([a], [b]) => priority(b) - priority(a))) {
     const index = pool.indexOf(id)
     const preferred = seatPerson(team, slot)?.model
     if (preferred && ids.includes(preferred) && !reserved.has(index) && !used.has(preferred)) {

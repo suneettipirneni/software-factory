@@ -1,5 +1,6 @@
 import { unsavedChanges } from './storage'
 export const labels = {
+  teamUsage: 'Team usage',
   layout: 'Workspace layout',
   sessionViews: 'Session views',
   pipelines: 'Team pipelines',

@@ -1,4 +1,5 @@
 import { openLibrary } from '../src/workspace/agentProfiles.ts'
+import { teamPolicy } from '../shared/teamUsage.ts'
 import { staffProject } from '../shared/production/staffing.ts'
 import type { Execution } from '../server/production/run.ts'
 import { test, type TestContext } from 'node:test'
@@ -20,7 +21,7 @@ const skills = {
   'empirical-research': 'Check writes after cancellation.',
 }
 const models = ['first', 'second', 'third', 'fourth']
-function setup(t: TestContext) {
+function setup(t: TestContext, catalogIds = models) {
   const cwd = mkdtempSync(join(tmpdir(), 'factory-production-'))
   const project = 'local/' + basename(cwd)
   const db = openStore(cwd, ':memory:')
@@ -44,7 +45,13 @@ function setup(t: TestContext) {
     binary: 'unused',
     storage: db,
     check() {},
-    catalog: async () => models.map((id) => ({ id, default: false, efforts: ['medium'] })),
+    catalog: Object.assign(
+      async () => catalogIds.map((id) => ({ id, default: false, efforts: ['medium' as const] })),
+      {
+        latest: () =>
+          catalogIds.map((id) => ({ id, default: false, efforts: ['medium' as const] })),
+      },
+    ),
     inspect: async () => ({
       type: 'ready',
       plan: 'Regression',
@@ -717,4 +724,27 @@ test('future assignments can change over worker checkpoints without changing a r
   assert.deepEqual(read().tickets[0].crew, crew)
   assert.deepEqual(read().staffing?.excluded, [member])
   assert.equal(read().tickets[0].phase, 'decision')
+})
+
+test('team usage persists separately and validates projected seats against the current roster', (t) => {
+  const ids = ['gpt-6-astra', 'gpt-6-sol', 'gpt-6-terra', 'gpt-6-luna', 'gpt-5-luna']
+  const { db, act } = setup(t, ids)
+  const library = openLibrary()
+  db.save({ key: 'library', value: library })
+  assert.equal(db.teamUsage(), 'Everyday')
+  const catalog = ids.map((id) => ({ id, default: false, efforts: ['medium' as const] }))
+  const roster = () =>
+    staffProject(db.profiles().map(teamPolicy(catalog, db.teamUsage()).assign), 'UI design', [])
+  const crew = roster()
+  db.save({ key: 'teamUsage', value: 'Light' })
+  assert.equal(db.snapshot().teamUsage, 'Light')
+  const intake = { ...request, start: undefined, models: ids.slice(1), crew }
+  assert.throws(() => act(intake), /assignment changed/)
+  db.save({ key: 'teamUsage', value: 'Everyday' })
+  const ticket = act(intake).tickets[0]
+  assert.equal(ticket.crew?.builders[0].model, 'gpt-6-sol')
+  db.save({ key: 'teamUsage', value: 'Frontier' })
+  assert.equal(roster().builders[0].model, 'gpt-6-astra')
+  assert.equal(ticket.crew?.builders[0].model, 'gpt-6-sol')
+  assert.ok(db.profiles().every((p) => !p.model))
 })

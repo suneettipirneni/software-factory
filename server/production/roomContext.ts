@@ -41,6 +41,19 @@ export function roomContext(
   })
   const history = (stats.history ??= [])
   for (const row of history) if (row.outcome === 'reading') row.outcome = 'cancelled'
+  // Migrate older saved waits once. Diagnostics rotate independently of
+  // outstanding questions, including while a response is being composed.
+  const waits = (stats.pendingObservations ??= [])
+  for (const row of history) {
+    if (
+      row.deferred &&
+      row.target &&
+      row.agent &&
+      !waits.some((w) => w.target === row.target && w.member === row.deferred?.member)
+    )
+      waits.push({ ...row.deferred, target: row.target, agent: row.agent })
+    delete row.deferred
+  }
   function snapshot() {
     // Store identities only. Resume re-resolves current project posts and
     // membership. A second reader waiting on the same target must not
@@ -67,7 +80,7 @@ export function roomContext(
     return structuredClone({ ...stats, pendingReplies, pendingAudience })
   }
   function ready() {
-    return pending.size > 0 || !!nextObservation(ticket, history, rows)
+    return pending.size > 0 || !!nextObservation(ticket, waits, rows)
   }
   function schedule() {
     if (busy || timer || life.signal.aborted || !ready()) return
@@ -147,6 +160,7 @@ export function roomContext(
         enqueue(ticket.id + '/' + reply.seq, { row: reply })
       continue
     }
+    if (waits.some((w) => w.target === reply.seq)) continue
     if (!queued.has(reply.seq) && reply !== latest) continue
     if (
       !history.some(
@@ -216,7 +230,7 @@ export function roomContext(
   }
   async function drain() {
     if (busy || life.signal.aborted) return
-    const revisit = nextObservation(ticket, history, rows)
+    const revisit = nextObservation(ticket, waits, rows)
     if (!pending.size && !revisit) return
     clearTimeout(timer)
     timer = undefined
@@ -263,7 +277,10 @@ export function roomContext(
       if (trace.outcome !== 'reading') return
       trace.duration = Math.max(0, Date.now() - trace.at)
       trace.outcome = outcome
-      if (retry && outcome !== 'cancelled') delete retry.read.deferred
+      if (retry && outcome !== 'cancelled') {
+        const index = waits.indexOf(retry.wait)
+        if (index >= 0) waits.splice(index, 1)
+      }
       if (reason) trace.reason = reason
       if (outcome === 'reply' || outcome === 'reaction') stats.sent++
       else if (outcome === 'stale' || outcome === 'failed' || outcome === 'quiet') stats[outcome]++
@@ -303,9 +320,22 @@ export function roomContext(
         const choice = await decide(read.context, life.signal, read.member)
         if (life.signal.aborted) return finish('cancelled')
         if (!choice) return finish('failed', 'Unreadable response')
+        if (retry) {
+          // A tester may correct a result or begin a different attempt
+          // while the public reply is being written.
+          const latest = nextObservation(ticket, [retry.wait], rows)
+          if (!latest) return finish('stale', 'The original observation is no longer current.')
+          if (latest.observation !== retry.observation)
+            return finish('cancelled', 'A newer finding arrived. Reading again.')
+        }
         if (choice.waitForFinding) {
           if (read.canWaitForFinding) {
-            trace.deferred = { member: read.member.id, after: through }
+            waits.push({
+              target: source.seq,
+              agent: read.member.name,
+              member: read.member.id,
+              after: through,
+            })
             return finish('quiet', 'Waiting for a public finding before answering.')
           }
           return finish('quiet', 'No supporting observation in the channel.')

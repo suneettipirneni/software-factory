@@ -705,7 +705,7 @@ export function Team({
     () =>
       recruit && replying && leadTicket
         ? specialistTeam(
-            library.data,
+            library.assigned ?? library.data,
             repo,
             staffingBrief,
             workbench.desk.data?.experience?.stack ?? [],
@@ -713,12 +713,15 @@ export function Team({
             workbench.desk.data?.experience?.skills,
             staffingOwner,
             leadTicket,
+            library.policy?.assign,
           )
         : undefined,
     [
       recruit,
       replying,
       leadTicket,
+      library.assigned,
+      library.policy,
       library.data,
       repo,
       workbench.desk.data,
@@ -833,7 +836,7 @@ export function Team({
     !links?.some((link) => link.post.id === offer.answer.id)
       ? offer
       : undefined
-  const chatGoal = useChatGoal(repo, agents, proposal)
+  const chatGoal = useChatGoal(repo, agents, proposal, library.policy?.usage)
   const typed = chatGoal && confirmation(draft)
   const showOffer = !staleTarget && chatGoal && (!draft.trim() || typed)
   const adHocQuestion =
@@ -1164,6 +1167,7 @@ export function Team({
   }, [key, visible, revision, filtered, threadGoal])
   const missingMention = ask?.phase === 'local' && draft.trimStart().startsWith('@') && !broadcast
   const holdSend = !!(
+    (library.policy?.blocked && ask?.phase === 'ready') ||
     heldTarget ||
     missingMention ||
     ask?.phase === 'blocked' ||
@@ -1304,6 +1308,14 @@ export function Team({
       if (dm.phase !== 'ready' || interrupted) return
       channelSend = true
       run = dm.plan
+    }
+    if (run && library.policy?.blocked) {
+      toast.error(
+        'No available model fits ' +
+          library.policy.usage +
+          '. Choose another preset in Manage team.',
+      )
+      return
     }
     if (
       !rowDraft ||
@@ -3352,6 +3364,12 @@ export function Team({
                     <div className="team-direction" role="status">
                       Choose a matching @agent and add a message, or use Post only.
                     </div>
+                  )}
+                  {library.policy?.blocked && ask?.phase === 'ready' && (
+                    <p role="alert">
+                      No available model fits {library.policy.usage}. Choose another preset in
+                      Manage team.
+                    </p>
                   )}
                   {ask?.phase === 'blocked' && (
                     <div className="team-direction" role="status">

@@ -1,3 +1,6 @@
+import { teamPolicy, presets, type TeamUsage } from '../../shared/teamUsage'
+import type { ModelChoice } from '../../shared/models'
+import { useMemo } from 'react'
 import { openLibrary } from './agentProfiles'
 import { scheduleState, visibleTo } from '../../shared/libraryScope'
 import { projectPipelines, mergeProjectPipelines, type Pipeline } from '../../shared/pipelines'
@@ -41,6 +44,7 @@ export type Draft = {
 export function useLibrary(
   repo: string,
   { enqueue, deliver }: Pick<ReturnType<typeof useTasks>, 'enqueue' | 'deliver'>,
+  models: ModelChoice[] = [],
 ) {
   const [data, set] = useState<RecordItem[]>(() =>
     openLibrary(
@@ -60,8 +64,21 @@ export function useLibrary(
   useLayoutEffect(() => {
     latest.current = { repo, data }
   }, [repo, data])
+  const [usage, changeUsage] = useState<TeamUsage>(
+    () => presets.find((p) => p === stored<string>('teamUsage', 'Everyday')) ?? 'Everyday',
+  )
+  function setUsage(next: TeamUsage) {
+    if (next === usage || !presets.includes(next)) return
+    persist('teamUsage', next)
+    changeUsage(next)
+  }
+  // Only explicit choices belong in the saved roster. Account changes and
+  // preset switches should never turn a temporary assignment into a pin.
+  const policy = useMemo(() => teamPolicy(models, usage), [models, usage])
+  const assigned = useMemo(() => data.map(policy.assign), [data, policy])
   const visible = data.filter((i) => visibleTo(i, repo))
-  const list = (kind: Collection) => visible.filter((i) => i.kind === kind)
+  const list = (kind: Collection) =>
+    (kind === 'Agents' ? assigned : visible).filter((i) => i.kind === kind && visibleTo(i, repo))
   function refreshReferences(signal: AbortSignal) {
     return refreshKnowledge(
       data,
@@ -155,6 +172,9 @@ export function useLibrary(
   }, [data])
   return {
     data,
+    policy,
+    setUsage,
+    assigned,
     scheduleFeed,
     visible,
     pipelines: projectPipelines(pipelines, repo),
@@ -162,7 +182,13 @@ export function useLibrary(
     list,
     refreshReferences,
     setAgentRuntime: (expected: RecordItem, value: import('../../shared/models').Runtime) =>
-      commit({ action: 'runtime', expected, id: expected.id, value }),
+      assigned.includes(expected) &&
+      commit({
+        action: 'runtime',
+        expected: data[assigned.indexOf(expected)],
+        id: expected.id,
+        value,
+      }),
     hireTeam: (hires: RecordItem[]) => commit({ action: 'hireTeam', hires, expected: data }),
     addSpecialists: () => commit({ action: 'addSpecialists', expected: data }),
     save,
